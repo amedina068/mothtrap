@@ -4,8 +4,12 @@
 use laravel::model::{create, update};
 use serde_json::Value;
 
+use crate::actions::{alert_rules, last_owner};
 use crate::alerts::senders::{ChannelType, ConfigInput};
-use crate::models::{NotificationChannel, OrganizationId};
+use crate::models::{NotificationChannel, OrganizationId, ProjectId};
+use crate::queries;
+use crate::queries::alert_rules::OrganizationRule;
+use crate::support::transaction;
 
 /// The result of a save. `new_secret` holds a webhook signing secret that the save made, so the
 /// page can show it one time.
@@ -14,25 +18,81 @@ pub struct SavedChannel {
     pub new_secret: Option<String>,
 }
 
+/// A new channel, and the rules of its organization.
+pub struct NewChannel {
+    pub saved: SavedChannel,
+    pub rules: ChannelRules,
+}
+
+/// The rules of an organization after a channel joined some of them.
+pub struct ChannelRules {
+    /// The rules that got the channel now.
+    pub added: Vec<OrganizationRule>,
+    /// The number of rules that had the channel before.
+    pub kept: usize,
+    /// The number of other rules, which do not send to the channel.
+    pub others: usize,
+}
+
+/// Creates a channel and adds it to each rule that has no channel, so the alerts go out with no
+/// other step. A rule that has a channel does not change, because a team selected that channel.
+///
+/// `project` is the project of the setup guide. The person said there where the alerts of this
+/// project go, so each rule of the project gets the channel.
 pub async fn create_channel(
     organization_id: OrganizationId,
     channel_type: ChannelType,
     name: &str,
     input: &ConfigInput,
-) -> laravel::Result<SavedChannel> {
+    project: Option<ProjectId>,
+) -> laravel::Result<NewChannel> {
     let config = channel_type.config(input, None)?;
     let new_secret = new_secret(&config, None);
+    let name = name.trim().to_owned();
 
-    let channel = create!(NotificationChannel {
-        organization_id,
-        channel_type: channel_type.as_str(),
-        name: name.trim(),
-        config: Value::Object(config),
-        is_active: true,
+    // The organization lock makes this run before or after the create of a project. Else a new
+    // project and a new channel can miss each other.
+    transaction::write(async move |_| {
+        last_owner::lock_organizations(&[organization_id]).await?;
+
+        let channel = create!(NotificationChannel {
+            organization_id,
+            channel_type: channel_type.as_str(),
+            name: &name,
+            config: Value::Object(config),
+            is_active: true,
+        })
+        .await?;
+        let rules = join_rules(&channel, |rule| rule.channels == 0 || Some(rule.project_id) == project).await?;
+
+        Ok(NewChannel {
+            saved: SavedChannel { channel, new_secret },
+            rules,
+        })
     })
-    .await?;
+    .await
+}
 
-    Ok(SavedChannel { channel, new_secret })
+/// Adds the channel to each rule of the organization.
+pub async fn add_to_all_rules(channel: &NotificationChannel) -> laravel::Result<ChannelRules> {
+    join_rules(channel, |_| true).await
+}
+
+/// Adds the channel to the rules that `joins` accepts and that do not have the channel.
+async fn join_rules(
+    channel: &NotificationChannel,
+    joins: impl Fn(&OrganizationRule) -> bool,
+) -> laravel::Result<ChannelRules> {
+    let rules = queries::alert_rules::for_channel(channel.organization_id, channel.id).await?;
+    let (kept, rules): (Vec<_>, Vec<_>) = rules.into_iter().partition(|rule| rule.linked > 0);
+    let (added, others): (Vec<_>, Vec<_>) = rules.into_iter().partition(joins);
+    alert_rules::add_channel(channel.id, &added).await?;
+
+    Ok(ChannelRules {
+        added,
+        kept: kept.len(),
+        others: others.len(),
+    })
 }
 
 pub async fn update_channel(

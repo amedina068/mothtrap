@@ -2,6 +2,7 @@ import { Head, Link } from '@inertiajs/react';
 
 import { AuthForm } from '@/components/common/AuthForm';
 import { Field } from '@/components/common/Field';
+import { CodeBlock } from '@/components/setup/CodeBlock';
 import { Button } from '@/components/ui/button';
 import AuthLayout from '@/layouts/AuthLayout';
 import { login } from '@/routes';
@@ -9,39 +10,64 @@ import { email } from '@/routes/password';
 
 type ForgotPasswordProps = {
     status?: string;
+    /** The command that makes a reset link, when the server sends no email. */
+    command?: string | null;
 };
 
-export default function ForgotPassword({ status }: ForgotPasswordProps) {
+export default function ForgotPassword({
+    status,
+    command,
+}: ForgotPasswordProps) {
     return (
         <AuthLayout
             title="Forgot password"
-            description="Enter your email address. Mothtrap sends you a link to reset your password."
+            description={
+                command
+                    ? 'This server cannot send email. Run this command on the server to get a reset link.'
+                    : 'Enter your email address. Mothtrap sends you a link to reset your password.'
+            }
             status={status}
         >
             <Head title="Forgot password" />
 
-            <AuthForm {...email.form()}>
-                {({ errors, processing }) => (
-                    <>
-                        <Field
-                            name="email"
-                            label="Email address"
-                            type="email"
-                            required
-                            autoComplete="email"
-                            placeholder="email@example.com"
-                            error={errors.email}
-                        />
-                        <Button
-                            type="submit"
-                            className="w-full"
-                            loading={processing}
-                        >
-                            Send the reset link
-                        </Button>
-                    </>
-                )}
-            </AuthForm>
+            {command ? (
+                <div className="flex flex-col gap-2">
+                    <CodeBlock
+                        code={command}
+                        language="shell"
+                        label="Command for a reset link"
+                        copyLabel="Copy the command"
+                        className="[&_pre]:break-words [&_pre]:whitespace-pre-wrap"
+                    />
+                    <p className="text-sm text-muted-foreground">
+                        Use your own email address. If you cannot open the
+                        server, ask the person who installed Mothtrap.
+                    </p>
+                </div>
+            ) : (
+                <AuthForm {...email.form()}>
+                    {({ errors, processing }) => (
+                        <>
+                            <Field
+                                name="email"
+                                label="Email address"
+                                type="email"
+                                required
+                                autoComplete="email"
+                                placeholder="email@example.com"
+                                error={errors.email}
+                            />
+                            <Button
+                                type="submit"
+                                className="w-full"
+                                loading={processing}
+                            >
+                                Send the reset link
+                            </Button>
+                        </>
+                    )}
+                </AuthForm>
+            )}
 
             <p className="text-center text-sm text-muted-foreground">
                 Or, return to{' '}

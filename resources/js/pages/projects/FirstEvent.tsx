@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 
 import { OneTimeSecretBanner } from '@/components/common/OneTimeSecretBanner';
 import { Time } from '@/components/common/Time';
+import { AlertsStep } from '@/components/setup/AlertsStep';
 import { CodeBlock } from '@/components/setup/CodeBlock';
 import { SdkSnippets } from '@/components/setup/SdkSnippetTabs';
 import { SecretField } from '@/components/setup/SecretField';
@@ -18,6 +19,7 @@ import {
 } from '@/routes/projects';
 import { index as issuesIndex } from '@/routes/projects/issues';
 import { index as keysIndex } from '@/routes/projects/keys';
+import type { ProjectAlerts } from '@/types/channels';
 import type { ServerToken } from '@/types/projects';
 import type {
     FirstEvent as FirstEventData,
@@ -31,6 +33,7 @@ type FirstEventProps = {
     connection: ProjectConnection;
     snippets: { groups: SdkGroup[]; test_event: TestEvent };
     firstEvent: FirstEventData | null;
+    alerts: ProjectAlerts;
     can: { manageKeys: boolean };
 };
 
@@ -176,6 +179,7 @@ export default function FirstEvent({
     connection,
     snippets,
     firstEvent,
+    alerts,
     can,
 }: FirstEventProps) {
     const heading = useRef<HTMLHeadingElement>(null);
@@ -225,6 +229,18 @@ export default function FirstEvent({
                 )}
 
                 <LiveStatus firstEvent={firstEvent} />
+
+                <Section
+                    title="Where do alerts go?"
+                    description="Mothtrap sends a message when a new error starts, and when a resolved error comes back."
+                >
+                    <AlertsStep
+                        projectId={project.id}
+                        alerts={alerts}
+                        // The channels and the keys need the same role.
+                        canManage={can.manageKeys}
+                    />
+                </Section>
 
                 <Section
                     title="Connection details"

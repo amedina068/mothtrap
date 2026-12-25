@@ -96,21 +96,23 @@ test('a new instance goes from setup to the first event and an alert channel', a
     await heading(page, /Invoice 1042 has no customer email/);
     await expectNoAxeViolations(page);
 
-    // 5. The default alert rule, with the note that email stays here.
+    // 5. The default alert rules, with the note that they send to no one.
     await page.goto(`/projects/${projectId}/alerts`);
     await heading(page, 'Alert rules');
     await expect(
         page.getByRole('heading', { level: 2, name: 'New issues' }),
     ).toBeVisible();
     await expect(
-        page
-            .getByRole('status')
-            .filter({ hasText: 'Email alerts stay on this server.' }),
-    ).toContainText('Mail is set to log.');
+        page.getByRole('heading', { level: 2, name: 'Regressions' }),
+    ).toBeVisible();
+    const nobody = page
+        .getByRole('status')
+        .filter({ hasText: `No one gets the alerts of ${name}.` });
+    await expect(nobody).toBeVisible();
     await expectNoAxeViolations(page);
 
     // 6. Add an email channel and send a test: logged, not sent.
-    await page.goto('/channels');
+    await nobody.getByRole('link', { name: 'Add a channel' }).click();
     await heading(page, 'Notification channels');
     const channel = `On-call ${Date.now()}`;
     await page.getByRole('button', { name: 'Add a channel' }).first().click();
@@ -133,4 +135,31 @@ test('a new instance goes from setup to the first event and an alert channel', a
             .filter({ hasText: 'Email alerts stay on this server.' }),
     ).toBeVisible();
     await expectNoAxeViolations(page);
+
+    // 7. The email goes to the log, so the setup guide asks for a webhook.
+    // The webhook joins the rules that have only the email channel.
+    await page.goto(`/projects/${projectId}/first-event`);
+    const target = page.getByLabel('Slack or Discord webhook URL');
+    await target.fill('oncall@example.com');
+    await target.press('Enter');
+    await expect(target).toHaveAccessibleDescription(
+        /This server does not send email\. Enter a webhook URL\./,
+    );
+    await expectNoAxeViolations(page);
+    const token = 'first-run-secret-token';
+    await target.fill(`https://hooks.slack.com/services/T0/B0/${token}`);
+    await target.press('Enter');
+    const channels = page.getByRole('list', {
+        name: 'The channels of the alerts',
+    });
+    await expect(channels).toBeFocused();
+    await expect(
+        channels.getByRole('button', { name: 'Send a test to Slack' }),
+    ).toBeVisible();
+    expect(await page.content()).not.toContain(token);
+    await expectNoAxeViolations(page);
+
+    await page.goto(`/projects/${projectId}/issues`);
+    await heading(page, 'Issues');
+    await expect(nobody).toHaveCount(0);
 });

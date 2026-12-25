@@ -6,10 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-This version has no migration. The changes are in the MCP servers. The REST API does not change. Read [docs/UPGRADING.md](docs/UPGRADING.md) if a script or an agent uses the MCP tools.
+The upgrade adds one migration. It adds the alert rule "Regressions" to each project whose "New issues" rule has no change and that has no rule for regressions. The rule uses the channels of "New issues", so expect an alert when a resolved issue comes back. The REST API does not change. Read [docs/UPGRADING.md](docs/UPGRADING.md) before the upgrade.
 
 ### Added
 
+- The setup guide has the step "Where do alerts go?". It takes an email address, or a Slack, Discord or other webhook URL, and finds the type from the text. Then it shows the channels of the project with "Send a test". If the server does not send email, the step asks for a webhook and names the variables that turn email on.
+- A new project has the alert rule "Regressions", so an error that comes back sends an alert. Before, no rule existed for it.
+- If the server sends email, the owner of a new instance gets the alerts of the first project by email with no other step.
+- The issue list and the alert rules say when no one gets the alerts of a project, with a link to the channels.
+- The page of the channels has "Add to all alert rules" for a new channel and for a channel with no rule.
 - Each answer of an MCP tool with text from an app starts with the key `notice`. The notice names the fields that come from outside and tells the agent not to follow instructions in them. Before, only `get-issue` and `get-event` had a notice, and a title or a release of `list-issues` could give instructions to an agent. The browser key is public, so any person can send such a title. The instance-admin tools `read-recent-errors` and `get-queue-health` have the notice too.
 - The MCP tools show an invisible character as a code, for example `<U+202E>`. These are the control characters, the characters that change the direction of the text and the other characters with no shape. They can hide an instruction from the person who reads the answer.
 - **MCP:** `get-issue` and `get-event` take `section` and `offset`. A section reads one part of an event in full: `exceptions`, `breadcrumbs`, `request`, `contexts`, `tags` or `activity`. `next_offset` gives the next call.
@@ -20,6 +25,8 @@ This version has no migration. The changes are in the MCP servers. The REST API 
 
 ### Changed
 
+- A new channel joins each alert rule of the organization that has no channel, and the message names the result. Before, a new channel had no rule and got no alert. A rule that has a channel does not change.
+- A new project uses the channels that the rules "New issues" and "Regressions" use in the other projects. A rule with an environment or a minimum level does not count. If none of these rules has a channel, the new project uses all the channels of the organization.
 - **MCP:** an answer of `get-issue`, `get-event` or `list-events` has at most 24,000 characters. Before, an issue with 60 frames and 60 breadcrumbs had about 102,000 characters, and many agent clients cut or refused the answer. `get-issue` and `get-event` now give a summary. It starts with the crash frame and the frame of the root cause, with their source lines. Then it has the other frames of the app, the last breadcrumbs, the last comments and more, until the answer is full. `omitted` names each part that is not complete and says how to read it. `list-events` makes the texts shorter when a page is too long.
 - **MCP:** the summary has no `raw_frames`, no `vars` and no headers, cookies, query, body or `env` of the request. The sections `exceptions` and `request` have them.
 - **MCP:** a code location has no `abs_path`, no `module` and no `context_line`. Its frame in `exceptions` has them. A location with no `filename` keeps `abs_path`, and a location with no frame in the answer keeps `context_line`.
@@ -29,6 +36,11 @@ This version has no migration. The changes are in the MCP servers. The REST API 
 - **MCP:** a call to a tool that the token cannot use gives the tool error `missing_ability`, which names the ability. Before, the answer was "Tool not found". The fix names all the abilities for the new token.
 - **MCP:** a title, a culprit or a message in a list has at most 300 characters. A longer text ends in `…`, and the key `truncated` says how to read it. The answers of the tools that change an issue do the same.
 - **MCP:** an error for a wrong value names the correct values. An internal error has a code and a fix.
+
+### Fixed
+
+- The page "Forgot password" said that it sent a reset link on a server that sends no email. Now it shows the command that makes the link. The page says the same for each email address.
+- The activity of an issue that came back says "reopened this issue: it came back in 1.4.0".
 
 ## [0.10.0] - 2026-12-24
 

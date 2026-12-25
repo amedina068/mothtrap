@@ -1,6 +1,6 @@
 //! The first-run page of a project: the Mothtrap URL, the browser key, the SDK snippets and a
 //! test command. The page polls the `firstEvent` prop and shows "First event received" when the
-//! first event exists.
+//! first event exists. The `alerts` prop is for the step "Where do alerts go?".
 //!
 //! Each prop is lazy, so the poll (a partial reload of `firstEvent`) runs one query.
 
@@ -22,6 +22,7 @@ pub async fn show(member: ProjectMember) -> laravel::Result<Page> {
             project => inertia::lazy(async move || json!({ "id": id, "name": name })),
             connection => inertia::lazy(async move || first_event::connection(id).await),
             can => inertia::lazy(async move || json!({ "manageKeys": manage_keys })),
+            alerts => inertia::lazy(async move || first_event::alerts(id).await),
             snippets => inertia::lazy(async move || first_event::snippets(id).await),
             firstEvent => inertia::lazy(async move || first_event::first_event(id).await),
         },

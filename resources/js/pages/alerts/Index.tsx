@@ -1,18 +1,17 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
 import { Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { DeleteRuleDialog } from '@/components/alerts/DeleteRuleDialog';
+import { NobodyBanner } from '@/components/alerts/NobodyBanner';
 import { RuleForm } from '@/components/alerts/RuleForm';
 import { RuleList } from '@/components/alerts/RuleList';
 import { MailLoggingBanner } from '@/components/channels/MailLoggingBanner';
-import { Banner } from '@/components/common/Banner';
 import { EmptyState } from '@/components/common/EmptyState';
 import { Button } from '@/components/ui/button';
 import { useConfirmRemoval } from '@/hooks/use-confirm-removal';
 import { useMutation } from '@/hooks/use-mutation';
 import AppLayout from '@/layouts/AppLayout';
-import { index as channelsIndex } from '@/routes/channels';
 import { show as projectShow } from '@/routes/projects';
 import {
     index as alertsIndex,
@@ -30,6 +29,8 @@ type IndexProps = {
     environments: string[];
     levels: string[];
     triggers: AlertTrigger[];
+    /** The project has an active rule, and no channel gets its alerts. */
+    alerts_reach_nobody: boolean;
     can: { manage: boolean };
 };
 
@@ -45,6 +46,7 @@ export default function Index({
     environments,
     levels,
     triggers,
+    alerts_reach_nobody,
     can,
 }: IndexProps) {
     const { run, processing } = useMutation();
@@ -101,7 +103,8 @@ export default function Index({
                             of {project.name} matches it. A muted issue sends no
                             alert. A rule sends at most 10 alerts one by one in
                             5 minutes. Then one message has the count of the
-                            other alerts and a link to the issue list.
+                            other alerts and a link to the issue list. An issue
+                            that comes back always sends its own alert.
                         </p>
                         {!can.manage && (
                             <p className="text-muted-foreground sm:text-sm">
@@ -113,26 +116,16 @@ export default function Index({
                     {can.manage && rules.length > 0 && newRuleButton}
                 </header>
 
-                {channels.length === 0 && (
-                    <Banner
-                        variant="warning"
-                        title="The organization has no notification channel."
-                        action={
-                            can.manage && (
-                                <Link
-                                    href={channelsIndex()}
-                                    className="rounded-sm font-medium text-foreground underline underline-offset-2 focus-ring sm:text-sm"
-                                >
-                                    Add a channel
-                                </Link>
-                            )
-                        }
-                    >
-                        A rule sends nothing until it has a channel.
-                    </Banner>
+                {alerts_reach_nobody && (
+                    <NobodyBanner
+                        projectName={project.name}
+                        canManage={can.manage}
+                    />
                 )}
 
-                <MailLoggingBanner />
+                {channels.some((channel) => channel.type === 'email') && (
+                    <MailLoggingBanner />
+                )}
 
                 {rules.length > 0 ? (
                     <RuleList

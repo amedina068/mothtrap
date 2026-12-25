@@ -157,6 +157,7 @@ pub fn routes(route: &mut Router) {
                 route.post("/channels", channels::store);
                 route.patch("/channels/{channel}", channels::update);
                 route.delete("/channels/{channel}", channels::destroy);
+                route.post("/channels/{channel}/rules", channels::add_to_rules);
                 route
                     .post("/channels/{channel}/test", channels::test)
                     .middleware(Throttle::per_minute(10).bucket("channel-test"));

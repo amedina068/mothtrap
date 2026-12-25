@@ -284,7 +284,7 @@ QA steps:
 
 - Role: owner, admin.
 - Location: `<url>/projects/create`, or "New project" on the projects page and in the switcher.
-- Must do: create a project with a Mothtrap server key, a Mothtrap browser key and a "New issues" alert rule. Then open the first-event page.
+- Must do: create a project with a Mothtrap server key, a Mothtrap browser key and the alert rules "New issues" and "Regressions". Then open the first-event page.
 
 QA steps:
 
@@ -292,7 +292,7 @@ QA steps:
 2. Submit with no name. Expected: an error on "Name".
 3. Enter "QA Shop API", select "Node.js" and click "Create the project". Expected: "Project QA Shop API created." and the first-event page of the new project.
 4. Open the keys page of the new project. Expected: one Mothtrap server key, shown as a hint, and one Mothtrap browser key. No Sentry key and no Rollbar token.
-5. Open the alerts page of the new project. Expected: a rule "New issues" with no channel.
+5. Open the alerts page of the new project. Expected: the rules "New issues" and "Regressions", with the channels that these rules use in the other projects.
 6. As the member, open `<url>/projects/create`. Expected: 403.
 
 ### F-14 Setup guide (first-event page)
@@ -309,6 +309,8 @@ QA steps:
 4. Open each tab of "Mothtrap SDKs" (Laravel, PHP, Vue with Inertia, Browser). Expected: each snippet uses the real URL of this project. The browser snippets use the real browser key. The server snippets show `mts_...`.
 5. Copy the command of "Send a test event". Replace `mts_...` with the server key of step 1. Run it in a terminal. Expected: within about 5 seconds, the page shows "First event received", the title "Mothtrap test event" and "Open the issue". You do not reload the page.
 6. Click "Open the issue". Expected: the issue page of the test event.
+7. Read "Where do alerts go?". Expected: the channels of the project, each with "Send a test". In an organization with no channel, one field for a Slack or Discord webhook URL and one line with the variables that turn email on.
+8. In an organization with no channel, enter a webhook URL and click "Add the channel". Expected: "Channel added. It gets the alerts of all projects." and the channel with "Send a test".
 
 ### F-15 Members and roles
 
@@ -629,8 +631,8 @@ QA steps:
 
 QA steps:
 
-1. Open "Channels". Expected: "Notification channels" with "+ Email", "+ Slack", "+ Discord", "+ Webhook", the 3 demo channels, and a warning that mail goes to the log.
-2. Click "+ Email". Enter `alerts@example.com`. Click "Add the channel". Expected: "Channel created. Send a test notification to check it."
+1. Open "Channels". Expected: "Notification channels" with "Add a channel", the 3 demo channels, and a warning that mail goes to the log.
+2. Click "Add a channel" and select "Email". Enter `alerts@example.com`. Click "Add the channel". Expected: a warning that the channel gets no alerts, because this server does not send email. The card has "Add to all alert rules".
 3. Click "Send a test" on the email channel. Expected: "Test email logged, not sent. Set MAIL_MAILER to a mailer that sends email." The email is in the container log.
 4. Click "+ Slack". Enter `https://example.com/hook`. Expected: "The URL must start with https://hooks.slack.com/."
 5. Click "+ Discord". Enter a Slack URL. Expected: "The URL must start with https://discord.com/api/webhooks/."

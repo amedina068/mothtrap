@@ -148,6 +148,21 @@ The rules that put events into issues are new. There is nothing to configure, an
 
 ## From v0.10 to the next version
 
+Back up the `/data` volume first, as for each upgrade.
+
+### Alerts
+
+- **A new rule, and more alerts.** The migration `2026_12_24_000300_add_regressions_rules` adds the alert rule "Regressions" to a project. The rule sends an alert when a resolved issue comes back. It uses the channels of the "New issues" rule. If "New issues" has no channel, the new rule has none, and the pages of the project say that no one gets its alerts.
+- **Which projects get the rule.** A project gets it when its rule "New issues" is active and has its first name, trigger, cooldown, environment and level, and when the project has no rule for regressions. If a person changed, paused or deleted "New issues", the project does not change.
+- **A bulk resolve.** Each regression sends its own alert, and the limit of 10 alerts in 5 minutes does not hold it. If you resolve many issues that are not corrected, each of them sends an alert when it comes back. To stop these alerts, pause the rule "Regressions".
+- **A new channel.** A new channel joins each alert rule that has no channel. Before, a person had to add it to each rule. A rule that has a channel does not change.
+- **A new project.** A new project has the rules "New issues" and "Regressions", with the channels that these rules use in the other projects. If none of them has a channel, the project uses all the channels of the organization.
+- **Forgot password.** If the server does not send email, the page shows the command that makes a reset link, and it sends nothing.
+
+The migration adds rows only. The ingest does not wait for it, so `EXPECTED_MIGRATION` does not change. After a downgrade to v0.10.0, the new rules stay and continue to work.
+
+### MCP servers
+
 These changes are for the clients of the MCP servers. The REST API does not change.
 
 - **The first key.** An answer with text from an app has the key `notice` before the other keys. If a client reads the keys by name, it needs no change.

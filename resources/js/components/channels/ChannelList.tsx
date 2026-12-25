@@ -20,6 +20,22 @@ type ChannelListProps = {
     actions?: (channel: Channel) => ReactNode;
 };
 
+/** Which part of the alert rules of the organization sends to the channel. */
+function rulesText({
+    rules_count: count,
+    other_rules_count: others,
+}: Channel): string {
+    if (count === 0) {
+        return 'No alert rule sends here.';
+    }
+
+    if (others === 0) {
+        return 'All the alert rules send here.';
+    }
+
+    return `${count} of ${count + others} alert rules ${count === 1 ? 'sends' : 'send'} here.`;
+}
+
 export function ChannelList({
     channels,
     canManage,
@@ -64,9 +80,7 @@ export function ChannelList({
                                         {channel.target}
                                     </p>
                                     <p className="text-sm text-muted-foreground">
-                                        {channel.rules_count === 1
-                                            ? '1 alert rule sends here.'
-                                            : `${channel.rules_count} alert rules send here.`}
+                                        {rulesText(channel)}
                                     </p>
                                 </div>
                             </div>

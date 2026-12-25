@@ -39,3 +39,38 @@ export function channelTypeLabel(type: string): string {
 
 /** QA-mobile-2: each channel button is 44 px high on a touch screen. */
 export const CHANNEL_BUTTON_CLASS = 'pointer-coarse:h-11';
+
+const DISCORD_URL =
+    /^https:\/\/((ptb|canary)\.)?discord(app)?\.com\/api\/webhooks\//i;
+
+/** A new channel from one text, as `POST /channels` takes it. */
+export type DetectedChannel = { type: string; name: string } & (
+    { address: string } | { url: string }
+);
+
+/**
+ * Finds the channel type of an email address or a webhook URL, or null for
+ * another text. The name never has a secret part of the URL. The server
+ * checks the value.
+ */
+export function detectChannel(text: string): DetectedChannel | null {
+    const value = text.trim();
+
+    if (/^https?:\/\//i.test(value)) {
+        if (/^https:\/\/hooks\.slack\.com\//i.test(value)) {
+            return { type: 'slack', name: 'Slack', url: value };
+        }
+
+        if (DISCORD_URL.test(value)) {
+            return { type: 'discord', name: 'Discord', url: value };
+        }
+
+        return URL.canParse(value)
+            ? { type: 'webhook', name: new URL(value).host, url: value }
+            : null;
+    }
+
+    return /^[^\s@/]+@[^\s@/]+$/.test(value)
+        ? { type: 'email', name: value, address: value }
+        : null;
+}

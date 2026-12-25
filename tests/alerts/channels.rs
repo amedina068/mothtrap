@@ -537,7 +537,7 @@ async fn a_new_signing_secret_shows_one_time_in_the_flash(app: Application) -> l
     assert_eq!(flash(&created)["channel_secret"], secret);
     assert_eq!(
         flash(&created)["toast"],
-        json!({ "type": "success", "message": "Channel created. Send a test notification to check it." })
+        json!({ "type": "success", "message": "Channel added. It gets the alerts of all projects." })
     );
 
     let kept = app

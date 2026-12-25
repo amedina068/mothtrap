@@ -10,7 +10,11 @@ import type { Channel } from '@/types/channels';
  * Sends a test notification now. The server toast says what happened:
  * delivered, queued, logged or the failure with its HTTP status.
  */
-export function TestChannelButton({ channel }: { channel: Channel }) {
+export function TestChannelButton({
+    channel,
+}: {
+    channel: Pick<Channel, 'id' | 'name'>;
+}) {
     const { run, processing } = useMutation();
 
     return (

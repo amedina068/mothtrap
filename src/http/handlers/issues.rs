@@ -5,7 +5,7 @@ use serde_json::json;
 use crate::http::access::ProjectIssue;
 use crate::models::{IssueCommitReference, User};
 use crate::queries::issue_search::{IssueFilters, QueryParams};
-use crate::queries::{event_losses, issue_charts, issue_detail, issue_list};
+use crate::queries::{channels, event_losses, issue_charts, issue_detail, issue_list};
 use crate::services::local_rate_limit::{LocalLimit, LocalRateLimits};
 use crate::services::project_access::{self, ProjectMember};
 use crate::services::suspect_commits::{self, Viewer};
@@ -76,6 +76,9 @@ pub async fn index(
             filters_options => inertia::defer(async move || issue_list::filter_options(project_id, &options_filters).await)
                 .group("options")
                 .rescue(),
+            alerts_reach_nobody => inertia::lazy(async move || {
+                Ok::<_, laravel::Error>(channels::of_project(project_id).await?.reach_nobody())
+            }),
             members => inertia::defer(async move || issue_list::members(organization_id).await)
                 .group("options")
                 .rescue(),

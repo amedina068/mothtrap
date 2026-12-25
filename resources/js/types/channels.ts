@@ -13,6 +13,17 @@ export type Channel = {
     last_error: string | null;
     last_error_at: string | null;
     rules_count: number;
+    /** The rules of the organization that do not send to the channel. */
+    other_rules_count: number;
+};
+
+/** Where the alerts of one project go, for the setup guide. */
+export type ProjectAlerts = {
+    has_active_rule: boolean;
+    channels: Pick<
+        Channel,
+        'id' | 'name' | 'type' | 'target' | 'is_active' | 'last_error'
+    >[];
 };
 
 /** One input of a channel type, from `fields()` of its sender. */

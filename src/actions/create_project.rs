@@ -1,8 +1,9 @@
 //! Creates a project with a Mothtrap server key (`rbs_`) and a Mothtrap browser key (`rbp_`), so a
 //! Mothtrap SDK can send events at once.
 //!
-//! A new project also gets a "New issues" alert rule with no channel. The project, the keys and
-//! the rule are one transaction, so a failed insert leaves no project.
+//! A new project also gets the alert rules "New issues" and "Regressions", with the channels that
+//! these rules use in the other projects. The project, the keys and the rules are one transaction,
+//! so a failed insert leaves no project.
 //!
 //! A browser key is public by design, so a new project accepts at most 1,000 events each minute.
 //! The keys get no own limit, so a higher project limit applies to every key.
@@ -11,8 +12,8 @@ use laravel::model::create;
 use laravel::prelude::*;
 
 use crate::actions::project_keys::CreatedKey;
-use crate::actions::{last_owner, project_keys};
-use crate::models::{AlertRule, Organization, OrganizationId, Project, SignalKind};
+use crate::actions::{alert_rules, last_owner, project_keys};
+use crate::models::{Organization, OrganizationId, Project};
 use crate::support::transaction;
 
 pub const DEFAULT_RATE_LIMIT_PER_MINUTE: i32 = 1000;
@@ -21,8 +22,6 @@ pub const DEFAULT_RATE_LIMIT_PER_MINUTE: i32 = 1000;
 /// than a person reads, and ten loops at the same time still fit in the project limit. The
 /// migration gives the same value to the older projects.
 pub const DEFAULT_ISSUE_LIMIT_PER_MINUTE: i32 = 100;
-
-pub const DEFAULT_ALERT_RULE: &str = "New issues";
 
 /// A new project and its server key. The database holds only the digest of the server key, so
 /// `server_key` is the only copy of the full key. Show it one time.
@@ -71,12 +70,7 @@ pub async fn create_project_with_keys(
 
         let server_key = project_keys::create_mothtrap_keys(project.id).await?;
 
-        create!(AlertRule {
-            project_id: project.id,
-            name: DEFAULT_ALERT_RULE,
-            trigger: SignalKind::NewIssue,
-        })
-        .await?;
+        alert_rules::create_default_rules(organization_id, project.id).await?;
 
         Ok(NewProject { project, server_key })
     })

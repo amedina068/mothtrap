@@ -30,6 +30,8 @@ type ChannelFormProps = {
     fields: Record<string, ChannelField[]>;
     /** Gets a new signing secret. The server sends it one time. */
     onNewSecret: (secret: string) => void;
+    /** Gets the id of a new channel. */
+    onCreated: (id: number) => void;
 };
 
 const SET_HINT =
@@ -47,6 +49,7 @@ export function ChannelForm({
     types,
     fields,
     onNewSecret,
+    onCreated,
 }: ChannelFormProps) {
     const form = useForm({
         type: channel?.type ?? types[0] ?? 'email',
@@ -83,11 +86,15 @@ export function ChannelForm({
         form.submit(channel ? update(channel.id) : store(), {
             preserveScroll: true,
             onFlash: (flash) => {
-                const secret = (flash as Record<string, unknown>)
-                    .channel_secret;
+                const { channel_secret: secret, new_channel: id } =
+                    flash as Record<string, unknown>;
 
                 if (typeof secret === 'string') {
                     onNewSecret(secret);
+                }
+
+                if (typeof id === 'number') {
+                    onCreated(id);
                 }
             },
             onSuccess: () => onOpenChange(false),

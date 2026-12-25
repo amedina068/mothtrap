@@ -2,6 +2,7 @@ import { Deferred, Head, router, usePage } from '@inertiajs/react';
 import { Keyboard } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { NobodyBanner } from '@/components/alerts/NobodyBanner';
 import { ErrorState } from '@/components/common/ErrorState';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { Pagination } from '@/components/common/Pagination';
@@ -53,6 +54,8 @@ type IssuesIndexProps = {
     members?: Member[];
     /** The events that the server lost in the last 24 hours. */
     losses: EventLoss[];
+    /** The project has an active rule, and no channel gets its alerts. */
+    alerts_reach_nobody: boolean;
     can: { update: boolean; manage: boolean };
     /** The server time of the rows. The poll sends it back as `since`. */
     as_of: string;
@@ -98,6 +101,7 @@ export default function Index({
     filters_options,
     members,
     losses,
+    alerts_reach_nobody,
     can,
     as_of,
     fresh,
@@ -356,6 +360,13 @@ export default function Index({
                         The errors of {project.name}, grouped by fingerprint.
                     </p>
                 </header>
+
+                {alerts_reach_nobody && (
+                    <NobodyBanner
+                        projectName={project.name}
+                        canManage={can.manage}
+                    />
+                )}
 
                 <LossNotice
                     projectId={project.id}

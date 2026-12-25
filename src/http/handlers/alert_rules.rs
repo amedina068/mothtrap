@@ -73,6 +73,7 @@ pub async fn index(ProjectMember { project, role }: ProjectMember) -> laravel::R
         .collect();
 
     let environments = queries::environments::visible_names(project.id).await?;
+    let alerts = queries::channels::of_project(project.id).await?;
 
     Ok(inertia::render(
         "alerts/Index",
@@ -81,6 +82,7 @@ pub async fn index(ProjectMember { project, role }: ProjectMember) -> laravel::R
             rules => rows,
             channels => channels,
             environments => environments,
+            alerts_reach_nobody => alerts.reach_nobody(),
             levels => Level::ALL,
             triggers => SignalKind::ALL,
             can => json!({ "manage": role >= project_access::MANAGE }),

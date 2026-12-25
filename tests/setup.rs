@@ -1,5 +1,8 @@
 use app::actions::project_keys;
-use app::models::{AlertRule, KeyScope, Organization, OrganizationUser, Project, ProjectKey, Role, User};
+use app::models::{
+    AlertRule, AlertRuleChannel, KeyScope, NotificationChannel, Organization, OrganizationUser, Project, ProjectKey,
+    Role, User,
+};
 use app::services::instance_setup;
 use laravel::testing::prelude::*;
 
@@ -120,8 +123,10 @@ async fn the_form_creates_the_owner_the_organization_and_the_project(app: Applic
             .filter(AlertRule::project_id.eq(project.id))
             .count()
             .await?,
-        1
+        2
     );
+    // The mail of this server goes to the log, so no channel says that the email works.
+    assert!(!NotificationChannel::query().exists().await?);
 
     // The first-run page shows the new server key one time. The database holds its digest.
     let owner = User::query().first().await?.expect("the owner");
@@ -221,6 +226,33 @@ async fn the_page_closes_after_the_setup(app: Application) -> laravel::Result<()
         .assert_session_has("status", "This instance is already set up. Log in with your account.");
     app.post("/setup").form(owner_form(&token)).await.assert_not_found();
     app.get("/register").await.assert_not_found();
+
+    Ok(())
+}
+
+fn smtp_app() -> Application {
+    app::testing::configure().with_env("MAIL_MAILER", "smtp").create()
+}
+
+/// The server sends email, so the owner gets the alerts of the first project with no other step.
+#[laravel::test(app = smtp_app)]
+async fn the_owner_gets_an_email_channel_when_the_server_sends_mail(app: Application) -> laravel::Result<()> {
+    let token = instance_setup::token()?;
+
+    app.post("/setup").form(owner_form(&token)).await.assert_redirect();
+
+    let channels = NotificationChannel::query().get().await?;
+    assert_eq!(channels.len(), 1);
+    assert_eq!(channels[0].channel_type, "email");
+    assert_eq!(channels[0].name, "ada@example.com");
+    assert_eq!(*channels[0].config, json!({ "address": "ada@example.com" }));
+    for rule in AlertRule::query().get().await? {
+        let linked = AlertRuleChannel::query()
+            .filter(AlertRuleChannel::alert_rule_id.eq(rule.id))
+            .pluck(AlertRuleChannel::notification_channel_id)
+            .await?;
+        assert_eq!(linked, [channels[0].id], "{}", rule.name);
+    }
 
     Ok(())
 }

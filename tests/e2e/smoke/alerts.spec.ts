@@ -18,7 +18,7 @@ async function csrfHeaders(page: Page): Promise<Record<string, string>> {
 
 /**
  * Creates a project through the server, as the projects form does. A new
- * project gets the default "New issues" rule. Returns the project id.
+ * project gets the rules "New issues" and "Regressions". Returns the project id.
  */
 async function createProject(page: Page, name: string): Promise<number> {
     await page.goto('/projects');
@@ -137,21 +137,22 @@ test.describe('alert rules page', () => {
             }
         });
 
-        test('shows the default New issues rule with no channel', async ({
+        // The demo rule "Regressions" of the other project has these channels.
+        test('shows the default rules with the channels of the other project', async ({
             page,
         }) => {
-            const rule = page
-                .getByRole('main')
-                .getByRole('listitem')
-                .filter({
-                    has: page.getByRole('heading', {
-                        level: 2,
-                        name: 'New issues',
-                    }),
-                });
-            await expect(
-                rule.getByText('No channel. This rule sends nothing.'),
-            ).toBeVisible();
+            for (const name of ['New issues', 'Regressions']) {
+                const rule = page
+                    .getByRole('main')
+                    .getByRole('listitem')
+                    .filter({
+                        has: page.getByRole('heading', { level: 2, name }),
+                    });
+                await expect(rule.getByText('#errors on Slack')).toBeVisible();
+                await expect(rule.getByText('Incident bot')).toBeVisible();
+                await expect(rule.getByText('On-call email')).toHaveCount(0);
+            }
+
             await expectNoAxeViolations(page);
         });
 
@@ -209,7 +210,7 @@ test.describe('alert rules page', () => {
                 .getByRole('button', { name: 'Delete the rule' })
                 .click();
             await expect(dialog).toHaveCount(0);
-            await expect(page.getByText('No alert rules.')).toBeVisible();
+            await expect(rule).toHaveCount(0);
             // The delete button left with its row. Focus goes to the h1.
             await expect(
                 page.getByRole('heading', { level: 1, name: 'Alert rules' }),

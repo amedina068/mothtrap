@@ -1,6 +1,8 @@
 //! The reads of the alert rules of a project.
 
-use crate::models::{AlertRule, AlertRuleChannel, ProjectId};
+use laravel::db;
+
+use crate::models::{AlertRule, AlertRuleChannel, OrganizationId, ProjectId};
 
 /// A rule and the ids of its channels, in id order.
 #[derive(Debug, Clone)]
@@ -46,4 +48,44 @@ pub async fn find(project_id: ProjectId, rule_id: i64) -> laravel::Result<Option
         .filter(AlertRule::project_id.eq(project_id) & AlertRule::id.eq(rule_id))
         .first()
         .await
+}
+
+/// A rule of an organization, as one channel sees it.
+#[derive(Debug, Clone, db::FromRow)]
+pub struct OrganizationRule {
+    pub id: i64,
+    pub name: String,
+    pub project_id: ProjectId,
+    pub project_name: String,
+    /// The number of channels of the rule.
+    pub channels: i64,
+    /// 1 when the rule sends to the channel, else 0.
+    pub linked: i64,
+}
+
+/// The rules of the live projects of the organization, by project and name. `linked` tells which
+/// rules send to `channel_id`.
+pub async fn for_channel(organization_id: OrganizationId, channel_id: i64) -> laravel::Result<Vec<OrganizationRule>> {
+    db::query!(
+        "SELECT r.id, r.name, r.project_id, p.name AS project_name, \
+         (SELECT COUNT(*) FROM alert_rule_channel l WHERE l.alert_rule_id = r.id) AS channels, \
+         (SELECT COUNT(*) FROM alert_rule_channel l \
+          WHERE l.alert_rule_id = r.id AND l.notification_channel_id = {channel_id}) AS linked \
+         FROM alert_rules r JOIN projects p ON p.id = r.project_id \
+         WHERE p.organization_id = {organization_id} AND p.deleted_at IS NULL \
+         ORDER BY p.name, p.id, r.name, r.id"
+    )
+    .select_as::<OrganizationRule>()
+    .await
+}
+
+/// The number of rules of the live projects of the organization.
+pub async fn count_in_organization(organization_id: OrganizationId) -> laravel::Result<i64> {
+    Ok(db::query!(
+        "SELECT COUNT(*) FROM alert_rules r JOIN projects p ON p.id = r.project_id \
+         WHERE p.organization_id = {organization_id} AND p.deleted_at IS NULL"
+    )
+    .scalar::<i64>()
+    .await?
+    .unwrap_or_default())
 }

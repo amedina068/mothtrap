@@ -9,6 +9,7 @@ import {
     setFlash,
     setPageProps,
     submitted,
+    visits,
 } from '@/test/inertia-mock';
 import type { Channel, ChannelField } from '@/types/channels';
 
@@ -52,6 +53,7 @@ const webhook: Channel = {
     last_error: null,
     last_error_at: null,
     rules_count: 2,
+    other_rules_count: 1,
 };
 
 function renderPage(channels: Channel[]): void {
@@ -92,6 +94,31 @@ const LOGGING =
     'Mail is set to log. Email alerts are written to the log, not sent. Set MAIL_MAILER to a mailer that sends email.';
 
 describe('channels page', () => {
+    it('offers the other rules only for an unused channel and a new one', () => {
+        setFlash({ new_channel: 7 });
+        renderPage([webhook, { ...email, rules_count: 0 }]);
+        const name = 'Add to all alert rules for Incident bot';
+
+        expect(screen.getByText('2 of 3 alert rules send here.')).toBeVisible();
+        expect(screen.queryByRole('button', { name })).toBeNull();
+        expect(
+            screen.getByRole('button', {
+                name: 'Add to all alert rules for On-call email',
+            }),
+        ).toBeVisible();
+
+        // The flash of the create names the new channel.
+        fireEvent.click(screen.getByRole('button', { name: 'Add a channel' }));
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Add the channel' }),
+        );
+        fireEvent.click(screen.getByRole('button', { name }));
+
+        expect(visits.map(({ url, method }) => [method, url])).toEqual([
+            ['post', '/channels/7/rules'],
+        ]);
+    });
+
     it('shows the time and the text of the last failed send', () => {
         renderPage([
             {
