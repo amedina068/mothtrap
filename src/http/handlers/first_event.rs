@@ -23,7 +23,7 @@ pub async fn show(member: ProjectMember) -> laravel::Result<Page> {
             project => inertia::lazy(async move || json!({ "id": id, "name": name })),
             connection => inertia::lazy(async move || first_event::connection(id).await),
             can => inertia::lazy(async move || json!({ "manageKeys": manage_keys })),
-            alerts => inertia::lazy(async move || channels::of_project(&project).await),
+            alerts => inertia::lazy(async move || channels::of_project(&project, manage_keys).await),
             snippets => inertia::lazy(async move || first_event::snippets(id).await),
             firstEvent => inertia::lazy(async move || first_event::first_event(id).await),
         },

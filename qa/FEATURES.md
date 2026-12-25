@@ -310,7 +310,7 @@ QA steps:
 5. Copy the command of "Send a test event". Replace `mts_...` with the server key of step 1. Run it in a terminal. Expected: within about 5 seconds, the page shows "First event received", the title "Mothtrap test event" and "Open the issue". You do not reload the page.
 6. Click "Open the issue". Expected: the issue page of the test event.
 7. Read "Where do alerts go?". Expected: the channels of the project, each with "Send a test". In an organization with no channel, one field for a Slack, Discord or other webhook URL and one line with the variables that turn email on.
-8. In an organization with no channel, enter a webhook URL and click "Add the channel". Expected: "Channel added. It gets the alerts of all projects." and the channel with "Send a test".
+8. In an organization with no channel, enter a webhook URL and click "Add the channel". Expected: "Channel added. It gets the alerts of <project>." and the channel with "Send a test". The name of the channel ends with the project, for example "Slack (<project>)". Open the alert rules of another project with no channel. Expected: "No one gets the alerts of <other project>." and "Use <channel>".
 
 ### F-15 Members and roles
 
@@ -621,7 +621,7 @@ QA steps:
 5. Create a rule "QA threshold" with 3 events in 10 minutes for "On-call email". Expected: "Alert rule created."
 6. Click "Pause". Expected: the badge "Paused". Click "Resume". Expected: "Active".
 7. Click "Delete". Expected: the dialog "Delete <name>?". Confirm. Expected: "Alert rule deleted."
-8. Uncheck all channels and save. Expected: the card shows "No channel. This rule sends nothing." The top of the page shows "No one gets the alerts of the rule <name> in Storefront." and the channels of the organization, each with "Use <channel>". Click one. Expected: the rule has the channel.
+8. Uncheck all channels and save. Expected: the card shows "No channel. This rule sends nothing." The top of the page shows "No one gets the alerts of the rule <name> in Storefront." and the channels of the organization, each with its projects ("Used by Storefront" or "Not used yet") and "Use <channel>". Click one. Expected: the rule has the channel, and the message is "Storefront now sends its alerts to <channel>.", or it names the rules. Pause the channel on the page "Channels". Expected: the alert rules show "<channel> is paused. Turn it on in Channels, or choose another channel."
 
 ### F-33 Notification channels
 

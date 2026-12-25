@@ -6,7 +6,7 @@ import { NobodyBanner } from '@/components/alerts/NobodyBanner';
 import { ChannelLine } from '@/components/channels/ChannelLine';
 import { TestChannelButton } from '@/components/channels/TestChannelButton';
 import { index as alertsIndex } from '@/routes/projects/alerts';
-import type { ProjectAlerts } from '@/types/channels';
+import type { ProjectAlerts, SilentAlerts } from '@/types/channels';
 
 const LINK_CLASS =
     'rounded-sm font-medium text-primary underline underline-offset-4 focus-ring';
@@ -17,6 +17,10 @@ type AlertsStepProps = {
     /** Only an admin or an owner can add a channel. */
     canManage: boolean;
 };
+
+function neverChosen({ every, paused, no_email }: SilentAlerts): boolean {
+    return every && paused.length === 0 && no_email.length === 0;
+}
 
 /**
  * The step "Where do alerts go?" of the setup guide. It shows the channels
@@ -74,16 +78,16 @@ export function AlertsStep({ project, alerts, canManage }: AlertsStepProps) {
                 </p>
             )}
             {/* With no channel, the question of the step is enough for an admin. */}
-            {alerts.silent && (!canManage || !alerts.silent.every) && (
+            {alerts.silent && (!canManage || !neverChosen(alerts.silent)) && (
                 <NobodyBanner
-                    projectName={project.name}
+                    project={project}
                     silent={alerts.silent}
                     canManage={canManage}
                 />
             )}
             {canManage && (
                 <ChooseChannel
-                    projectId={project.id}
+                    project={project}
                     alerts={alerts}
                     note={
                         <p className="text-muted-foreground sm:text-sm">

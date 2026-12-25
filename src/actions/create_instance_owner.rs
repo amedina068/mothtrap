@@ -100,7 +100,7 @@ async fn create_owner(owner: &NewOwner, password: &PasswordHash) -> laravel::Res
             address: Some(owner.email.clone()),
             ..ConfigInput::default()
         };
-        create_channel(organization.id, ChannelType::Email, &owner.email, &input).await?;
+        create_channel(organization.id, ChannelType::Email, &owner.email, &input, None).await?;
     }
 
     Ok(FirstOwner {

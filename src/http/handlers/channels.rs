@@ -162,17 +162,17 @@ struct ChannelProject {
     project_id: Option<i64>,
 }
 
-/// The organization of a new channel: the organization of the project, or the current organization
-/// when the form has no project. A user in two organizations can open the projects of both.
+/// The organization of a new channel, and its project if the form has one: the organization of the
+/// project, or else the current organization. A user in two organizations can open the projects of both.
 ///
 /// A project that the user cannot manage answers 404. With no project, a role below admin gets the
 /// 403 "This action is unauthorized.", as the form check of the PHP app answered.
-async fn organization_of(user: &User, project_id: Option<i64>) -> laravel::Result<OrganizationId> {
+async fn organization_of(user: &User, project_id: Option<i64>) -> laravel::Result<(OrganizationId, Option<Project>)> {
     let Some(project_id) = project_id else {
         let membership = current_organization::for_user_or_fail(user).await?;
 
         return if membership.has_role(Role::Admin) {
-            Ok(membership.organization.id)
+            Ok((membership.organization.id, None))
         } else {
             Err(NotAuthorized::error())
         };
@@ -183,14 +183,14 @@ async fn organization_of(user: &User, project_id: Option<i64>) -> laravel::Resul
         laravel::abort!(404);
     }
 
-    Ok(project.organization_id)
+    Ok((project.organization_id, Some(project)))
 }
 
 /// `POST /channels`: creates the channel, adds it to the rules that reach nobody, and says which
-/// alerts it gets.
+/// alerts it gets. With a project, it adds the channel to the rules of this project only.
 pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Redirect> {
     let ChannelProject { project_id } = request.parse()?;
-    let organization_id = organization_of(&user, project_id).await?;
+    let (organization_id, project) = organization_of(&user, project_id).await?;
     let form: StoreChannel = request.validate().await?;
     let input = ConfigInput {
         address: form.address,
@@ -200,11 +200,23 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
         chat_id: form.chat_id,
     };
 
-    let created = create_channel(organization_id, form.channel_type, &form.name, &input).await?;
+    let created = create_channel(
+        organization_id,
+        form.channel_type,
+        &form.name,
+        &input,
+        project.as_ref().map(|project| project.id),
+    )
+    .await?;
     flash_new_secret(&created.saved)?;
     // The page offers the other rules for this channel, see `add_to_rules`.
     inertia::flash("new_channel", created.saved.channel.id)?;
-    toast_alerts("Channel added", &created.saved.channel, &created.rules)?;
+    toast_alerts(
+        &created.saved.channel,
+        &created.rules,
+        "Channel added",
+        &format!("Channel added. {}", alerts_of(&created.rules, project.as_ref())),
+    )?;
 
     Ok(Redirect::back())
 }
@@ -230,7 +242,8 @@ pub async fn update(ManagedChannel { channel, .. }: ManagedChannel, request: Req
 /// `POST /channels/{channel}/rules`: adds the channel to each alert rule of the organization.
 pub async fn add_to_rules(ManagedChannel { channel, .. }: ManagedChannel) -> laravel::Result<Redirect> {
     let rules = add_to_all_rules(&channel).await?;
-    toast_alerts(&format!("Channel {} saved", channel.name), &channel, &rules)?;
+    let done = format!("Channel {} saved", channel.name);
+    toast_alerts(&channel, &rules, &done, &format!("{done}. {}", alerts_of(&rules, None)))?;
 
     Ok(Redirect::back())
 }
@@ -257,7 +270,12 @@ pub async fn use_in_project(
     let project = manager.into_project();
     let channel = channel_of(&project, channel).await?;
     let rules = use_channel(&channel, project.id).await?;
-    toast_alerts(&format!("Channel {} saved", channel.name), &channel, &rules)?;
+    toast_alerts(
+        &channel,
+        &rules,
+        &format!("Channel {} saved", channel.name),
+        &sends_to(&project, &channel, &rules),
+    )?;
 
     Ok(Redirect::back())
 }
@@ -316,11 +334,11 @@ async fn send_test(mut channel: NotificationChannel) -> laravel::Result<Redirect
     Ok(Redirect::back())
 }
 
-/// Says what was done, and which alerts the channel gets now. A channel that cannot deliver gets
-/// none.
-fn toast_alerts(done: &str, channel: &NotificationChannel, rules: &ChannelRules) -> laravel::Result<()> {
+/// Says which alerts the channel gets now. A channel that cannot deliver gets none, so the warning
+/// says only what was `done`, and why.
+fn toast_alerts(channel: &NotificationChannel, rules: &ChannelRules, done: &str, alerts: &str) -> laravel::Result<()> {
     if rules.delivers {
-        return toast("success", &format!("{done}. {}", alerts_of(rules)));
+        return toast("success", alerts);
     }
 
     let cause = if channel.is_active {
@@ -332,36 +350,76 @@ fn toast_alerts(done: &str, channel: &NotificationChannel, rules: &ChannelRules)
     toast("warning", &format!("{done}, but it gets no alerts{cause}"))
 }
 
-/// Which alerts a channel that can deliver gets, after it joined some rules.
+/// Which alerts a channel that can deliver gets, after it joined some rules of the project, or of the
+/// organization when there is no project.
 fn alerts_of(
     ChannelRules {
         added, kept, others, ..
     }: &ChannelRules,
+    project: Option<&Project>,
 ) -> String {
-    if added.is_empty() && *kept > 0 && *others > 0 {
-        let rules = if *kept == 1 { "rule" } else { "rules" };
-
-        return format!("It gets the alerts of {kept} alert {rules}.");
-    }
-
     match (added.len() + kept, others) {
-        (0, 0) => return "No project has an alert rule, so it gets no alerts.".to_owned(),
-        (0, _) => return "It gets no alerts yet, because each alert rule has a channel.".to_owned(),
-        (_, 0) => return "It gets the alerts of all projects.".to_owned(),
+        (0, 0) => {
+            return match project {
+                Some(project) => format!("{} has no alert rule, so it gets no alerts.", project.name),
+                None => "No project has an alert rule, so it gets no alerts.".to_owned(),
+            };
+        }
+        (0, _) => {
+            let of_project = project.map_or_else(String::new, |project| format!(" of {}", project.name));
+
+            return format!("It gets no alerts yet, because each alert rule{of_project} has a channel.");
+        }
+        (_, 0) => {
+            let scope = project.map_or("all projects", |project| project.name.as_str());
+
+            return format!("It gets the alerts of {scope}.");
+        }
         _ => {}
     }
 
-    let names: Vec<String> = added
-        .iter()
-        .take(NAMED_RULES)
-        .map(|OrganizationRule { name, project_name, .. }| format!("{name} ({project_name})"))
-        .collect();
-    let more = match added.len().saturating_sub(NAMED_RULES) {
+    let names = names_of(added, |rule| format!("{} ({})", rule.name, rule.project_name));
+
+    format!("It gets the alerts of these rules: {names}.")
+}
+
+/// Which alerts the project sends to a channel that can deliver, after the channel joined its silent
+/// rules.
+fn sends_to(
+    project: &Project,
+    channel: &NotificationChannel,
+    ChannelRules {
+        added, kept, others, ..
+    }: &ChannelRules,
+) -> String {
+    let (project, channel) = (&project.name, &channel.name);
+
+    match (added.len(), kept, others) {
+        (0, 0, 0) => format!("{project} has no alert rule, so it sends no alerts."),
+        (0, 0, _) => format!("{project} sends no alerts to {channel}, because each alert rule has a channel."),
+        (_, _, 0) => format!("{project} now sends its alerts to {channel}."),
+        (0, kept, _) => {
+            let rules = if *kept == 1 { "rule" } else { "rules" };
+
+            format!("{channel} already gets the alerts of {kept} alert {rules} of {project}.")
+        }
+        _ => {
+            let names = names_of(added, |rule| rule.name.clone());
+
+            format!("{project} now sends the alerts of these rules to {channel}: {names}.")
+        }
+    }
+}
+
+/// The names of the first rules, and the number of the others.
+fn names_of(rules: &[OrganizationRule], name: impl Fn(&OrganizationRule) -> String) -> String {
+    let names: Vec<String> = rules.iter().take(NAMED_RULES).map(name).collect();
+    let more = match rules.len().saturating_sub(NAMED_RULES) {
         0 => String::new(),
         more => format!(" and {more} more"),
     };
 
-    format!("It gets the alerts of these rules: {}{more}.", names.join(", "))
+    format!("{}{more}", names.join(", "))
 }
 
 fn toast(kind: &str, message: &str) -> laravel::Result<()> {

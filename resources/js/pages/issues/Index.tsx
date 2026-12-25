@@ -364,7 +364,7 @@ export default function Index({
 
                 {silent_alerts && (
                     <NobodyBanner
-                        projectName={project.name}
+                        project={project}
                         silent={silent_alerts}
                         canManage={can.manage}
                         href={alertsIndex(project.id)}

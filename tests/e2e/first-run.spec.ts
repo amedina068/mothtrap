@@ -366,6 +366,11 @@ test('a webhook gets the new errors with no other step', async ({ page }) => {
             name: 'The channels of the alerts',
         });
         await expect(channels).toBeFocused();
+        await expect(
+            page.getByText(
+                `Channel added. It gets the alerts of these rules: New issues (${name}).`,
+            ),
+        ).toBeVisible();
         await expect(nobody).toHaveCount(0);
         await page.getByRole('button', { name: 'Done' }).click();
         await expect(channels).toBeFocused();

@@ -119,7 +119,7 @@ export default function Index({
 
                 {alerts.silent && (
                     <NobodyBanner
-                        projectName={project.name}
+                        project={project}
                         silent={alerts.silent}
                         canManage={can.manage}
                     />
@@ -127,7 +127,7 @@ export default function Index({
 
                 {can.manage && (
                     <ChooseChannel
-                        projectId={project.id}
+                        project={project}
                         alerts={alerts}
                         className="rounded-xl bg-card p-5 text-card-foreground shadow-sm ring-1 ring-edge"
                         onSaved={() => heading.current?.focus()}

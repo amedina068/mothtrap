@@ -7,9 +7,11 @@ import type { ProjectChannel } from '@/types/channels';
 /** One channel of a short list: the name, the type, the target, an action. */
 export function ChannelLine({
     channel,
+    note,
     action,
 }: {
     channel: ProjectChannel;
+    note?: string;
     action?: ReactNode;
 }) {
     return (
@@ -27,6 +29,11 @@ export function ChannelLine({
                 {channel.target !== channel.name && (
                     <p className="font-mono text-[0.8125rem] break-all text-body">
                         {channel.target}
+                    </p>
+                )}
+                {note && (
+                    <p className="wrap-anywhere text-muted-foreground sm:text-sm">
+                        {note}
                     </p>
                 )}
             </div>

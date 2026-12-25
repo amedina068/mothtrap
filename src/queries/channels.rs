@@ -159,6 +159,11 @@ pub struct SilentAlerts {
     pub every: bool,
     /// Whether the organization has a channel that can deliver, so a person can choose it.
     pub has_channel: bool,
+    /// The names of the paused channels of these rules.
+    pub paused: Vec<String>,
+    /// The names of their email channels, when the server sends no email. To turn on such a channel
+    /// changes nothing, so it is not in `paused`.
+    pub no_email: Vec<String>,
 }
 
 /// Where the alerts of one project go, for the setup guide and the page of the alert rules.
@@ -169,8 +174,25 @@ pub struct ProjectAlerts {
     pub channels: Vec<AlertChannel>,
     pub silent: Option<SilentAlerts>,
     /// The channels that a person can choose for the silent rules, by name. Empty when no rule is
-    /// silent.
-    pub choices: Vec<AlertChannel>,
+    /// silent, and for a person who cannot choose.
+    pub choices: Vec<ChannelChoice>,
+}
+
+/// Two channels can have one name and one visible target. A wrong choice sends the errors of one
+/// client to another client, so each choice shows the projects that use it.
+#[derive(Debug, Clone, Serialize)]
+pub struct ChannelChoice {
+    #[serde(flatten)]
+    pub channel: AlertChannel,
+    pub used_by: Option<UsedBy>,
+}
+
+/// The live projects with a rule that sends to a channel: the first one by name, and the number of
+/// the others.
+#[derive(Debug, Clone, Serialize)]
+pub struct UsedBy {
+    pub project: String,
+    pub more: i64,
 }
 
 /// A channel with no secret part.
@@ -211,6 +233,8 @@ struct ActiveRules {
     count: usize,
     /// The names of the rules with no channel that can deliver.
     silent: Vec<String>,
+    /// The ids of the channels of the silent rules.
+    blocked_ids: Vec<i64>,
     /// The ids of the channels that can deliver.
     channel_ids: Vec<i64>,
 }
@@ -235,17 +259,23 @@ async fn active_rules(project_id: ProjectId) -> laravel::Result<ActiveRules> {
             .await?
     };
     let rules: Vec<&[RuleLink]> = links.chunk_by(|a, b| a.id == b.id).collect();
+    let count = rules.len();
+    let silent: Vec<&[RuleLink]> = rules
+        .into_iter()
+        .filter(|links| {
+            !links
+                .iter()
+                .any(|link| link.notification_channel_id.is_some_and(|id| channel_ids.contains(&id)))
+        })
+        .collect();
 
     Ok(ActiveRules {
-        count: rules.len(),
-        silent: rules
-            .into_iter()
-            .filter(|links| {
-                !links
-                    .iter()
-                    .any(|link| link.notification_channel_id.is_some_and(|id| channel_ids.contains(&id)))
-            })
-            .map(|links| links[0].name.clone())
+        count,
+        silent: silent.iter().map(|links| links[0].name.clone()).collect(),
+        blocked_ids: silent
+            .iter()
+            .flat_map(|links| links.iter())
+            .filter_map(|link| link.notification_channel_id)
             .collect(),
         channel_ids,
     })
@@ -262,7 +292,11 @@ async fn silent(rules: ActiveRules, organization_id: OrganizationId) -> laravel:
         return Ok(None);
     }
 
+    let (no_email, paused) = blocked(rules.blocked_ids).await?;
+
     Ok(Some(SilentAlerts {
+        paused,
+        no_email,
         every: rules.silent.len() == rules.count,
         rules: rules.silent,
         has_channel: NotificationChannel::query()
@@ -272,13 +306,86 @@ async fn silent(rules: ActiveRules, organization_id: OrganizationId) -> laravel:
     }))
 }
 
-pub async fn of_project(project: &Project) -> laravel::Result<ProjectAlerts> {
+#[derive(db::FromRow)]
+struct BlockedChannel {
+    name: String,
+    r#type: String,
+}
+
+/// The names of channels that cannot deliver: the email channels of a server that sends no email,
+/// and the paused channels.
+async fn blocked(channel_ids: Vec<i64>) -> laravel::Result<(Vec<String>, Vec<String>)> {
+    if channel_ids.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+
+    let channels =
+        db::query!("SELECT name, type FROM notification_channels WHERE id IN ({...channel_ids}) ORDER BY name, id")
+            .select_as::<BlockedChannel>()
+            .await?;
+    let (no_email, paused): (Vec<_>, Vec<_>) = channels
+        .into_iter()
+        .partition(|channel| channel.r#type == ChannelType::Email.as_str() && !mail_health::sends());
+    let names = |channels: Vec<BlockedChannel>| channels.into_iter().map(|channel| channel.name).collect();
+
+    Ok((names(no_email), names(paused)))
+}
+
+#[derive(db::FromRow)]
+struct ChannelUse {
+    notification_channel_id: i64,
+    project: String,
+    projects: i64,
+}
+
+/// The projects that use each channel of the organization, in one query. A channel with no project
+/// is not in the map.
+async fn uses(organization_id: OrganizationId) -> laravel::Result<HashMap<i64, UsedBy>> {
+    let uses = db::query!(
+        "SELECT l.notification_channel_id, MIN(p.name) AS project, COUNT(DISTINCT p.id) AS projects \
+         FROM alert_rule_channel l \
+         JOIN alert_rules r ON r.id = l.alert_rule_id JOIN projects p ON p.id = r.project_id \
+         WHERE p.organization_id = {organization_id} AND p.deleted_at IS NULL \
+         GROUP BY l.notification_channel_id"
+    )
+    .select_as::<ChannelUse>()
+    .await?;
+
+    Ok(uses
+        .into_iter()
+        .map(|channel| {
+            let used_by = UsedBy {
+                project: channel.project,
+                more: channel.projects - 1,
+            };
+
+            (channel.notification_channel_id, used_by)
+        })
+        .collect())
+}
+
+/// The channels of the organization that can deliver, each with its projects.
+async fn choices(organization_id: OrganizationId) -> laravel::Result<Vec<ChannelChoice>> {
+    let channels = by_name(NotificationChannel::organization_id.eq(organization_id) & can_deliver()).await?;
+    let mut uses = uses(organization_id).await?;
+
+    Ok(channels
+        .into_iter()
+        .map(|channel| ChannelChoice {
+            used_by: uses.remove(&channel.id),
+            channel,
+        })
+        .collect())
+}
+
+/// `can_manage` tells whether the person can choose a channel for the silent rules.
+pub async fn of_project(project: &Project, can_manage: bool) -> laravel::Result<ProjectAlerts> {
     let rules = active_rules(project.id).await?;
     let has_active_rule = rules.count > 0;
     let channels = by_name(NotificationChannel::id.is_in(rules.channel_ids.clone())).await?;
     let silent = silent(rules, project.organization_id).await?;
-    let choices = if silent.is_some() {
-        by_name(NotificationChannel::organization_id.eq(project.organization_id) & can_deliver()).await?
+    let choices = if silent.is_some() && can_manage {
+        choices(project.organization_id).await?
     } else {
         Vec::new()
     };
@@ -295,6 +402,7 @@ async fn by_name(channels: db::Condition) -> laravel::Result<Vec<AlertChannel>> 
     Ok(NotificationChannel::query()
         .filter(channels)
         .order_by(NotificationChannel::name.asc())
+        .order_by(NotificationChannel::id.asc())
         .get()
         .await?
         .into_iter()

@@ -11,16 +11,17 @@ import {
     submitted,
     visits,
 } from '@/test/inertia-mock';
-import type { ProjectAlerts, ProjectChannel } from '@/types/channels';
+import type { ChannelChoice, ProjectAlerts } from '@/types/channels';
 
 vi.mock('@inertiajs/react', () => import('@/test/inertia-mock'));
 
-const SLACK: ProjectChannel = {
+const SLACK: ChannelChoice = {
     id: 9,
     name: 'Shop Slack',
     type: 'slack',
     target: 'https://hooks.slack.com/services/T/B/…',
     last_error: null,
+    used_by: null,
 };
 
 const NOBODY: ProjectAlerts = {
@@ -30,6 +31,8 @@ const NOBODY: ProjectAlerts = {
         rules: ['New issues', 'Regressions'],
         every: true,
         has_channel: false,
+        paused: [],
+        no_email: [],
     },
     choices: [],
 };
@@ -59,7 +62,7 @@ describe('AlertsStep', () => {
             ' ops@example.com ',
             {
                 type: 'email',
-                name: 'ops@example.com',
+                name: 'ops@example.com (Shop)',
                 address: 'ops@example.com',
             },
         ],
@@ -67,7 +70,7 @@ describe('AlertsStep', () => {
             'https://hooks.slack.com/services/T/B/x',
             {
                 type: 'slack',
-                name: 'Slack',
+                name: 'Slack (Shop)',
                 url: 'https://hooks.slack.com/services/T/B/x',
             },
         ],
@@ -75,7 +78,7 @@ describe('AlertsStep', () => {
             'https://discord.com/api/webhooks/1/x',
             {
                 type: 'discord',
-                name: 'Discord',
+                name: 'Discord (Shop)',
                 url: 'https://discord.com/api/webhooks/1/x',
             },
         ],
@@ -83,7 +86,7 @@ describe('AlertsStep', () => {
             'https://user:pass@ops.example.com/hook?token=x',
             {
                 type: 'webhook',
-                name: 'ops.example.com',
+                name: 'ops.example.com (Shop)',
                 url: 'https://user:pass@ops.example.com/hook?token=x',
             },
         ],
@@ -177,7 +180,12 @@ describe('AlertsStep', () => {
         renderStep({
             ...NOBODY,
             channels: [pager],
-            silent: { rules: ['New issues'], every: false, has_channel: true },
+            silent: {
+                ...NOBODY.silent!,
+                rules: ['New issues'],
+                every: false,
+                has_channel: true,
+            },
             choices: [pager, SLACK],
         });
 
@@ -188,7 +196,9 @@ describe('AlertsStep', () => {
             name: 'The channels of the organization',
         });
         fireEvent.click(
-            within(choices).getByRole('button', { name: 'Use Shop Slack' }),
+            within(choices).getByRole('button', {
+                name: 'Use Shop Slack. Not used yet.',
+            }),
         );
 
         expect(visits.map(({ url, method }) => [method, url])).toEqual([
@@ -204,6 +214,76 @@ describe('AlertsStep', () => {
                 'Email address, or Slack, Discord or other webhook URL',
             ),
         ).toBeVisible();
+    });
+
+    it('separates two channels with the same name and target', () => {
+        const slack = { ...SLACK, name: 'Slack' };
+        renderStep({
+            ...NOBODY,
+            choices: [
+                { ...slack, used_by: { project: 'Client Acme', more: 0 } },
+                {
+                    ...slack,
+                    id: 10,
+                    used_by: { project: 'Client Globex', more: 1 },
+                },
+                {
+                    ...slack,
+                    id: 11,
+                    used_by: { project: 'Client Initech', more: 3 },
+                },
+            ],
+        });
+        const choices = screen.getByRole('list', {
+            name: 'The channels of the organization',
+        });
+
+        expect(
+            within(choices)
+                .getAllByRole('button')
+                .map((button) => button.getAttribute('aria-label')),
+        ).toEqual([
+            'Use Slack. Used by Client Acme.',
+            'Use Slack. Used by Client Globex and 1 more project.',
+            'Use Slack. Used by Client Initech and 3 more projects.',
+        ]);
+        expect(screen.getByText('Used by Client Acme')).toBeVisible();
+        expect(
+            screen.getByText('Used by Client Globex and 1 more project'),
+        ).toBeVisible();
+        fireEvent.click(screen.getByRole('button', { name: /Client Globex/ }));
+        expect(visits.map(({ url }) => url)).toEqual([
+            '/projects/3/channels/10',
+        ]);
+    });
+
+    it('cuts a long automatic name to the limit of the server', () => {
+        render(
+            <AlertsStep
+                project={{ id: 3, name: 'a'.repeat(255) }}
+                alerts={NOBODY}
+                canManage
+            />,
+        );
+
+        add('https://hooks.slack.com/services/T/B/x');
+
+        expect(submitted).toEqual([
+            expect.objectContaining({
+                name: `Slack (${'a'.repeat(246)}…)`,
+            }),
+        ]);
+    });
+
+    it('tells an admin that the channel of the project is paused', () => {
+        renderStep({
+            ...NOBODY,
+            silent: { ...NOBODY.silent!, paused: ['Team Slack'] },
+        });
+
+        expect(screen.getByRole('status')).toHaveTextContent(
+            'Team Slack is paused.',
+        );
     });
 
     it('sends a member to an admin', () => {

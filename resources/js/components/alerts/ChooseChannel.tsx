@@ -9,14 +9,18 @@ import { SaveFailureBanner } from '@/components/common/SaveFailureBanner';
 import { Button } from '@/components/ui/button';
 import { useMutation } from '@/hooks/use-mutation';
 import { useSaveFailure } from '@/hooks/use-request-failure';
-import { CHANNEL_BUTTON_CLASS, detectChannel } from '@/lib/channels';
+import {
+    CHANNEL_BUTTON_CLASS,
+    detectChannel,
+    projectChannelName,
+} from '@/lib/channels';
 import { cn } from '@/lib/utils';
 import { store } from '@/routes/channels';
 import { join } from '@/routes/projects/channels';
-import type { ProjectAlerts } from '@/types/channels';
+import type { ChannelChoice, ProjectAlerts } from '@/types/channels';
 
 type ChooseChannelProps = {
-    projectId: number;
+    project: { id: number; name: string };
     alerts: ProjectAlerts;
     /** The style of the choice. The new signing secret is not in it. */
     className?: string;
@@ -26,6 +30,19 @@ type ChooseChannelProps = {
     onSaved: () => void;
 };
 
+/** Two channels can look the same, so this text separates them. */
+function usedBy({ used_by }: ChannelChoice): string {
+    if (!used_by) {
+        return 'Not used yet';
+    }
+
+    const { project, more } = used_by;
+
+    return more > 0
+        ? `Used by ${project} and ${more} more ${more === 1 ? 'project' : 'projects'}`
+        : `Used by ${project}`;
+}
+
 /**
  * Gives a channel to the rules of a project whose alerts reach no one. It
  * lists the channels of the organization, each with one button, and has one
@@ -34,7 +51,7 @@ type ChooseChannelProps = {
  * Only an admin or an owner can use it.
  */
 export function ChooseChannel({
-    projectId,
+    project,
     alerts,
     className,
     note,
@@ -78,7 +95,11 @@ export function ChooseChannel({
             return;
         }
 
-        form.transform(() => ({ ...channel, project_id: projectId }));
+        form.transform(() => ({
+            ...channel,
+            name: projectChannelName(channel.name, project.name),
+            project_id: project.id,
+        }));
         form.submit(store(), {
             preserveScroll: true,
             onFlash: (flash) => {
@@ -130,16 +151,18 @@ export function ChooseChannel({
                             </p>
                             <ul
                                 aria-label="The channels of the organization"
-                                className="flex max-h-80 flex-col gap-3 overflow-y-auto"
+                                className="flex flex-col gap-4"
                             >
                                 {alerts.choices.map((channel) => (
                                     <li key={channel.id}>
                                         <ChannelLine
                                             channel={channel}
+                                            note={usedBy(channel)}
                                             action={
                                                 <Button
                                                     size="sm"
                                                     variant="outline"
+                                                    aria-label={`Use ${channel.name}. ${usedBy(channel)}.`}
                                                     className={cn(
                                                         CHANNEL_BUTTON_CLASS,
                                                         'max-w-full',
@@ -152,7 +175,7 @@ export function ChooseChannel({
                                                             `use-${channel.id}`,
                                                             join({
                                                                 project:
-                                                                    projectId,
+                                                                    project.id,
                                                                 channel:
                                                                     channel.id,
                                                             }),

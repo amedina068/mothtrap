@@ -24,12 +24,22 @@ export type SilentAlerts = {
     every: boolean;
     /** The organization has a channel that can deliver. */
     has_channel: boolean;
+    /** The names of the paused channels of these rules. */
+    paused: string[];
+    /** The names of their email channels, when the server sends no email. */
+    no_email: string[];
 };
 
 export type ProjectChannel = Pick<
     Channel,
     'id' | 'name' | 'type' | 'target' | 'last_error'
 >;
+
+/** A channel that a silent rule can use. */
+export type ChannelChoice = ProjectChannel & {
+    /** The first project that uses the channel, and the number of others. */
+    used_by: { project: string; more: number } | null;
+};
 
 /** Where the alerts of one project go. */
 export type ProjectAlerts = {
@@ -38,7 +48,7 @@ export type ProjectAlerts = {
     channels: ProjectChannel[];
     silent: SilentAlerts | null;
     /** The channels of the organization that a silent rule can use. */
-    choices: ProjectChannel[];
+    choices: ChannelChoice[];
 };
 
 /** One input of a channel type, from `fields()` of its sender. */

@@ -48,6 +48,24 @@ export type DetectedChannel = { type: string; name: string } & (
     { address: string } | { url: string }
 );
 
+/** The most characters of a name, as the server accepts. */
+const NAME_LIMIT = 255;
+
+/**
+ * The automatic name of a channel that a person adds for a project, for
+ * example "Slack (Shop)". The channels of two clients get different names.
+ */
+export function projectChannelName(name: string, project: string): string {
+    const room = NAME_LIMIT - name.length - ' ()'.length;
+    const text = [...project];
+    const short =
+        text.length > room
+            ? `${text.slice(0, Math.max(room - 1, 0)).join('')}…`
+            : project;
+
+    return [...`${name} (${short})`].slice(0, NAME_LIMIT).join('');
+}
+
 /**
  * Finds the channel type of an email address or a webhook URL, or null for
  * another text. The name never has a secret part of the URL. The server
