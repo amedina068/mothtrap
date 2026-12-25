@@ -113,8 +113,8 @@ const IOS: &str = "iOS";
 const ANDROID: &str = "Android";
 const LINUX: &str = "Linux";
 
-/// The start of the name of a bot, and the name to show.
-const ROBOTS: [(&str, &str); 38] = [
+/// The start of the name of a bot or of a synthetic monitor, and the name to show.
+const ROBOTS: [(&str, &str); 41] = [
     ("googlebot", "Googlebot"),
     ("adsbot-google", "AdsBot-Google"),
     ("mediapartners-google", "Mediapartners-Google"),
@@ -153,6 +153,9 @@ const ROBOTS: [(&str, &str); 38] = [
     ("uptimerobot", "UptimeRobot"),
     ("pingdom", "Pingdom"),
     ("chrome-lighthouse", "Lighthouse"),
+    ("google-read-aloud", "Google-Read-Aloud"),
+    ("datadogsynthetics", "Datadog Synthetics"),
+    ("ptst", "WebPageTest"),
 ];
 
 /// The first product of an HTTP library or of a command, the name to show, and if its version is the
@@ -195,12 +198,11 @@ const LIBRARIES: [(&str, &str, bool); 33] = [
 ];
 
 /// The product of an app that has a browser in it, and the name of the app.
-const APPS: [(&str, &str); 15] = [
+const APPS: [(&str, &str); 14] = [
     ("Instagram", "Instagram"),
     ("Barcelona", "Threads"),
     ("TikTok", "TikTok"),
     ("BytedanceWebview", "TikTok"),
-    ("musical_ly", "TikTok"),
     ("Snapchat", "Snapchat"),
     ("Pinterest", "Pinterest"),
     ("LinkedInApp", "LinkedIn"),
@@ -215,7 +217,7 @@ const APPS: [(&str, &str); 15] = [
 
 /// The product that names a browser, before the products of `Chrome`, `Firefox` and `Safari` that
 /// many browsers copy.
-const BROWSERS: [(&str, &str); 33] = [
+const BROWSERS: [(&str, &str); 34] = [
     ("Edg", "Edge"),
     ("EdgA", "Edge"),
     ("EdgiOS", "Edge"),
@@ -236,6 +238,7 @@ const BROWSERS: [(&str, &str); 33] = [
     ("UCBrowser", "UC Browser"),
     ("Silk", "Amazon Silk"),
     ("MiuiBrowser", "Mi Browser"),
+    ("OculusBrowser", "Meta Quest Browser"),
     ("HuaweiBrowser", "Huawei Browser"),
     ("HeyTapBrowser", "HeyTap Browser"),
     ("VivoBrowser", "Vivo Browser"),
@@ -514,7 +517,8 @@ impl<'a> Parts<'a> {
         }
         if let Some(app) = self.product("FBAN").or_else(|| self.product("FB_IAB")) {
             let app = app.version.unwrap_or_default();
-            let is_messenger = app.contains("Messenger") || app.contains("Orca");
+            let app = app.to_ascii_lowercase();
+            let is_messenger = app.contains("messenger") || app.contains("orca");
             return Some(named(if is_messenger { "Messenger" } else { "Facebook" }, "FBAV"));
         }
         // `Twitter for iPhone`
@@ -523,6 +527,12 @@ impl<'a> Parts<'a> {
         }
         if let Some((product, name)) = APPS.iter().find(|(product, _)| self.has(product)) {
             return Some(named(name, product));
+        }
+        if let Some(tiktok) = self.products.iter().find_map(|product| tiktok(*product)) {
+            return Some(tiktok);
+        }
+        if let Some(browser) = self.xiaomi() {
+            return Some(browser);
         }
         if let Some((product, name)) = BROWSERS.iter().find(|(product, _)| self.has(product)) {
             return Some(named(name, product));
@@ -544,6 +554,16 @@ impl<'a> Parts<'a> {
             (false, false) if matches!(os, Some(IOS | MACOS)) => Some(Named::new("WKWebView", None)),
             _ => None,
         }
+    }
+
+    /// `XiaoMi/MiuiBrowser/14.4.0` or `XiaoMi/Mint Browser/3.9.3`.
+    fn xiaomi(&self) -> Option<Named> {
+        let browser = self.product("XiaoMi")?.version?;
+        if browser == "Mint" {
+            return Some(Named::new("Mint Browser", self.major("Browser")));
+        }
+        let version = browser.strip_prefix("MiuiBrowser/")?;
+        Some(Named::new("Mi Browser", major(version)))
     }
 
     /// `Trident/7.0` is Internet Explorer 11, also when the browser says `MSIE 7.0` for an old page.
@@ -572,6 +592,13 @@ fn product(part: &str) -> Product<'_> {
             version: None,
         },
     }
+}
+
+/// The iOS app of `TikTok` joins its old name and its version: `musical_ly_34.3.1`.
+fn tiktok(product: Product<'_>) -> Option<Named> {
+    let rest = product.name.strip_prefix("musical_ly")?;
+    let version = product.version.or_else(|| rest.strip_prefix('_'));
+    Some(Named::new("TikTok", version.and_then(major)))
 }
 
 fn starts_with(text: &str, start: &str) -> bool {
@@ -668,11 +695,16 @@ fn model(part: &str) -> Option<String> {
     is_model.then(|| name.to_owned())
 }
 
-/// `en-us`, `es_MX` or `en`.
+/// `en-us`, `es_419`, `zh-Hans-CN` or `en`. Some phones leave a part empty: `en-` or `-us`.
 fn is_locale(text: &str) -> bool {
-    let is_word = |word: &str| word.len() == 2 && word.bytes().all(|byte| byte.is_ascii_alphabetic());
-    match text.split_once(['-', '_']) {
-        Some((language, country)) => is_word(language) && is_word(country),
-        None => is_word(text) && text.bytes().all(|byte| byte.is_ascii_lowercase()),
+    let is_word = |part: &str, length: usize| part.len() == length && part.bytes().all(|b| b.is_ascii_alphabetic());
+    let is_language = |part: &str| part.is_empty() || is_word(part, 2);
+    let is_country = |part: &str| is_language(part) || (part.len() == 3 && part.bytes().all(|b| b.is_ascii_digit()));
+    let parts: Vec<&str> = text.split(['-', '_']).collect();
+    match *parts.as_slice() {
+        [language] => is_word(language, 2) && language.bytes().all(|b| b.is_ascii_lowercase()),
+        [language, country] => text.len() > 1 && is_language(language) && is_country(country),
+        [language, script, country] => is_word(language, 2) && is_word(script, 4) && is_country(country),
+        _ => false,
     }
 }

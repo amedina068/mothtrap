@@ -202,7 +202,7 @@ A tag value that is not a string becomes a string. If a key has more than 64 cha
 
 `ingest_core::client` reads the browser, the system and the device from the `User-Agent` header of `request`. It uses the header after the PII rules, so a filtered header gives nothing.
 
-The issue page, the REST API and the MCP answers have the values in `event.client`:
+The issue page, the REST API and the MCP answers have the values in `event.client` of one full event. A list of events does not have them.
 
 | Value | Example |
 |---|---|
@@ -214,6 +214,7 @@ The issue page, the REST API and the MCP answers have the values in `event.clien
 - **The grouping.** The hash of an issue does not use these values.
 - **Bots and libraries.** `browser` can also be a bot, for example `Googlebot`, or an HTTP library, for example `curl 8`. A bot has no system and no device, because it copies them from a phone.
 - **Browsers in apps.** `browser` is the name of the app, for example `Instagram 345`. For an app that is not known, it is `Android WebView` or `WKWebView`.
+- **Other Chromium browsers.** If a Chromium browser is not in the list of the parser, `browser` shows it as `Chrome`.
 
 A browser hides some facts. Then the value has no version, or it is `null`:
 

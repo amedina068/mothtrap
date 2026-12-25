@@ -1542,7 +1542,7 @@ An event of a browser key comes from the browser of the visitor, so the HTTP cal
 - **The user agent.** If `request.headers` has no `User-Agent`, the server fills it from the HTTP call. An event of a server key does not get it, because that call has the user agent of the SDK.
 - **The address.** The server fills `user.ip_address` only when `user.infer_ip` is true, as section 10 tells. An SDK with no permission to send the address sends no flag, so the server does not store the address.
 
-The REST API and the MCP answers give the browser, the system and the device from the `User-Agent` header. `docs/event-model.md`, "The client of the visitor", gives the rules.
+The full event in the REST API and in the MCP answers has the browser, the system and the device from the `User-Agent` header. `docs/event-model.md`, "The client of the visitor", gives the rules.
 
 This command sends an event as a browser does. Replace `mtp_...` with the browser key of the project:
 

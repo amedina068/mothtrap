@@ -166,7 +166,7 @@ A downgrade to v0.10 is not tested. The new alert rules stay and continue to wor
 
 ### The browser, the system and the device
 
-- **`client` in the answers.** An event in the REST API and in the MCP answers has the new key `client` with `browser`, `os` and `device`. An old event has it too.
+- **`client` in the answers.** The event in `GET /api/v1/issues/{issue}` and in `GET /api/v1/projects/{project}/events/{event}` has the new key `client` with `browser`, `os` and `device`. The event of the MCP tools `get-issue` and `get-event` has it too. A list of events does not have it. An old event also has the key.
 - **The user agent of a browser event.** If an event of a browser key has no `User-Agent` header, the server now stores the header of the HTTP call. To store no user agent, add the key word `user-agent` to the PII rules of the project. Then the value is `[Filtered]`.
 
 ### Alerts

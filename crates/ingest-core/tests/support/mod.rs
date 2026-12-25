@@ -86,7 +86,11 @@ impl Maps for OfRelease<'_> {
 
 /// The event as the worker has it before the PII rules, with the source maps when `builds` has them.
 pub fn event(data: &Value, sdk: &Value, builds: Option<&Builds>) -> Option<Event> {
-    let mut event = mothtrap::normalize(data, &batch(sdk), &received()).ok()?;
+    event_from(data, sdk, builds, &received())
+}
+
+pub fn event_from(data: &Value, sdk: &Value, builds: Option<&Builds>, received: &Received) -> Option<Event> {
+    let mut event = mothtrap::normalize(data, &batch(sdk), received).ok()?;
     match builds {
         Some(builds) => {
             let release = event.release.clone().unwrap_or_default();

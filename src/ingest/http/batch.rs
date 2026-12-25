@@ -1194,6 +1194,7 @@ fn mark_repeats(
     project_id: i64,
     items: &mut [ItemResult],
     batch_bytes: usize,
+    user_agent: Option<&str>,
     limit: Option<i64>,
     now: DateTime<Utc>,
 ) -> (usize, Option<IssueLimit>) {
@@ -1207,7 +1208,7 @@ fn mark_repeats(
                 ..
             } => Some(Signed {
                 signature: *signature,
-                size: held_size(data, batch_bytes),
+                size: held_size(data, batch_bytes, user_agent),
             }),
             _ => None,
         })
@@ -1225,10 +1226,11 @@ fn mark_repeats(
     (repeats, Some(IssueLimit { limit, plan }))
 }
 
-/// The bytes of a held record: the event, the fields of the batch and the other fields of the meta.
-fn held_size(data: &Bytes, batch_bytes: usize) -> usize {
+/// The bytes of a held record: the event, the fields of the batch, the user agent of the visitor and
+/// the other fields of the meta.
+fn held_size(data: &Bytes, batch_bytes: usize, user_agent: Option<&str>) -> usize {
     const META_BYTES: usize = 512;
-    data.len() + batch_bytes + META_BYTES
+    data.len() + batch_bytes + user_agent.map_or(0, str::len) + META_BYTES
 }
 
 /// Counts the rejected events of the batch as lost.
@@ -1396,7 +1398,9 @@ async fn after_key_check(
         return with_rate_limits(response, &unsupported);
     }
 
-    let (repeats, issue) = mark_repeats(state, key.project_id, &mut items, batch_bytes, issue_limit, now);
+    let user_agent = visitor_agent(key, &parts.headers);
+    let agent = user_agent.as_deref();
+    let (repeats, issue) = mark_repeats(state, key.project_id, &mut items, batch_bytes, agent, issue_limit, now);
     // The partial take: the first events that fit are accepted, the others are refused. A repeat
     // takes no token of the key and of the project.
     let tokens = |count: usize| u32::try_from(count).unwrap_or(u32::MAX);
@@ -1431,7 +1435,6 @@ async fn after_key_check(
         key_id: key.id,
         browser,
     };
-    let user_agent = visitor_agent(key, &parts.headers);
     let meta = |id: String| Meta {
         user_agent: user_agent.clone(),
         ..Meta::new(&source, id, &now, client_ip.map(str::to_owned))
@@ -1489,7 +1492,7 @@ async fn after_key_check(
             for (signature, id, data) in held {
                 limiter.hold(signature, &id, &received_at, || {
                     // A copy: a slice keeps the whole body of the request in memory.
-                    let size = held_size(&data, batch_bytes);
+                    let size = held_size(&data, batch_bytes, agent);
                     (meta(id.clone()).with_batch(batch.clone()), data.to_vec(), size)
                 });
             }
@@ -1514,6 +1517,16 @@ async fn after_key_check(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The memory limit of the held events counts this size.
+    #[test]
+    fn the_size_of_a_held_event_has_its_user_agent() {
+        let data = Bytes::from_static(b"{}");
+        let agent = "a".repeat(MAX_USER_AGENT_BYTES);
+        let without = held_size(&data, 100, None);
+
+        assert_eq!(held_size(&data, 100, Some(&agent)), without + MAX_USER_AGENT_BYTES);
+    }
 
     #[test]
     fn the_key_form() {

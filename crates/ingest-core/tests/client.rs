@@ -1,10 +1,18 @@
 //! The user agents of browsers, apps, bots and HTTP libraries, and the client that the parser must
 //! give for each one. `-` is no value.
 
+mod support;
+
 use std::time::{Duration, Instant};
 
-use ingest_core::client::{Client, MAX_USER_AGENT_BYTES, parse};
+use ingest_core::client::{Client, MAX_USER_AGENT_BYTES, parse, user_agent};
+use ingest_core::finish::finish;
+use ingest_core::grouping::Old;
+use ingest_core::model::Event;
+use ingest_core::normalize::Received;
+use ingest_core::scrub::Scrubber;
 use proptest::prelude::*;
+use support::{Builds, FILES};
 
 const CHROME: &str = "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0";
 const WEBKIT: &str = "AppleWebKit/605.1.15 (KHTML, like Gecko)";
@@ -486,6 +494,82 @@ const CASES: &[(&str, &str, &str, &str)] = &[
         "Pixel 8 Pro",
     ),
     ("ShopApp/3.2 (iPhone; iOS 17.1; Scale/3.00)", "-", "iOS 17.1", "iPhone"),
+    // Xiaomi writes its name before the name of the browser.
+    (
+        "Mozilla/5.0 (Linux; U; Android 13; zh-cn; 2211133C Build/TKQ1.220905.001) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/112.0.5615.136 Mobile Safari/537.36 XiaoMi/MiuiBrowser/14.4.0-gn",
+        "Mi Browser 14",
+        "Android 13",
+        "2211133C",
+    ),
+    (
+        "Mozilla/5.0 (Linux; U; Android 9; en-us; Redmi Note 8 Build/PKQ1.190616.001) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/71.0.3578.141 Mobile Safari/537.36 XiaoMi/Mint Browser/3.9.3",
+        "Mint Browser 3",
+        "Android 9",
+        "Redmi Note 8",
+    ),
+    // TikTok on iOS joins its name and its version.
+    (
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1 musical_ly_34.3.1 JsSdk/2.0 NetType/WIFI Channel/App Store ByteLocale/en Region/US",
+        "TikTok 34",
+        "iOS 17.5.1",
+        "iPhone",
+    ),
+    (
+        "Mozilla/5.0 (Linux; Android 13; SM-A536B Build/TP1A.220624.014; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.6099.144 Mobile Safari/537.36 [FB_IAB/MESSENGER;FBAV/120.0.0.14.108;]",
+        "Messenger 120",
+        "Android 13",
+        "SM-A536B",
+    ),
+    // The language can have a script, or no language or country.
+    (
+        "Mozilla/5.0 (Linux; U; Android 14; zh-Hans-CN; 23013RK75C Build/UKQ1.230804.001) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/100.0.4896.127 Mobile Safari/537.36",
+        "Android WebView 100",
+        "Android 14",
+        "23013RK75C",
+    ),
+    (
+        "Mozilla/5.0 (Linux; U; Android 4.4.2; en-; GT-I9505 Build/KOT49H) AppleWebKit/534.30 (KHTML, like Gecko) Version/4.0 Mobile Safari/534.30",
+        "Android Browser 4",
+        "Android 4.4.2",
+        "GT-I9505",
+    ),
+    (
+        "Mozilla/5.0 (Linux; U; Android 4.1.2; -us; GT-N7100 Build/JZO54K) AppleWebKit/534.30 (KHTML, like Gecko) Version/4.0 Mobile Safari/534.30",
+        "Android Browser 4",
+        "Android 4.1.2",
+        "GT-N7100",
+    ),
+    (
+        "Mozilla/5.0 (Linux; U; Android 8.1.0; es-419; Moto G (5) Build/OPP28.85-13) AppleWebKit/534.30 (KHTML, like Gecko) Version/4.0 Mobile Safari/534.30",
+        "Android Browser 4",
+        "Android 8.1.0",
+        "Moto G (5)",
+    ),
+    (
+        "Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/33.0.0.0.0 Chrome/126.0.6478.122 VR Safari/537.36",
+        "Meta Quest Browser 33",
+        "Linux",
+        "-",
+    ),
+    // A synthetic monitor and a reader for a page are not the Chrome of a visitor.
+    (
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36 DatadogSynthetics",
+        "Datadog Synthetics",
+        "-",
+        "-",
+    ),
+    (
+        "Mozilla/5.0 (Linux; Android 8.1.0; Moto G (4)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36 PTST/240401.183425",
+        "WebPageTest",
+        "-",
+        "-",
+    ),
+    (
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36 (compatible; Google-Read-Aloud; +https://support.google.com/webmasters/answer/1061943)",
+        "Google-Read-Aloud",
+        "-",
+        "-",
+    ),
     // No user agent of a known client.
     ("got lost in the node", "-", "-", "-"),
     ("got (https://github.com/sindresorhus/got)", "got", "-", "-"),
@@ -626,5 +710,35 @@ proptest! {
     #[test]
     fn mixed_parts_give_a_short_and_clean_client(text in mixed()) {
         check(&text)?;
+    }
+}
+
+/// The server adds the user agent of the visitor to an event of a browser key. The issue of the event
+/// must stay the same.
+#[test]
+fn the_added_user_agent_does_not_change_the_issue() {
+    let builds = Builds::load();
+    let visitor = Received {
+        user_agent: Some(full(
+            "Mozilla/5.0 (Linux; Android 15; Pixel 9) {chrome} Mobile Safari/537.36",
+        )),
+        ..support::received()
+    };
+    let agent =
+        |event: &Event| user_agent(event.request.as_ref().and_then(|request| request.headers.as_ref())).cloned();
+    let issue = |event: Event| {
+        let (event, grouping) = finish(event, &Scrubber::defaults()).unwrap();
+        let hashes = (grouping.fingerprint, grouping.secondary_hash);
+        (hashes, Old::new(event).hashes(), grouping.title, grouping.culprit)
+    };
+    for file in FILES {
+        let mut added = 0;
+        for sent in support::sent(file) {
+            let before = support::event(&sent.data, &sent.sdk, Some(&builds)).unwrap();
+            let after = support::event_from(&sent.data, &sent.sdk, Some(&builds), &visitor).unwrap();
+            added += usize::from(agent(&before).is_none() && agent(&after) == visitor.user_agent);
+            assert_eq!(issue(before), issue(after), "{file}: {}", sent.case);
+        }
+        assert!(added > 0, "no event of {file} got the user agent");
     }
 }
