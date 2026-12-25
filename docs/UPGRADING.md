@@ -112,4 +112,5 @@ These changes are for the clients of the MCP servers. The REST API does not chan
 - **`assign-issue`.** To remove the assignee, send `assignee_id` with the value `null`. A call with no assignee, or with only a null or empty `assignee_email`, is now an error.
 - **The project slug.** If two of your organizations have a project with the same slug, send `organization-slug/project-slug` or the id. The slug alone gives the error `ambiguous_project`.
 - **The long texts.** A title, a culprit or a message in a list has at most 300 characters. To read the full text, call `get-issue` or `get-event`.
+- **The summary of an event.** `get-issue` and `get-event` give at most 24,000 characters. If a client reads `raw_frames`, `vars`, the request headers or all the breadcrumbs, call the tool with `section`. Then call it with `offset` set to `next_offset` until `next_offset` is `null`. A key that is not in the answer is in `omitted`.
 - **The token of `mcp:connect --token=new`.** The new token cannot change a project or write a release. The tokens that you have do not change. If a script needs the other abilities, use `token:create --abilities=<list>`.

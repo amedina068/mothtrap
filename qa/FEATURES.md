@@ -712,7 +712,7 @@ QA steps:
 1. Run `<cli> mcp:connect --client=claude`. Expected: the two lines of the README. The token is not in the second line.
 2. Call `initialize`, then `tools/list`, with the owner token. Expected: the tools `list-projects`, `list-issues`, `get-issue`, `list-events`, `get-event`, `resolve-issue`, `unresolve-issue`, `mute-issue`, `assign-issue`, `comment-issue` and `list-releases`.
 3. Call `tools/list` with the read-only token. Expected: no write tools. Call `resolve-issue` with this token. Expected: `missing_ability`, and the issue does not change.
-4. Call `get-issue` for a Storefront issue. Expected: the issue, its latest event and the in-app frames.
+4. Call `get-issue` for a Storefront issue. Expected: the issue, its latest event and the in-app frames, in at most 24,000 characters. Call it again with `section: exceptions`. Expected: all the frames with their variables, in parts.
 5. Call `resolve-issue`. Expected: the issue is resolved in the dashboard.
 6. Call `mute-issue` with `for_hours: 0`. Expected: an error with a code, a message and a fix.
 7. Call `get-issue` for an issue of "Other Corp". Expected: `issue_not_found`.

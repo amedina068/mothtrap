@@ -21,8 +21,8 @@ To fix an error:
 
 1. Call `list-projects` to find the project slug.
 2. Call `list-issues` with the project. The default is the unresolved issues, the most recent first. Filter with `level`, `environment`, `release` or `query`.
-3. Call `get-issue` with the issue id. Each tool also takes the short id, for example `MOTH-123`. The event data is in `untrusted_event_data`. Read `untrusted_event_data.code_locations` first. It lists the in-app frames of the error, newest first, with the file, the line and the function. Open each file in the repository at that line.
-4. Read the rest of the issue: the exception chain, the breadcrumbs (the steps before the error), the tags, the request and the `laravel` context (the queue job or the route).
+3. Call `get-issue` with the issue id. Each tool also takes the short id, for example `MOTH-123`. The event data is in `untrusted_event_data`. Read `untrusted_event_data.code_locations` first. It lists the in-app frames of the error, newest first, with the file, the line and the function. Open `repository_path` at that line. If a location has no `repository_path`, search the repository for the file name. Do not open a path that has `path_warning`.
+4. Read the rest of the issue: the exception chain, the breadcrumbs (the steps before the error), the comments, the tags, the request and the `laravel` context (the queue job or the route). The answer is a summary. `omitted` names each part that is not complete. To read a part in full, call `get-event` with the `event_id` and the `section`, then with `offset` set to `next_offset`.
 5. Call `list-events` to see when, where and in which release the error happens. Call `get-event` to read one event.
 6. After the fix ships, call `resolve-issue` with `in_release` set to the release that has the fix, or with `in_next_release: true` when the fix ships in a release after the latest release of the issue. Do not send both. Call `comment-issue` to write the cause and the fix.
 

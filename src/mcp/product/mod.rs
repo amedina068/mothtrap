@@ -14,6 +14,8 @@ use crate::models::IssueId;
 use crate::services::api_tokens::{ApiToken, ISSUES_READ, ISSUES_WRITE, PRODUCT, PROJECTS_READ, RELEASES_READ};
 use crate::services::project_access;
 
+mod compact;
+mod locations;
 pub mod notice;
 mod tools;
 

@@ -516,7 +516,7 @@ The client CLI does steps 4 and 5 in one command, and checks each map before the
 - A `413` with an HTML body comes from the web server in front of Mothtrap, not from Mothtrap. Mothtrap answers `413` with JSON. Set the body limit of the web server to 50 MiB, as in [Behind nginx, Apache or Caddy](#behind-nginx-apache-or-caddy).
 - Upload the maps before the deploy. The grouping reads the original frames, so the events from before the upload make another issue.
 - The release page lists the maps. `GET /api/v1/projects/{project}/releases/{release}/source-maps` lists them too, and `DELETE /api/v1/projects/{project}/source-maps/{id}` removes one. No route serves the content of a map.
-- On the issue page, **Show minified frames** shows the frames as the browser sent them. The REST API and the MCP `get-issue` tool give them in `raw_frames`.
+- On the issue page, **Show minified frames** shows the frames as the browser sent them. The REST API gives them in `raw_frames`. The MCP tools `get-issue` and `get-event` give them with `section` set to `exceptions`.
 - Each project holds at most 1 GiB of maps (`MOTHTRAP_SOURCE_MAP_PROJECT_MB`). An upload over the limit gets `422` and stores nothing. `source-maps:prune` removes each day the maps that no event used in the retention period of the project.
 - A name must be relative or start with `~/`, `http://`, `https://` or `app://`. A name with `..`, a backslash or more than 1,024 bytes gets `422`.
 - The worker keeps the parsed maps in memory, at most 256 MB (`MOTHTRAP_SOURCE_MAP_CACHE_MB`). The files are in `MOTHTRAP_SOURCE_MAP_DIR`, in the data volume of the Docker image.

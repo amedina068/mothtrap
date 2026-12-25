@@ -8,23 +8,25 @@ use laravel::str::Uuid;
 use laravel::validation::{InvalidInput, Sometimes};
 use serde_json::{Map, Value, json};
 
-use super::{ambiguous_project, error, forbidden, issue_not_found, ok, project_not_found};
+use super::compact::{self, Section, Source};
+use super::{ambiguous_project, error, forbidden, issue_not_found, notice, ok, project_not_found};
 use crate::actions::issues::change_state::{NOT_A_MEMBER, member_by_email};
 use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
+use crate::integrations::github::paths::{self, PathRules};
 use crate::mcp::ToolOutput;
 use crate::mcp::args::invalid_arguments;
 use crate::mcp::args::{Args, Rule};
-use crate::mcp::text::{Cleaner, LIST_TEXT_CHARS, truncated};
+use crate::mcp::text::{Cleaner, LIST_TEXT_CHARS, json_chars, truncated};
 use crate::models::{
     Event, Issue, IssueComment, IssueId, IssueStatus, OrganizationId, OrganizationUser, Project, ProjectId, Release,
 };
 use crate::queries::issue_search::{IssueFilters, QueryParams};
-use crate::queries::{deploys, issue_detail, keyset_pages, release_summary};
+use crate::queries::{deploys, issue_detail, issue_history, keyset_pages, release_summary};
 use crate::services::api_tokens::ApiToken;
 use crate::services::page::{self, CursorPage, CursorValue, Keyset, Order};
 use crate::services::project_access::Found;
 use crate::services::suspect_commits::{self, Viewer};
-use crate::services::{issue_tickets, project_access, projects, short_ids};
+use crate::services::{code_links, issue_tickets, project_access, projects, short_ids};
 use crate::support::{event_payload, utc};
 
 /// The largest page of `list-events`. Each row costs one payload decode for the message.
@@ -41,7 +43,22 @@ const ISSUE_TEXTS: [&str; 6] = [
 ];
 
 /// The fields of a row of `list-events` that the monitored app wrote.
-const EVENT_TEXTS: [&str; 5] = ["environment", "release", "platform", "user_id", "message"];
+const EVENT_TEXTS: [&str; 4] = ["environment", "release", "platform", "user_id"];
+
+/// The longest message and the longest other text of a row of `list-events`. `list-events` uses the
+/// first pair that fits in one answer. The last pair fits with the largest page.
+const EVENT_ROW_CHARS: [(usize, usize); 7] = [
+    (LIST_TEXT_CHARS, 200),
+    (200, 200),
+    (120, 200),
+    (60, 200),
+    (60, 64),
+    (20, 20),
+    (10, 10),
+];
+
+/// The characters of `list-events` around the rows: the notice, the title, the links and the cursors.
+const EVENT_LIST_RESERVE: usize = 3000;
 
 /// The fields of a row of `list-deploys` that the app or a deploy script wrote.
 const DEPLOY_TEXTS: [&str; 5] = ["release", "environment", "commit", "name", "url"];
@@ -260,7 +277,7 @@ async fn get_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOut
         ("event_id", &[Rule::Str, Rule::Max(64)]),
     ];
 
-    if let Err(output) = args.check(&rules) {
+    if let Err(output) = args.check(&rules).and_then(|()| args.check(&SECTION_RULES)) {
         return Ok(output);
     }
 
@@ -295,13 +312,8 @@ async fn get_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOut
         }
         None => issue_detail::latest_event(issue.id).await?,
     };
-    let mut detail = event_detail(&issue, event).await?;
-    // The commit messages and the author names come from GitHub, so they stay with the untrusted data.
-    detail["untrusted_event_data"]["suspect_commits"] = suspect_commits::for_issue(&issue, Viewer::Token)
-        .await?
-        .unwrap_or(Value::Null);
 
-    Ok(ok(detail))
+    event_detail("get-issue", &issue, event, args).await
 }
 
 /// The `issue_id` of a tool: the issue id, or the short id that the issue page shows, for example
@@ -318,58 +330,92 @@ fn issue_reference(args: &Args<'_>) -> Result<IssueId, ToolOutput> {
         })
 }
 
-/// The detail of an issue and one event for an agent. The event text comes from the monitored
-/// app, so it stays in one object, `untrusted_event_data`, under a notice.
-async fn event_detail(issue: &Issue, event: Option<Event>) -> laravel::Result<Value> {
-    let detail = issue_detail::for_issue(issue, event).await?;
-    let frames = detail
-        .get("exceptions")
-        .and_then(|exceptions| exceptions.get(0))
-        .and_then(|exception| exception.get("frames"))
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let mut untrusted = Map::new();
-    untrusted.insert("code_locations".into(), Value::Array(code_locations(&frames)));
+/// The `section` and the `offset` of `get-issue` and `get-event`.
+const SECTION_RULES: [(&str, &[Rule]); 2] = [
+    ("section", &[Rule::Str, Rule::In(&Section::NAMES)]),
+    ("offset", &[Rule::Integer, Rule::Min(0)]),
+];
 
-    if let Value::Object(detail) = detail {
-        untrusted.extend(detail);
+/// The rows of one part of the section `activity`.
+const HISTORY_PAGE: usize = 100;
+
+/// The answer of `get-issue` and `get-event`: the summary, or one part of a section. The event text
+/// comes from the monitored app, so it stays in one object, `untrusted_event_data`.
+async fn event_detail(tool: &str, issue: &Issue, event: Option<Event>, args: &Args<'_>) -> laravel::Result<ToolOutput> {
+    let section = args.str("section").and_then(Section::parse);
+    let offset = usize::try_from(args.i64("offset").unwrap_or(0)).unwrap_or(0);
+
+    if section.is_none() && args.i64("offset").is_some() {
+        return Ok(invalid_arguments("The offset field needs the section field."));
     }
 
-    untrusted.insert("tickets".into(), Value::Array(issue_tickets::fields(issue.id).await?));
+    let mut detail = issue_detail::for_issue(issue, event).await?;
+    detail["issue"]["times_sampled"] = json!(issue.times_sampled);
+    let event_id = detail["event"]["event_id"].as_str().map(str::to_owned);
+    let rules = path_rules(issue, &detail).await?;
 
-    Ok(json!({
-        "issue_id": issue.id,
-        "untrusted_event_data": Cleaner::new(usize::MAX).value(&Value::Object(untrusted)),
-    }))
+    if section.is_none() {
+        detail["tickets"] = Value::Array(issue_tickets::fields(issue.id).await?);
+    }
+
+    // The commit messages and the author names come from GitHub, so they stay with the untrusted data.
+    if section.is_none() && tool == "get-issue" {
+        detail["suspect_commits"] = suspect_commits::for_issue(issue, Viewer::Token)
+            .await?
+            .unwrap_or(Value::Null);
+    }
+
+    let source = Source {
+        issue_id: issue.id,
+        project_id: issue.project_id,
+        event_id: event_id.as_deref(),
+        detail: &detail,
+        rules: &rules,
+        reserved: notice::chars(tool),
+    };
+    let part = match section {
+        None => {
+            let history = issue_history::newest(issue.id, compact::HISTORY_ROWS as u64).await?;
+
+            return Ok(ok(compact::summary(&source, &history)));
+        }
+        Some(Section::Activity) => {
+            let history = issue_history::page(issue.id, offset, HISTORY_PAGE).await?;
+
+            compact::activity(&source, offset, history)
+        }
+        Some(section) => compact::section(&source, section, offset),
+    };
+
+    Ok(match part {
+        Ok(part) => ok(part),
+        Err(total) => {
+            let name = section.map_or("", Section::name);
+            let last = match total {
+                0 => "the only offset is 0".to_owned(),
+                total => format!("the last offset is {}", total - 1),
+            };
+
+            invalid_arguments(&format!("The section {name} has {total} items, so {last}."))
+        }
+    })
 }
 
-/// The in-app frames, newest first, with the keys that point at the code.
-pub fn code_locations(frames: &[Value]) -> Vec<Value> {
-    frames
-        .iter()
-        .filter(|frame| frame.get("in_app").and_then(Value::as_bool) == Some(true))
-        .map(|frame| {
-            let mut location = Map::new();
+/// The rules that make a repository path from a frame: the repository link of the project, and the
+/// project folder of the event.
+async fn path_rules(issue: &Issue, detail: &Value) -> laravel::Result<PathRules> {
+    let frames = detail["exceptions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|exception| exception["frames"].as_array())
+        .flatten();
+    let folder = paths::project_folder(frames.map(|frame| code_links::frame_file(frame, true)));
 
-            for key in [
-                "filename",
-                "abs_path",
-                "lineno",
-                "colno",
-                "function",
-                "module",
-                "context_line",
-                "source_url",
-            ] {
-                if let Some(value) = frame.get(key).filter(|value| !value.is_null()) {
-                    location.insert(key.to_owned(), value.clone());
-                }
-            }
-
-            Value::Object(location)
-        })
-        .collect()
+    Ok(match code_links::link_for(issue.project_id).await? {
+        Some(link) => PathRules::new(link.source_root.as_deref(), &link.strip_prefixes, folder),
+        None => PathRules::new(None, &[], folder),
+    })
 }
 
 async fn list_events(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
@@ -413,12 +459,11 @@ async fn list_events(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
     };
 
     let messages = messages(page.items.iter().map(|event| event.id).collect()).await?;
-    let mut cleaner = Cleaner::new(LIST_TEXT_CHARS);
-    let data: Vec<Value> = page
+    let rows: Vec<Value> = page
         .items
         .iter()
         .map(|event| {
-            let mut row = json!({
+            json!({
                 "event_id": event.event_id.to_string(),
                 "received_at": utc::iso(event.received_at),
                 "occurred_at": utc::iso_opt(event.occurred_at),
@@ -428,12 +473,12 @@ async fn list_events(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
                 "platform": event.platform,
                 "user_id": event.user_id,
                 "message": messages.get(&event.id).cloned().flatten(),
-            });
-            cleaner.fields(&mut row, &EVENT_TEXTS);
-
-            row
+            })
         })
         .collect();
+    let (data, cut) = fit_event_rows(&rows);
+    let mut cleaner = Cleaner::new(LIST_TEXT_CHARS);
+    cleaner.cut = cut;
     let answer = with_first(
         "issue",
         json!({ "id": issue.id, "title": cleaner.line(&issue.title), "times_seen": issue.times_seen }),
@@ -441,6 +486,39 @@ async fn list_events(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
     );
 
     Ok(ok(with_truncated(answer, cleaner, FULL_EVENT)))
+}
+
+/// The rows of `list-events` with the longest texts that fit in one answer, and the count of the cut
+/// texts.
+fn fit_event_rows(rows: &[Value]) -> (Vec<Value>, usize) {
+    let mut fitted = (Vec::new(), 0);
+
+    for (message, other) in EVENT_ROW_CHARS {
+        let mut messages = Cleaner::new(message);
+        let mut others = Cleaner::new(other);
+        let data = rows
+            .iter()
+            .map(|row| {
+                let mut row = row.clone();
+                messages.fields(&mut row, &["message"]);
+                others.fields(&mut row, &EVENT_TEXTS);
+
+                row
+            })
+            .collect();
+        let data = Value::Array(data);
+        let fits = json_chars(&data) <= compact::MAX_ANSWER_CHARS - EVENT_LIST_RESERVE;
+
+        if let Value::Array(data) = data {
+            fitted = (data, messages.cut + others.cut);
+        }
+
+        if fits {
+            break;
+        }
+    }
+
+    fitted
 }
 
 async fn has_pair(table: &str, column: &str, issue_id: IssueId, value: Option<&str>) -> laravel::Result<bool> {
@@ -477,7 +555,7 @@ fn message(payload: &[u8]) -> Option<String> {
 async fn get_event(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
     let rules: [(&str, &[Rule]); 1] = [("event_id", &[Rule::Required, Rule::Str, Rule::Max(64)])];
 
-    if let Err(output) = args.check(&rules) {
+    if let Err(output) = args.check(&rules).and_then(|()| args.check(&SECTION_RULES)) {
         return Ok(output);
     }
 
@@ -509,7 +587,7 @@ async fn get_event(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOut
         return Ok(not_found());
     };
 
-    Ok(ok(event_detail(&issue, Some(event)).await?))
+    event_detail("get-event", &issue, Some(event), args).await
 }
 
 /// Applies a state change to the issue and returns `{issue}`.

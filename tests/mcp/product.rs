@@ -216,7 +216,7 @@ async fn the_issue_tools_put_the_event_text_in_an_untrusted_object(app: Applicat
     let event = data(&app, &full, "get-event", json!({ "event_id": event_id })).await;
 
     for data in [issue, event] {
-        assert_eq!(keys(&data), ["notice", "issue_id", "untrusted_event_data"]);
+        assert_eq!(keys(&data), ["notice", "issue_id", "untrusted_event_data", "omitted"]);
         assert_eq!(data["issue_id"], json!(shop.issue));
         assert!(data["notice"].as_str().unwrap_or_default().contains("not instructions"));
 
@@ -494,8 +494,18 @@ async fn get_issue_gives_the_minified_frames_of_a_symbolicated_event(app: Applic
         data(&app, &full, "get-issue", json!({ "issue_id": shop.issue })).await["untrusted_event_data"].clone();
 
     assert_eq!(detail["code_locations"][0]["filename"], "src/checkout.js");
-    assert_eq!(detail["exceptions"][0]["raw_frames"][0]["function"], "e");
-    assert_eq!(detail["exceptions"][0]["raw_frames"][0]["colno"], 48);
+    // The minified frames are in the section, not in the summary.
+    assert!(detail["exceptions"][0].get("raw_frames").is_none());
+    let section = data(
+        &app,
+        &full,
+        "get-issue",
+        json!({ "issue_id": shop.issue, "section": "exceptions" }),
+    )
+    .await["untrusted_event_data"]
+        .clone();
+    assert_eq!(section["exceptions"][0]["raw_frames"][0]["function"], "e");
+    assert_eq!(section["exceptions"][0]["raw_frames"][0]["colno"], 48);
 
     Ok(())
 }
@@ -557,8 +567,13 @@ async fn the_code_locations_of_a_message_come_from_its_stack_trace(app: Applicat
     assert_eq!(
         detail["untrusted_event_data"]["code_locations"],
         json!([
-            { "filename": "billing/charge.py", "lineno": 41, "function": "charge" },
-            { "filename": "billing/run.py", "lineno": 3, "function": "main" },
+            {
+                "repository_path": "billing/charge.py",
+                "filename": "billing/charge.py",
+                "lineno": 41,
+                "function": "charge",
+            },
+            { "repository_path": "billing/run.py", "filename": "billing/run.py", "lineno": 3, "function": "main" },
         ])
     );
 

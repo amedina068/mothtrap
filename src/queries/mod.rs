@@ -8,6 +8,7 @@ pub mod event_losses;
 pub mod first_event;
 pub mod issue_charts;
 pub mod issue_detail;
+pub mod issue_history;
 pub mod issue_list;
 pub mod issue_search;
 pub mod keyset_pages;
