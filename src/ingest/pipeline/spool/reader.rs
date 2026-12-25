@@ -12,8 +12,9 @@ use tokio::sync::watch;
 use super::frame::{frame_size, parse_frames, record_project};
 use super::{Position, Spool, segment_ids, segment_path, subtract, sync_dir};
 
-/// The maximum bytes that the reader reads in one call. A record is much
-/// smaller (one event is at most 1 MiB).
+/// The maximum bytes of the records of one batch, and of one read of a file. A record is much
+/// smaller (one event is at most 1 MiB). The worker keeps a batch in memory, so a backlog must
+/// not give a batch of many large records.
 const MAX_READ_BYTES: u64 = 8 * 1024 * 1024;
 
 /// The name of the file that keeps the read position.
@@ -143,12 +144,14 @@ pub struct Reader {
 }
 
 impl Reader {
-    /// Reads at most `max` records. It does not wait. An empty result means
-    /// that the worker read all the committed records.
+    /// Reads at most `max` records, with at most `MAX_READ_BYTES` bytes together. It gives at
+    /// least one record when the spool has one. It does not wait. An empty result means that the
+    /// worker read all the committed records.
     pub fn read(&mut self, max: usize) -> io::Result<Vec<Record>> {
         self.last_read = (self.position, self.skip_rest);
         let mut records = Vec::new();
-        while records.len() < max {
+        let mut taken = 0;
+        'batch: while records.len() < max {
             let committed = *self.committed.borrow();
             let active = self.position.segment == committed.segment;
             let path = segment_path(&self.spool.inner.dir, self.position.segment);
@@ -185,6 +188,11 @@ impl Reader {
                     continue;
                 }
                 for (frame_end, bytes) in frames {
+                    let size = bytes.len() as u64;
+                    if !records.is_empty() && taken + size > MAX_READ_BYTES {
+                        break 'batch;
+                    }
+                    taken += size;
                     self.position.offset = frame_end;
                     if let Some(project) = record_project(bytes) {
                         self.in_flight.push((self.position, project, frame_size(bytes)));

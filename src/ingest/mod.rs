@@ -326,6 +326,11 @@ impl Ingest {
         self.runner.lock().await.run().await;
     }
 
+    /// Sets the time limit of one database write of the worker. The tests use it.
+    pub async fn set_write_time_limit(&self, limit: Duration) {
+        self.runner.lock().await.worker().set_write_time_limit(limit);
+    }
+
     /// Writes the spooled events until the spool is empty, with no wait and no schema check.
     /// Returns the number of records. The tests use it. It also writes the counts in memory, as the
     /// `ingest-counts` and `ingest-losses` ticks do.
