@@ -400,7 +400,7 @@ The scrubber runs after the normalization and before the worker writes the event
 
    If the name of an object has more than 64 bytes, these rules read it as an empty name. So a long name does not take more time.
 
-   In an object `session` or `auth`, a key is also sensitive when its last word is `senha`, `mdp`, `llave`, `firma`, `private`, `signing`, `seed`, `mnemonic`, `salt`, `reset`, `magic`, `codes`, or `backup`. This rule applies at each depth in the object.
+   In an object `session` or `auth`, a key is also sensitive when its last word is `senha`, `mdp`, `llave`, `firma`, `private`, `signing`, `seed`, `mnemonic`, `salt`, `reset`, `magic`, `codes`, `backup`, `ticket`, `nonce`, `remember`, `answer`, `pat`, `verifier`, `assertion`, `hmac`, or `recovery`. `remember_me` and `remember_web` are the same as `remember`, also with a SHA-1 after them. A boolean stays. This rule applies at each depth in the object.
 
    The rules also look at the fields of an object with the name `authStore` or `sessionStore`. An object with the name `authState`, or with the last word `pin`, becomes `[Filtered]`.
 

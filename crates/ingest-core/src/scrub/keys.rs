@@ -203,9 +203,30 @@ static SELECTED_WORDS: LazyLock<Regex> =
 const SELECTED_PARTS: [&str; 9] = ["pass", "dbpass", "pin", "otp", "totp", "nip", "clave", "senha", "mdp"];
 
 /// The last words of a name that holds a secret in a session.
-const SESSION_WORDS: [&str; 13] = [
-    "senha", "mdp", "llave", "firma", "private", "signing", "seed", "mnemonic", "salt", "reset", "magic", "codes",
+const SESSION_WORDS: [&str; 23] = [
+    "senha",
+    "mdp",
+    "llave",
+    "firma",
+    "private",
+    "signing",
+    "seed",
+    "mnemonic",
+    "salt",
+    "reset",
+    "magic",
+    "codes",
     "backup",
+    "ticket",
+    "nonce",
+    "remember",
+    "rememberme",
+    "pat",
+    "verifier",
+    "assertion",
+    "hmac",
+    "recovery",
+    "answer",
 ];
 
 /// The last word of the name of an object with the messages or the rules of a validation. In it, a
@@ -1020,7 +1041,21 @@ pub(super) fn is_session_secret(key: &str) -> bool {
     let start = (start..key.len())
         .find(|&start| key.is_char_boundary(start))
         .unwrap_or_default();
-    ends_with_word(key.get(start..).unwrap_or_default(), &SESSION_WORDS)
+    let end = key.get(start..).unwrap_or_default();
+    // Laravel writes `remember_web_` and a SHA-1.
+    let is_hash = |text: &str| text.len() == 40 && text.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let end = end
+        .rsplit_once('_')
+        .filter(|(_, last)| is_hash(last))
+        .map_or(end, |(start, _)| start);
+    let name = end.trim_end_matches(|c: char| !c.is_ascii_alphabetic());
+    for word in ["me", "web"] {
+        if ends_with_word(name, &[word]) {
+            // `remember_me` and `rememberMe`
+            return ends_with_word(name.get(..name.len() - word.len()).unwrap_or_default(), &["remember"]);
+        }
+    }
+    ends_with_word(name, &SESSION_WORDS)
 }
 
 /// What a usual name tells about its value.

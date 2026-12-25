@@ -37,7 +37,7 @@ The answers of the MCP servers also change. Read [docs/UPGRADING.md](docs/UPGRAD
 - After the name of a password, a PIN or a secret, a usual end keeps only a value of its form. For example, `password_attempts` keeps a number and `password_type` keeps a word such as `bcrypt`. `password_check` is a password, so it is filtered.
 - The PII rules keep a number of tokens, for example `max_tokens: 4096`.
 - The PII rules keep the messages and the rules of a validation, for example `errors.password: ["The password is too short."]` or `Too short`.
-- The PII rules look at each field of an object with the name `session`, `auth`, `authStore` or `sessionStore`. A text with this name is still filtered. In such an object, more names are filtered, for example `seed`, `salt` and `backup`.
+- The PII rules look at each field of an object with the name `session`, `auth`, `authStore` or `sessionStore`. A text with this name is still filtered. In such an object, more names are filtered, for example `seed`, `ticket` and `remember_me`.
 - In the URL of a request, the id of a record stays under the route parameters `{session}` and `{key}`, and under `{pin}` in `/pins/{pin}`. A name with words stays under `{key}`.
 - An email address stays, but not in the login of a URL.
 - A card number needs the first digits and the length of a card brand. An order number or an IMEI with a correct check digit stays. The rule also knows Troy, Uzcard, Humo, Napas, mada, BC, Belkart, DinaCard, Elcart, T-Union and the long numbers of UnionPay.
