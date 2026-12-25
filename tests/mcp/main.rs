@@ -8,3 +8,4 @@ mod support;
 mod admin;
 mod product;
 mod protocol;
+mod sizes;

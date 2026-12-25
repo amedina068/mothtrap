@@ -40,9 +40,13 @@ const SECRET_KEYS: [&str; 8] = [
 pub async fn call(caller: &Caller, name: &str, arguments: &Map<String, Value>) -> ToolOutput {
     let output = match tools::run(caller, name, arguments).await {
         Ok(output) => output,
-        Err(error) => {
-            tracing::error!(tool = name, error = %format_args!("{error:#}"), "An instance-admin MCP tool failed.");
-            ToolOutput::Error("An internal server error occurred.".to_owned())
+        Err(failure) => {
+            tracing::error!(tool = name, error = %format_args!("{failure:#}"), "An instance-admin MCP tool failed.");
+            error(
+                "internal_error",
+                "An internal server error occurred.",
+                "Read the state before you call a tool that changes data again. If the error stays, read the log of the server.",
+            )
         }
     };
 

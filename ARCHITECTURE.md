@@ -270,8 +270,8 @@ The write operations.
 | `services::api_tokens` | The API tokens of the REST API and the MCP servers, in the Sanctum 4 format of v0.2.0, so old tokens keep working. |
 | `services::two_factor` | TOTP codes and recovery codes. The secret and the codes are encrypted with `APP_KEY`, in the format of v0.2.0. |
 | `services::sdk_snippets` | Reads `resources/data/sdk-snippets.json` and replaces the placeholders with the values of a project. It also makes the README block. |
-| `services::project_access` | Finds a project for the current user. A project of another organization answers 404. The web routes and the REST API use it through the extractors of `http::access`. The MCP tools call `find_by_reference` and `find_issue`. |
-| `services::short_ids` | The short id of an issue: `<prefix>-<issue id>`, for example `MOTH-48213`. The issue id is unique in the instance, so the short id has no project part, no column and no migration. The issue page, the issue list, the REST API and the MCP tools show it as `short_id`. A full visit of the issue list with a short id of the project in `query` opens the issue. A partial reload of the rows only filters, so a search that the user still types does not leave the list. The MCP `get-issue` tool accepts the short id in `issue_id`. |
+| `services::project_access` | Finds a project for the current user. A project of another organization answers 404. The web routes and the REST API use it through the extractors of `http::access`. The MCP tools call `find_by_reference`, `find_in_instance` and `find_issue`. A slug of more than one organization gives an error with the choices. |
+| `services::short_ids` | The short id of an issue: `<prefix>-<issue id>`, for example `MOTH-48213`. The issue id is unique in the instance, so the short id has no project part, no column and no migration. The issue page, the issue list, the REST API and the MCP tools show it as `short_id`. A full visit of the issue list with a short id of the project in `query` opens the issue. A partial reload of the rows only filters, so a search that the user still types does not leave the list. Each MCP tool accepts the short id in `issue_id`. |
 | `services::code_links` | The code link of a stack frame: `{web_url}/{owner}/{name}/blob/{commit or branch}/{path}#L{line}`. `queries::issue_detail` adds `source_url` and `source_ref` to each frame, so the issue page, the REST API and the MCP server show the same links. "Code links" below gives the rules. |
 | `services::release_commits` | The commit of a release: `releases.commit_sha`, else a SHA in the release name. |
 | `queries::deploys` | The deploy rows of a release with their commit links, `previous`: the last deploy before a release in an environment, with another commit, and `previous_before`: the same for one deploy. |
@@ -577,7 +577,16 @@ A member creates a ticket of an issue in GitHub or Linear, or links the URL of a
 - The owner (`users.is_owner`) runs the instance. The CLI-only actions are: create the owner, promote or demote a user, rotate keys, revoke all tokens and delete data.
 - In an organization, a user has the role `owner`, `admin` or `member`. A request for a project checks that the user belongs to the organization of the project. Otherwise it answers 404.
 
-API tokens (`services::api_tokens`) have abilities: `issues:read`, `issues:write`, `projects:read`, `projects:write`, `releases:read` and `releases:write`. `releases:write` uploads and removes source maps. The `instance_admin` ability is only for the admin MCP route, and its token expires in 7 days or less.
+API tokens (`services::api_tokens`) have abilities: `issues:read`, `issues:write`, `projects:read`, `projects:write`, `releases:read` and `releases:write`. `releases:write` uploads and removes source maps. The `instance_admin` ability is only for the admin MCP route, and its token expires in 7 days or less. `api_tokens::AGENT` is the smaller list of `mcp:connect --token=new`: it cannot change a project or write a release.
+
+### The Text from Outside in the MCP Answers
+
+The browser key of a project is public, so any person can send an event. Its title, message, release, user id, tags, paths and URLs can hold instructions for an agent.
+
+- `mcp::product::call` puts the notice of `mcp::product::notice` in front of each answer. A tool that is not in the module gets a general notice, so a new tool is safe by default. Only the tools in `NO_OUTSIDE_TEXT` have no notice.
+- `mcp::text::Cleaner` shows each control character and each invisible character as a code, for example `<U+202E>`. In a field of one line, a line break is a code too. A cut text ends in `…`, and the answer has `truncated`. The work stops at the limit of the text, so a long text costs no more than a short one.
+- The admin tools `read-recent-errors` and `get-queue-health` use the same cleaner, because a log can quote an event.
+- `mcp::product::call` answers `missing_ability` for a tool that `tools/list` hides. Only a name that no tool has is the protocol error `-32602`.
 
 ---
 

@@ -38,6 +38,11 @@ pub const PRODUCT: [&str; 6] = [
     RELEASES_WRITE,
 ];
 
+/// The abilities of the token that `mcp:connect --token=new` makes for an agent. The agent can read
+/// the errors and change the issues. It cannot change a project or write a release, so a hostile
+/// text in an event cannot make it do that.
+pub const AGENT: [&str; 4] = [ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, RELEASES_READ];
+
 pub const INSTANCE_ADMIN: &str = "instance_admin";
 pub const ADMIN_MAX_DAYS: i64 = 7;
 pub const ADMIN_DEFAULT_DAYS: i64 = 1;

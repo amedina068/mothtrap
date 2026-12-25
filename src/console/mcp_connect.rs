@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use crate::console::envelope::{EXIT_BAD_INPUT, Output};
 use crate::console::tokens::user_or_owner;
-use crate::services::api_tokens::{self, PRODUCT};
+use crate::services::api_tokens::{self, AGENT};
 use crate::services::mcp_connect::{self as connect, CLIENTS, TOKEN_ENV};
 use crate::support::json_text::pretty;
 
@@ -15,7 +15,8 @@ pub async fn mcp_connect(
     /// claude, codex, cursor or json.
     #[arg(long, default_value = "claude")]
     client: String,
-    /// Give "new" to create a token and put it in the output.
+    /// Give "new" to create a token and put it in the output. The token can read the errors and
+    /// change the issues. It cannot change a project or write a release.
     #[arg(long)]
     token: Option<String>,
     /// The email of the user for --token=new. The default is the first owner.
@@ -58,7 +59,7 @@ pub async fn mcp_connect(
                 "Run mothtrap install first, or give --user=<email>.",
             );
         };
-        let abilities: Vec<String> = PRODUCT.iter().map(|ability| (*ability).to_owned()).collect();
+        let abilities: Vec<String> = AGENT.iter().map(|ability| (*ability).to_owned()).collect();
         let new = api_tokens::create_token(&owner, &format!("mcp-{client}"), &abilities, None)
             .await?
             .map_err(|error| laravel::Error::msg(error.0))?;

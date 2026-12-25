@@ -3,10 +3,11 @@
 //! `MCP_ADMIN_ENABLED=true`.
 
 use crate::cli_support::{first_project, is_mothtrap_key, is_server_key_hint, owner};
+use app::actions::create_project::create_project;
 use app::mail::invitation_mail::InvitationMail;
 use app::mcp::admin::tools::TextMail;
 use app::mcp::{Caller, ToolOutput, admin};
-use app::models::{Organization, OrganizationInvitation, OrganizationUser, PersonalAccessToken, Role, User};
+use app::models::{Organization, OrganizationInvitation, OrganizationUser, PersonalAccessToken, Project, Role, User};
 use app::services::api_tokens::{self, INSTANCE_ADMIN, PRODUCT};
 use app::support::utc;
 use laravel::db::{self, values};
@@ -483,6 +484,38 @@ async fn settings_change_only_through_the_allowlist_and_after_a_preview(_app: Ap
 }
 
 #[laravel::test]
+async fn set_setting_refuses_a_slug_of_two_organizations(_app: Application) -> laravel::Result<()> {
+    owner().await?;
+    let shop = first_project().await?;
+    let other = create!(Organization {
+        name: "Beta",
+        slug: "beta"
+    })
+    .await?;
+    let twin = create_project(&other, "Shop", None).await?;
+    let mut arguments = json!({ "project": "shop", "key": "event_retention_days", "value": "30", "confirm": true });
+
+    let refused = failure("set-setting", arguments.clone()).await;
+    assert_eq!(refused["error"]["code"], "ambiguous_project");
+    assert_eq!(
+        refused["error"]["message"],
+        "The project slug `shop` is in more than one organization. Use one of: acme/shop, beta/shop."
+    );
+    for id in [shop.id, twin.id] {
+        let project = Project::find(id).await?.expect("the project");
+        assert_eq!(project.event_retention_days, 90);
+    }
+
+    arguments["project"] = json!("beta/shop");
+    payload("set-setting", arguments).await;
+    let twin = Project::find(twin.id).await?.expect("the project");
+    assert_eq!(twin.event_retention_days, 30);
+    assert_eq!(first_project().await?.event_retention_days, 90);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn queue_health_and_retry_failed_jobs_with_a_preview(_app: Application) -> laravel::Result<()> {
     let uuid = laravel::str::uuid().to_string();
     db::table("failed_jobs")
@@ -497,6 +530,7 @@ async fn queue_health_and_retry_failed_jobs_with_a_preview(_app: Application) ->
         .await?;
 
     let health = payload("get-queue-health", json!({})).await;
+    assert!(health["notice"].as_str().unwrap().contains("not instructions"));
     assert_eq!(health["failed"]["count"], 1);
     assert_eq!(health["failed"]["newest"][0]["uuid"], uuid);
     assert_eq!(health["failed"]["newest"][0]["job"], "Example");
@@ -530,18 +564,24 @@ async fn read_recent_errors_redacts_secrets(_app: Application) -> laravel::Resul
     std::fs::write(
         &file,
         format!(
-            "[{time}] testing.ERROR: Webhook failed with secret=abc123secret and Bearer 1|abcdefghijklmnopqrstuvwxyz\n[{time}] testing.INFO: Fine\n"
+            "[{time}] testing.ERROR: Webhook failed with secret=abc123secret and Bearer 1|abcdefghijklmnopqrstuvwxyz \u{1b}[2J\n[{time}] testing.INFO: Fine\n"
         ),
     )?;
 
     let data = payload("read-recent-errors", json!({})).await;
     let _ = std::fs::remove_file(&file);
 
+    // The log can quote the text of an event.
+    let first = data.as_object().and_then(|data| data.keys().next()).cloned();
+    assert_eq!(first.as_deref(), Some("notice"));
+    assert!(data["notice"].as_str().unwrap().contains("not instructions"));
+
     assert_eq!(data["file"], file.file_name().unwrap().to_string_lossy().as_ref());
     assert_eq!(data["entries"].as_array().unwrap().len(), 1);
     let message = data["entries"][0]["message"].as_str().unwrap();
     assert!(!message.contains("abc123secret"), "{message}");
     assert!(!message.contains("abcdefghijklmnopqrstuvwxyz"), "{message}");
+    assert!(message.ends_with("<U+001B>[2J"), "{message}");
 
     Ok(())
 }

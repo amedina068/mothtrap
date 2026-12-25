@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, and from v0.8 to v0.9. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, and from v0.9.2 to the next version. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -103,3 +103,13 @@ What changes:
 - **Protocol 1.3.** The ingest speaks protocol 1.3. It adds optional fields to the `mechanism` of an exception for linked exceptions and exception groups. The SDKs of protocol 1.2 keep working with no change. The grouping does not change.
 
 Read the v0.9.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
+
+## From v0.9.2 to the next version
+
+These changes are for the clients of the MCP servers. The REST API does not change.
+
+- **The first key.** An answer with text from an app has the key `notice` before the other keys. If a client reads the keys by name, it needs no change.
+- **`assign-issue`.** To remove the assignee, send `assignee_id` with the value `null`. A call with no assignee, or with only a null or empty `assignee_email`, is now an error.
+- **The project slug.** If two of your organizations have a project with the same slug, send `organization-slug/project-slug` or the id. The slug alone gives the error `ambiguous_project`.
+- **The long texts.** A title, a culprit or a message in a list has at most 300 characters. To read the full text, call `get-issue` or `get-event`.
+- **The token of `mcp:connect --token=new`.** The new token cannot change a project or write a release. The tokens that you have do not change. If a script needs the other abilities, use `token:create --abilities=<list>`.

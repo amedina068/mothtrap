@@ -243,6 +243,7 @@ Read these fields from `data`:
 
 - If `status` is `exists`, the command makes no new owner. It returns a new `login_url`. With `--with-token`, it makes a new token for the existing owner.
 - If the exit code is `3` with the error code `users_without_owner`, the instance has users but no owner. Tell the human the `fix`.
+- The token of `--with-token` can do everything that a product token can do. It can also change the projects and write the releases. For an agent that only reads the errors and changes the issues, make a smaller token (see step 7).
 - The command needs no password. After the first login, the owner sets a password in the settings.
 
 ## 5. Check the instance
@@ -299,6 +300,12 @@ docker exec mothtrap mothtrap mcp:connect --client=claude --token=new --json
 ```
 
 `--client` also accepts `codex`, `cursor` and `json`.
+
+CAUTION: Do not give an agent more abilities than it needs. Any person can send an event with the browser key of a project, so an error text can hold instructions for the agent.
+
+- `--token=new` makes a token for an agent. It has the abilities `issues:read`, `issues:write`, `projects:read` and `releases:read`.
+- The token of step 4 has all the abilities. After the setup, replace it with the smaller token. Then revoke it with `docker exec mothtrap mothtrap token:revoke <id>`.
+- For an agent that only reads, run `docker exec mothtrap mothtrap token:create --name=agent --abilities=issues:read,projects:read,releases:read --json`.
 
 A person can also make a token in the dashboard, with no shell. The page is **Account**, then **API tokens** (`<app_url>/settings/tokens`). It shows the token one time.
 
