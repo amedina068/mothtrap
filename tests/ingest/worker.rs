@@ -415,6 +415,57 @@ async fn the_default_and_the_project_pii_rules_apply(laravel: Application) {
     }
 }
 
+/// The app gives `user.data` on purpose: it stays, but the credentials, the words of the project
+/// and the switch for email addresses apply to it. The user does not change the issue.
+#[laravel::test]
+async fn the_user_data_that_the_app_gives_stays_with_no_credential(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        app.exec(r#"UPDATE projects SET scrub_rules = '["team"]' WHERE id = 1"#)
+            .await;
+        app.reload().await;
+        let mut event = error_event(&new_id(), "KeyError", "refund", 10);
+        event["user"] = json!({"id": "42", "data": {
+            "phone": "+4915123456787",
+            "second_email": "bo@example.com",
+            "plan": "pro",
+            "team": "a",
+            "password": "p",
+            "card": "4111 1111 1111 1111",
+            "site": "https://ana:hunter2@db.example.com/x"
+        }});
+        send_event(&app, &event).await;
+        app.process().await;
+        let stored = app.payload(event["event_id"].as_str().unwrap()).await;
+        assert_eq!(
+            stored["user"]["data"],
+            json!({
+                "phone": "+4915123456787",
+                "second_email": "bo@example.com",
+                "plan": "pro",
+                "team": "[Filtered]",
+                "password": "[Filtered]",
+                "card": "[Filtered]",
+                "site": "https://ana:[Filtered]@db.example.com/x"
+            })
+        );
+
+        app.exec("UPDATE projects SET hide_emails = TRUE WHERE id = 1").await;
+        app.reload().await;
+        event["event_id"] = json!(new_id());
+        send_event(&app, &event).await;
+        app.process().await;
+        let stored = app.payload(event["event_id"].as_str().unwrap()).await;
+        assert_eq!(stored["user"]["data"]["second_email"], "[Filtered]");
+        assert_eq!(stored["user"]["data"]["phone"], "+4915123456787");
+
+        let plain = error_event(&new_id(), "KeyError", "refund", 10);
+        send_event(&app, &plain).await;
+        app.process().await;
+        assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+        assert_eq!(app.count("SELECT times_seen FROM issues").await, 3);
+    }
+}
+
 /// The switch changes the text of the events and not their issue.
 #[laravel::test]
 async fn the_switch_hides_the_email_addresses_and_keeps_the_issue(laravel: Application) {

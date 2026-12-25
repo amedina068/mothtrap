@@ -456,7 +456,7 @@ The scrubber runs after the normalization and before the worker writes the event
    - `token`, `tokens`, `session`, or `sessions` before a last word `count`, `limit`, `lifetime`, `minutes`, or `seconds`, for example `token_count`.
    - `boarding_pass`.
    - `code` in an object with the name `country`, `currency`, `postal`, `zip`, `error`, `errors`, `status`, or `exception`, for example `errors[0].code`. `key` in an object with the name `sort` or `cache`.
-4. **Card numbers.** In a string, a card number becomes `[Filtered]`. A card number has the first digits of a card brand, a length of that brand (13 to 19 digits), and a correct check digit (Luhn). One space or one hyphen between two digits is part of the number. A card number starts and ends at a group of digits, so a part of a longer number does not match. The digits of a UUID stay. A number of 15 digits stays when its key has the word `imei`, because the number of a phone can look like a card number. A number that starts with 94 must not have more digits before or after it. The number of a parcel in the United States has this form.
+4. **Card numbers.** In a string, a card number becomes `[Filtered]`. A card number has the first digits of a card brand, a length of that brand (13 to 19 digits), and a correct check digit (Luhn). One space or one hyphen between two digits is part of the number. A card number starts and ends at a group of digits, so a part of a longer number does not match. The digits of a UUID stay. A number of 15 digits stays when its key has the word `imei`, because the number of a phone can look like a card number. A number that starts with 94 must not have more digits before or after it. The number of a parcel in the United States has this form. In `user.data`, a number with `+` before it and at most 15 digits is a phone number, so it stays.
 5. **Secrets in text.** In a string, these values become `[Filtered]`:
    - The password in the user info of a URL: `postgres://app:hunter2@db/app` becomes `postgres://app:[Filtered]@db/app`. If the user is an email address, or if there is no password, the full login becomes `[Filtered]`. The password goes to the last `@` before the host, so it can have an `@`, a `/`, a `?`, or a `#`. The same rule applies to a URL that is percent-encoded one or two times.
    - The password before a host with no scheme: `app:hunter2@db.example.com:5432` becomes `app:[Filtered]@db.example.com:5432`. The password can also have the characters `@ , ; = & ? # ( ) / [ ] { } < >`, a quote, and a backslash, but not `:`. An address in a path or in brackets stays, for example `localhost:80/users/ana@example.com` and `to:<ana@example.com>`. An address after a label stays, for example `to:ana@example.com`. If the text after the label has uppercase letters, lowercase letters, and digits, it is a password.
@@ -523,6 +523,20 @@ The message can be a part of the hash of an issue. For the hash, the scrubber ma
 - A key word of `projects.scrub_rules` wins over the list.
 
 CAUTION: Do not allow `code`, `key`, or `token`. In the query and the body, these names have one-time codes and tokens.
+
+### The data of the user
+
+The app gives `user.data` on purpose. Thus personal data in it stays, for example a phone number, a second email address, an address and a plan.
+
+These rules apply to `user.data`:
+
+- Rules 3, 4 and 5, which remove credentials: passwords, tokens, keys, cookies, one-time codes, card numbers and the login of a URL.
+- The words of the project (`projects.scrub_rules`).
+- The switch **Hide email addresses**.
+
+Rule 3 also has the names `ssn` and `clabe`, so their values become `[Filtered]`. `projects.scrub_allow` can allow each of the two names. A card number that is not written with `+` becomes `[Filtered]`. So a phone number without `+` that passes the card check also becomes `[Filtered]`.
+
+`user.id`, `user.email`, `user.username`, `user.name` and `user.ip_address` stay. The project words do not change them.
 
 ### Where the rules apply
 
