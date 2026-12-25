@@ -8,6 +8,7 @@
 
 use laravel::db;
 
+use crate::actions::prune_events;
 use crate::jobs::PurgeProject;
 use crate::models::{Project, ProjectId, ProjectKey};
 use crate::support::{transaction, utc};
@@ -50,18 +51,10 @@ pub async fn start_delete(project: &Project) -> laravel::Result<()> {
     .await
 }
 
-/// Deletes at most `max_batches` batches of at most `batch_size` rows each. Each batch is its own
-/// statement, so no statement holds a lock for long.
+/// Deletes at most `max_batches` batches. A batch has at most `batch_size` events with their tags,
+/// or `batch_size / 50` issues. Each batch commits on its own, so no batch holds a lock for long.
 pub async fn purge_rows(project_id: ProjectId, batch_size: i64, max_batches: usize) -> laravel::Result<Progress> {
     let mut batches = 0;
-
-    while batches < max_batches {
-        batches += 1;
-
-        if delete_event_tags(project_id, batch_size).await? == 0 {
-            break;
-        }
-    }
 
     while batches < max_batches {
         batches += 1;
@@ -114,20 +107,18 @@ pub async fn purge_rows(project_id: ProjectId, batch_size: i64, max_batches: usi
     Ok(Progress::More)
 }
 
-async fn delete_event_tags(project_id: ProjectId, batch_size: i64) -> laravel::Result<u64> {
-    db::query!(
-        "DELETE FROM event_tags WHERE id IN \
-         (SELECT id FROM event_tags WHERE project_id = {project_id} LIMIT {batch_size})"
-    )
-    .delete()
-    .await
-}
+/// Deletes one batch of events with their tags and returns its size. The tags go by `event_id`, so
+/// the delete needs no index of `event_tags` on `project_id`.
+async fn delete_events(project_id: ProjectId, batch_size: i64) -> laravel::Result<usize> {
+    let ids: Vec<i64> =
+        db::query!("SELECT id FROM events WHERE project_id = {project_id} ORDER BY received_at, id LIMIT {batch_size}")
+            .select_as::<i64>()
+            .await?;
+    let count = ids.len();
 
-async fn delete_events(project_id: ProjectId, batch_size: i64) -> laravel::Result<u64> {
-    db::query!(
-        "DELETE FROM events WHERE id IN \
-         (SELECT id FROM events WHERE project_id = {project_id} LIMIT {batch_size})"
-    )
-    .delete()
-    .await
+    if count > 0 {
+        prune_events::delete_events(ids).await?;
+    }
+
+    Ok(count)
 }

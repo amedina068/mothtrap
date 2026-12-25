@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::scope::Scope;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -100,6 +101,26 @@ pub struct Event {
     pub debug_meta: Option<DebugMeta>,
     /// The protocol and the route that received the event.
     pub source: Source,
+}
+
+impl Event {
+    /// Each frame of the exceptions, then each frame of the event.
+    pub fn frames(&self) -> impl Iterator<Item = &Frame> {
+        let exceptions = self.exception.iter().flat_map(|list| &list.values);
+        exceptions
+            .filter_map(|exception| exception.stacktrace.as_ref())
+            .chain(&self.stacktrace)
+            .flat_map(|stacktrace| &stacktrace.frames)
+    }
+
+    /// The frames of `frames`, in the same order.
+    pub fn frames_mut(&mut self) -> impl Iterator<Item = &mut Frame> {
+        let exceptions = self.exception.iter_mut().flat_map(|list| &mut list.values);
+        exceptions
+            .filter_map(|exception| exception.stacktrace.as_mut())
+            .chain(&mut self.stacktrace)
+            .flat_map(|stacktrace| &mut stacktrace.frames)
+    }
 }
 
 /// The debug files of an event. The model keeps only the source map images.
@@ -267,6 +288,22 @@ pub struct Frame {
     /// The local variables.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vars: Option<Object>,
+    /// The facts for the grouping. The JSON of the event does not have them.
+    #[serde(skip)]
+    pub notes: FrameNotes,
+}
+
+/// What the ingest knows about a frame until the event has its issue.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FrameNotes {
+    /// The server, and not the SDK, says that the frame is not code of the app: it is the entry
+    /// script of a framework, or native code with no file. Version 1 of the grouping still reads
+    /// such a frame as code of the app.
+    pub outside_app: bool,
+    /// A source map gave the place of the frame but no name, and `function` is a name of the build.
+    pub build_name: bool,
+    /// The functions and the classes around the line in the original source of the map.
+    pub scope: Option<Scope>,
 }
 
 /// One breadcrumb: a thing that occurred before the event.

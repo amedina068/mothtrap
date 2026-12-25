@@ -1,25 +1,24 @@
-//! The text rules of the default PII rules: the value patterns, the
-//! `key=value` rule and the email rule (rule 5 of `docs/event-model.md`),
-//! and the token-like parts of a URL path (rule 6). The rules are the same
-//! as `VALUE_PATTERNS`, `KEY_VALUE_PATTERN`, `EMAIL_PATTERN` and
-//! `isTokenLike` of `mothtrap-php/src/Scrubber.php`, so the SDKs and the
+//! The value rules of the default PII rules (rule 5 of
+//! `docs/event-model.md`): the known forms of a token, a private key, an
+//! email address and the password of a URL. This module also has the
+//! token-like parts of a URL path (rule 6). The rules are the same as
+//! `VALUE_PATTERNS` of `mothtrap-php/src/Scrubber.php`, so the SDKs and the
 //! server agree.
 //!
-//! The `regex` crate has no look-around and no back-references. Two rules
-//! of the SDK use them, so this module does that part in code:
+//! The `regex` crate has no look-around, so this module does that part in
+//! code. Each regular expression compiles one time, on its first use.
 //!
-//! - The bearer rule checks the token for a digit or a symbol after the
-//!   match.
-//! - The `key=value` rule checks the character before the match, and lists
-//!   the three quote forms of the key as three alternatives.
-//!
-//! Each regular expression compiles one time, on its first use.
+//! The text comes from unknown people. So each rule reads a character a
+//! fixed number of times, and the loop of a rule never reads a text again
+//! after a match that it did not use.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use regex::{Captures, NoExpand, Regex};
 
+use super::work::{Source, Work};
+use super::{Scrubber, cards, fields};
 use crate::model::FILTERED;
 
 /// Compiles one constant pattern.
@@ -27,15 +26,14 @@ use crate::model::FILTERED;
     clippy::expect_used,
     reason = "the patterns are constants, and each scrubber test compiles them"
 )]
-fn compile(pattern: &str) -> Regex {
+pub(super) fn compile(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a valid pattern")
 }
 
 /// The password in the user info of a URL: `scheme://user:password@host`.
-static USER_INFO: LazyLock<Regex> = LazyLock::new(|| compile(r"(?i)\b([a-z][a-z0-9+.\-]*://[^\s/:@]*):[^\s/@]+@"));
-
-/// A Mothtrap key: `mts_` or `mtp_` (or `rbs_` or `rbp_` of protocol 1.0) and 32 hex characters.
-static MOTHTRAP_KEY: LazyLock<Regex> = LazyLock::new(|| compile(r"\b(?:mt|rb)[sp]_[0-9a-f]{32}\b"));
+/// In JSON text, each `/` can have backslashes before it.
+static USER_INFO: LazyLock<Regex> =
+    LazyLock::new(|| compile(r"(?i)\b([a-z][a-z0-9+.\-]*:\\*/\\*/[^\s/:@]*):[^\s/@]+@"));
 
 /// A JSON Web Token: two base64url parts that start with `{"`, and a
 /// signature.
@@ -45,50 +43,139 @@ static JWT: LazyLock<Regex> = LazyLock::new(|| compile(r"\beyJ[A-Za-z0-9_\-]+\.e
 /// no digit and no symbol, for example `Bearer authentication`.
 static BEARER: LazyLock<Regex> = LazyLock::new(|| compile(r"(?i)\b(bearer)\s+([A-Za-z0-9._~+/=|\-]{8,})"));
 
-/// A bcrypt hash.
-static BCRYPT: LazyLock<Regex> = LazyLock::new(|| compile(r"\$2[abxy]?\$[0-9]{2}\$[./A-Za-z0-9]{22,}"));
+/// `Basic` and base64 text. `basic` keeps a text that is not
+/// `user:password`.
+static BASIC: LazyLock<Regex> = LazyLock::new(|| compile(r"(?i)\b(basic\s+)([A-Za-z0-9+/]{2,}={0,2})"));
 
-/// An Argon2 hash.
-static ARGON2: LazyLock<Regex> = LazyLock::new(|| compile(r"\$argon2(?:id|i|d)\$[A-Za-z0-9=,$./+]+"));
+/// The hash of a password: bcrypt and Argon2.
+static HASH: LazyLock<Regex> =
+    LazyLock::new(|| compile(r"\$2[abxy]?\$[0-9]{2}\$[./A-Za-z0-9]{22,}|\$argon2(?:id|i|d)\$[A-Za-z0-9=,$./+]+"));
 
-/// An email address. It runs after the `key=value` rule.
+/// The tokens with a fixed start.
+static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
+    compile(concat!(
+        // Mothtrap: `mts_` and `mtp_`, and `rbs_` and `rbp_` of protocol 1.0.
+        r"\b(?:(?:mt|rb)[sp]_[0-9a-f]{32}\b",
+        // AWS.
+        r"|(?:AKIA|ASIA)[A-Z0-9]{16}\b",
+        r"|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}",
+        r"|whsec_[A-Za-z0-9+/=]{16,}",
+        r"|gh[pousr]_[A-Za-z0-9]{36,}",
+        r"|github_pat_[A-Za-z0-9_]{22,}",
+        r"|glpat-[A-Za-z0-9_\-]{20,}",
+        r"|xox[abeoprs]-[A-Za-z0-9\-]{10,}",
+        r"|xapp-[0-9]-[A-Za-z0-9\-]{10,}",
+        r"|sk-(?:(?:proj|ant|svcacct|admin)-[A-Za-z0-9_\-]{20,}|[A-Za-z0-9]{32,})",
+        r"|AIza[0-9A-Za-z_\-]{35}",
+        // A Laravel key of 32 or 16 bytes.
+        r"|base64:(?:[A-Za-z0-9+/]{43}=|[A-Za-z0-9+/]{22}==))",
+    ))
+});
+
+/// The text that a match of `TOKEN` needs. A search for it is faster than
+/// the search for a match.
+static TOKEN_HINT: LazyLock<Regex> = LazyLock::new(|| {
+    compile("[sp]_|AKIA|ASIA|k_live_|k_test_|whsec_|gh[our]_|github_pat_|glpat-|xox|xapp-|sk-|AIza|base64:")
+});
+
+/// The start line of a private key in PEM form.
+static PEM_BEGIN: LazyLock<Regex> = LazyLock::new(|| compile(r"-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----"));
+
+/// The line after the body of a private key.
+static PEM_LINE: LazyLock<Regex> =
+    LazyLock::new(|| compile(r"-----(?:END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|BEGIN )"));
+
+/// The first characters of the body of a private key.
+static PEM_BODY: LazyLock<Regex> = LazyLock::new(|| compile(r"^(?:\s|\\+[nr])*[A-Za-z0-9+/=]{16}"));
+
+/// An email address. It runs after the rules for a key with a value.
 static EMAIL: LazyLock<Regex> =
     LazyLock::new(|| compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}"));
 
-/// `key=value` with no space, `key = 'value'` with a quoted value, and
-/// `"key": value` with a quoted key. The key is `dq` (in double quotes),
-/// `sq` (in single quotes) or `nq` (no quotes). The value is `quoted` after
-/// `sep`, or `bare` after `eq`.
-static KEY_VALUE: LazyLock<Regex> = LazyLock::new(|| {
-    compile(concat!(
-        r#"(?:"(?P<dq>[A-Za-z_][A-Za-z0-9_.\-\[\]]*)""#,
-        r#"|'(?P<sq>[A-Za-z_][A-Za-z0-9_.\-\[\]]*)'"#,
-        r#"|(?P<nq>[A-Za-z_][A-Za-z0-9_.\-\[\]]*))"#,
-        r#"(?:(?P<sep>\s*[=:]\s*)(?P<quoted>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')"#,
-        r#"|(?P<eq>=)(?P<bare>[^\s&,;'"()<>{}\[\]]+))"#,
-    ))
-});
+/// The host of an email address.
+static EMAIL_HOST: LazyLock<Regex> = LazyLock::new(|| compile(r"^[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}"));
 
 /// The scheme and the authority at the start of a URL.
 static AUTHORITY: LazyLock<Regex> = LazyLock::new(|| compile(r"(?i)^[a-z][a-z0-9+.\-]*://[^/]*"));
 
-/// Applies the value patterns, the `key=value` rule and the email rule to
-/// free text. `sensitive` is the key rule of the scrubber. Text that does
-/// not change is not copied.
-pub(super) fn values<'a>(text: &'a str, sensitive: &dyn Fn(&str) -> bool) -> Cow<'a, str> {
-    if !may_have_value(text) {
-        return Cow::Borrowed(text);
+/// The characters of a text. Most rules need one of the characters, so the
+/// scrubber does not run a rule on a text that cannot match.
+#[derive(Clone, Copy)]
+struct Marks(u8);
+
+impl Marks {
+    const AT: u8 = 1;
+    const FIELD: u8 = 2;
+    const DOLLAR: u8 = 4;
+    const JOIN: u8 = 8;
+    const TAG: u8 = 16;
+    const PERCENT: u8 = 32;
+    const COLON: u8 = 64;
+
+    fn of(text: &str) -> Self {
+        Self(text.bytes().fold(0, |marks, byte| {
+            marks
+                | match byte {
+                    b'@' => Self::AT,
+                    b'=' => Self::FIELD,
+                    b':' => Self::FIELD | Self::COLON,
+                    b'$' => Self::DOLLAR,
+                    b'-' | b'_' => Self::JOIN,
+                    b'<' => Self::TAG,
+                    b'%' => Self::PERCENT,
+                    _ => 0,
+                }
+        }))
     }
-    let text = replace(Cow::Borrowed(text), |text| {
-        USER_INFO.replace_all(text, "${1}:[Filtered]@")
-    });
-    let text = replace(text, |text| MOTHTRAP_KEY.replace_all(text, NoExpand(FILTERED)));
-    let text = replace(text, |text| JWT.replace_all(text, NoExpand(FILTERED)));
-    let text = replace(text, |text| BEARER.replace_all(text, bearer));
-    let text = replace(text, |text| BCRYPT.replace_all(text, NoExpand(FILTERED)));
-    let text = replace(text, |text| ARGON2.replace_all(text, NoExpand(FILTERED)));
-    let text = replace(text, |text| key_values(text, sensitive));
-    replace(text, |text| EMAIL.replace_all(text, NoExpand(FILTERED)))
+
+    fn has(self, mark: u8) -> bool {
+        self.0 & mark != 0
+    }
+}
+
+/// Applies the value rules, the rules for a key with a value, the email rule
+/// and the card rule to free text. `parent` is the key that has the text.
+/// Text that does not change is not copied.
+pub(super) fn values<'a>(text: &'a str, parent: &str, scrubber: &Scrubber) -> Cow<'a, str> {
+    let marks = Marks::of(text);
+    let mut text = Cow::Borrowed(text);
+    if marks.has(Marks::AT) && marks.has(Marks::COLON) {
+        text = replace(text, |text| USER_INFO.replace_all(text, "${1}:[Filtered]@"));
+    }
+    if text.contains("eyJ") {
+        text = replace(text, |text| JWT.replace_all(text, NoExpand(FILTERED)));
+    }
+    if TOKEN_HINT.is_match(&text) {
+        text = replace(text, |text| TOKEN.replace_all(text, NoExpand(FILTERED)));
+    }
+    if has_word(&text, b"bearer") {
+        text = replace(text, |text| BEARER.replace_all(text, bearer));
+    }
+    if marks.has(Marks::DOLLAR) {
+        text = replace(text, |text| HASH.replace_all(text, NoExpand(FILTERED)));
+    }
+    if marks.has(Marks::JOIN) && text.contains("PRIVATE KEY") {
+        text = replace(text, private_keys);
+    }
+    if marks.has(Marks::FIELD) {
+        text = replace(text, |text| fields::fields(text, parent, 0, scrubber));
+    }
+    if marks.has(Marks::TAG) && text.contains("</") {
+        text = replace(text, |text| fields::tags(text, scrubber));
+    }
+    if has_word(&text, b"basic") {
+        text = replace(text, |text| BASIC.replace_all(text, basic));
+    }
+    if marks.has(Marks::JOIN) && text.contains("--") {
+        text = replace(text, |text| fields::options(text, scrubber));
+    }
+    if marks.has(Marks::AT) {
+        text = replace(text, |text| EMAIL.replace_all(text, NoExpand(FILTERED)));
+    }
+    if marks.has(Marks::PERCENT) && text.contains("%40") {
+        text = replace(text, encoded_emails);
+    }
+    replace(text, cards::filter_cards)
 }
 
 /// Scrubs a URL with no query and no fragment. The rules of `values` apply
@@ -96,12 +183,8 @@ pub(super) fn values<'a>(text: &'a str, sensitive: &dyn Fn(&str) -> bool) -> Cow
 /// part of the path after the authority becomes `[Filtered]` when it is
 /// token-like, else it gets `part`. A URL that does not change is not
 /// copied.
-pub(super) fn url_path<'a>(
-    url: &'a str,
-    sensitive: &dyn Fn(&str) -> bool,
-    part: &dyn Fn(&str) -> String,
-) -> Cow<'a, str> {
-    let url = values(url, sensitive);
+pub(super) fn url_path<'a>(url: &'a str, scrubber: &Scrubber, part: &dyn Fn(&str) -> String) -> Cow<'a, str> {
+    let url = values(url, "", scrubber);
     let start = AUTHORITY.find(&url).map_or(0, |authority| authority.end());
     let (authority, path) = url.split_at(start);
     let mut changed = false;
@@ -144,7 +227,7 @@ pub(super) fn token_like(part: &str) -> bool {
 }
 
 /// True for a UUID in its text form with hyphens.
-fn uuid(part: &str) -> bool {
+pub(super) fn uuid(part: &str) -> bool {
     part.len() == 36
         && part.bytes().enumerate().all(|(index, byte)| match index {
             8 | 13 | 18 | 23 => byte == b'-',
@@ -152,21 +235,8 @@ fn uuid(part: &str) -> bool {
         })
 }
 
-/// A fast check: each value pattern needs one of these characters or
-/// words, so text with none of them does not change.
-fn may_have_value(text: &str) -> bool {
-    text.contains(['@', '=', ':', '$'])
-        || text.contains("eyJ")
-        || text.contains("mt")
-        || text.contains("rb")
-        || text
-            .as_bytes()
-            .windows(6)
-            .any(|window| window.eq_ignore_ascii_case(b"bearer"))
-}
-
 /// Applies one rule. Text that does not change stays as it is.
-fn replace<'a>(text: Cow<'a, str>, rule: impl for<'b> Fn(&'b str) -> Cow<'b, str>) -> Cow<'a, str> {
+pub(super) fn replace<'a>(text: Cow<'a, str>, rule: impl for<'b> Fn(&'b str) -> Cow<'b, str>) -> Cow<'a, str> {
     let changed = match rule(&text) {
         Cow::Owned(changed) => Some(changed),
         Cow::Borrowed(_) => None,
@@ -190,91 +260,159 @@ fn bearer(captures: &Captures<'_>) -> String {
     }
 }
 
-/// A character that can be part of a key of the `key=value` rule.
-fn key_char(character: char) -> bool {
-    character.is_ascii_alphanumeric() || matches!(character, '_' | '.' | '-' | '[' | ']')
+/// True when the text has the lowercase ASCII word, in any case.
+fn has_word(text: &str, word: &[u8]) -> bool {
+    let first = word.first().copied().unwrap_or_default();
+    text.as_bytes()
+        .windows(word.len())
+        .any(|window| window.first().is_some_and(|byte| byte | 0x20 == first) && window.eq_ignore_ascii_case(word))
 }
 
-/// The `key=value` rule. A match starts only after a character that cannot
-/// be part of a key, so `xpassword=1` is one key and `9password=1` is no
-/// key. "key: value" with no quotes is often prose, for example
-/// `code: 'E1'`, so it stays.
-fn key_values<'a>(text: &'a str, sensitive: &dyn Fn(&str) -> bool) -> Cow<'a, str> {
-    let mut output: Option<String> = None;
-    let mut copied = 0;
+/// The replacement of a `BASIC` match: the text becomes `[Filtered]` when it
+/// is the base64 form of `user:password`.
+fn basic(captures: &Captures<'_>) -> String {
+    let word = captures.get(1).map_or("", |m| m.as_str());
+    let encoded = captures.get(2).map_or("", |m| m.as_str());
+    let user = base64(encoded).and_then(|bytes| String::from_utf8(bytes).ok());
+    if user.is_some_and(|user| user.contains(':') && !user.contains(char::is_control)) {
+        format!("{word}{FILTERED}")
+    } else {
+        format!("{word}{encoded}")
+    }
+}
+
+/// Decodes base64 text. The padding can be absent.
+fn base64(text: &str) -> Option<Vec<u8>> {
+    let text = text.trim_end_matches('=');
+    let mut bytes = Vec::with_capacity(text.len() / 4 * 3 + 2);
+    let mut buffer = 0_u32;
+    let mut bits = 0;
+    for byte in text.bytes() {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        buffer = (buffer << 6 | u32::from(value)) & 0xFFFF;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            bytes.push(u8::try_from(buffer >> bits & 0xFF).ok()?);
+        }
+    }
+    Some(bytes)
+}
+
+/// Filters each private key in PEM form, also when its end is cut. A text
+/// about the start line stays. The body of a key ends at the next `BEGIN`
+/// line, so the loop reads each part one time.
+pub(super) fn private_keys(text: &str) -> Cow<'_, str> {
+    let work = Work::of(text);
+    let bytes = Source::new(text, &work);
+    let mut edits = Edits::new(text);
     let mut start = 0;
-    while start <= text.len() {
-        let Some(captures) = KEY_VALUE.captures_at(text, start) else {
+    while let Some(begin) = PEM_BEGIN.find_at(text, start) {
+        let line = PEM_LINE.find_at(text, begin.end());
+        bytes.count(line.map_or(text.len(), |line| line.end()) - start);
+        if bytes.is_over() {
+            edits.replace(start, text.len(), FILTERED);
             break;
+        }
+        let end = match line {
+            Some(line) if line.as_str().starts_with("-----END") => line.end(),
+            line => {
+                let end = line.map_or(text.len(), |line| line.start());
+                let body = text.get(begin.end()..end).unwrap_or_default();
+                if !PEM_BODY.is_match(body) {
+                    start = begin.end();
+                    continue;
+                }
+                end
+            }
         };
-        let Some(whole) = captures.get(0) else {
+        edits.replace(begin.start(), end, FILTERED);
+        start = end;
+    }
+    edits.finish()
+}
+
+/// Filters each email address with `%40` in place of `@`.
+fn encoded_emails(text: &str) -> Cow<'_, str> {
+    let work = Work::of(text);
+    let bytes = Source::new(text, &work);
+    let mut edits = Edits::new(text);
+    let mut start = 0;
+    while let Some(found) = text.get(start..).and_then(|rest| rest.find("%40")) {
+        let at = start + found;
+        let name = bytes.back(start, at, |byte| {
+            byte.is_ascii_alphanumeric() || b"._%+-".contains(&byte)
+        });
+        let host = at + "%40".len();
+        bytes.count(found + bytes.run(host, |byte| byte.is_ascii_alphanumeric() || b".-".contains(&byte)));
+        if bytes.is_over() {
+            edits.replace(start, text.len(), FILTERED);
             break;
-        };
-        let before = text.get(..whole.start()).and_then(|before| before.chars().next_back());
-        if before.is_some_and(key_char) {
-            // Each position in this run of key characters, and the
-            // character after the run, also follows a key character. So the
-            // search goes on after them, and the rule stays linear.
-            let rest = text.get(whole.start()..).unwrap_or_default();
-            let run = rest.find(|c: char| !key_char(c)).unwrap_or(rest.len());
-            let next = rest.get(run..).and_then(|after| after.chars().next());
-            start = whole.start() + run + next.map_or(1, char::len_utf8);
+        }
+        start = at + "%40".len();
+        if name == 0 {
             continue;
         }
-        if let Some(replacement) = key_value(&captures, sensitive) {
-            let out = output.get_or_insert_with(|| String::with_capacity(text.len()));
-            out.push_str(text.get(copied..whole.start()).unwrap_or_default());
-            out.push_str(&replacement);
-            copied = whole.end();
+        if let Some(host) = text.get(start..).and_then(|rest| EMAIL_HOST.find(rest)) {
+            start += host.end();
+            edits.replace(at - name, start, FILTERED);
         }
-        start = whole.end().max(whole.start() + 1);
     }
-    match output {
-        Some(mut out) => {
-            out.push_str(text.get(copied..).unwrap_or_default());
-            Cow::Owned(out)
-        }
-        None => Cow::Borrowed(text),
-    }
+    edits.finish()
 }
 
-/// The replacement of one `key=value` match, or `None` when the match
-/// stays.
-fn key_value(captures: &Captures<'_>, sensitive: &dyn Fn(&str) -> bool) -> Option<String> {
-    let (quote, key) = if let Some(key) = captures.name("dq") {
-        ("\"", key.as_str())
-    } else if let Some(key) = captures.name("sq") {
-        ("'", key.as_str())
-    } else {
-        ("", captures.name("nq")?.as_str())
-    };
-    let separator = captures.name("sep").map_or("", |m| m.as_str());
-    let prose = quote.is_empty() && separator.trim() == ":";
-    if prose || !sensitive(key) {
-        return None;
+/// The changes of one rule to a text. The text is copied only when the rule
+/// changes it.
+pub(super) struct Edits<'a> {
+    text: &'a str,
+    output: Option<String>,
+    copied: usize,
+}
+
+impl<'a> Edits<'a> {
+    pub(super) fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            output: None,
+            copied: 0,
+        }
     }
-    if captures.name("eq").is_some() {
-        return Some(format!("{quote}{key}{quote}={FILTERED}"));
+
+    /// Puts `new` in place of the bytes from `start` to `end`. The changes
+    /// must come in the order of the text.
+    pub(super) fn replace(&mut self, start: usize, end: usize, new: &str) {
+        let output = self
+            .output
+            .get_or_insert_with(|| String::with_capacity(self.text.len() + FILTERED.len()));
+        output.push_str(self.text.get(self.copied..start).unwrap_or_default());
+        output.push_str(new);
+        self.copied = end;
     }
-    let value_quote = captures
-        .name("quoted")
-        .and_then(|value| value.as_str().get(..1))
-        .unwrap_or_default();
-    Some(format!(
-        "{quote}{key}{quote}{separator}{value_quote}{FILTERED}{value_quote}"
-    ))
+
+    pub(super) fn finish(self) -> Cow<'a, str> {
+        match self.output {
+            Some(mut output) => {
+                output.push_str(self.text.get(self.copied..).unwrap_or_default());
+                Cow::Owned(output)
+            }
+            None => Cow::Borrowed(self.text),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn sensitive(key: &str) -> bool {
-        ["password", "token", "code"].iter().any(|word| key.contains(word))
-    }
-
     fn scrub(text: &str) -> String {
-        values(text, &sensitive).into_owned()
+        values(text, "", &Scrubber::defaults()).into_owned()
     }
 
     #[test]
@@ -353,8 +491,8 @@ mod tests {
         assert_eq!(scrub("page=2&sort=name"), "page=2&sort=name");
         // "key: value" with no quotes is prose.
         assert_eq!(scrub("code: 'E1' failed"), "code: 'E1' failed");
-        // A key starts after a character that cannot be part of a key.
-        assert_eq!(scrub("9password=x"), "9password=x");
+        // A key can start with a digit.
+        assert_eq!(scrub("9password=x"), "9password=[Filtered]");
         assert_eq!(scrub("a.b-password=x"), "a.b-password=[Filtered]");
         // The filtered value does not match again.
         assert_eq!(scrub("password=[Filtered]"), "password=[Filtered]");
@@ -372,8 +510,15 @@ mod tests {
 
     #[test]
     fn text_with_no_match_is_not_copied() {
-        assert!(matches!(values("plain text 42", &sensitive), Cow::Borrowed(_)));
-        assert!(matches!(values("time 10:40 ok", &sensitive), Cow::Borrowed(_)));
+        let scrubber = Scrubber::defaults();
+        for text in [
+            "plain text 42",
+            "time 10:40 ok",
+            "a-b_c <b> 100% $5 --x",
+            r#"{"id":1,"body":"{\"a\":\"b\"}"}"#,
+        ] {
+            assert!(matches!(values(text, "", &scrubber), Cow::Borrowed(_)), "{text}");
+        }
     }
 
     #[test]
@@ -388,14 +533,5 @@ mod tests {
         assert!(!token_like("abcdefghijklmnopqrstuvwxyzabcdefgh"));
         assert!(!token_like("how-to-reset-a-password-in-2026-quickly"));
         assert!(!token_like("file.name.with.dots.0123456789abcdef"));
-    }
-
-    #[test]
-    fn the_key_value_rule_is_linear() {
-        // A long run of key characters where no key can start.
-        let text = format!("9{}=x", "a".repeat(200_000));
-        let started = std::time::Instant::now();
-        assert_eq!(values(&text, &sensitive), text);
-        assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
     }
 }

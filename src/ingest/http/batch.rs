@@ -59,7 +59,7 @@
 //! the Keys page shows it.
 
 use std::collections::HashMap;
-use std::fmt::Display;
+use std::fmt::{self, Display};
 use std::sync::Arc;
 
 use axum::body::Body;
@@ -68,14 +68,15 @@ use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, AUTHORIZATION, ORIGIN, VAR
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use chrono::{DateTime, Utc};
 use ingest_core::deploy;
 use ingest_core::limits::{MAX_EVENT_BYTES, http};
 use ingest_core::model::{Endpoint, Protocol};
 use ingest_core::normalize::mothtrap::Batch;
 use ingest_core::normalize::{self, Received};
-use ingest_core::signature;
+use ingest_core::{signature, surrogates};
+use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
@@ -294,7 +295,7 @@ impl Code {
             Code::InternalError => "The server cannot read the batch because of a fault.",
             Code::CannotStore => "The server cannot store the batch now. Send again later.",
             Code::InvalidItem => {
-                "The item is not valid: the type is not a string, the id is not a UUID, the data is not an object, or a field of a deploy breaks a rule of the protocol."
+                "The item is not valid: the type is not a string, the id is not a UUID, the data is not an object, the server cannot read the data (more than 128 levels, a number that is too large, or a reserved key), or a field of a deploy breaks a rule of the protocol."
             }
             Code::UnsupportedItemType => "This server accepts only the item types event and deploy.",
             Code::ItemTypeNotAllowed => "A browser key cannot send this item type. Send a deploy with the server key.",
@@ -717,10 +718,22 @@ fn batch_fields(wire: &WireBatch<'_>) -> Batch {
     Batch { sdk, sent_at }
 }
 
+/// The body with U+FFFD in place of each half of a surrogate pair. An SDK that cuts an emoji sends
+/// such a half, and the worker cannot read it. A body with no half is not copied.
+fn with_no_half_pairs(data: Bytes) -> Bytes {
+    if surrogates::first_half(&data).is_none() {
+        return data;
+    }
+    let mut data = BytesMut::from(data);
+    surrogates::replace_halves(&mut data);
+    data.freeze()
+}
+
 /// Decodes the body and checks the shape of the batch. It runs on a blocking thread. `browser` is
 /// true for a browser key, which cannot send a deploy.
 fn prepare(headers: &HeaderMap, raw: Bytes, decoded: &mut u64, browser: bool) -> Result<Prepared, Response> {
     let data = body::decode(headers, raw, http::MAX_BATCH_BYTES, decoded).map_err(|problem| read_error(&problem))?;
+    let data = with_no_half_pairs(data);
     // The first parse checks only the JSON syntax. Thus a body that is JSON but not a batch gets
     // `invalid_batch`, not `invalid_json`.
     let whole: &RawValue = serde_json::from_slice(&data).map_err(|_| error(Code::InvalidJson))?;
@@ -814,6 +827,9 @@ fn check_item(index: usize, item: &RawValue, body: &Bytes, browser: bool) -> Res
     if data.get().len() > MAX_EVENT_BYTES {
         return Ok(reject(Code::ItemTooLarge, "data"));
     }
+    if serde_json::from_str::<Readable>(data.get()).is_err() {
+        return Ok(reject(Code::InvalidItem, "data"));
+    }
     if kind == RecordItem::Deploy {
         let fields: Value = serde_json::from_str(data.get()).map_err(|_| error(Code::InvalidBatch))?;
         if let Err(deploy::Invalid(field)) = deploy::parse(&fields) {
@@ -827,6 +843,87 @@ fn check_item(index: usize, item: &RawValue, body: &Bytes, browser: bool) -> Res
         signature: None,
         repeat: false,
     })
+}
+
+/// JSON that the worker can read. A `RawValue` checks only the syntax. So it accepts more than 128
+/// levels and the number `1e999`, and `serde_json::Value` refuses them. This type reads the text as
+/// `Value` does, and keeps nothing.
+struct Readable;
+
+/// The key of an object. `serde_json` uses `RAW_VALUE` for its own data, so it cannot read an object
+/// that starts with this key. The parse of the full batch then fails, and the answer is
+/// `invalid_json`. A database can sort the keys, so this type refuses the key in each place.
+struct ReadableKey;
+
+const RAW_VALUE: &str = "$serde_json::private::RawValue";
+
+impl<'de> Deserialize<'de> for ReadableKey {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_str(Self)
+    }
+}
+
+impl Visitor<'_> for ReadableKey {
+    type Value = Self;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a key")
+    }
+
+    fn visit_str<E: serde::de::Error>(self, key: &str) -> Result<Self, E> {
+        if key == RAW_VALUE {
+            return Err(E::custom("a key that the server uses"));
+        }
+        Ok(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for Readable {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(Self)
+    }
+}
+
+impl<'de> Visitor<'de> for Readable {
+    type Value = Self;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("JSON")
+    }
+
+    fn visit_bool<E>(self, _: bool) -> Result<Self, E> {
+        Ok(self)
+    }
+
+    fn visit_i64<E>(self, _: i64) -> Result<Self, E> {
+        Ok(self)
+    }
+
+    fn visit_u64<E>(self, _: u64) -> Result<Self, E> {
+        Ok(self)
+    }
+
+    fn visit_f64<E>(self, _: f64) -> Result<Self, E> {
+        Ok(self)
+    }
+
+    fn visit_str<E>(self, _: &str) -> Result<Self, E> {
+        Ok(self)
+    }
+
+    fn visit_unit<E>(self) -> Result<Self, E> {
+        Ok(self)
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<Self, A::Error> {
+        while items.next_element::<Self>()?.is_some() {}
+        Ok(self)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<Self, A::Error> {
+        while fields.next_entry::<ReadableKey, Self>()?.is_some() {}
+        Ok(self)
+    }
 }
 
 /// The body of a `202` or `422` answer: one entry for each item, in the order of the request.

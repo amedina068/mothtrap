@@ -1,13 +1,14 @@
 //! The writes of the settings of a project: the name, the platform, the retention, the rate
 //! limit, the limit for each issue, the PII rules and the hidden environments. The settings page writes all the general
 //! settings with `update_settings`. The REST API and the admin MCP tool `set-setting` change only
-//! the fields of the request with `patch_settings`. The grouping version is read-only.
+//! the fields of the request with `patch_settings`.
 //!
 //! `projects.scrub_rules` is a JSON array of key words. The ingest adds each word to the
 //! sensitive key words of the default PII rules (docs/event-model.md, "PII rules").
+//! `projects.scrub_allow` is a JSON array of the key names that the default rules do not filter.
 
 use laravel::model::update;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::models::{Environment, Project};
 
@@ -23,11 +24,16 @@ pub struct Settings {
     pub issue_limit_per_minute: Option<i32>,
     pub scrub_defaults: bool,
     pub scrub_rules: Vec<String>,
+    /// `None` keeps the stored names.
+    pub scrub_allow: Option<Vec<String>>,
 }
 
 pub async fn update_settings(project: &mut Project, settings: Settings) -> laravel::Result<()> {
-    let rules = normalized_rules(&settings.scrub_rules);
-    let scrub_rules = (!rules.is_empty()).then(|| json!(rules));
+    let scrub_rules = json_list(&settings.scrub_rules);
+    let scrub_allow = match &settings.scrub_allow {
+        Some(names) => json_list(names),
+        None => project.scrub_allow.clone(),
+    };
     let platform = settings.platform.or_else(|| project.platform.clone());
 
     update!(project {
@@ -38,6 +44,7 @@ pub async fn update_settings(project: &mut Project, settings: Settings) -> larav
         issue_limit_per_minute: settings.issue_limit_per_minute,
         scrub_defaults: settings.scrub_defaults,
         scrub_rules,
+        scrub_allow,
     })
     .await
 }
@@ -86,6 +93,13 @@ pub async fn patch_settings(project: &mut Project, patch: SettingsPatch) -> lara
 /// stay.
 pub async fn set_environment_hidden(environment: &mut Environment, is_hidden: bool) -> laravel::Result<()> {
     update!(environment { is_hidden }).await
+}
+
+/// The JSON array of the key words, or `None` for an empty list.
+fn json_list(words: &[String]) -> Option<Value> {
+    let words = normalized_rules(words);
+
+    (!words.is_empty()).then(|| json!(words))
 }
 
 /// The key words in lowercase, with no space around them and no repeated word, in the order of

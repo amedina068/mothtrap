@@ -37,10 +37,12 @@ use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 use tokio::sync::{oneshot, watch};
 
+mod attempt;
 mod frame;
 mod reader;
 mod writer;
 
+pub use attempt::Attempt;
 pub use reader::{Reader, Record};
 
 use frame::frame_size;

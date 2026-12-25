@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 
+use ingest_core::grouping::Version;
 use ingest_core::model::Endpoint;
 use ingest_core::normalize::Received;
 use ingest_core::normalize::mothtrap::{self, Batch};
@@ -643,7 +644,7 @@ async fn issue(
                 project_id: project.id,
                 fingerprint: hex::encode(Sha256::digest(format!("{}|{title}", project.id).as_bytes())),
                 secondary_hash: hex::encode(Sha256::digest(culprit.as_bytes())),
-                grouping_version: 1_i16,
+                grouping_version: Version::CURRENT.number(),
                 title: title,
                 culprit: culprit,
                 level: level,

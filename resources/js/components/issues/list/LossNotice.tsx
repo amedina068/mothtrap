@@ -39,8 +39,8 @@ const REASONS: Record<
         next: 'Update the SDK of the app.',
     },
     not_stored: {
-        cause: 'refused by the database or the disk',
-        next: 'Read the log of the server, and make sure that the disk has free space.',
+        cause: 'not stored, because the server had a fault or the database or the disk refused the data',
+        next: 'Run mothtrap doctor on the server, read its log, and make sure that the disk has free space.',
     },
 };
 

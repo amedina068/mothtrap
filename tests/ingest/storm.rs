@@ -357,7 +357,8 @@ async fn a_loop_never_hides_another_error(laravel: Application) {
         event
     };
     let marker = |message: &str| json!({ "fingerprint": ["{{ default }}\u{0}"], "message": message });
-    let long = |number: &str| json!({ "message": format!("{number}{}bc", " a".repeat(4095)) });
+    // The grouping reads about 2,048 bytes of a message.
+    let long = |end: &str| json!({ "message": format!("7{} {end}{}", " a".repeat(1010), " a".repeat(3000)) });
 
     let cases = [
         (
@@ -383,7 +384,7 @@ async fn a_loop_never_hides_another_error(laravel: Application) {
             marker("The disk is full"),
             marker("The host is gone"),
         ),
-        ("a message that the normalizer cuts", long("7"), long("7777777")),
+        ("a long message", long("disk"), long("host")),
     ];
 
     let mut app = TestApp::new(&laravel).await;

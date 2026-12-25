@@ -1,10 +1,12 @@
-//! Deletes the events that are older than the retention of their project, in batches of 5,000.
+//! Deletes the events that are older than the retention of their project, in batches of 1,000.
 //! The issues and the hourly counts stay, so the charts and the counters do not change. It also
 //! deletes the processed issue signals that are older than 30 days, the counts of the events with no
 //! details after the longest window of a threshold rule, and the lost events after 30 days.
 //!
 //! On SQLite, the prune ends with a checkpoint that empties the WAL file. The deletes of a large
 //! prune fill the WAL file, and without the checkpoint the file kept that size.
+
+use std::time::Duration;
 
 use laravel::db::{self, Driver};
 use laravel::time::{Timestamp, civil};
@@ -13,8 +15,14 @@ use serde::Serialize;
 use crate::models::{Project, ProjectId};
 use crate::support::{transaction, utc};
 
-/// The most events of one delete.
-pub const BATCH: i64 = 5000;
+/// The most events of one delete. SQLite has one writer, so the ingest waits while a delete runs.
+/// 5,000 events with their tags used 0.5 to 3.5 seconds of processor time on a fast computer, and
+/// the ingest waits at most 5 seconds. 1,000 events used 0.1 to 0.2 seconds.
+pub const BATCH: i64 = 1000;
+
+/// The wait between two deletes on SQLite. A writer that waits for the lock tries again after at
+/// most 100 ms. With no wait, the next delete can take the lock before that writer.
+const SQLITE_PAUSE: Duration = Duration::from_millis(100);
 
 /// Processed signals older than this many days are deleted.
 pub const SIGNAL_DAYS: i64 = 30;
@@ -92,8 +100,7 @@ fn days_ago(days: i64) -> laravel::Result<civil::DateTime> {
 /// succeeds, and the size limit of the WAL (`config::database::SQLITE_JOURNAL_SIZE_LIMIT`) applies
 /// at the next checkpoint.
 async fn checkpoint_sqlite_wal() {
-    let is_sqlite = db::default_connection().is_ok_and(|connection| connection.driver() == Driver::Sqlite);
-    if !is_sqlite {
+    if !is_sqlite() {
         return;
     }
 
@@ -113,8 +120,11 @@ async fn prune_project(project: &Project) -> laravel::Result<u64> {
     let mut deleted = 0;
 
     loop {
+        // The order of the (`project_id`, `received_at`) index. An order by id sorted each old event
+        // of the project for each batch.
         let ids: Vec<i64> = db::query!(
-            "SELECT id FROM events WHERE project_id = {project_id} AND received_at < {cutoff} ORDER BY id LIMIT {BATCH}"
+            "SELECT id FROM events WHERE project_id = {project_id} AND received_at < {cutoff} \
+             ORDER BY received_at, id LIMIT {BATCH}"
         )
         .select_as::<i64>()
         .await?;
@@ -124,16 +134,7 @@ async fn prune_project(project: &Project) -> laravel::Result<u64> {
         }
 
         let count = ids.len() as u64;
-
-        transaction::write(async |_| {
-            db::query!("DELETE FROM event_tags WHERE event_id IN ({...ids})")
-                .delete()
-                .await?;
-            db::query!("DELETE FROM events WHERE id IN ({...ids})").delete().await?;
-
-            Ok(())
-        })
-        .await?;
+        delete_events(ids).await?;
 
         deleted += count;
 
@@ -143,4 +144,27 @@ async fn prune_project(project: &Project) -> laravel::Result<u64> {
     }
 
     Ok(deleted)
+}
+
+/// Deletes these events and their tags in one write transaction, then lets other writers in.
+pub async fn delete_events(ids: Vec<i64>) -> laravel::Result<()> {
+    transaction::write(async |_| {
+        db::query!("DELETE FROM event_tags WHERE event_id IN ({...ids})")
+            .delete()
+            .await?;
+        db::query!("DELETE FROM events WHERE id IN ({...ids})").delete().await?;
+
+        Ok(())
+    })
+    .await?;
+
+    if is_sqlite() {
+        tokio::time::sleep(SQLITE_PAUSE).await;
+    }
+
+    Ok(())
+}
+
+fn is_sqlite() -> bool {
+    db::default_connection().is_ok_and(|connection| connection.driver() == Driver::Sqlite)
 }

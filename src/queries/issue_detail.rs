@@ -36,11 +36,17 @@ pub const ACTIVITY_LIMIT: u64 = 100;
 pub async fn selected_event(issue: &Issue, event_id: &str) -> laravel::Result<Event> {
     let event_id: Uuid = event_id.to_lowercase().parse().map_err(|_| laravel::abort(404))?;
 
+    event_of_issue(issue, event_id).await?.or_abort(404)
+}
+
+/// The event of the issue with this event id, or `None`. The project id lets the unique
+/// (`project_id`, `event_id`) index serve the read. With no project id, the database reads each
+/// event of the issue.
+pub async fn event_of_issue(issue: &Issue, event_id: Uuid) -> laravel::Result<Option<Event>> {
     Event::query()
         .filter(Event::project_id.eq(issue.project_id) & Event::issue_id.eq(issue.id) & Event::event_id.eq(event_id))
         .first()
-        .await?
-        .or_abort(404)
+        .await
 }
 
 /// Whether `event_id` is a valid id that the project of the issue has no event for. An event of
@@ -67,7 +73,7 @@ pub async fn for_issue(issue: &Issue, event: Option<Event>) -> laravel::Result<V
     };
     let payload = event.as_ref().map(payload).unwrap_or_default();
     let navigation = match &event {
-        Some(event) => Some(navigation(issue.id, event.id).await?),
+        Some(event) => Some(navigation(issue.id, event).await?),
         None => None,
     };
     let links = match &event {
@@ -315,21 +321,32 @@ fn event_fields(event: &Event, payload: &Map<String, Value>) -> Value {
     })
 }
 
-async fn navigation(issue_id: IssueId, event_id: i64) -> laravel::Result<Value> {
+/// The event ids before and after `event`, in the order of `latest_event_query`: the receive time,
+/// then the id. The (`issue_id`, `received_at`) index gives each id with no sort. An order by id
+/// sorted each event of the issue.
+async fn navigation(issue_id: IssueId, event: &Event) -> laravel::Result<Value> {
     let events = || db::table("events").filter(col("issue_id").eq(issue_id));
     let id = |uuid: Option<Uuid>| uuid.map(|uuid| uuid.to_string());
+    let (at, row) = (utc::civil(event.received_at), event.id);
 
+    // The first condition of each filter lets the index start at the time of the event.
     let older = events()
-        .filter(col("id").lt(event_id))
+        .filter(col("received_at").le(at) & (col("received_at").lt(at) | col("id").lt(row)))
+        .order_by(col("received_at").desc())
         .order_by(col("id").desc())
         .value::<Uuid>("event_id")
         .await?;
     let newer = events()
-        .filter(col("id").gt(event_id))
+        .filter(col("received_at").ge(at) & (col("received_at").gt(at) | col("id").gt(row)))
+        .order_by(col("received_at").asc())
         .order_by(col("id").asc())
         .value::<Uuid>("event_id")
         .await?;
-    let oldest = events().order_by(col("id").asc()).value::<Uuid>("event_id").await?;
+    let oldest = events()
+        .order_by(col("received_at").asc())
+        .order_by(col("id").asc())
+        .value::<Uuid>("event_id")
+        .await?;
     let latest = events()
         .order_by(col("received_at").desc())
         .order_by(col("id").desc())
@@ -486,17 +503,21 @@ struct TagCount {
     aggregate: i64,
 }
 
-/// The top values of each tag in the newest events of the issue. The environment and the release
-/// come from the event columns when the ingest did not write them as tags.
+/// The top values of each tag in the newest events of the issue, in the order of
+/// `latest_event_query`. The environment and the release come from the event columns when the
+/// ingest did not write them as tags.
+///
+/// The first query starts at the newest events and reads their tags by `event_id`. `CROSS JOIN`
+/// keeps this order on SQLite. Without it, SQLite reads each tag of the issue.
 async fn tags(issue_id: IssueId) -> laravel::Result<Vec<Value>> {
     let limit = TAG_SAMPLE_EVENTS;
     let mut counts: BTreeMap<String, Vec<(String, i64)>> = BTreeMap::new();
 
     let rows = db::query!(
-        "SELECT \"key\" AS key, \"value\" AS value, COUNT(*) AS aggregate FROM event_tags \
-         WHERE issue_id = {issue_id} \
-         AND event_id IN (SELECT id FROM events WHERE issue_id = {issue_id} ORDER BY id DESC LIMIT {limit}) \
-         GROUP BY \"key\", \"value\""
+        "SELECT t.\"key\" AS key, t.\"value\" AS value, COUNT(*) AS aggregate \
+         FROM (SELECT id FROM events WHERE issue_id = {issue_id} ORDER BY received_at DESC, id DESC LIMIT {limit}) sample \
+         CROSS JOIN event_tags t WHERE t.event_id = sample.id \
+         GROUP BY t.\"key\", t.\"value\""
     )
     .select_as::<TagCount>()
     .await?;
@@ -508,7 +529,8 @@ async fn tags(issue_id: IssueId) -> laravel::Result<Vec<Value>> {
     if !counts.contains_key("environment") {
         let rows = db::query!(
             "SELECT environment AS key, environment AS value, COUNT(*) AS aggregate \
-             FROM (SELECT environment FROM events WHERE issue_id = {issue_id} ORDER BY id DESC LIMIT {limit}) sample \
+             FROM (SELECT environment FROM events WHERE issue_id = {issue_id} \
+             ORDER BY received_at DESC, id DESC LIMIT {limit}) sample \
              WHERE environment IS NOT NULL GROUP BY environment"
         )
         .select_as::<TagCount>()
@@ -519,7 +541,8 @@ async fn tags(issue_id: IssueId) -> laravel::Result<Vec<Value>> {
     if !counts.contains_key("release") {
         let rows = db::query!(
             "SELECT \"release\" AS key, \"release\" AS value, COUNT(*) AS aggregate \
-             FROM (SELECT \"release\" FROM events WHERE issue_id = {issue_id} ORDER BY id DESC LIMIT {limit}) sample \
+             FROM (SELECT \"release\" FROM events WHERE issue_id = {issue_id} \
+             ORDER BY received_at DESC, id DESC LIMIT {limit}) sample \
              WHERE \"release\" IS NOT NULL GROUP BY \"release\""
         )
         .select_as::<TagCount>()

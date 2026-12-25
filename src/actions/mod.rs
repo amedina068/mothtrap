@@ -15,6 +15,7 @@ pub mod last_owner;
 pub mod linear_integration;
 pub mod members;
 pub mod notification_channels;
+pub mod optimize_database;
 pub mod profile;
 pub mod project_keys;
 pub mod project_repositories;

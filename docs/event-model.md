@@ -34,6 +34,7 @@ The worker serializes the event as UTF-8 JSON and compresses it with gzip. It wr
 - `event_id` is a lowercase UUID with hyphens, 36 characters. It is the same value as `events.event_id`.
 - A length limit counts characters, not bytes.
 - No string and no object key contains the NUL character (`U+0000`). The worker removes it from the input before it reads the fields. A Postgres text column refuses NUL.
+- The server reads half of a surrogate pair in the JSON of a batch, for example `\ud83d` alone, as `U+FFFD`. An SDK that cuts a text in the middle of an emoji sends such a half.
 - The order of the keys in an object has no meaning.
 
 ## The fields
@@ -279,6 +280,7 @@ A CI job uploads the source maps of a release through `/api/v1` (`ARCHITECTURE.m
 - A frame with a token gets the original `lineno` and `colno`. `filename` and `module` get the source path of the map with no `webpack://<name>/`, `webpack:///`, `vite://`, `./` or leading `../`. `abs_path` keeps the URL of the bundle. A path with a `node_modules` folder sets `in_app` to false.
 - `function` gets the name of the token at the call site of the caller frame (the frame before it). With no such name, the minified name stays.
 - `pre_context`, `context_line` and `post_context` come from `sourcesContent`: 5 lines on each side.
+- When the map has the original source, the worker also reads the names of the functions and the classes around the line. The grouping and the culprit use them. The stored event does not have them.
 - A frame of the bundle with no token gets the module rule of JavaScript frames (see "The protocol v1 input"), so the grouping does not change with the content hash.
 - A stack trace with at least one changed frame keeps its minified frames in `raw_stacktrace`. A raw frame has only `filename`, `abs_path`, `module`, `function`, `lineno`, `colno` and `in_app`.
 - With no map, the frames do not change, and the event has no `raw_stacktrace`.
@@ -302,7 +304,72 @@ A frame of an event with `platform` `python` is also not in-app when its path ma
 
 The Python conditions apply only to `python` events, so the frames of other platforms keep their fingerprints. A Windows app with its own `Lib` folder gets frames that are not in-app. Such an app can send `in_app` with the `in_app_include` option of the Python SDK.
 
+A frame is also not in-app in these two cases:
+
+- **An entry script.** The file only starts the framework, so it is in each stack and tells nothing about the fault. For `php`, the files are `artisan`, `public/index.php` and `frankenphp-worker.php`. For `python`, the files are `manage.py`, `wsgi.py` and `asgi.py`. The rule applies to the code outside each function, and to `main` in `manage.py`. A function in the same file stays in-app, for example a route in `wsgi.py` or a closure in `public/index.php`.
+- **A native frame.** The frame has no `file`, no `abs_path` and no `module`, for example `JSON.parse`.
+
+A native frame is never the culprit of an issue.
+
 All other frames are in-app.
+
+## Grouping
+
+`ARCHITECTURE.md`, "Grouping", tells how the ingest finds an issue. This section gives the default hash.
+
+If the event has an in-app frame, the hash has these parts for each exception, newest frame first:
+
+- The type. An anonymous PHP class has no path: `RuntimeException@anonymous`.
+- For each in-app frame, the place and the function. A repeated frame counts one time, so the depth of a recursion does not change the hash. Line numbers do not count.
+- The place is the module, or the path of the file relative to the project. A path has no number or commit of a release folder (`releases/20261224/`). A JavaScript bundle at a URL has no content hash in its name. A file of a server keeps its full name. The path of a library starts at its last `node_modules/`, so it does not have the version that pnpm and Yarn put there. The Python modules `__main__` and `__mp_main__` are not a place, so the path counts.
+- The function is the name in the frame. If a source map gives the original source, the function is the names of the function and the classes around the line, for example `CartStore.load`.
+- A function with no name in the code gives its source line, and the line that opens the function when the event has it. Examples are `<anonymous>`, a PHP closure, `<lambda>`, `Timeout._onTimeout`, a method of an anonymous class, the code outside each function, and a minified name that a source map did not resolve. A source line of more than 300 bytes is the output of a build, so it does not count.
+- If the newest in-app frame has no function name and no source line, the normalized message. The same applies to a function name of 1 or 2 characters in a script of a browser with no source map, because a build gives such a name to many functions. It also applies to each PHP fatal error with no function name, because a memory limit and a time limit can stop the same line.
+
+`secondary_hash` has the same parts with all the frames.
+
+If the event has exceptions but no in-app frame, the hash has the type, the normalized message, and the place and the function of each frame. There is no `secondary_hash`.
+
+If the event has no exception, the hash has the normalized message.
+
+If the event has an exception group, the order of the exceptions and a copy of an exception do not change the hash. The title and the culprit come from the first cause of the group, because each group has the same type and message.
+
+The normalized message has a placeholder for each number, UUID, id, IP address, time, duration and email, and for the path of a URL. The query of a path with no host goes away: `/v1/search?q=shoes` becomes `/v1/search`. The message has at most about 2,048 characters, so a difference after them does not count. An id is a random text, for example a ULID, a nanoid or the end of `cus_NffrFeUfNV2Hib`.
+
+The data that a library writes into its message also gets a placeholder. The column, the table and the name of the key stay:
+
+- The values of an SQL statement: `where "email" = <value>`, `values <value>`, `in <value>`. In a message of Laravel, the values have no quotes.
+- The parameters of a query: `[parameters: <value>]` of SQLAlchemy, `with params <value>` of Doctrine, `PARAMS = <value>` of Django and the last line `params:` of Drizzle.
+- The row of a database error: `Key (email)=(<value>)`, `Failing row contains (<value>)`, `Duplicate entry <value> for key`, `Incorrect integer value: <value>` and `invalid input syntax for type uuid: <value>`.
+- The value of a Mongoose cast error: `Cast to ObjectId failed for value <value>`.
+- The input of a validation error: `'input': <value>` and `input_value=<value>` of Pydantic.
+
+These texts stay, because they can be the cause:
+
+- A quoted text with no space: `column "price"`, `'config/mail.yml'`, `{"error":"card_declined"}`. A quoted text with a space is data, so it gets a placeholder.
+- The property of a JavaScript message: `(reading 'price')`, `(evaluating 'order.total')`, `can't access property "total"`.
+- A host name, also the host of a URL: `https://pay.example.com/<path>`. A counter in it is data.
+- A port below 32768 in a URL, after an IP address, after a host name with a `:`, and after the word "port": `127.0.0.1:5432`, `localhost:6379`. The system gives the higher ports to the clients, so they get a placeholder. In a text with no scheme, a host name is `localhost` or has a known end such as `.com`, `.internal` or `.local`. For another name, for example `redis:6379`, the name stays and the port gets a placeholder.
+- A number of 1 to 3 digits after a word that means a code: `exit code 137`, `error #418`, `signal 9`, `[Errno 111]`, `exit_code=1`. A longer number after such a word is data, for example the code of a coupon.
+- An HTTP status of an error: `returned 404`, `failed with 500`, `500 status`, `Response [403]`, `404 Not Found`, and in Spanish `respondió 404` and `falló con 500`. A count such as `with 500 items` is data.
+- One digit in a name: `Http2Session`, `S3`, `utf8mb4`, `HTTP/2`, `address_2`, `worker-3`, `db1.example.com`.
+- The size in the name of a technology: `sha256`, `sha-256`, `base64_decode`, `Int32Array`, `utf-16`, `x86_64`.
+
+A number of 2 digits or more in another name is a counter, so it gets a placeholder. `job42`, `user_1234`, `web-12.example.com` and `ip-10-0-3-17` become `job<num>`, `user_<num>`, `web-<num>.example.com` and `ip-<num>-<num>-<num>-<num>`. The random parts of the name of a Kubernetes pod are one id: `api-7d9f8b6c5-x2x4z` becomes `api-<id>`.
+
+Known limits:
+
+- With no source map, each build of a minified bundle can give a new name to a function. Then the error makes a new issue. A server bundle with a hash in its file name, for example `cart-BSAFX8RB.js`, also makes a new issue for each build. Upload the source maps to prevent this.
+- When a function moves to another file, its next error makes a new issue.
+- When a library update adds, removes or renames a library frame, an error with no in-app frame makes a new issue.
+- When you edit the source line of a function with no name, the next event makes a new issue.
+- When two functions with no name have the same type of error, the same source line, the same line that opens the function and the same file, their errors are one issue. The event has 5 lines above the source line, so a route that opens more than 5 lines above does not count when there is no source map.
+- A browser key is public, so a visitor can send an event with the type and the message of a server error. When the server error has no in-app frame, or no frame at all, the two events go into one issue.
+- The code outside each function of one script has no function name. Two errors with the same type and the same source line in one script are one issue.
+- Two errors with no in-app frame, with the same library frames and the same message, are one issue. For example, two jobs that fail with the same message in the framework.
+- A message with a variable name of one word makes one issue for each name, for example `User 'ana' has no role`. The same applies to a host name that a visitor sends, for example in the header `Host`. Send a `fingerprint` to join them.
+- One digit stays, so a counter from 0 to 9 at the end of a name can make 10 issues, for example `worker-3` and `worker-7`. Two names that differ only in a number of 2 digits or more are one name, for example the columns `address_10` and `address_11`, or the codes `E0277` and `E0308` with the same text.
+- Two paths of one host are one issue when the message is the only fact, for example `Request to https://api.example.com/<path> failed`.
 
 ## PII rules
 
@@ -310,24 +377,59 @@ The scrubber runs after the normalization and before the worker writes the event
 
 1. **Headers.** The values of `Authorization`, `Proxy-Authorization`, `Cookie`, and `Set-Cookie` become `[Filtered]`. The comparison ignores case.
 2. **Cookies.** Every value of `request.cookies` becomes `[Filtered]`.
-3. **Sensitive keys.** Before the match, the scrubber changes the key to lowercase and puts `_` in place of each `-` and each space. So `X-Api-Key`, `access-key`, and `Client Secret` match. A key matches in one of three ways:
-   - The form contains one of these words: `password`, `passwd`, `pwd`, `secret`, `token`, `api_key`, `apikey`, `access_key`, `auth`, `credentials`, `cookie`, `session`, `csrf`, `xsrf`, `private_key`, `client_secret`, `credit_card`, `card_number`, `cvv`, `ssn`, `signature`, `jwt`, `bearer`, `sessid`, `dsn`. So `PHPSESSID` and `SENTRY_DSN` match.
-   - One part of the form is `sig`, `otp`, `pin`, or `sid`. The parts are split at `_`, `.`, `[`, and `]`. So `otp_code` and `user[pin]` match, and `footprint` and `design` do not.
-   - The full form, or its last part after `.`, `[`, or `]`, is `code` or `key`. So `code`, `user[code]`, and `redis.key` match, and `status_code`, `exit_code`, and `code.function` do not.
+3. **Sensitive keys.** The full value of a matching key becomes `[Filtered]`, also when it is an object, an array, or a number. Before the match, the scrubber changes the key to lowercase and puts `_` in place of each `-` and each space. It also splits the words of a camel case key. So `X-Api-Key`, `Client Secret`, and `userOTPCode` match. A key matches in one of five ways:
+   - The form contains one of these words: `password`, `passwd`, `pwd`, `passphrase`, `passcode`, `contrase`, `secret`, `token`, `auth`, `credential`, `cookie`, `session`, `sessid`, `csrf`, `xsrf`, `jwt`, `bearer`, `signature`, `cvv`, `api_key`, `access_key`, `private_key`, `encryption_key`, `license_key`, `access_code`, `security_code`, `verification_code`, `recovery_code`, `otpcode`, `credit_card`, `card_number`. A word also matches with no `_`, for example `apikey`.
+   - One part of the form starts with `ssn` or `dsn`, or the form has one of these words at its end or before `url`, `enc`, `id`, or a character that is not a vowel. So `user_ssn`, `customerssnnumber`, and `mysqldsn` match, and `className` and `goodsName` do not.
+   - One part of the form is `sig`, `otp`, `pin`, `sid`, `cvc`, `cvcs`, or `ccnumber`. The parts are split at `_`, `.`, `[`, and `]`. So `otp_code` and `user[pin]` match, and `footprint` and `design` do not.
+   - The last part of the form is `pass` or `dbpass`. So `db_pass` matches, and `pass_rate` does not.
+   - The full form, or its last part after `.`, `[`, or `]`, is `code`, `key`, or `clave`. So `user[code]` matches, and `status_code` does not.
 
-   The full value of a matching key becomes `[Filtered]`, also when it is an object, an array, or a number.
-4. **Card numbers.** In a string, a run of 13 to 19 digits that passes the Luhn check becomes `[Filtered]`. One space or one hyphen between two digits is part of the run.
-5. **Secrets in text.** In a string, these values become `[Filtered]`, in this order:
+   These usual keys stay:
+   - `author`, `authors`, `authored`, `authoring`, `authority`, and `authorship`. `authorization` and `author_token` do not stay.
+   - `authentic`, `authenticity`, `possession`, `assessId`, `secretary`, `secretaria`, `secretario`, and `secretariat`. `authenticated`, `posSession`, and `secretary_token` do not stay. `tests/fixtures/scrub/short-words.json` has the full table.
+   - `token`, `tokens`, `session`, or `sessions` before a last word `count`, `limit`, `lifetime`, `minutes`, or `seconds`, for example `token_count`.
+   - `boarding_pass`.
+   - `code` in an object with the name `country`, `currency`, `postal`, `zip`, `error`, `errors`, `status`, or `exception`, for example `errors[0].code`. `key` in an object with the name `sort` or `cache`.
+4. **Card numbers.** In a string, a run of 13 to 19 digits that passes the Luhn check becomes `[Filtered]`. One space or one hyphen between two digits is part of the run. A run that starts with `0`, `1`, or `20` stays, because it is a time or a date. The digits of a UUID stay.
+5. **Secrets in text.** In a string, these values become `[Filtered]`:
    - The password in the user info of a URL: `postgres://app:hunter2@db/app` becomes `postgres://app:[Filtered]@db/app`.
    - A Mothtrap key: `mts_`, `mtp_`, `rbs_` or `rbp_` and 32 hex characters.
+   - A known form of a token: `AKIA…`, `ASIA…`, `sk_live_…`, `sk_test_…`, `rk_live_…`, `rk_test_…`, `whsec_…`, `ghp_…` and the other `gh?_` forms, `github_pat_…`, `glpat-…`, `xox?-…`, `xapp-…`, `sk-…`, `AIza…`, and the `base64:…` key of a Laravel app.
+   - The body of a private key between `-----BEGIN … PRIVATE KEY-----` and `-----END`.
    - A JSON Web Token: `eyJ…`, a dot, `eyJ…`, a dot, and the signature.
-   - A token after `Bearer` with 8 or more characters and at least one digit or symbol. `Bearer authentication` stays.
+   - A token after `Bearer` with 8 or more characters and at least one digit or symbol. `Bearer authentication` stays. The value after `Basic` when it decodes to `user:password`.
    - A bcrypt hash (`$2y$10$…`) and an Argon2 hash (`$argon2id$…`).
-   - The value of a sensitive key (rule 3) in `key=value`, `key = 'value'`, `"key": "value"`, and `'key': 'value'`. Only the value changes: `password=x` becomes `password=[Filtered]`. A key with no quotes, a colon, and a quoted value is prose, so `code: 'E1'` stays.
-   - An email address.
+   - The value of a sensitive key in a text. The next list gives the forms.
+   - An email address, also with `%40` in place of `@`.
+
+   The forms of a key with a value in a text are:
+   - `key=value`, `key: 'value'`, `"key": "value"`, `'key' => 'value'`, `Key (key)=(value)`, `--key value`, and `<key>value</key>`. Only the value changes: `password=x` becomes `password=[Filtered]`. If the text ends before the closing quote, the scrubber filters the value up to the end of the text.
+   - `key: value` with no quotes is often prose. The scrubber filters the value only when the key ends with a word such as `password`, `secret`, `token`, or `api_key`, and the value has 6 or more characters with a letter and a digit. After `token`, the value must have 16 or more characters. So `Invalid token: expired` stays.
+   - `Authorization: value`, `Cookie: value`, `Set-Cookie: value`, and `X-Api-Key: value`, when the value has a digit or 16 or more characters.
+   - The value of a key that is not sensitive. So `url='https://a.test/?token=x'` becomes `url='https://a.test/?token=[Filtered]'`.
+   - JSON in a text, and JSON in a string of that JSON. The scrubber gives it the same result as an object. It reads 4 levels of JSON in a string of JSON. A deeper string with quotes becomes `[Filtered]`.
+   - The rest of a text that takes too much work. The searches of a rule can read a text 16 times. A usual text needs 5 or fewer. After the limit, the scrubber puts `[Filtered]` in place of the text that it did not check.
+   - A symbol before the key, for example `$pin = '4821'`.
+
+   When a value has no clear end, the scrubber filters more and not less. For example, the first quote in `password=\"secret="x"` has no end, so the scrubber also filters `x`.
+
+   These values stay when they have no quotes: `?`, `$1`, `:name`, `%s`, `{name}`, `none`, `null`, `nil`, `undefined`, `true`, `false`, and only digits after `tokens`. A `$` has 1 or 2 digits after it, and the name after `:` has only lowercase letters and `_`. So `password=$123456` and `password=:s3cret` do not stay. `code`, `key`, and `clave` are usual words, so `code: 'E1'`, `code: 5`, and `{"code":404}` in a text also stay. `code=x` and `"code": "x"` do not stay.
 6. **URLs.** In `request.url`, `breadcrumbs[].data.url`, and the `Referer` and `Origin` headers, the password of the user info becomes `[Filtered]`. A path part becomes `[Filtered]` when it looks like a token: 32 or more characters of `A-Z`, `a-z`, `0-9`, `_`, and `-`, at least one digit, three or fewer `_` and `-`, and not a UUID. Rules 4 and 5 apply to the other path parts. For example, `https://shop.example.com/reset/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8` becomes `https://shop.example.com/reset/[Filtered]`.
 
-Rules 3, 5, and 6 are the same as the rules of the scrubber of the Mothtrap SDKs (`Scrubber.php` of `mothtrap-php`), so the SDKs and the server filter the same values. The server applies them to each event.
+Rules 3 to 6 are the same as the rules of the scrubber of the Mothtrap SDKs (`Scrubber.php` of `mothtrap-php`). `tests/fixtures/scrub/keys.json` is the table of keys that the server and the SDKs test. The SDKs also have rules for the fields of the user, because the app decides to send these fields. The server keeps these fields. The server applies its rules to each event, because an app can use an old SDK or its own client.
+
+### Allowed keys
+
+`projects.scrub_allow` is a list of key names that rule 3 does not filter. An owner or an admin changes it on the settings page of the project (**Allowed keys**). The comparison uses the full name. It ignores the case, `-`, `_`, and spaces, so `token_type` also allows `Token-Type` and `tokenType`, and it does not allow `token_type_id`.
+
+- The allowed name applies everywhere: the data, the URLs, and the text of an event.
+- Rules 4 and 5 still apply to the value of an allowed key. So a card number, a known token, and an email address do not stay.
+- Rules 1 and 2 still apply to the headers and the cookies.
+- A key word of `projects.scrub_rules` wins over the list.
+
+CAUTION: Do not allow `code`, `key`, or `token`. These names hold one-time codes and tokens in the query and the body.
+
+### Where the rules apply
 
 The scrubber applies rule 3 to the keys in these places, at all depths: `request.headers`, `request.data`, `request.env`, the parameters of `request.query_string`, the query parameters of `request.url`, `extra`, `contexts`, frame `vars`, breadcrumb `data`, `user.data`, `mechanism.data`, and the objects in `message.params`.
 
@@ -337,16 +439,16 @@ Breadcrumbs also carry URLs. The fetch and xhr breadcrumbs of the browser SDKs a
 
 When `request.data` is a string, the scrubber reads it first:
 
-- A JSON object or array: the scrubber applies rules 3, 5, and 4 to the parsed value. Then it writes the value back as a string.
+- A JSON object or array: the scrubber applies rules 3, 5, and 4 to the parsed value. It also applies rules 5 and 4 to the keys, and rule 4 to the numbers. Then it writes the value back as a string.
 - Text that starts with `{` or `[` but is not valid JSON, for example a body that the SDK cut: each `"key": value` with a sensitive key becomes `"key": "[Filtered]"`. The value can be a string, an object, an array, or a scalar. Then rules 5 and 4 apply.
 - A form body: the request has `Content-Type: application/x-www-form-urlencoded`, or the string is `key=value` pairs joined by `&`. The scrubber applies the rules of `request.query_string`. For example, `email=ana%40example.com&password=x&page=2` becomes `email=[Filtered]&password=[Filtered]&page=2`.
 - Other text: rules 5 and 4 apply.
 
 The normalization keeps the full string of `request.data`, so that the scrubber reads the full body. After the scrubber, the string is cut to 1,024 characters, also when the project has no PII rules.
 
-The scrubber applies rules 5 and 4 to the strings in the same places, and to `message.formatted`, `message.message`, the strings in `message.params`, `exception.values[].value`, `exception.values[].mechanism.description`, and `breadcrumbs[].message`. So an email in an exception message becomes `[Filtered]`. Rules 4 and 5 do not apply to numbers.
+The scrubber applies rules 5 and 4 to the strings in the same places, and to `message.formatted`, `message.message`, the strings in `message.params`, `exception.values[].value`, `exception.values[].mechanism.description`, and `breadcrumbs[].message`. So an email in an exception message becomes `[Filtered]`. The other string fields in these places, such as `extra.log_message` and `extra.notes`, get the same rules. Rules 4 and 5 do not apply to numbers outside `request.data`.
 
-The key rules apply only in the places of the list above. The scrubber does not read the other fields of an exception, a frame, or a breadcrumb, for example `mechanism.type` and `mechanism.handled`, the file names, the function names, and the source lines. The dashboard reads `data.method`, `data.url`, `data.status_code`, `data.from`, and `data.to` of a breadcrumb, and `code.function` of `contexts.trace.data`. No key rule matches these keys. A key such as `redis.key` or `code` in breadcrumb `data` becomes `[Filtered]`. This is the rule of the SDKs.
+The key rules apply only in the places of the list above. The scrubber does not read the other fields of an exception, a frame, or a breadcrumb, for example `mechanism.type` and `mechanism.handled`, the file names, the function names, and the source lines. The dashboard reads `data.method`, `data.url`, `data.status_code`, `data.from`, and `data.to` of a breadcrumb, and `code.function` of `contexts.trace.data`. No key rule matches these keys. A key such as `redis.key` or `code` in breadcrumb `data` becomes `[Filtered]`. This is the rule of the SDKs. To keep the value of such a key, use the allowed keys.
 
 The scrubber fails closed. If the scrubbed event does not match the model, the worker drops the event. The worker never stores the event without the PII rules.
 

@@ -12,6 +12,7 @@
 pub mod error;
 mod load;
 mod losses;
+pub mod old_issues;
 pub mod schema;
 pub mod source_maps;
 pub mod sql;
@@ -22,6 +23,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::LazyLock;
 
 use chrono::{DateTime, Utc};
+use ingest_core::grouping::{Old, Version};
 use laravel::db::{self, Connection, Driver, Row, Transaction};
 
 pub use crate::ingest::store::error::{Backend, RefusedReason, WriteError};
@@ -30,6 +32,7 @@ pub use crate::ingest::store::load::{
     project_name, touch_key,
 };
 pub use crate::ingest::store::losses::write_losses;
+pub use crate::ingest::store::old_issues::has_old_issues;
 use crate::models::Level;
 use crate::support::transaction;
 
@@ -58,7 +61,9 @@ pub struct NewEvent {
     pub tags: Vec<(String, String)>,
     pub fingerprint: String,
     pub secondary_hash: Option<String>,
-    pub grouping_version: i64,
+    /// The facts for the hashes of the old rules. `None` when the project has no issue with such a
+    /// hash (`has_old_issues`).
+    pub old: Option<Old>,
     pub title: String,
     pub culprit: Option<String>,
     pub key_id: i64,
@@ -759,17 +764,13 @@ async fn write_event<'a>(
             // The count of the users reads the stored events, so an event with no row cannot count
             // its user: the next event of the same user would count again.
             let new_user = match &event.user_id {
-                Some(user_id) if !over_limit => q(
-                    tx,
-                    pg,
-                    "SELECT 1 FROM events WHERE project_id = ? AND user_id = ? AND issue_id = ? LIMIT 1",
-                )
-                .bind(event.project_id)
-                .bind(user_id.as_str())
-                .bind(issue.id)
-                .select_one()
-                .await?
-                .is_none(),
+                Some(user_id) if !over_limit => q(tx, pg, ISSUE_SAW_USER)
+                    .bind(event.project_id)
+                    .bind(user_id.as_str())
+                    .bind(issue.id)
+                    .select_one()
+                    .await?
+                    .is_none(),
                 _ => false,
             };
             let regression = issue.status == "resolved"
@@ -1008,6 +1009,10 @@ fn issue_state(row: &Row) -> laravel::Result<IssueState> {
     })
 }
 
+/// The query that asks if an issue saw a user before. It reads one entry of the index of
+/// `(project_id, user_id, issue_id)`. It runs for each event with a user.
+pub const ISSUE_SAW_USER: &str = "SELECT 1 FROM events WHERE project_id = ? AND user_id = ? AND issue_id = ? LIMIT 1";
+
 /// The query that finds an issue by its fingerprint. It reads the unique index of
 /// `(project_id, fingerprint)`.
 pub const ISSUE_BY_FINGERPRINT: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level \
@@ -1018,8 +1023,19 @@ pub const ISSUE_BY_FINGERPRINT: &str = "SELECT id, status, resolved_in_release, 
 pub const ISSUE_BY_SECONDARY_HASH: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level \
      FROM issues WHERE project_id = ? AND secondary_hash = ? ORDER BY id LIMIT 1";
 
-/// The issue of the event: the issue with the fingerprint, else the issue with the secondary hash.
+/// The issue of the event: the issue with the fingerprint, else the issue with the secondary hash,
+/// else the issue from before the rules of today.
 async fn find_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent) -> laravel::Result<Option<IssueState>> {
+    match issue_by_hashes(tx, pg, event).await? {
+        None => match &event.old {
+            Some(old) => old_issues::adopt(tx, pg, event, old).await,
+            None => Ok(None),
+        },
+        issue => Ok(issue),
+    }
+}
+
+async fn issue_by_hashes(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent) -> laravel::Result<Option<IssueState>> {
     let mut row = issue_by_fingerprint(tx, pg, event.project_id, &event.fingerprint).await?;
     if row.is_none()
         && let Some(secondary) = event.secondary_hash.as_deref()
@@ -1076,7 +1092,7 @@ async fn insert_issue(
     .bind(event.project_id)
     .bind(event.fingerprint.as_str())
     .bind(event.secondary_hash.as_deref())
-    .bind(event.grouping_version)
+    .bind(Version::CURRENT.number())
     .bind(event.title.as_str())
     .bind(event.culprit.as_deref())
     .bind(event.level.as_str())
@@ -1329,7 +1345,7 @@ pub(crate) mod tests {
             tags: Vec::new(),
             fingerprint: String::new(),
             secondary_hash: None,
-            grouping_version: 1,
+            old: None,
             title: String::new(),
             culprit: None,
             key_id: 1,

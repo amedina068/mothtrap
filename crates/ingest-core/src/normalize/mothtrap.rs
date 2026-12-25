@@ -39,8 +39,8 @@ use crate::limits::{
     MAX_USER_EMAIL_CHARS, MAX_USER_ID_CHARS,
 };
 use crate::model::{
-    Breadcrumb, Contexts, Event, Exception, ExceptionList, Frame, Level, Mechanism, Message, Object, Protocol, Request,
-    Sdk, Source, Stacktrace, TraceContext, User,
+    Breadcrumb, Contexts, Event, Exception, ExceptionList, Frame, FrameNotes, Level, Mechanism, Message, Object,
+    Protocol, Request, Sdk, Source, Stacktrace, TraceContext, User,
 };
 use crate::time::{self, Time, parse_value, to_model};
 
@@ -280,19 +280,32 @@ fn frames(value: &Value, platform: &str) -> Option<Stacktrace> {
 fn frame(map: &Map<String, Value>, platform: &str) -> Frame {
     let filename = text(map.get("file"), MAX_PATH_CHARS);
     let abs_path = text(map.get("abs_path"), MAX_PATH_CHARS);
-    let in_app = boolean(map.get("in_app"))
-        .unwrap_or_else(|| super::default_in_app_for(platform, abs_path.as_deref(), filename.as_deref()));
+    let module = text(map.get("module"), MAX_SYMBOL_CHARS);
+    let function = text(map.get("function"), MAX_SYMBOL_CHARS);
     let context = map.get("context").and_then(Value::as_object);
+    // The `in_app` of the SDK is a rule of the app, so it wins.
+    let sent = boolean(map.get("in_app"));
+    let default = || super::default_in_app_for(platform, abs_path.as_deref(), filename.as_deref());
+    let in_app = sent.unwrap_or_else(default);
+    let path = filename.as_deref().or(abs_path.as_deref());
+    let native = path.is_none() && module.is_none();
+    let outside_app = sent.is_none()
+        && in_app
+        && (native || path.is_some_and(|path| super::is_entry_script(platform, path, function.as_deref())));
     Frame {
-        module: text(map.get("module"), MAX_SYMBOL_CHARS),
-        function: text(map.get("function"), MAX_SYMBOL_CHARS),
+        module,
+        function,
         lineno: unsigned(map.get("line")),
         colno: unsigned(map.get("column")),
-        in_app,
+        in_app: in_app && !outside_app,
         pre_context: context.and_then(|context| pre_context(context.get("pre"))),
         context_line: context.and_then(|context| context_line(context.get("line"))),
         post_context: context.and_then(|context| post_context(context.get("post"))),
         vars: free_object(map.get("vars")),
+        notes: FrameNotes {
+            outside_app,
+            ..FrameNotes::default()
+        },
         filename,
         abs_path,
     }

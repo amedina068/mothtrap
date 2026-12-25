@@ -152,24 +152,10 @@ const EVENT_COLUMNS: [&str; 11] = [
     "payload_size",
 ];
 
-/// The events of the issue by id, newest first, as the REST API lists them.
+/// The events of the issue by receive time, newest first, as the REST API and the MCP
+/// `list-events` tool list them. The (`issue_id`, `received_at`) index serves this order. `None`
+/// is no filter.
 pub async fn issue_events(
-    issue_id: IssueId,
-    per_page: u64,
-    cursor: Option<&str>,
-) -> laravel::Result<Result<CursorPage<EventRow>, BadCursor>> {
-    let builder = db::table("events")
-        .select(EVENT_COLUMNS)
-        .filter(col("issue_id").eq(issue_id));
-
-    Keyset::new([Order::integer("id", "id", true)])
-        .paginate::<EventRow>(builder, per_page, cursor, |event| vec![CursorValue::Integer(event.id)])
-        .await
-}
-
-/// The events of the issue by receive time, newest first, as the MCP `list-events` tool lists
-/// them. An empty filter value is no filter.
-pub async fn issue_events_by_time(
     issue_id: IssueId,
     environment: Option<&str>,
     release: Option<&str>,

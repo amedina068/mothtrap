@@ -165,12 +165,18 @@ mod keyset {
                 (Self::Integer(value), Operator::Less) => column.lt(*value),
                 (Self::Integer(value), Operator::Greater) => column.gt(*value),
                 (Self::Integer(value), Operator::Equal) => column.eq(*value),
+                (Self::Integer(value), Operator::LessOrEqual) => column.le(*value),
+                (Self::Integer(value), Operator::GreaterOrEqual) => column.ge(*value),
                 (Self::Time(value), Operator::Less) => column.lt(*value),
                 (Self::Time(value), Operator::Greater) => column.gt(*value),
                 (Self::Time(value), Operator::Equal) => column.eq(*value),
+                (Self::Time(value), Operator::LessOrEqual) => column.le(*value),
+                (Self::Time(value), Operator::GreaterOrEqual) => column.ge(*value),
                 (Self::Text(value), Operator::Less) => column.lt(value.clone()),
                 (Self::Text(value), Operator::Greater) => column.gt(value.clone()),
                 (Self::Text(value), Operator::Equal) => column.eq(value.clone()),
+                (Self::Text(value), Operator::LessOrEqual) => column.le(value.clone()),
+                (Self::Text(value), Operator::GreaterOrEqual) => column.ge(value.clone()),
             }
         }
     }
@@ -180,6 +186,8 @@ mod keyset {
         Less,
         Greater,
         Equal,
+        LessOrEqual,
+        GreaterOrEqual,
     }
 
     /// The ordered columns of a list. The last column must be unique, for example the id.
@@ -296,7 +304,9 @@ mod keyset {
         }
 
         /// The rows after the cursor row in the order of the list, or before it when `backwards`:
-        /// `(a < x) OR (a = x AND b < y) ...` for a descending order.
+        /// `a <= x AND ((a < x) OR (a = x AND b < y) ...)` for a descending order. `a <= x` does not
+        /// change the rows. It lets the database start at the cursor in an index on `a`, and not
+        /// read each row before it.
         fn after(&self, values: &[CursorValue], backwards: bool) -> db::Condition {
             let mut any: Option<db::Condition> = None;
 
@@ -318,7 +328,14 @@ mod keyset {
                 });
             }
 
-            any.expect("a keyset has at least one column")
+            let first = &self.orders[0];
+            let operator = if first.descending == backwards {
+                Operator::GreaterOrEqual
+            } else {
+                Operator::LessOrEqual
+            };
+
+            values[0].condition(first.column, operator) & any.expect("a keyset has at least one column")
         }
 
         fn encode(&self, values: &[CursorValue], points_to_next: bool) -> String {

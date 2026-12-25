@@ -214,3 +214,132 @@ async fn an_unknown_error_moves_the_event_to_the_dead_letter_folder(laravel: App
     let stored: Value = serde_json::from_slice(raw).unwrap();
     assert_eq!(stored["environment"], REFUSED_ENV);
 }
+
+/// The end of each record in the first segment file: `[length][CRC][bytes]`.
+fn record_ends(app: &TestApp) -> Vec<u64> {
+    let bytes = std::fs::read(app.spool_dir().join("segment-00000000000000000001.log")).unwrap();
+    let mut ends = Vec::new();
+    let mut at = 0;
+    while let Some(length) = bytes.get(at..at + 4) {
+        at += 8 + u32::from_le_bytes(length.try_into().unwrap()) as usize;
+        ends.push(at as u64);
+    }
+    ends
+}
+
+/// The process stopped while the worker read a batch. The mark tells it, and each event is written.
+#[laravel::test]
+async fn the_events_of_a_batch_that_stopped_the_process_are_written(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    for environment in ["one", "two", "three"] {
+        send_event(&app, &event_in(environment)).await;
+    }
+    let ends = record_ends(&app);
+    let mark = app.spool_dir().join("attempt");
+    std::fs::write(&mark, format!("1 {} 1 {} 2\n", ends[0], ends[2])).unwrap();
+
+    let mut app = app.restart().await;
+    assert_eq!(app.process().await, 3);
+
+    assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 3);
+    assert_eq!(dropped(&app, "crashed"), 0);
+    assert!(!mark.exists());
+}
+
+/// An event that stops the process stayed at the start of the spool, so the process stopped again
+/// after each restart. After two stops, the worker takes the event away.
+#[laravel::test]
+async fn an_event_that_stops_the_process_two_times_goes_away(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    // An `sdk` object with the marks of a deploy: the commands of the docs must send an event.
+    let mut event = event_in("bad");
+    event["release"] = json!("shop@1.0");
+    let batch = json!({
+        "sdk": {"name": "x", "version": "1", "item": "deploy"},
+        "items": [{"type": "event", "id": event["event_id"], "data": event}],
+    });
+    let answer = app
+        .send(post_with(
+            BATCH_URI,
+            &[
+                ("content-type", "application/json"),
+                ("authorization", &format!("Bearer {INGEST_KEY}")),
+            ],
+            serde_json::to_vec(&batch).unwrap(),
+        ))
+        .await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED);
+    send_event(&app, &event_in("good")).await;
+    let end = record_ends(&app)[0];
+    let mark = app.spool_dir().join("attempt");
+
+    // Two stops on the first event.
+    std::fs::write(&mark, format!("1 {end} 1 {end} 2\n")).unwrap();
+    let mut app = app.restart().await;
+    assert_eq!(app.process().await, 2);
+
+    assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 1);
+    assert_eq!(
+        app.text("SELECT environment FROM events").await.as_deref(),
+        Some("good")
+    );
+    assert_eq!(dropped(&app, "crashed"), 1);
+    assert_eq!(app.state.spool().pending(), 0);
+    assert!(!mark.exists());
+    let files: Vec<_> = std::fs::read_dir(app.spool_dir().join("dead-letter"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(files.len(), 1);
+
+    // The commands of the docs make a request that stores the event with its id.
+    let (_, commands) = include_str!("../../docs/ingest-health.md")
+        .split_once("id=$(")
+        .expect("the commands of the docs");
+    let (commands, _) = commands
+        .split_once(" |\n  curl ")
+        .expect("the curl command of the docs");
+    let output = std::process::Command::new("sh")
+        .args(["-c", &format!("file=$1; id=$({commands}"), "sh"])
+        .arg(&files[0])
+        .output()
+        .unwrap();
+    let body: Value = serde_json::from_slice(&output.stdout).expect("a JSON body");
+    for processed in [1, 1] {
+        let answer = app
+            .send(post_with(
+                "/api/ingest/v1/batch",
+                &[
+                    ("content-type", "application/json"),
+                    ("authorization", &format!("Bearer {INGEST_KEY}")),
+                ],
+                serde_json::to_vec(&body).unwrap(),
+            ))
+            .await;
+        assert_eq!(answer.status, StatusCode::ACCEPTED);
+        assert_eq!(app.process().await, processed);
+        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 2);
+    }
+    assert_eq!(dropped(&app, "duplicate"), 1);
+}
+
+/// The disk refuses the file, so the event is lost. It must not stay at the start of the spool.
+#[laravel::test]
+async fn an_event_that_stops_the_process_goes_away_with_no_dead_letter_folder(laravel: Application) {
+    let app = TestApp::new(&laravel).await;
+    for environment in ["bad", "good"] {
+        send_event(&app, &event_in(environment)).await;
+    }
+    let end = record_ends(&app)[0];
+    let mark = app.spool_dir().join("attempt");
+    std::fs::write(&mark, format!("1 {end} 1 {end} 2\n")).unwrap();
+    // A file with the name of the folder.
+    std::fs::write(app.spool_dir().join("dead-letter"), "").unwrap();
+
+    let mut app = app.restart().await;
+    assert_eq!(app.process().await, 2);
+
+    assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 1);
+    assert_eq!(dropped(&app, "crashed"), 1);
+    assert!(!mark.exists());
+}

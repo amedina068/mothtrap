@@ -23,14 +23,16 @@ pub enum FinishError {
 /// Scrubs, trims and groups a normalized event. The source maps come before this step, so the
 /// source lines of a map pass the scrubber, and the grouping reads the original frames.
 ///
+/// The grouping runs before the trim steps, because it reads the source lines that they can remove.
+///
 /// # Errors
 ///
 /// Returns `FinishError` when the worker must drop the event.
 pub fn finish(event: Event, scrubber: &Scrubber) -> Result<(Event, Grouping), FinishError> {
     let mut event = scrubber.scrub(event)?;
+    let grouping = grouping::group(&event);
     if !trim::fit(&mut event) {
         return Err(FinishError::TooLarge);
     }
-    let grouping = grouping::group(&event);
     Ok((event, grouping))
 }

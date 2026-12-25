@@ -4,7 +4,6 @@ import { Field } from '@/components/common/Field';
 import { DeleteProjectDialog } from '@/components/projects/settings/DeleteProjectDialog';
 import { EnvironmentList } from '@/components/projects/settings/EnvironmentList';
 import { GeneralForm } from '@/components/projects/settings/GeneralForm';
-import { GroupingVersion } from '@/components/projects/settings/GroupingVersion';
 import { PiiRules } from '@/components/projects/settings/PiiRules';
 import { RepositoryLinkForm } from '@/components/projects/settings/RepositoryLinkForm';
 import { Section } from '@/components/projects/settings/Section';
@@ -49,13 +48,13 @@ function SettingsForm({
         issue_limit_per_minute: String(project.issue_limit_per_minute ?? ''),
         scrub_defaults: project.scrub_defaults,
         scrub_rules: project.scrub_rules,
+        scrub_allow: project.scrub_allow,
     });
     const errors: Partial<Record<string, string>> = form.errors;
-    const ruleError =
-        errors.scrub_rules ??
-        Object.entries(errors).find(([key]) =>
-            key.startsWith('scrub_rules.'),
-        )?.[1];
+    // The first error of a list, or of one of its items.
+    const listError = (name: string): string | undefined =>
+        errors[name] ??
+        Object.entries(errors).find(([key]) => key.startsWith(`${name}.`))?.[1];
     const disabled = !canUpdate;
 
     return (
@@ -137,7 +136,6 @@ function SettingsForm({
                         disabled={disabled}
                     />
                 </div>
-                <GroupingVersion version={project.grouping_version} />
             </Section>
 
             <Section
@@ -154,7 +152,12 @@ function SettingsForm({
                     onRulesChange={(rules) =>
                         form.setData('scrub_rules', rules)
                     }
-                    error={ruleError}
+                    error={listError('scrub_rules')}
+                    allowed={form.data.scrub_allow}
+                    onAllowedChange={(names) =>
+                        form.setData('scrub_allow', names)
+                    }
+                    allowedError={listError('scrub_allow')}
                     disabled={disabled}
                 />
             </Section>

@@ -68,8 +68,7 @@ test.describe('project settings page', () => {
                 name: 'Personal data (PII)',
             }),
         ).toBeVisible();
-        // QA-non-technical-6: grouping and PII have a short explanation.
-        await expect(main.getByText(/same fingerprint/)).toBeVisible();
+        // QA-non-technical-6: PII has a short explanation.
         await expect(main.getByText(/can identify a person/)).toBeVisible();
         await expect(
             main.getByRole('heading', { level: 2, name: 'Environments' }),

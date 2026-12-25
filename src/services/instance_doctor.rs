@@ -5,6 +5,8 @@
 //! The ids are the ids of the PHP app, so a script that reads them keeps working. v0.3.1 removed
 //! the two PHP-only checks `storage_link` and `sqlite_php`.
 
+use std::path::Path;
+
 use laravel::db::{self, col};
 use laravel::prelude::*;
 use serde::Serialize;
@@ -13,6 +15,7 @@ use serde_json::Value;
 use crate::config::env_names::{self as names, OldName};
 use crate::config::mothtrap::Mothtrap;
 use crate::config::trust::Trust;
+use crate::ingest::dead_letter::{DEFAULT_MAX_BYTES, DeadLetter};
 use crate::ingest::store::schema::EXPECTED_MIGRATION;
 use crate::integrations::github::client::{self, GithubError};
 use crate::integrations::github::jwt;
@@ -324,6 +327,7 @@ fn spool() -> Check {
     let limit = spool["limit_bytes"].as_u64().unwrap_or(1);
     let ratio = spool["used_ratio"].as_f64().unwrap_or_default();
     let used = (ratio * 100.0).round() as i64;
+    let dead_letter = DeadLetter::new(Path::new(path), DEFAULT_MAX_BYTES);
 
     if spool["exists"] != Value::Bool(true) {
         Check::warn(
@@ -348,6 +352,20 @@ fn spool() -> Check {
             "spool",
             format!("The spool is {used}% full ({bytes} of {limit} bytes)."),
             "Make sure that the database is fast enough for the event rate. Read get-ingest-health for the events each minute.",
+        )
+    } else if let count @ 1.. = dead_letter.count() {
+        let events = if count == 1 {
+            "1 event"
+        } else {
+            &format!("{count} events")
+        };
+        Check::warn(
+            "spool",
+            format!(
+                "The folder {} has {events} that the ingest could not store.",
+                dead_letter.dir().display()
+            ),
+            "Read \"The dead-letter folder\" in docs/ingest-health.md of the Mothtrap repository. It tells how to send the events again. Then delete the files.",
         )
     } else {
         Check::ok("spool", format!("The spool is writable and {used}% full."))

@@ -12,6 +12,7 @@
 
 use std::path::PathBuf;
 
+use ingest_core::grouping::Version;
 use laravel::cache;
 use laravel::config::database::Source;
 use laravel::console::{Console, command};
@@ -562,7 +563,7 @@ pub(crate) async fn issue_with_event_on(
             values! {
                 project_id: project.id,
                 fingerprint: ::hex::encode(Sha256::digest(format!("{}|{title}", project.id))),
-                grouping_version: 1,
+                grouping_version: Version::CURRENT.number(),
                 title: title,
                 culprit: "e2e",
                 level: "error",

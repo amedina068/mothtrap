@@ -18,7 +18,7 @@ use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ingest_core::grouping::group;
+use ingest_core::grouping::{self, Grouping, Version};
 use ingest_core::limits;
 use ingest_core::model::{Endpoint, Event};
 use ingest_core::normalize::mothtrap::{self, Batch};
@@ -27,6 +27,16 @@ use ingest_core::scrub::Scrubber;
 use ingest_core::time;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+
+/// The hashes of version 1, with the title and the culprit.
+fn group(event: &Event) -> Grouping {
+    let (fingerprint, secondary_hash) = grouping::hashes(event, Version::One);
+    Grouping {
+        fingerprint,
+        secondary_hash,
+        ..grouping::group(event)
+    }
+}
 
 /// The protocol tag that `docs/ingest-v1.md` and `docs/ingest-v1.schema.json` copy.
 const PROTOCOL_TAG: &str = "protocol-v1.3.2";

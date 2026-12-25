@@ -1,7 +1,8 @@
 //! The query plans of the issue list at scale, on SQLite and on Postgres. A small table gives a
 //! sequential scan on Postgres, so the test seeds 10,000 issues with 4 tags each, runs ANALYZE, and
-//! turns off the sequential scan inside its transaction. Ported from `TagSearchExplainTest`. The
-//! issue lookups of the ingest worker are here too.
+//! turns off the sequential scan inside its transaction. On SQLite, each plan is checked two times:
+//! with no statistics, as after a new install, and after ANALYZE, as after the daily job. Ported from
+//! `TagSearchExplainTest`. The issue lookups of the ingest worker are here too.
 
 mod support;
 
@@ -85,14 +86,33 @@ async fn seed() -> laravel::Result<ProjectId> {
         db::table("issue_environments").insert(pairs).await?;
     }
 
-    let connection = db::default_connection()?;
-    connection.query("ANALYZE").statement().await?;
-
-    if connection.driver() == Driver::Postgres {
-        connection.query("SET LOCAL enable_seqscan = off").statement().await?;
+    if is_postgres()? {
+        analyze().await?;
+        db::default_connection()?
+            .query("SET LOCAL enable_seqscan = off")
+            .statement()
+            .await?;
     }
 
     Ok(project.id)
+}
+
+/// The two states of the statistics: none, then `ANALYZE`. Postgres has the statistics of the seed
+/// in the two states.
+const STATISTICS: [bool; 2] = [false, true];
+
+async fn set_statistics(analyzed: bool) -> laravel::Result<()> {
+    if analyzed {
+        analyze().await?;
+    }
+
+    Ok(())
+}
+
+async fn analyze() -> laravel::Result<()> {
+    db::default_connection()?.query("ANALYZE").statement().await?;
+
+    Ok(())
 }
 
 fn is_postgres() -> laravel::Result<bool> {
@@ -194,16 +214,20 @@ fn assert_reads_tags_by_index(plan: &str, tags: usize, postgres: bool) {
 #[laravel::test]
 async fn the_default_page_reads_the_status_index_and_needs_no_sort_on_sqlite(_app: Application) -> laravel::Result<()> {
     let project_id = seed().await?;
-    let plan = plan(first_page(project_id, "")).await?;
 
-    assert!(plan.contains("issues_project_id_status_last_seen_index"), "{plan}");
-    assert!(
-        !plan.contains("Seq Scan on issues") && !plan.contains("SCAN issues"),
-        "{plan}"
-    );
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+        let plan = plan(first_page(project_id, "")).await?;
 
-    if !is_postgres()? {
-        assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+        assert!(plan.contains("issues_project_id_status_last_seen_index"), "{plan}");
+        assert!(
+            !plan.contains("Seq Scan on issues") && !plan.contains("SCAN issues"),
+            "{plan}"
+        );
+
+        if !is_postgres()? {
+            assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+        }
     }
 
     Ok(())
@@ -213,14 +237,22 @@ async fn the_default_page_reads_the_status_index_and_needs_no_sort_on_sqlite(_ap
 async fn a_common_tag_probes_the_issue_tag_index_for_each_issue(_app: Application) -> laravel::Result<()> {
     let project_id = seed().await?;
     let postgres = is_postgres()?;
-    let plan = plan(first_page(project_id, "tag=os:Linux")).await?;
 
-    assert_reads_tags_by_index(&plan, 1, postgres);
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
 
-    // SQLite probes (issue_id, key, value) for each issue of the page. Postgres picks one of the
-    // two indexes by its statistics, and each one binds its first column.
-    if !postgres {
-        assert!(plan.contains("event_tags_issue_id_key_value_index"), "{plan}");
+        // SQLite probes (issue_id, key, value) for each issue of the page, for a common and for a
+        // rare value. Postgres picks one of the two indexes by its statistics, and each one binds
+        // its first column.
+        for query in ["tag=os:Linux", "tag=customer:c-7"] {
+            let plan = plan(first_page(project_id, query)).await?;
+
+            assert_reads_tags_by_index(&plan, 1, postgres);
+
+            if !postgres {
+                assert!(plan.contains("event_tags_issue_id_key_value_index"), "{plan}");
+            }
+        }
     }
 
     Ok(())
@@ -231,7 +263,7 @@ async fn a_rare_tag_reads_the_project_tag_index_on_postgres(_app: Application) -
     let project_id = seed().await?;
 
     if !is_postgres()? {
-        // SQLite probes (issue_id, key, value) for each issue. The common tag test covers it.
+        // SQLite has no such index. The common tag test covers the rare value too.
         return Ok(());
     }
 
@@ -248,13 +280,17 @@ async fn three_tag_filters_and_an_environment_read_each_table_by_index(_app: App
     let project_id = seed().await?;
     let postgres = is_postgres()?;
     let query = "tag[]=os:Linux&tag[]=browser:Chrome%203&tag[]=server_name:web-1&environment=production";
-    let plan = plan(first_page(project_id, query)).await?;
 
-    assert_reads_tags_by_index(&plan, 3, postgres);
-    assert!(
-        !plan.contains("SCAN issue_environments") && !plan.contains("Seq Scan on issue_environments"),
-        "{plan}"
-    );
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+        let plan = plan(first_page(project_id, query)).await?;
+
+        assert_reads_tags_by_index(&plan, 3, postgres);
+        assert!(
+            !plan.contains("SCAN issue_environments") && !plan.contains("Seq Scan on issue_environments"),
+            "{plan}"
+        );
+    }
 
     Ok(())
 }
@@ -265,24 +301,28 @@ async fn the_fresh_count_reads_one_range_of_the_status_index_for_each_status(_ap
     let filters = filters("status=all");
     assert_eq!(filters.status, StatusFilter::All);
     let since = utc::now();
-    let query = issue_search::search(project_id, &filters)
-        .filter(col("issues.status").is_in(["unresolved", "resolved", "muted"]))
-        .filter(col("issues.last_seen").gt(since))
-        .select(["issues.id"])
-        .limit(101);
-    let plan = plan(query).await?;
 
-    assert!(plan.contains("issues_project_id_status_last_seen_index"), "{plan}");
-    assert!(
-        !plan.contains("Seq Scan on issues") && !plan.contains("SCAN issues"),
-        "{plan}"
-    );
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+        let query = issue_search::search(project_id, &filters)
+            .filter(col("issues.status").is_in(["unresolved", "resolved", "muted"]))
+            .filter(col("issues.last_seen").gt(since))
+            .select(["issues.id"])
+            .limit(101);
+        let plan = plan(query).await?;
+
+        assert!(plan.contains("issues_project_id_status_last_seen_index"), "{plan}");
+        assert!(
+            !plan.contains("Seq Scan on issues") && !plan.contains("SCAN issues"),
+            "{plan}"
+        );
+    }
 
     Ok(())
 }
 
-/// 5,000 events of one issue over the last 50 days, then ANALYZE, so the planner sees a real
-/// spread of `received_at` and `user_id`.
+/// 5,000 events of one issue over the last 50 days. On Postgres, ANALYZE then gives the planner the
+/// real spread of `received_at` and `user_id`.
 async fn seed_events(project_id: ProjectId) -> laravel::Result<IssueId> {
     let issue_id: IssueId = db::table("events").value("issue_id").await?.expect("an event");
     let now = laravel::now().timestamp();
@@ -306,7 +346,9 @@ async fn seed_events(project_id: ProjectId) -> laravel::Result<IssueId> {
         db::table("events").insert(rows).await?;
     }
 
-    db::default_connection()?.query("ANALYZE").statement().await?;
+    if is_postgres()? {
+        analyze().await?;
+    }
 
     Ok(issue_id)
 }
@@ -317,13 +359,17 @@ async fn seed_events(project_id: ProjectId) -> laravel::Result<IssueId> {
 async fn the_latest_event_reads_the_issue_received_at_index(_app: Application) -> laravel::Result<()> {
     let project_id = seed().await?;
     let issue_id = seed_events(project_id).await?;
-    let plan = plan(issue_detail::latest_event_query(issue_id).limit(1)).await?;
 
-    assert!(plan.contains("events_issue_id_received_at_index"), "{plan}");
-    assert!(
-        !plan.contains("Seq Scan on events") && !plan.contains("SCAN events\n") && !plan.ends_with("SCAN events"),
-        "{plan}"
-    );
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+        let plan = plan(issue_detail::latest_event_query(issue_id).limit(1)).await?;
+
+        assert!(plan.contains("events_issue_id_received_at_index"), "{plan}");
+        assert!(
+            !plan.contains("Seq Scan on events") && !plan.contains("SCAN events\n") && !plan.ends_with("SCAN events"),
+            "{plan}"
+        );
+    }
 
     Ok(())
 }
@@ -334,10 +380,14 @@ async fn the_recent_event_count_reads_the_project_received_at_index(_app: Applic
     let project_id = seed().await?;
     seed_events(project_id).await?;
     let since = utc::civil(laravel::now().timestamp() - 1.hour());
-    let plan = plan(instance_status::events_since_query(&[project_id], since)).await?;
 
-    assert!(plan.contains("events_project_id_received_at_index"), "{plan}");
-    assert!(!plan.contains("Seq Scan on events"), "{plan}");
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+        let plan = plan(instance_status::events_since_query(&[project_id], since)).await?;
+
+        assert!(plan.contains("events_project_id_received_at_index"), "{plan}");
+        assert!(!plan.contains("Seq Scan on events"), "{plan}");
+    }
 
     Ok(())
 }
@@ -373,13 +423,17 @@ async fn ingest_plan(template: &'static str, project_id: ProjectId, value: &str)
 #[laravel::test]
 async fn the_ingest_finds_an_issue_by_the_fingerprint_index(_app: Application) -> laravel::Result<()> {
     let project_id = seed().await?;
-    let plan = ingest_plan(store::ISSUE_BY_FINGERPRINT, project_id, "issue 77").await?;
 
-    assert!(plan.contains("issues_project_id_fingerprint"), "{plan}");
-    assert!(
-        !plan.contains("Seq Scan on issues") && !plan.contains("SCAN issues"),
-        "{plan}"
-    );
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+        let plan = ingest_plan(store::ISSUE_BY_FINGERPRINT, project_id, "issue 77").await?;
+
+        assert!(plan.contains("issues_project_id_fingerprint"), "{plan}");
+        assert!(
+            !plan.contains("Seq Scan on issues") && !plan.contains("SCAN issues"),
+            "{plan}"
+        );
+    }
 
     Ok(())
 }
@@ -394,14 +448,22 @@ async fn the_ingest_finds_an_issue_by_the_secondary_hash_index(_app: Application
         .query("UPDATE issues SET secondary_hash = fingerprint")
         .statement()
         .await?;
-    connection.query("ANALYZE").statement().await?;
-    let plan = ingest_plan(store::ISSUE_BY_SECONDARY_HASH, project_id, "issue 77").await?;
 
-    assert!(plan.contains("issues_project_id_secondary_hash"), "{plan}");
-    assert!(
-        !plan.contains("Seq Scan on issues") && !plan.contains("SCAN issues"),
-        "{plan}"
-    );
+    // The update changes each issue, so Postgres needs new statistics.
+    if is_postgres()? {
+        analyze().await?;
+    }
+
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+        let plan = ingest_plan(store::ISSUE_BY_SECONDARY_HASH, project_id, "issue 77").await?;
+
+        assert!(plan.contains("issues_project_id_secondary_hash"), "{plan}");
+        assert!(
+            !plan.contains("Seq Scan on issues") && !plan.contains("SCAN issues"),
+            "{plan}"
+        );
+    }
 
     Ok(())
 }

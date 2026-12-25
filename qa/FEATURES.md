@@ -436,7 +436,7 @@ QA steps:
 
 - Role: owner, admin set the rules. Every user sees the result.
 - Location: project settings, panel "Personal data (PII)", and the issue page.
-- Must do: remove the values of sensitive keys, cookies, the `Authorization` header, card numbers, email addresses, tokens in text and token-like URL path parts before Mothtrap stores an event. Extra key words remove more values.
+- Must do: remove the values of sensitive keys, cookies, the `Authorization` header, card numbers, email addresses, tokens in text and token-like URL path parts before Mothtrap stores an event. Extra key words remove more values. The default rules do not filter a key in "Allowed keys".
 
 QA steps:
 
@@ -444,6 +444,8 @@ QA steps:
 2. In project settings, add the key word `iban`. Save. Send an event with an extra field `customer_iban`. Expected: "[Filtered]".
 3. Add a key word with a space, for example `my key`. Expected: "A PII key word can have letters, numbers, "_", "-" and "." only."
 4. Turn off "Use the default rules". Save. Send step 1 again. Report what the issue page shows.
+5. Turn on "Use the default rules". Send an event with the extra fields `token_type: refresh` and `token: abc`. Expected: "[Filtered]" for the two values.
+6. In "Allowed keys", add `token_type`. Save. Send step 5 again. Expected: `token_type` shows "refresh", and `token` shows "[Filtered]".
 
 ---
 
