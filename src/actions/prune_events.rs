@@ -109,7 +109,8 @@ async fn checkpoint_sqlite_wal() {
     }
 }
 
-/// Deletes the old events of one project, with their tags, and returns the count.
+/// Deletes the old events of one project, with their tags, and returns the count of the events. It
+/// also deletes the browsers, the systems and the devices that no event of an issue has now.
 async fn prune_project(project: &Project) -> laravel::Result<u64> {
     // The times are `YYYY-MM-DD HH:MM:SS` text in UTC on SQLite, so the cutoff binds through
     // `support::utc`.
@@ -142,6 +143,13 @@ async fn prune_project(project: &Project) -> laravel::Result<u64> {
             break;
         }
     }
+
+    // A row has the day of its newest event. When the full day is before the cutoff, no event has the
+    // value now.
+    let cutoff_day = cutoff.date().to_datetime(civil::Time::midnight());
+    db::query!("DELETE FROM issue_clients WHERE project_id = {project_id} AND last_seen_day < {cutoff_day}")
+        .delete()
+        .await?;
 
     Ok(deleted)
 }

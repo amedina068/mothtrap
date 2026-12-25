@@ -847,7 +847,7 @@ paths:
         -
           name: tag
           in: query
-          description: 'A tag as key:value, for example browser:Chrome. Only the issues with an event that has this tag. Send tag[] up to 3 times for issues with all the tags. The key ends at the first colon. Key at most 64 characters, value at most 200.'
+          description: 'A tag as key:value, for example browser:Chrome. Only the issues with an event that has this tag. The keys browser, os and device also match the names from the user agent. Send tag[] up to 3 times for issues with all the tags. The key ends at the first colon. Key at most 64 characters, value at most 200.'
           schema:
             type: string
         -

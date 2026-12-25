@@ -10,6 +10,7 @@
 //! (normalize, scrub, group, gzip) runs before, on a blocking thread.
 
 pub mod error;
+mod issue_clients;
 mod load;
 mod losses;
 pub mod old_issues;
@@ -27,6 +28,8 @@ use ingest_core::grouping::{Old, Version};
 use laravel::db::{self, Connection, Driver, Row, Transaction};
 
 pub use crate::ingest::store::error::{Backend, RefusedReason, WriteError};
+pub use crate::ingest::store::issue_clients::ClientNames;
+use crate::ingest::store::issue_clients::IssueClients;
 pub use crate::ingest::store::load::{
     KeyRow, ProjectRow, Stamp, ThresholdRule, load_keys, load_projects, load_stamp, load_threshold_rules, ping,
     project_name, touch_key,
@@ -56,6 +59,7 @@ pub struct NewEvent {
     pub level: String,
     pub platform: Option<String>,
     pub user_id: Option<String>,
+    pub client: ClientNames,
     pub payload: Vec<u8>,
     pub payload_size: i64,
     pub tags: Vec<(String, String)>,
@@ -82,6 +86,11 @@ pub struct NewEvent {
 }
 
 impl NewEvent {
+    /// The start of the day of `received_at`, in the database format.
+    fn received_day(&self) -> String {
+        format!("{} 00:00:00", self.received_at.get(..10).unwrap_or(&self.received_at))
+    }
+
     /// The start of the minute of `received_at`, in the database format.
     fn received_minute(&self) -> String {
         format!("{}:00", self.received_at.get(..16).unwrap_or(&self.received_at))
@@ -566,6 +575,7 @@ struct BatchState<'a> {
     touched: Touched<'a>,
     hourly: BTreeMap<(i64, i64, String), i64>,
     pairs: Pairs<'a>,
+    clients: IssueClients<'a>,
     /// The stored events of each issue before the batch.
     before: &'a StoredCounts,
     sampled: BTreeMap<SampledKey<'a>, i64>,
@@ -601,6 +611,7 @@ async fn write_in_transaction(
         touched: Touched::new(),
         hourly: BTreeMap::new(),
         pairs: Pairs::default(),
+        clients: IssueClients::default(),
         before: stored,
         sampled: BTreeMap::new(),
     };
@@ -846,6 +857,7 @@ async fn write_event<'a>(
             stored: stored || in_database,
         });
     state.pairs.add(event.project_id, issue_id, event);
+    state.clients.add(event.project_id, issue_id, event);
     Ok(())
 }
 
@@ -855,8 +867,8 @@ async fn insert_event(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, issu
         tx,
         pg,
         "INSERT INTO events (project_id, issue_id, event_id, received_at, occurred_at, \
-         environment, \"release\", level, platform, user_id, payload, payload_size) \
-         VALUES (?, ?, ?uuid, ?ts, ?ts, ?, ?, ?, ?, ?, ?, ?) \
+         environment, \"release\", level, platform, user_id, payload, payload_size, browser, os, device) \
+         VALUES (?, ?, ?uuid, ?ts, ?ts, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
          ON CONFLICT (project_id, event_id) DO NOTHING RETURNING id",
     )
     .bind(event.project_id)
@@ -871,6 +883,9 @@ async fn insert_event(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, issu
     .bind(event.user_id.as_deref())
     .bind(event.payload.as_slice())
     .bind(event.payload_size)
+    .bind(event.client.browser.as_deref())
+    .bind(event.client.os.as_deref())
+    .bind(event.client.device.as_deref())
     .insert_returning()
     .await?
     // On Postgres, another writer stored the same event after the duplicate check. The issue
@@ -977,7 +992,7 @@ async fn write_counts(tx: &mut Transaction<'_>, pg: bool, state: &BatchState<'_>
         &state.pairs.releases,
     )
     .await?;
-    Ok(())
+    state.clients.write(tx, pg).await
 }
 
 /// Writes each pair one time. A pair that the table has already is a probe of the primary key,
@@ -1340,6 +1355,7 @@ pub(crate) mod tests {
             level: "error".to_owned(),
             platform: None,
             user_id: None,
+            client: ClientNames::default(),
             payload: Vec::new(),
             payload_size: 0,
             tags: Vec::new(),

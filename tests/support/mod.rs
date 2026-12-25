@@ -233,7 +233,7 @@ pub async fn add_client(event_id: i64, key: &str, value: &str) -> laravel::Resul
 
     db::table("events")
         .filter(col("id").eq(event_id))
-        .update(db::Values::new().set(key.to_owned(), value))
+        .update(db::Values::new().set(key, value))
         .await?;
     db::query!(
         "INSERT INTO issue_clients (project_id, issue_id, key, value, last_seen_day) \

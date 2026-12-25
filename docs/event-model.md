@@ -212,6 +212,8 @@ The issue page, the REST API and the MCP answers have the values in `event.clien
 
 - **When.** The server reads the header each time that it shows an event. The payload does not have the values. Thus an old event has the values too. A value that is not known is `null`.
 - **The grouping.** The hash of an issue does not use these values.
+- **The filter and the tag summary.** The worker also stores the names with no version, for example `Chrome`, `iOS` and `iPhone`. The filters `browser:Chrome`, `os:iOS` and `device:iPhone` find them, and the tag summary of the issue page shows them. If the app sends a tag `browser`, `os` or `device`, that tag wins for the event. An event from before this version has no stored names.
+- **The limit of the filter.** The filter finds at most 100 browsers, 100 systems and 100 devices of an issue. The tag summary has no such limit.
 - **Bots and libraries.** `browser` can also be a bot, for example `Googlebot`, or an HTTP library, for example `curl 8`. A bot has no system and no device, because it copies them from a phone.
 - **Browsers in apps.** `browser` is the name of the app, for example `Instagram 345`. For an app that is not known, it is `Android WebView` or `WKWebView`.
 - **Other Chromium browsers.** If a Chromium browser is not in the list of the parser, `browser` shows it as `Chrome`.

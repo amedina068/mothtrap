@@ -5,7 +5,8 @@
 //! - `environment`, `release`: the issues with at least one event in this environment or release.
 //!   The filters read the pair tables `issue_environments` and `issue_releases`, not the events.
 //! - `tag`: `key:value`, or a list of at most 3. The issues with at least one event that has the
-//!   tag. The key ends at the first colon. A list must match all of its tags.
+//!   tag. The key ends at the first colon. A list must match all of its tags. `browser`, `os` and
+//!   `device` also match the names that the ingest read from the user agent.
 //! - `query`: text in the title or the culprit. The case does not matter. A short id of an issue
 //!   of the project, for example `MOTH-48213`, also matches that issue.
 //! - `sort`: `last_seen` (the default), `first_seen`, `events`, or `users`. Always descending.
@@ -21,6 +22,7 @@ use sha2::{Digest, Sha256};
 
 use crate::models::{Level, ProjectId};
 use crate::services::short_ids;
+use crate::support::event_payload::CLIENT_KEYS;
 use crate::support::like;
 
 pub const MAX_TAGS: usize = 3;
@@ -278,14 +280,23 @@ pub fn search(project_id: ProjectId, filters: &IssueFilters) -> Builder {
     // An exact match, so % and _ are text. The issue id binds the first column of the index
     // (issue_id, key, value). On Postgres, the project id binds the first column of
     // (project_id, key, value). SQLite has no such index.
+    //
+    // The names from the user agent are in `issue_clients`, not in the tags.
     for (key, value) in &filters.tags {
-        query = query.filter(db::exists(
-            db::table("event_tags")
-                .filter(col("event_tags.issue_id").eq(col("issues.id")))
-                .filter(col("event_tags.project_id").eq(project_id))
-                .filter(col("event_tags.key").eq(key.as_str()))
-                .filter(col("event_tags.value").eq(value.as_str())),
-        ));
+        let has = |table: &str| {
+            db::exists(
+                db::table(table)
+                    .filter(col(format!("{table}.issue_id")).eq(col("issues.id")))
+                    .filter(col(format!("{table}.project_id")).eq(project_id))
+                    .filter(col(format!("{table}.key")).eq(key.as_str()))
+                    .filter(col(format!("{table}.value")).eq(value.as_str())),
+            )
+        };
+        query = query.filter(if CLIENT_KEYS.contains(&key.as_str()) {
+            has("issue_clients") | has("event_tags")
+        } else {
+            has("event_tags")
+        });
     }
 
     if let Some(text) = &filters.query {

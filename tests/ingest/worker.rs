@@ -1061,6 +1061,7 @@ fn plain_event() -> app::ingest::store::NewEvent {
         level: "error".into(),
         platform: None,
         user_id: None,
+        client: app::ingest::store::ClientNames::default(),
         payload: Vec::new(),
         payload_size: 0,
         tags: Vec::new(),
@@ -1260,6 +1261,7 @@ const EVENT_CLIENTS: &str =
     "SELECT COALESCE(browser, '-') || ' ' || COALESCE(os, '-') || ' ' || COALESCE(device, '-') FROM events ORDER BY id";
 const CLIENT_PAIRS: &str =
     "SELECT \"key\" || '=' || \"value\" || ' ' || CAST(last_seen_day AS TEXT) FROM issue_clients ORDER BY 1";
+const DEVICES: &str = "SELECT COUNT(*) FROM issue_clients WHERE \"key\" = 'device'";
 const TAG_ROWS: &str = "SELECT \"key\" || '=' || \"value\" FROM event_tags ORDER BY 1";
 
 #[laravel::test]
@@ -1308,7 +1310,6 @@ async fn an_issue_keeps_at_most_100_devices(laravel: Application) {
     app.exec("UPDATE projects SET issue_limit_per_minute = NULL, updated_at = '2026-12-11 09:30:00' WHERE id = 1")
         .await;
     app.reload().await;
-    const DEVICES: &str = "SELECT COUNT(*) FROM issue_clients WHERE \"key\" = 'device'";
 
     for models in [0..60, 40..130, 130..150] {
         let events: Vec<Value> = models.map(|n| phone(&format!("Model {n}"))).collect();

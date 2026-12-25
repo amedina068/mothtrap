@@ -23,6 +23,7 @@ use serde_json::{Map, Value, json};
 use crate::models::{Event, Issue, IssueActivity, IssueComment, IssueId, ProjectId, User, UserId};
 use crate::services::code_links::{self, CodeLinks};
 use crate::services::short_ids;
+use crate::support::event_payload::CLIENT_KEYS;
 use crate::support::{event_payload, laravel_context, utc};
 
 /// The tag summary reads only the newest events, so the page stays fast for a large issue.
@@ -516,9 +517,19 @@ struct TagCount {
     aggregate: i64,
 }
 
+/// The events of an issue with these names from the user agent.
+#[derive(db::FromRow)]
+struct ClientCount {
+    browser: Option<String>,
+    os: Option<String>,
+    device: Option<String>,
+    aggregate: i64,
+}
+
 /// The top values of each tag in the newest events of the issue, in the order of
 /// `latest_event_query`. The environment and the release come from the event columns when the
-/// ingest did not write them as tags.
+/// ingest did not write them as tags. The browser, the system and the device come from the tags of
+/// the app and from the event columns.
 ///
 /// The first query starts at the newest events and reads their tags by `event_id`. `CROSS JOIN`
 /// keeps this order on SQLite. Without it, SQLite reads each tag of the issue.
@@ -537,6 +548,29 @@ async fn tags(issue_id: IssueId) -> laravel::Result<Vec<Value>> {
 
     for row in rows {
         counts.entry(row.key).or_default().push((row.value, row.aggregate));
+    }
+
+    // An event has a name from the user agent only when the app sent no tag with that key. So no
+    // event counts two times.
+    let clients = db::query!(
+        "SELECT browser, os, device, COUNT(*) AS aggregate \
+         FROM (SELECT browser, os, device FROM events WHERE issue_id = {issue_id} \
+         ORDER BY received_at DESC, id DESC LIMIT {limit}) sample \
+         GROUP BY browser, os, device"
+    )
+    .select_as::<ClientCount>()
+    .await?;
+
+    for row in clients {
+        for (key, value) in CLIENT_KEYS.into_iter().zip([row.browser, row.os, row.device]) {
+            let Some(value) = value else { continue };
+            let values = counts.entry(key.to_owned()).or_default();
+
+            match values.iter_mut().find(|(known, _)| *known == value) {
+                Some((_, count)) => *count += row.aggregate,
+                None => values.push((value, row.aggregate)),
+            }
+        }
     }
 
     if !counts.contains_key("environment") {

@@ -32,7 +32,7 @@ SQLite does not check the length of a `varchar`. Postgres does. Rust must cut ea
 
 "Writer" names the process that writes the column. "Laravel, Rust" means that both processes write the column. The notes say when.
 
-Rust writes `events`, `event_tags`, `issue_hourly_counts`, `issue_sampled_counts`, `project_event_losses`, `issue_environments`, `issue_releases`, `issue_signals`, and `deploys`. Rust inserts `issues`, `releases`, and `environments`, and updates the counters of `issues`. For a deploy, Rust also updates `released_at` and the commit columns of `releases`. Rust also inserts the `regressed` and `level_raised` rows of `issue_activity`. Laravel writes everything else, and the state columns of `issues`. Laravel also deletes old rows of `events` (retention), and deletes projects and their rows.
+Rust writes `events`, `event_tags`, `issue_hourly_counts`, `issue_sampled_counts`, `project_event_losses`, `issue_environments`, `issue_releases`, `issue_clients`, `issue_signals`, and `deploys`. Rust inserts `issues`, `releases`, and `environments`, and updates the counters of `issues`. For a deploy, Rust also updates `released_at` and the commit columns of `releases`. Rust also inserts the `regressed` and `level_raised` rows of `issue_activity`. Laravel writes everything else, and the state columns of `issues`. Laravel also deletes old rows of `events` (retention), and deletes projects and their rows.
 
 ## Tables
 
@@ -178,6 +178,11 @@ The order of the events of an issue is `received_at`, then `id`. The spool can g
 | `user_id` | `varchar` | `character varying(128)` | yes | Rust | The id of the user in the app that sent the event (`user.id` of the event). It is not a Mothtrap user. |
 | `payload` | `blob` | `bytea` | no | Rust | The normalized event after the PII scrubber, as JSON compressed with gzip. `docs/event-model.md` describes the JSON. Laravel reads the column with `support::event_payload`. |
 | `payload_size` | `integer` | `integer` | no | Rust | The size of the JSON before compression, in bytes. |
+| `browser` | `varchar` | `character varying(64)` | yes | Rust | The name of the browser from the user agent, with no version, for example `Chrome`. |
+| `os` | `varchar` | `character varying(64)` | yes | Rust | The system from the user agent, for example `iOS`. |
+| `device` | `varchar` | `character varying(64)` | yes | Rust | The device from the user agent, for example `iPhone`. |
+
+`browser`, `os` and `device` are null in these cases: the user agent does not tell the value, the app sent a tag with the same key, or the event is from before the migration `2026_12_25_000100_add_event_clients`. The tag summary of the issue page adds the counts of these columns to the counts of the tags. The columns come after `payload`, so SQLite reads each page of a large payload to find them. For 5,000 events with a payload of 30 KB, the summary takes about 60 ms.
 
 ### `event_tags`
 
@@ -192,7 +197,7 @@ One row for each tag of an event. `project_id` and `issue_id` are copies of the 
 | `key` | `varchar` | `character varying(64)` | no | Rust | |
 | `value` | `varchar` | `character varying(200)` | no | Rust | |
 
-The tag filter of the issue list (`tag=key:value`) reads this table. The filter trims the key and the value. The ingest stores a tag value as sent. It cuts the value to 200 characters, but it does not trim it. So a value with a space at the start or at the end cannot be a filter.
+The tag filter of the issue list (`tag=key:value`) reads this table. The filter trims the key and the value. The ingest stores a tag value as sent. It cuts the value to 200 characters, but it does not trim it. So a value with a space at the start or at the end cannot be a filter. For the keys `browser`, `os` and `device`, the filter also reads `issue_clients`.
 
 The indexes are `(issue_id, key, value)` and `(event_id)`. Postgres also has `(project_id, key, value)`, and it starts there for a rare tag. SQLite does not have this index: SQLite used it for each issue of the list, and read each tag row with that value.
 
@@ -281,6 +286,24 @@ ON CONFLICT (issue_id, "release") DO NOTHING
 | `project_id` | `integer` | `bigint` | no | Rust | A copy of `issues.project_id`. |
 | `issue_id` | `integer` | `bigint` | no | Rust | |
 | `release` | `varchar` | `character varying(200)` | no | Rust | |
+
+### `issue_clients`
+
+One row for each distinct browser, system and device of an issue. The tag filter of the issue list reads it for the keys `browser`, `os` and `device`. Rust writes it in the transaction of the events.
+
+- Rust reads the rows of a batch with one query for each 100 values. It writes a row only when the value is new or when `last_seen_day` is older than the day of the event. So most batches write nothing.
+- An issue has at most 100 values for each key. Anyone with the public browser key can invent a device. Over the limit, the event keeps its columns, and the tag summary counts them, but the filter does not find the value.
+- The primary key is `(issue_id, key, value)`. It also serves the cascade delete of an issue. The index `(project_id, key, value, issue_id)` serves the filter and the retention job.
+- The retention job deletes a row when `last_seen_day` is before the day of the oldest event that the project keeps. `issue_environments` and `issue_releases` keep their rows.
+- The migration writes no row for the old events.
+
+| Column | SQLite | Postgres | Null | Writer | Notes |
+|---|---|---|---|---|---|
+| `project_id` | `integer` | `bigint` | no | Rust | A copy of `issues.project_id`. |
+| `issue_id` | `integer` | `bigint` | no | Rust | Foreign key to `issues`, cascade on delete. |
+| `key` | `varchar` | `character varying(16)` | no | Rust | `browser`, `os` or `device`: the name of the column of `events`. |
+| `value` | `varchar` | `character varying(64)` | no | Rust | The value of the column. |
+| `last_seen_day` | `datetime` | `timestamp(0) without time zone` | no | Rust | The start of the day of the newest event with the value, in UTC. |
 
 ### `issue_activity`
 
