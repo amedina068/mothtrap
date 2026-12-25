@@ -235,9 +235,20 @@ async fn the_issue_page_reads_the_neighbours_and_the_tags_by_index(_app: Applica
 
     let older = find(&sent, &["received_at", "<="]);
     let newer = find(&sent, &["received_at", ">="]);
-    let tags = find(&sent, &["CROSS JOIN event_tags"]);
+    let tags = find(&sent, &["WITH newest AS", "event_tags"]);
     let release = find(&sent, &["SELECT \"release\" FROM events"]);
-    let clients = find(&sent, &["SELECT browser, os, device FROM events"]);
+
+    // Postgres compiles a query with a high cost first. For this one, that took 2 seconds.
+    let sent = sent.lock().expect("the log").clone();
+    let before = sent
+        .iter()
+        .position(|sql| *sql == tags)
+        .and_then(|at| sent.get(at.checked_sub(1)?));
+    assert_eq!(
+        before.is_some_and(|sql| sql == "SET LOCAL jit = off"),
+        postgres,
+        "{sent:#?}"
+    );
 
     for analyzed in [false, true] {
         if analyzed {
@@ -256,22 +267,28 @@ async fn the_issue_page_reads_the_neighbours_and_the_tags_by_index(_app: Applica
             }
         }
 
-        let plan_of_tags = plan(&tags, &[issue, Int(5_000)]).await?;
-        assert_uses(&plan_of_tags, by_time(postgres), postgres);
-        if !postgres {
-            assert!(plan_of_tags.contains("event_tags_event_id_index"), "{plan_of_tags}");
-        }
-
-        for sql in [&release, &clients] {
-            assert_uses(&plan(sql, &[issue, Int(5_000)]).await?, by_time(postgres), postgres);
-        }
-
+        // The places of the values need a sort, so `assert_uses` is not for this plan.
+        let plan_of_tags = plan(&tags, &[issue]).await?;
+        assert!(plan_of_tags.contains("event_tags_event_id_index"), "{plan_of_tags}");
+        assert!(!plan_of_tags.contains("Seq Scan on event"), "{plan_of_tags}");
+        assert!(!plan_of_tags.contains("SCAN event"), "{plan_of_tags}");
         // On SQLite, the names are after the payload in the row, so a read of the row reads the
         // payload too.
-        if !postgres {
-            let plan_of_clients = plan(&clients, &[issue, Int(5_000)]).await?;
-            assert!(plan_of_clients.contains("USING COVERING INDEX"), "{plan_of_clients}");
-        }
+        let newest = if postgres {
+            ""
+        } else {
+            "SEARCH events USING COVERING INDEX "
+        };
+        assert!(
+            plan_of_tags.contains(&format!("{newest}{}", by_time(postgres))),
+            "{plan_of_tags}"
+        );
+
+        assert_uses(
+            &plan(&release, &[issue, Int(5_000)]).await?,
+            by_time(postgres),
+            postgres,
+        );
     }
 
     Ok(())

@@ -246,6 +246,31 @@ describe('TagSummary', () => {
         expect(button).toHaveAccessibleName('Show 8 tags');
     });
 
+    it('says how many more tags the events have', () => {
+        const { rerender } = render(
+            <TagSummary tags={tags} issuesPath={issuesPath} />,
+        );
+        expect(screen.queryByText(/more tags?/)).not.toBeInTheDocument();
+
+        rerender(
+            <TagSummary tags={tags} omitted={1200} issuesPath={issuesPath} />,
+        );
+        expect(
+            screen.getByText(
+                'The events have 1,200 more tags. The page does not show them.',
+            ),
+        ).toBeInTheDocument();
+
+        rerender(
+            <TagSummary tags={tags} omitted={1} issuesPath={issuesPath} />,
+        );
+        expect(
+            screen.getByText(
+                'The events have 1 more tag. The page does not show it.',
+            ),
+        ).toBeInTheDocument();
+    });
+
     it('shows 7 characters of a commit and keeps the full value in the link', () => {
         const sha = '9f2c1ab47de05b3c8a61f0d2e7b94c5a13d8e6f0';
         render(

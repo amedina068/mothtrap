@@ -88,8 +88,10 @@ pub struct DeleteProject {
 
 /// `GET /projects/{project}/settings`.
 pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Result<Page> {
-    let environments: Vec<Value> = queries::environments::for_project(project.id)
-        .await?
+    let environments = queries::environments::for_project(project.id).await?;
+    let omitted_environments = environments.omitted;
+    let environments: Vec<Value> = environments
+        .rows
         .into_iter()
         .map(
             |environment| json!({ "id": environment.id, "name": environment.name, "is_hidden": environment.is_hidden }),
@@ -119,6 +121,7 @@ pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Re
             }),
             platforms => platforms::options(),
             environments,
+            omitted_environments,
             repository => inertia::defer(async move || repository(project_id).await),
             github => inertia::defer(async move || github_repositories(organization_id, manage).await).group("github"),
             can => json!({ "update": manage, "delete": manage }),

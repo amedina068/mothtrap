@@ -105,6 +105,11 @@ pub fn normalize(data: &Value, batch: &Batch, received: &Received) -> Result<Eve
         server_facts.insert("request_body_omitted".into(), Value::String(omitted));
     }
 
+    let (tags, tags_omitted) = get("tags").and_then(tags).unzip();
+    if let Some(omitted) = tags_omitted.filter(|omitted| *omitted > 0) {
+        server_facts.insert("tags_omitted".into(), Value::from(omitted));
+    }
+
     let platform = platform(get("platform"));
     let mut event = Event {
         event_id: received.event_id.clone(),
@@ -125,7 +130,7 @@ pub fn normalize(data: &Value, batch: &Batch, received: &Received) -> Result<Eve
         user: get("user").and_then(|value| user(value, received.client_ip.as_deref())),
         request: with_user_agent(request_input.and_then(request), received.user_agent.as_deref()),
         contexts: contexts(get("contexts"), get("trace"), server_facts),
-        tags: get("tags").and_then(tags),
+        tags,
         extra: free_object(get("extra")),
         fingerprint: get("fingerprint").and_then(fingerprint),
         sdk: Some(batch_sdk(batch.sdk.as_ref())),
@@ -569,6 +574,7 @@ fn without_content_hash(stem: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::limits::MAX_TAGS;
     use crate::model::Endpoint;
     use serde_json::json;
 
@@ -1021,6 +1027,51 @@ mod tests {
         assert_eq!(request.env.as_ref().unwrap()["REMOTE_ADDR"], "10.0.0.1");
         assert_eq!(request.cookies.as_ref().unwrap()["theme"], "dark");
         assert_eq!(server_context(&event).unwrap()["request_body_omitted"], "too_large");
+    }
+
+    #[test]
+    fn an_event_keeps_its_first_200_tags_and_says_how_many_it_does_not_have() {
+        let names = |event: &Event| -> Vec<String> { event.tags.as_ref().unwrap().keys().cloned().collect() };
+        let omitted = |event: &Event| server_context(event).and_then(|facts| facts.get("tags_omitted").cloned());
+        let mut tags = Object::new();
+        for n in 0..MAX_TAGS {
+            // The order of the SDK is not the order of the alphabet.
+            tags.insert(format!("t{}", MAX_TAGS - n), json!("v"));
+        }
+
+        let full = normalize(&json!({ "tags": tags }), &batch(), &received()).unwrap();
+        assert_eq!(names(&full).len(), MAX_TAGS);
+        assert_eq!(omitted(&full), None);
+
+        // The tags that the server reads stay, also at the end.
+        for key in ["more", "environment", "release", "browser", "os", "device"] {
+            tags.insert(key.into(), json!("last"));
+        }
+        let pairs: Vec<Value> = tags.iter().map(|(key, value)| json!([key, value])).collect();
+        for tags in [json!(tags), json!(pairs)] {
+            let event = normalize(&json!({ "tags": tags }), &batch(), &received()).unwrap();
+            let kept = event.tags.as_ref().unwrap();
+
+            assert_eq!(kept.len(), MAX_TAGS);
+            assert_eq!(omitted(&event), Some(json!(6)));
+            for key in ["environment", "release", "browser", "os", "device"] {
+                assert_eq!(kept.get(key).map(String::as_str), Some("last"), "{key}");
+            }
+            assert!(kept.contains_key("t200") && kept.contains_key("t6"));
+            for key in ["t5", "t1", "more"] {
+                assert!(!kept.contains_key(key), "{key}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_tag_that_comes_two_times_counts_one_time() {
+        let mut pairs: Vec<Value> = (0..MAX_TAGS).map(|n| json!([format!("t{n}"), "a"])).collect();
+        pairs.extend([json!(["t0", "b"]), json!(["more", "a"]), json!(["more", "b"])]);
+        let event = normalize(&json!({ "tags": pairs }), &batch(), &received()).unwrap();
+
+        assert_eq!(event.tags.as_ref().unwrap()["t0"], "b");
+        assert_eq!(server_context(&event).unwrap()["tags_omitted"], 1);
     }
 
     #[test]

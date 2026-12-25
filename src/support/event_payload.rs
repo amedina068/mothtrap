@@ -8,6 +8,7 @@ use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use ingest_core::client::{self, Client};
+use ingest_core::limits::MAX_TAGS;
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 
@@ -79,9 +80,34 @@ pub fn decode_with_omitted(bytes: &[u8]) -> Result<(Map<String, Value>, usize), 
         .map_err(|_| PayloadError::BadGzip)?;
 
     match read_values(&json).map_err(|_| PayloadError::BadJson)? {
-        (Value::Object(event), omitted) => Ok((event, omitted)),
+        (Value::Object(mut event), omitted) => {
+            let more_tags = event.get_mut("tags").map_or(0, cap_tags);
+            Ok((event, omitted + more_tags))
+        }
         _ => Err(PayloadError::NotAnObject),
     }
+}
+
+/// Keeps the first `MAX_TAGS` tags with a note, and returns the number of the other tags. An event
+/// that the ingest stored before the limit can have thousands of tags.
+fn cap_tags(tags: &mut Value) -> usize {
+    let Some(tags) = tags.as_object_mut().filter(|tags| tags.len() > MAX_TAGS) else {
+        return 0;
+    };
+
+    // `read_values` can have put its own note here, for the tags that it did not build.
+    let not_built = tags
+        .shift_remove(NOTE_KEY)
+        .and_then(|note| note.as_str()?.split(' ').next()?.parse().ok())
+        .unwrap_or(0);
+    let all = std::mem::take(tags);
+    let more = all.len().saturating_sub(MAX_TAGS);
+    *tags = all.into_iter().take(MAX_TAGS).collect();
+    if more + not_built > 0 {
+        tags.insert(NOTE_KEY.to_owned(), note(more + not_built));
+    }
+
+    more
 }
 
 /// The value of the JSON text, and the number of values that it does not have.

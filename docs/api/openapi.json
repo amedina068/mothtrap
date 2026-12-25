@@ -2057,6 +2057,10 @@
                                                         ]
                                                     }
                                                 },
+                                                "omitted_tags": {
+                                                    "type": "integer",
+                                                    "description": "The number of tag keys that `tags` does not have. Absent when `tags` has each key. It counts the tags that the summary reads: at most 200 of each event, and at most 200,000 in all."
+                                                },
                                                 "user": {
                                                     "type": [
                                                         "object",
@@ -3819,6 +3823,10 @@
                                                             "values"
                                                         ]
                                                     }
+                                                },
+                                                "omitted_tags": {
+                                                    "type": "integer",
+                                                    "description": "The number of tag keys that `tags` does not have. Absent when `tags` has each key. It counts the tags that the summary reads: at most 200 of each event, and at most 200,000 in all."
                                                 },
                                                 "user": {
                                                     "type": [

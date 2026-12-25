@@ -4,7 +4,8 @@
 mod support;
 
 use app::models::{IssueActivity, IssueId, ProjectId, Role, UserId};
-use laravel::db::{self, col};
+use app::queries::issue_detail;
+use laravel::db::{self, col, values};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
@@ -53,6 +54,85 @@ async fn a_very_large_event_shows_in_part_with_a_notice(app: Application) -> lar
         .await?
         .expect("the event");
     assert!(stored > 800_000, "{stored}");
+
+    Ok(())
+}
+
+/// The rows of the tags of an event, as a version with no limit wrote them.
+async fn add_tags(event: i64, tags: impl Iterator<Item = (String, String)>) -> laravel::Result<()> {
+    let (project, issue): (ProjectId, IssueId) = db::table("events")
+        .select(["project_id", "issue_id"])
+        .filter(col("id").eq(event))
+        .first()
+        .await?
+        .expect("the event");
+    let rows: Vec<db::Values> = tags
+        .map(|(key, value)| {
+            values! { event_id: event, project_id: project, issue_id: issue, key: key, value: value }
+        })
+        .collect();
+    for chunk in rows.chunks(500) {
+        db::table("event_tags").insert(chunk.to_vec()).await?;
+    }
+
+    Ok(())
+}
+
+/// An old event can have thousands of tags. The page shows a part, and says how many it does not
+/// show.
+#[laravel::test]
+async fn the_page_has_at_most_100_tag_keys_and_says_how_many_more(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let mut payload = fixture("message-only");
+    payload["tags"] = (0..3_000)
+        .map(|n| (format!("k{n}"), json!("v")))
+        .collect::<serde_json::Map<_, _>>()
+        .into();
+    let (hostile, hostile_id) = create_event(issue, payload).await?;
+    add_tags(hostile, (0..3_000).map(|n| (format!("k{n}"), "v".to_owned()))).await?;
+    // Usual tags, on more events than the hostile ones. The last letters keep them after `k`.
+    for n in 0..8 {
+        let (event, _) = create_event(issue, fixture("message-only")).await?;
+        add_tag(event, "zone", if n == 0 { "rare" } else { "north" }).await?;
+        // The bytes give the order of values with the same count, also on Postgres.
+        add_tag(event, "zoom", ["a", "B", "c", "D", "e", "F", "g", "H"][n]).await?;
+    }
+    let url = page_url(project.id, issue);
+
+    let page = app.get(format!("{url}?event={hostile_id}")).acting_as(&user).await;
+    let page = page.assert_ok().assert_inertia();
+    let detail = page.prop("detail").expect("the detail").clone();
+    let tags = detail["tags"].as_array().expect("the tags");
+    let tag = |key: &str| tags.iter().find(|tag| tag["key"] == key).expect("the tag").clone();
+
+    // The environment and the release of the event columns are always there.
+    assert_eq!(tags.len(), issue_detail::TAG_KEYS as usize + 2);
+    // The page reads 200 tags of the hostile event.
+    assert_eq!(detail["omitted_tags"], 102);
+    assert_eq!(tag("zone")["total"], 8);
+    assert_eq!(
+        tag("zone")["values"],
+        json!([
+            { "value": "north", "count": 7, "share": 0.875 },
+            { "value": "rare", "count": 1, "share": 0.125 },
+        ])
+    );
+    assert_eq!(tag("zoom")["total"], 8);
+    let zoom = tag("zoom");
+    let values = zoom["values"].as_array().expect("the values");
+    let values: Vec<&str> = values
+        .iter()
+        .map(|row| row["value"].as_str().expect("a value"))
+        .collect();
+    assert_eq!(values, ["B", "D", "F", "H", "a"]);
+    let keys: Vec<&str> = tags.iter().map(|tag| tag["key"].as_str().expect("a key")).collect();
+    assert!(keys.is_sorted(), "{keys:?}");
+    // The event has 200 tags and a note.
+    let event_tags = detail["event"]["tags"].as_object().expect("the tags of the event");
+    assert_eq!(event_tags.len(), 201);
+    assert_eq!(event_tags["[not shown]"], "2800 more items are not shown");
+    assert_eq!(detail["event"]["omitted_values"], 2_800);
 
     Ok(())
 }

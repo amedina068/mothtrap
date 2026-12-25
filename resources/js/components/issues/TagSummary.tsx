@@ -22,6 +22,8 @@ const COUNTED_EVENTS = 5000;
 
 type TagSummaryProps = {
     tags: TagSummaryData[];
+    /** The number of tags that the server does not send. */
+    omitted?: number;
     /** The path of the issue list of the project. */
     issuesPath: string;
     /** The filters that a value link adds its tag to. */
@@ -112,6 +114,7 @@ function TagValueRow({ tag, value, href, describedBy }: TagValueRowProps) {
 /** The top values of each tag. A value link filters the issue list by it. */
 export function TagSummary({
     tags,
+    omitted = 0,
     issuesPath,
     filters = DEFAULT_ISSUE_FILTERS,
     events = 0,
@@ -219,6 +222,13 @@ export function TagSummary({
                         ? `Show ${FIRST_TAGS} tags`
                         : `Show all ${tags.length} tags`}
                 </Button>
+            )}
+            {omitted > 0 && (
+                <p className="text-sm text-muted-foreground">
+                    {omitted === 1
+                        ? 'The events have 1 more tag. The page does not show it.'
+                        : `The events have ${formatNumber(omitted)} more tags. The page does not show them.`}
+                </p>
             )}
         </section>
     );
