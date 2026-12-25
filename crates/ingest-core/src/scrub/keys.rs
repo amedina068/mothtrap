@@ -563,14 +563,32 @@ impl Facts {
             Value::String(text) => self.is_secret_text(text),
             Value::Array(items) => {
                 // The event lost items of the list, and one of them can be a secret.
-                let is_cut = items.last().and_then(Value::as_str).and_then(note_count).is_some();
+                let is_cut = items.last().is_some_and(is_note);
                 (is_cut && self.usual != Some(Usual::Id)) || items.iter().any(|item| self.holds_secret(item))
             }
-            Value::Object(_) => self.is_secret_object().unwrap_or_else(|| match self.usual {
-                Some(Usual::Form(form)) => !form.has_fields(value),
-                _ => !has_only_numbers(value),
+            Value::Object(_) => self.is_secret_object().unwrap_or_else(|| {
+                // The rules below read each field, and the event can have lost the one that is a secret.
+                has_note(value)
+                    || match self.usual {
+                        Some(Usual::Form(form)) => !form.has_fields(value),
+                        _ => !has_only_numbers(value),
+                    }
             }),
         }
+    }
+}
+
+/// True for the note of a list or an object that lost items (`values::limit`).
+fn is_note(value: &Value) -> bool {
+    value.as_str().and_then(note_count).is_some()
+}
+
+/// True for a value with a note, at all depths.
+fn has_note(value: &Value) -> bool {
+    match value {
+        Value::Object(map) => map.values().any(has_note),
+        Value::Array(items) => items.iter().any(has_note),
+        value => is_note(value),
     }
 }
 

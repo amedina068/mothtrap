@@ -595,8 +595,9 @@ The worker applies the limit after the other limits of this section and before t
 - `contexts.mothtrap.values_omitted` has the number of values that the event lost.
 - The `fingerprint`, the messages, the exceptions and the frames do not change, so the event stays in its issue. The variables of a frame are free data.
 - An event keeps 100 contexts or more, because the server reads some of them.
-- An object keeps the keys that the PII rules or the server need to read the other keys: `state`, `grant_type`, `redirect_uri`, `code_verifier`, `Content-Type` and `User-Agent`.
-- If the PII rules must look at the items of a list to know that it is a secret, and the list lost items, the list becomes `[Filtered]`.
+- An object keeps the keys that the PII rules or the server need to read the other keys: `state`, `grant_type`, `redirect_uri`, `code_verifier` and `User-Agent`. With the number 0, it keeps none of them, because it has no other key.
+- The headers of the request always keep `Content-Type`, also with the number 0. The PII rules read it to know the format of a body that is a string.
+- Some PII rules must look at the items of a list or an object to know that it is a secret, for example under the key `password_error`. If such a list or object lost items, it becomes `[Filtered]`. This also applies when a value in the object lost items.
 
 An event from before this limit has all its values in the database. A read of it applies the same limit and does not change the stored event. A read is the issue page, the REST API, the MCP servers and the tickets. `omitted_values` in the REST API and the MCP servers has the number of values that the event lost in the worker and in the read. The issue page shows a note with that number.
 

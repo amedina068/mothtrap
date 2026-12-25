@@ -64,14 +64,12 @@ const NOTE_END: &str = " more items are not shown";
 
 /// The keys that tell about the other keys of their object. An object that loses items keeps them,
 /// because a rule of the scrubber or the parser of the user agent reads them.
-const TELLING_KEYS: [&str; 6] = [
-    "state",
-    "grant_type",
-    "redirect_uri",
-    "code_verifier",
-    "content-type",
-    "user-agent",
-];
+const TELLING_KEYS: [&str; 5] = ["state", "grant_type", "redirect_uri", "code_verifier", "user-agent"];
+
+/// The header with the type of the body. The headers of a request keep it with each cap, also with 0:
+/// a body that is a text stays, and the scrubber reads its type here. The headers can have 2,048 forms
+/// of this name in uppercase and lowercase at most, so the last cap still fits.
+const BODY_TYPE: &str = "content-type";
 
 /// The note for the items that a list or an object does not have.
 pub fn note(more: usize) -> Value {
@@ -175,6 +173,8 @@ enum Part<'a> {
     List(&'a mut Vec<Value>),
     Value(&'a mut Value),
     Texts(&'a mut StringMap),
+    /// The headers of the request.
+    Headers(&'a mut StringMap),
     Contexts(&'a mut BTreeMap<String, Object>),
 }
 
@@ -220,7 +220,10 @@ fn parts(event: &mut Event, each: &mut impl FnMut(Part<'_>)) {
         each(Part::List(params));
     }
     if let Some(request) = &mut event.request {
-        let texts = [&mut request.headers, &mut request.cookies, &mut request.env];
+        if let Some(headers) = &mut request.headers {
+            each(Part::Headers(headers));
+        }
+        let texts = [&mut request.cookies, &mut request.env];
         for texts in texts.into_iter().flatten() {
             each(Part::Texts(texts));
         }
@@ -240,7 +243,7 @@ impl Part<'_> {
             Self::Object(object) => object_values(object),
             Self::List(list) => 1 + list.iter().map(values).sum::<usize>(),
             Self::Value(value) => values(value),
-            Self::Texts(texts) => 1 + texts.len(),
+            Self::Texts(texts) | Self::Headers(texts) => 1 + texts.len(),
             Self::Contexts(contexts) => 1 + contexts.values().map(object_values).sum::<usize>(),
         }
     }
@@ -268,14 +271,10 @@ impl Part<'_> {
             (Self::Object(object), Value::Object(value)) => *object = value,
             (Self::List(list), Value::Array(value)) => *list = value,
             (Self::Value(old), value) => *old = value,
-            (Self::Texts(texts), Value::Object(value)) => {
-                *texts = value
-                    .into_iter()
-                    .filter_map(|(key, value)| match value {
-                        Value::String(text) => Some((key, text)),
-                        _ => None,
-                    })
-                    .collect();
+            (Self::Texts(texts), Value::Object(value)) => *texts = string_map(value).collect(),
+            (Self::Headers(headers), Value::Object(value)) => {
+                headers.retain(|name, _| is_body_type(name));
+                headers.extend(string_map(value));
             }
             _ => {}
         }
@@ -290,9 +289,27 @@ impl Part<'_> {
                 let texts = texts.iter().map(|(key, text)| (key.as_str(), text.as_str()));
                 capped(MapDeserializer::new(texts), cap, keep, count)
             }
+            Self::Headers(headers) => {
+                let others = headers.iter().filter(|(name, _)| !is_body_type(name));
+                let others: Vec<(&str, &str)> = others.map(|(name, text)| (name.as_str(), text.as_str())).collect();
+                count.values += headers.len() - others.len();
+                capped(MapDeserializer::new(others.into_iter()), cap, keep, count)
+            }
             Self::Contexts(_) => Value::Null,
         }
     }
+}
+
+fn is_body_type(name: &str) -> bool {
+    name.eq_ignore_ascii_case(BODY_TYPE)
+}
+
+/// The texts of an object.
+fn string_map(object: Object) -> impl Iterator<Item = (String, String)> {
+    object.into_iter().filter_map(|(key, value)| match value {
+        Value::String(text) => Some((key, text)),
+        _ => None,
+    })
 }
 
 /// Cuts each context. A context is an object, so the note for the other contexts is an object too.
@@ -481,7 +498,7 @@ impl<'de> Visitor<'de> for Capped<'_> {
 
         let mut more = 0;
         while let Some(telling) = object.next_key_seed(TellingKey)? {
-            // With the cap 0, the object has no other key that needs them.
+            // With the cap 0, this object has no other key, and they tell only about its other keys.
             let Some(key) = telling.filter(|_| self.free && self.cap > 0) else {
                 object.next_value::<IgnoredAny>()?;
                 more += 1;
@@ -530,9 +547,12 @@ impl Visitor<'_> for TellingKey {
 mod tests {
     use serde_json::{Map, Value, json};
 
-    use super::{NOTE_KEY, limit_to, note, note_count, read};
+    use super::{BODY_TYPE, MAX_VALUES, NOTE_KEY, limit_to, note, note_count, parts, read};
     use crate::model::{Event, FILTERED};
     use crate::scrub::Scrubber;
+
+    /// About 4 seconds in a debug build. For a change of the rules, use 10,000 in a release build.
+    const RANDOM_EVENTS: usize = 60;
 
     fn event(field: &str, data: &Value) -> Event {
         let mut event = json!({
@@ -624,6 +644,253 @@ mod tests {
         assert!(cuts > 1_000, "{cuts}");
     }
 
+    /// A random number generator with no dependency (xorshift).
+    struct Random(u64);
+
+    impl Random {
+        fn below(&mut self, end: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            usize::try_from(self.0 >> 33).expect("31 bits") % end
+        }
+
+        fn of<'a>(&mut self, items: &[&'a str]) -> &'a str {
+            items[self.below(items.len())]
+        }
+
+        fn key(&mut self) -> String {
+            const KEYS: [&str; 34] = [
+                "code",
+                "state",
+                "grant_type",
+                "code_verifier",
+                "redirect_uri",
+                "password",
+                "password_error",
+                "secret_error",
+                "pin_error",
+                "otp_error",
+                "password_errors",
+                "token",
+                "tokens",
+                "token_ttl",
+                "token_type",
+                "password_policy",
+                "password_type",
+                "password_updated_at",
+                "session",
+                "session_store",
+                "auth",
+                "key",
+                "key_ids",
+                "payload",
+                "response",
+                "errors",
+                "input",
+                "driver",
+                "id",
+                "0",
+                "1",
+                "first",
+                "user name",
+                "Content-Type",
+            ];
+            match self.below(12) {
+                // Longer than each limit of the key rules.
+                0 => format!("{}{}", self.of(&KEYS), "_x".repeat([30, 40, 130, 600][self.below(4)])),
+                1 => format!("other{}", self.below(50)),
+                _ => self.of(&KEYS).to_owned(),
+            }
+        }
+
+        fn scalar(&mut self) -> Value {
+            const TEXTS: [&str; 16] = [
+                "ok",
+                "first",
+                "letmeinplease",
+                "Zq91xTb7Lm44Rt29Kc83",
+                "The password is too short.",
+                "invalid",
+                "required",
+                "redis",
+                "2026-12-24",
+                "123456",
+                "ana@example.com",
+                "code=a1b2c3&state=5",
+                "password=hunter2",
+                r#"{"password_error":{"a":"letmeinplease"}}"#,
+                "App.Auth.Hasher",
+                "",
+            ];
+            match self.below(6) {
+                0 => json!(self.below(2_000)),
+                1 => json!(self.below(2) == 0),
+                _ => json!(self.of(&TEXTS)),
+            }
+        }
+
+        /// Only the lowest levels are long, so an event stays small.
+        fn items(&mut self, depth: usize) -> usize {
+            [1, 2, 3, 14, 40][self.below(if depth < 2 { 5 } else { 3 })]
+        }
+
+        fn value(&mut self, depth: usize) -> Value {
+            let items = self.items(depth);
+            match self.below(if depth == 0 { 1 } else { 4 }) {
+                0 => self.scalar(),
+                1 => Value::Array((0..items).map(|_| self.value(depth - 1)).collect()),
+                _ => self.object(depth - 1),
+            }
+        }
+
+        fn object(&mut self, depth: usize) -> Value {
+            let items = self.items(depth);
+            // Sometimes, most values are equal, so only one item tells that the object is a secret.
+            let equal = (self.below(2) == 0).then(|| self.scalar());
+            let object: Map<String, Value> = (0..items)
+                .map(|n| match &equal {
+                    Some(value) if n > 0 && self.below(6) > 0 => (format!("f{n}"), value.clone()),
+                    _ => (self.key(), self.value(depth)),
+                })
+                .collect();
+            Value::Object(object)
+        }
+
+        fn texts(&mut self) -> Value {
+            let items = [1, 4, 40][self.below(3)];
+            let mut texts: Map<String, Value> = (0..items)
+                .map(|_| (self.key(), json!(self.scalar().as_str().unwrap_or("5"))))
+                .collect();
+            if self.below(2) == 0 {
+                texts.remove("Content-Type");
+                texts.insert("content-type".into(), json!("application/x-www-form-urlencoded"));
+            }
+            Value::Object(texts)
+        }
+
+        /// The fields of an event with free data in all places.
+        fn fields(&mut self) -> Vec<(&'static str, Value)> {
+            const BODIES: [&str; 5] = [
+                "user name=1&pass%77ord=CanaryZq91xx&x&code=7003593",
+                "a b&token=Zq91xTb7Lm44Rt29Kc83",
+                "code=7003593",
+                r#"{"password_error":{"first":"letmeinplease"}}"#,
+                "The payment failed",
+            ];
+            let body = if self.below(2) == 0 {
+                json!(self.of(&BODIES))
+            } else {
+                self.value(3)
+            };
+            let trace = json!({ "trace_id": "0af7651916cd43dd8448eb211c80319c", "data": self.object(2) });
+            let mut contexts = json!({ "app": self.object(3), "session": self.object(2), "trace": trace });
+            for name in ["device", "os", "trace"] {
+                let Value::Object(mut more) = self.object(2) else {
+                    continue;
+                };
+                more.extend(contexts[name].as_object().cloned().unwrap_or_default());
+                // This field of the model is a boolean.
+                more.insert("simulator".into(), json!(true));
+                contexts[name] = Value::Object(more);
+            }
+            let crumb = |data: Value| json!({ "timestamp": "2026-12-24T10:39:59.000000Z", "level": "info", "type": "http", "data": data });
+            let frames = json!({ "frames": [{ "in_app": true, "vars": self.object(3) }] });
+            vec![
+                ("extra", self.object(4)),
+                ("contexts", contexts),
+                ("user", json!({ "data": self.object(3) })),
+                (
+                    "request",
+                    json!({ "headers": self.texts(), "cookies": self.texts(), "env": self.texts(), "data": body }),
+                ),
+                ("breadcrumbs", json!([crumb(self.object(2)), crumb(self.object(2))])),
+                (
+                    "exception",
+                    json!({ "values": [{ "type": "E", "stacktrace": frames }] }),
+                ),
+                (
+                    "message",
+                    json!({ "formatted": "m", "params": [self.value(3), self.value(2)] }),
+                ),
+            ]
+        }
+    }
+
+    /// The same rule as in `a_cut_event_shows_no_value_that_the_complete_event_hides`, for random
+    /// events with free data in each place, with long keys, and with each cap down to 0.
+    #[test]
+    fn a_random_cut_shows_no_value_that_the_complete_event_hides() {
+        let mut random = Random(88_172_645_463_325_252);
+        let scrubber = Scrubber::defaults();
+        let scrub = |event: Event| serde_json::to_value(scrubber.scrub(event).expect("an event")).expect("JSON");
+        for number in 0..RANDOM_EVENTS {
+            let mut fields = random.fields();
+            // With fewer fields, one field gets the larger caps too.
+            while fields.len() > 1 && random.below(2) == 0 {
+                fields.remove(random.below(fields.len()));
+            }
+            let mut event = event("logger", &json!("random"));
+            let mut value = serde_json::to_value(&event).expect("JSON");
+            for (name, field) in fields {
+                value[name] = field;
+            }
+            event = serde_json::from_value(value).expect("an event");
+            let full = scrub(event.clone());
+            for max in [4, 40, 150, 400, 1_000] {
+                let mut cut = event.clone();
+                limit_to(&mut cut, max);
+                assert_hides(&full, &scrub(cut), &format!("event {number}, limit {max}"));
+            }
+        }
+    }
+
+    /// An object under an unclear key is a secret when one of its fields is. The event can have lost
+    /// this field, also at a lower level.
+    #[test]
+    fn a_cut_object_under_an_unclear_key_is_a_secret() {
+        let mut fields: Map<String, Value> = (0..12).map(|n| (format!("f{n}"), json!("ok"))).collect();
+        fields.shift_insert(0, "first".into(), json!("letmeinplease"));
+        fields.insert("zz".into(), json!("Zq91xTb7Lm44Rt29Kc83"));
+        for key in ["password_error", "secret_error", "pin_error", "otp_error"] {
+            for data in [
+                json!(fields),
+                json!({ "a": fields }),
+                json!([fields]),
+                json!({ "a": [fields] }),
+            ] {
+                let mut cut = event("extra", &json!({ key: data }));
+                assert!(limit_to(&mut cut, 24) > 0);
+                let cut = Scrubber::defaults().scrub(cut).expect("an event");
+                let extra = serde_json::to_string(&cut.extra).expect("JSON");
+                assert!(!extra.contains("letmeinplease"), "{key}: {extra}");
+            }
+        }
+    }
+
+    /// A form body is a text, so it stays with each cap. The filter reads its type in the headers.
+    #[test]
+    fn a_form_body_keeps_its_type_with_the_last_cap() {
+        let body = "user name=1&pass%77ord=CanaryZq91xx&x&code=7003593";
+        let mut request = json!({ "headers": { "CONTENT-type": "application/x-www-form-urlencoded" }, "data": body });
+        for n in 0..40 {
+            request["headers"][format!("a{n}")] = json!("1");
+        }
+        let mut cut = event("request", &request);
+        assert!(limit_to(&mut cut, 4) > 0);
+
+        let request = Scrubber::defaults()
+            .scrub(cut)
+            .expect("an event")
+            .request
+            .expect("the request");
+
+        let body = request.data.expect("the body").to_string();
+        assert!(!body.contains("CanaryZq91xx"), "{body}");
+        let headers: Vec<String> = request.headers.expect("the headers").into_keys().collect();
+        assert_eq!(headers, ["CONTENT-type", NOTE_KEY]);
+    }
+
     /// The last cap keeps only the notes, so each event fits.
     #[test]
     fn many_small_objects_fit_too() {
@@ -643,6 +910,49 @@ mod tests {
             .and_then(|frame| frame.vars.clone())
             .expect("the vars");
         assert_eq!(Value::Object(vars), json!({ NOTE_KEY: "3 more items are not shown" }));
+    }
+
+    /// The last cap fits also with each form of `Content-Type`, in the headers and in other places.
+    #[test]
+    fn many_forms_of_the_body_type_fit_too() {
+        let names = (0..2_048_u32).map(|form| {
+            let mut bit = 0;
+            let letters = BODY_TYPE.chars().map(|letter| {
+                if letter == '-' {
+                    return letter;
+                }
+                bit += 1;
+                if form & (1 << (bit - 1)) == 0 {
+                    letter
+                } else {
+                    letter.to_ascii_uppercase()
+                }
+            });
+            letters.collect::<String>()
+        });
+        let headers: Map<String, Value> = names.map(|name| (name, json!("text/plain"))).collect();
+        assert_eq!(headers.len(), 2_048);
+        let few: Map<String, Value> = headers.clone().into_iter().take(30).collect();
+        let deep = (0..4).fold(
+            json!(few),
+            |inner, _| json!({ "a": inner, "Content-Type": 1, "state": 1 }),
+        );
+        let frames = vec![json!({ "in_app": true, "vars": deep }); 250];
+        let exception = json!({ "type": "E", "stacktrace": { "frames": frames } });
+        let mut event = event("request", &json!({ "headers": headers }));
+        event.exception = serde_json::from_value(json!({ "values": vec![exception; 10] })).expect("the exceptions");
+
+        // `limit` keeps at least the half of its number for the free data.
+        assert!(limit_to(&mut event, MAX_VALUES) > 0);
+        let json = serde_json::to_vec(&event).expect("JSON");
+        assert_eq!(read(&json).expect("the event").1, 0);
+
+        assert!(limit_to(&mut event, 2 * 7_200) > 0);
+        let mut values = 0;
+        parts(&mut event, &mut |part| values += part.values());
+        assert!(values <= 7_200, "{values}");
+        let headers = event.request.and_then(|request| request.headers).expect("the headers");
+        assert_eq!(headers.len(), 2_048);
     }
 
     #[test]
