@@ -36,6 +36,24 @@ describe('ForgotPassword', () => {
         expect(screen.getByRole('status')).toBeEmptyDOMElement();
     });
 
+    it('shows the command and no form when the server sends no mail', () => {
+        const command =
+            'docker exec mothtrap mothtrap user:password you@example.com';
+        render(<ForgotPassword command={command} />);
+
+        expect(
+            screen.getByText(
+                'This server cannot send email. Run this command on the server to get a reset link.',
+            ),
+        ).toBeVisible();
+        expect(screen.getByText(command)).toBeVisible();
+        expect(
+            screen.getByRole('button', { name: 'Copy the command' }),
+        ).toBeVisible();
+        expect(screen.queryByLabelText('Email address')).toBeNull();
+        expect(screen.getByRole('link', { name: 'log in' })).toBeVisible();
+    });
+
     it('shows the status of the server in a live region', () => {
         render(
             <ForgotPassword status="We have emailed your password reset link." />,

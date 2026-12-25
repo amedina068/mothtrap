@@ -175,6 +175,7 @@ test.describe('notification channels page', () => {
         );
         await page.getByRole('button', { name: 'Add a channel' }).click();
         const dialog = page.getByRole('dialog', { name: 'Add a channel' });
+        await dialog.getByLabel('Type').selectOption('email');
         await dialog.getByLabel('Name').fill(NEW_CHANNEL);
         await dialog.getByLabel('Email address').fill('e2e-alerts@example.com');
         await dialog.getByRole('button', { name: 'Add the channel' }).click();

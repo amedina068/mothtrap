@@ -1,10 +1,58 @@
 //! Creates and saves the alert rules of a project. A rule and its channel links are one
 //! transaction.
 
+use laravel::db;
 use laravel::model::{create, update};
 
-use crate::models::{AlertRule, AlertRuleChannel, Level, ProjectId, SignalKind};
+use crate::models::{AlertRule, AlertRuleChannel, Level, OrganizationId, ProjectId, SignalKind};
+use crate::queries;
+use crate::queries::alert_rules::OrganizationRule;
 use crate::support::transaction;
+
+/// The rules of a new project. The migration `add_regressions_rules` gives the second one to the
+/// projects of an older version.
+const DEFAULT_RULES: [(&str, SignalKind); 2] = [
+    ("New issues", SignalKind::NewIssue),
+    ("Regressions", SignalKind::Regression),
+];
+
+/// Creates the rules of a new project, with the channels of `queries::channels::for_new_project`.
+/// Call it in the transaction that creates the project.
+pub async fn create_default_rules(organization_id: OrganizationId, project_id: ProjectId) -> laravel::Result<()> {
+    let channel_ids: Vec<i64> = queries::channels::for_new_project(organization_id)
+        .await?
+        .into_iter()
+        .collect();
+
+    for (name, trigger) in DEFAULT_RULES {
+        let rule = create!(AlertRule {
+            project_id,
+            name,
+            trigger,
+        })
+        .await?;
+        sync_channels(rule.id, &channel_ids).await?;
+    }
+
+    Ok(())
+}
+
+/// Adds the channel to the rules. A rule that has the channel keeps it.
+pub async fn add_channel(channel_id: i64, rules: &[OrganizationRule]) -> laravel::Result<()> {
+    if rules.is_empty() {
+        return Ok(());
+    }
+
+    let rule_ids: Vec<i64> = rules.iter().map(|rule| rule.id).collect();
+    db::query!(
+        "INSERT INTO alert_rule_channel (alert_rule_id, notification_channel_id) \
+         SELECT id, {channel_id} FROM alert_rules WHERE id IN ({...rule_ids}) ON CONFLICT DO NOTHING"
+    )
+    .insert()
+    .await?;
+
+    Ok(())
+}
 
 /// The values of a rule, after validation.
 #[derive(Debug, Clone)]

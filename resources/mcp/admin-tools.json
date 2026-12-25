@@ -66,7 +66,7 @@
     {
         "name": "create-project",
         "title": "Create a project",
-        "description": "Creates a project with a Mothtrap server key, a Mothtrap browser key and a \"New issues\" alert rule, and returns the Mothtrap URL and keys. The answer has the full server key one time: the database holds only its digest. The default organization is the organization of the first owner. Set MOTHTRAP_URL and MOTHTRAP_KEY in the app. Each call creates a new project.",
+        "description": "Creates a project with a Mothtrap server key, a Mothtrap browser key and the alert rules \"New issues\" and \"Regressions\", and returns the Mothtrap URL and keys. The answer has the full server key one time: the database holds only its digest. The default organization is the organization of the first owner. Set MOTHTRAP_URL and MOTHTRAP_KEY in the app. Each call creates a new project.",
         "inputSchema": {
             "properties": {
                 "name": {

@@ -4,13 +4,22 @@ import { Button } from '@/components/ui/button';
 import { useMutation } from '@/hooks/use-mutation';
 import { CHANNEL_BUTTON_CLASS } from '@/lib/channels';
 import { test } from '@/routes/channels';
+import { test as testInProject } from '@/routes/projects/channels';
 import type { Channel } from '@/types/channels';
 
 /**
  * Sends a test notification now. The server toast says what happened:
- * delivered, queued, logged or the failure with its HTTP status.
+ * delivered, queued, logged or the failure with its HTTP status. On a page of
+ * a project, give the project: its organization can be another one than the
+ * current organization of the user.
  */
-export function TestChannelButton({ channel }: { channel: Channel }) {
+export function TestChannelButton({
+    channel,
+    projectId,
+}: {
+    channel: Pick<Channel, 'id' | 'name'>;
+    projectId?: number;
+}) {
     const { run, processing } = useMutation();
 
     return (
@@ -20,7 +29,16 @@ export function TestChannelButton({ channel }: { channel: Channel }) {
             className={CHANNEL_BUTTON_CLASS}
             loading={processing('test')}
             onClick={() =>
-                run('test', test(channel.id), { preserveState: true })
+                run(
+                    'test',
+                    projectId === undefined
+                        ? test(channel.id)
+                        : testInProject({
+                              project: projectId,
+                              channel: channel.id,
+                          }),
+                    { preserveState: true },
+                )
             }
         >
             {!processing('test') && <Send aria-hidden />}

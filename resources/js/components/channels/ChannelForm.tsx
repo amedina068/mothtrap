@@ -1,4 +1,4 @@
-import { useForm } from '@inertiajs/react';
+import { useForm, usePage } from '@inertiajs/react';
 import { useRef } from 'react';
 
 import { CheckboxRow } from '@/components/common/CheckboxRow';
@@ -30,6 +30,8 @@ type ChannelFormProps = {
     fields: Record<string, ChannelField[]>;
     /** Gets a new signing secret. The server sends it one time. */
     onNewSecret: (secret: string) => void;
+    /** Gets the id of a new channel. */
+    onCreated: (id: number) => void;
 };
 
 const SET_HINT =
@@ -47,9 +49,12 @@ export function ChannelForm({
     types,
     fields,
     onNewSecret,
+    onCreated,
 }: ChannelFormProps) {
+    const mailWorks = !usePage().props.mail_health;
+    const works = (type: string) => type !== 'email' || mailWorks;
     const form = useForm({
-        type: channel?.type ?? types[0] ?? 'email',
+        type: channel?.type ?? types.find(works) ?? 'email',
         name: channel?.name ?? '',
         values: Object.fromEntries(
             Object.entries(channel?.editable ?? {}).map(([name, value]) => [
@@ -83,11 +88,15 @@ export function ChannelForm({
         form.submit(channel ? update(channel.id) : store(), {
             preserveScroll: true,
             onFlash: (flash) => {
-                const secret = (flash as Record<string, unknown>)
-                    .channel_secret;
+                const { channel_secret: secret, new_channel: id } =
+                    flash as Record<string, unknown>;
 
                 if (typeof secret === 'string') {
                     onNewSecret(secret);
+                }
+
+                if (typeof id === 'number') {
+                    onCreated(id);
                 }
             },
             onSuccess: () => onOpenChange(false),
@@ -136,6 +145,11 @@ export function ChannelForm({
                             name="type"
                             id="channel-type"
                             label="Type"
+                            hint={
+                                works(form.data.type)
+                                    ? undefined
+                                    : 'This server does not send email. Set MAIL_MAILER to a mailer that sends email.'
+                            }
                             value={form.data.type}
                             error={errors.type}
                             onChange={(event) =>

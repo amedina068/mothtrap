@@ -6,7 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-The upgrade adds the column `projects.hide_emails` with a constant default. It changes no old row. The PII rules now keep the cause of an error. **Email addresses now stay in new events, in the titles of new issues, and in the alerts and tickets of these issues.** To remove them as before, turn on **Hide email addresses** on the settings page of the project. The issues do not change: each error stays in its issue. Read [From v0.10 to the next version](docs/UPGRADING.md#from-v010-to-the-next-version).
+The upgrade adds two migrations. `add_regressions_rules` adds the alert rule "Regressions" to each project whose "New issues" rule has no change and that has no rule for regressions. The rule uses the channels of "New issues", so expect an alert when a resolved issue comes back. `add_hide_emails` adds the column `projects.hide_emails` with a constant default. The migrations change no old row. Read [From v0.10 to the next version](docs/UPGRADING.md#from-v010-to-the-next-version) before the upgrade.
+
+The PII rules now keep the cause of an error. **Email addresses now stay in new events, in the titles of new issues, and in the alerts and tickets of these issues.** To remove them as before, turn on **Hide email addresses** on the settings page of the project. The issues do not change: each error stays in its issue.
 
 The answers of the MCP servers also change. Read [docs/UPGRADING.md](docs/UPGRADING.md) if a script or an agent uses the MCP tools.
 
@@ -17,6 +19,11 @@ The answers of the MCP servers also change. Read [docs/UPGRADING.md](docs/UPGRAD
 - The PII rules filter more names: `nip`, `clabe`, `totp`, `mfa_code`, `2fa_code`, `two_factor_code`, `one_time_code`, `login_code`, `sms_code` and `backup_code`.
 - The name of a route parameter is a key name for the PII rules. For the route `/password/reset/{token}`, Mothtrap filters the value in the URL, also when it is short. For a name such as `{hash}` or `{slug}`, a long value stays.
 - `tests/fixtures/scrub/filter-cases.json` has the cases of the PII rules that the server and the SDKs share.
+- The setup guide has the step "Where do alerts go?". It takes an email address, or a Slack, Discord or other webhook URL, and finds the type from the text. If the organization has a channel, one click uses it. Then the step shows the channels of the project with "Send a test". If the server does not send email, the step asks for a webhook and names the variables that turn email on.
+- A new project has the alert rule "Regressions", so an error that comes back sends an alert. Before, no rule existed for it.
+- If the server sends email, the owner of a new instance gets the alerts of the first project by email with no other step.
+- The issue list, the alert rules and the setup guide say when no one gets the alerts of a project, or of some of its rules. A paused channel does not count, and an email channel does not count on a server that sends no email. The text names the paused channels and the email channels that do not work. The page of the alert rules lists the channels of the organization, each with the projects that use it. One click adds a channel to the rules that have none. A channel that a person adds for a project has the project in its name, for example "Slack (Shop)".
+- The page of the channels has "Add to all alert rules" for a new channel and for a channel with no rule.
 - Each answer of an MCP tool with text from an app starts with the key `notice`. The notice names the fields that come from outside and tells the agent not to follow instructions in them. Before, only `get-issue` and `get-event` had a notice, and a title or a release of `list-issues` could give instructions to an agent. The browser key is public, so any person can send such a title. The instance-admin tools `read-recent-errors` and `get-queue-health` have the notice too.
 - The MCP tools show an invisible character as a code, for example `<U+202E>`. These are the control characters, the characters that change the direction of the text and the other characters with no shape. They can hide an instruction from the person who reads the answer.
 - **MCP:** `get-issue` and `get-event` take `section` and `offset`. A section reads one part of an event in full: `exceptions`, `breadcrumbs`, `request`, `contexts`, `tags` or `activity`. `next_offset` gives the next call.
@@ -42,6 +49,10 @@ The answers of the MCP servers also change. Read [docs/UPGRADING.md](docs/UPGRAD
 - An email address stays, but not in the login of a URL.
 - A card number needs the first digits and the length of a card brand. An order number or an IMEI with a correct check digit stays. The rule also knows Troy, Uzcard, Humo, Napas, mada, BC, Belkart, DinaCard, Elcart, T-Union and the long numbers of UnionPay.
 - If two keys of a JSON body have the same name after the PII rules, the second key gets a number. Before, one of the two values was lost.
+- A new channel joins each alert rule of the organization that has no channel that works, and the message names the result. Before, a new channel had no rule and got no alert. A paused channel does not work, and an email channel does not work on a server that sends no email. A rule with a channel that works does not change. A channel that a person adds in the setup guide or on the alert rules of a project joins only the rules of this project.
+- A new project uses the channels that the rules "New issues" and "Regressions" use in each other project. If the other projects have no common channel, the new project has none, and its setup guide asks for one. If no other project has a channel that works, the new project uses all the channels of the organization that work.
+- The limit of 10 alerts in 5 minutes for each rule also holds the alerts of issues that come back. Before, each of them sent its own alert, so a bulk resolve could send hundreds. One message has the count of the others, the most severe issues and a link.
+- If the server sends no email, the form of a new channel starts with Slack. Email stays in the list, with a note.
 - **MCP:** an answer of `get-issue`, `get-event` or `list-events` has at most 24,000 characters. Before, an issue with 60 frames and 60 breadcrumbs had about 102,000 characters, and many agent clients cut or refused the answer. `get-issue` and `get-event` now give a summary. It starts with the crash frame and the frame of the root cause, with their source lines. Then it has the other frames of the app, the last breadcrumbs, the last comments and more, until the answer is full. `omitted` names each part that is not complete and says how to read it. `list-events` makes the texts shorter when a page is too long.
 - **MCP:** the summary has no `raw_frames`, no `vars` and no headers, cookies, query, body or `env` of the request. The sections `exceptions` and `request` have them.
 - **MCP:** a code location has no `abs_path`, no `module` and no `context_line`. Its frame in `exceptions` has them. A location with no `filename` keeps `abs_path`, and a location with no frame in the answer keeps `context_line`.
@@ -51,6 +62,12 @@ The answers of the MCP servers also change. Read [docs/UPGRADING.md](docs/UPGRAD
 - **MCP:** a call to a tool that the token cannot use gives the tool error `missing_ability`, which names the ability. Before, the answer was "Tool not found". The fix names all the abilities for the new token.
 - **MCP:** a title, a culprit or a message in a list has at most 300 characters. A longer text ends in `…`, and the key `truncated` says how to read it. The answers of the tools that change an issue do the same.
 - **MCP:** an error for a wrong value names the correct values. An internal error has a code and a fix.
+
+### Fixed
+
+- A long name of a project or a channel made some pages wider than a phone.
+- The page "Forgot password" said that it sent a reset link on a server that sends no email. Now it shows the command that makes the link. The page says the same for each email address.
+- The activity of an issue that came back says "reopened this issue: it came back in 1.4.0".
 
 ### Security
 

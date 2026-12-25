@@ -20,7 +20,9 @@
 //!
 //! A rule has one window for the events of the server keys and one for the events of the browser
 //! keys. Each person can copy a browser key, and its events must not hold the alert of a server
-//! error. A rule never holds a regression: an issue gives one for each time that a person resolves it.
+//! error. The window of a rule also counts the regressions, because a person can resolve many issues
+//! that then come back together. The two default rules have separate windows, so a storm of new issues
+//! does not hold a regression.
 //!
 //! A muted issue sends no alert, and a resolved issue sends no alert for a rise. Each signal gets
 //! `processed_at`, also when no rule matches. A signal that fails 5 times also gets `processed_at`.
@@ -520,7 +522,7 @@ async fn dispatch(
         let mut channels: Vec<i64> = Vec::new();
 
         for active in &sending {
-            if kind != SignalKind::Regression && holds(active.rule.id, browser, issue, now).await? {
+            if holds(active.rule.id, browser, issue, now).await? {
                 continue;
             }
 

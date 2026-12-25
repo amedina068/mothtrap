@@ -148,7 +148,14 @@ The rules that put events into issues are new. There is nothing to configure, an
 
 ## From v0.10 to the next version
 
-Back up the `/data` volume first, as for each upgrade. The upgrade adds one migration. `add_hide_emails` adds the column `projects.hide_emails` with the default false. It changes no old row. The ingest waits for this migration and keeps the new events in the spool.
+Back up the `/data` volume first, as for each upgrade. The upgrade adds two migrations, and they run in this order:
+
+1. `2026_12_24_000300_add_regressions_rules` adds the alert rule "Regressions" to the projects. It adds rows only.
+2. `2026_12_24_000400_add_hide_emails` adds the column `projects.hide_emails` with the default false. It changes no old row. The ingest waits for this migration and keeps the new events in the spool.
+
+A downgrade to v0.10 is not tested. The new alert rules stay and continue to work. v0.10 does not read the new column, and the column has a default.
+
+### The PII rules
 
 - **Email addresses now stay.** An address in a message, a context or a request body tells who has the error. The address can also show in the title of a new issue, and thus in an alert or a ticket. To remove the addresses as before, open the settings page of the project and turn on **Hide email addresses**. If a project must never store an address, turn on the switch directly after the upgrade. The switch does not change the stored events. The switch also removes the addresses in the names of keys and in `transaction`, `logger` and `server_name`. It also removes them in the type of an exception. v0.10 kept these addresses.
 - **The cause of an error stays.** `code`, `key`, `auth_provider`, `authenticated: true`, `max_tokens` and `session_driver` now show in the data of an event. The fields of a `session` object also show. The messages of a validation also show. Passwords, tokens, keys, cookies and card numbers are filtered as before. If an app logs request data, for example in `post` or `body`, a `code` of 4 to 8 digits is also filtered. It can be a one-time code.
@@ -157,9 +164,18 @@ Back up the `/data` volume first, as for each upgrade. The upgrade adds one migr
 - **Your own rules win.** The extra key words of a project filter as before. In the data of an event, they also filter the values `true` and `false`. To filter `code` or `key` again in all places, add the word. A key word matches each key that contains it, so `code` also matches `status_code`.
 - **An old SDK filters first.** An SDK removes values before it sends an event. If a value is still `[Filtered]` after the upgrade, upgrade the SDK of the app when a version with the new rules is available.
 
-A downgrade to v0.10 is not tested. v0.10 does not read the new column, and the column has a default.
+### Alerts
 
-These changes are for the clients of the MCP servers:
+- **A new rule, and more alerts.** The migration `2026_12_24_000300_add_regressions_rules` adds the alert rule "Regressions" to a project. The rule sends an alert when a resolved issue comes back. It uses the channels of the "New issues" rule. If "New issues" has no channel, the new rule has none, and the pages of the project say that no one gets its alerts.
+- **Which projects get the rule.** A project gets it when its rule "New issues" is active and has its first name, trigger, cooldown, environment and level, and when the project has no rule for regressions. If a person changed, paused or deleted "New issues", the project does not change.
+- **The limit holds regressions too.** Each rule sends at most 10 alerts one by one in 5 minutes. Before, each regression sent its own alert. Now the rule holds the others, and one message has their count, the most severe issues and a link to the issue list. The rules "New issues" and "Regressions" have separate limits.
+- **A new channel.** A new channel joins each alert rule that has no channel that works. A paused channel does not work, and an email channel does not work on a server that sends no email. Before, a person had to add the channel to each rule. A rule with a channel that works does not change. A channel that a person adds in the setup guide or on the alert rules of a project joins only the rules of this project.
+- **A new project.** A new project has the rules "New issues" and "Regressions", with the channels that these rules use in each other project. A paused rule, and a rule with an environment or a minimum level, do not count. If the other projects have no common channel, the new project has none, and its setup guide asks for one. If no other project has a channel that works, the new project uses all the channels of the organization that work.
+- **Forgot password.** If the server does not send email, the page shows the command that makes a reset link, and it sends nothing.
+
+### MCP servers
+
+These changes are for the clients of the MCP servers.
 
 - **The first key.** An answer with text from an app has the key `notice` before the other keys. If a client reads the keys by name, it needs no change.
 - **`assign-issue`.** To remove the assignee, send `assignee_id` with the value `null`. A call with no assignee, or with only a null or empty `assignee_email`, is now an error.

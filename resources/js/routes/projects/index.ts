@@ -2,6 +2,7 @@ import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFo
 import issues from './issues'
 import releases from './releases'
 import alerts from './alerts'
+import channels from './channels'
 import keys from './keys'
 import settings from './settings'
 import environments from './environments'
@@ -457,6 +458,7 @@ const projects = {
     issues: Object.assign(issues, issues),
     releases: Object.assign(releases, releases),
     alerts: Object.assign(alerts, alerts),
+    channels: Object.assign(channels, channels),
     keys: Object.assign(keys, keys),
     settings: Object.assign(settings, settings),
     environments: Object.assign(environments, environments),

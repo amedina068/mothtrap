@@ -13,7 +13,8 @@
 //! - The organization routes (members, invitations, channels): [`Membership`] (the current
 //!   organization of the user, 404 with no organization), [`OrganizationManager`],
 //!   [`ManagedChannel`] and [`ManagedInvitation`]. A channel or an invitation of another
-//!   organization answers 404.
+//!   organization answers 404. `POST /channels` can name a project in its form, so
+//!   `channels::store` checks the role itself, before it validates the form.
 //! - The REST API: [`ApiProject`], [`ApiProjectManager`], [`ApiIssue`] and
 //!   [`ApiOrganizationManager`], for the user of the API token.
 //! - A role below admin answers 403 where the route needs admin. The 403 message of each route

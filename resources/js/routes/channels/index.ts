@@ -273,6 +273,76 @@ destroyForm.delete = (args: { channel: number | { id: number } } | [channel: num
 destroy.form = destroyForm
 
 /**
+* @route '/channels/{channel}/rules'
+*/
+export const addToRules = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'post'> => ({
+    url: addToRules.url(args, options),
+    method: 'post',
+})
+
+addToRules.definition = {
+    methods: ["post"],
+    url: '/channels/{channel}/rules',
+} satisfies RouteDefinition<["post"]>
+
+/**
+* @route '/channels/{channel}/rules'
+*/
+addToRules.url = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions) => {
+    if (typeof args === 'string' || typeof args === 'number') {
+        args = { channel: args }
+    }
+
+    if (typeof args === 'object' && !Array.isArray(args) && 'id' in args) {
+        args = { channel: args.id }
+    }
+
+    if (Array.isArray(args)) {
+        args = {
+            channel: args[0],
+        }
+    }
+
+    args = applyUrlDefaults(args)
+
+    const parsedArgs = {
+        channel: typeof args.channel === 'object'
+        ? args.channel.id
+        : args.channel,
+    }
+
+    return addToRules.definition.url
+            .replace('{channel}', parsedArgs.channel.toString())
+            .replace(/\/+$/, '') + queryParams(options)
+}
+
+/**
+* @route '/channels/{channel}/rules'
+*/
+addToRules.post = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'post'> => ({
+    url: addToRules.url(args, options),
+    method: 'post',
+})
+
+/**
+* @route '/channels/{channel}/rules'
+*/
+const addToRulesForm = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
+    action: addToRules.url(args, options),
+    method: 'post',
+})
+
+/**
+* @route '/channels/{channel}/rules'
+*/
+addToRulesForm.post = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
+    action: addToRules.url(args, options),
+    method: 'post',
+})
+
+addToRules.form = addToRulesForm
+
+/**
 * @route '/channels/{channel}/test'
 */
 export const test = (args: { channel: number | { id: number } } | [channel: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'post'> => ({
@@ -347,6 +417,7 @@ const channels = {
     store: Object.assign(store, store),
     update: Object.assign(update, update),
     destroy: Object.assign(destroy, destroy),
+    addToRules: Object.assign(addToRules, addToRules),
     test: Object.assign(test, test),
 }
 
