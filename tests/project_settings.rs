@@ -58,7 +58,7 @@ async fn the_settings_page_and_update(app: Application) -> laravel::Result<()> {
         .equals("project.scrub_rules", json!([]))
         .equals("project.scrub_allow", json!([]))
         .equals("project.hide_emails", false)
-        .has_count("platforms", 8)
+        .has_count("platforms", 10)
         .equals("platforms.0", json!({ "value": "laravel", "label": "Laravel" }))
         .equals("environments.0.name", "production")
         .equals("environments.1.name", "staging")

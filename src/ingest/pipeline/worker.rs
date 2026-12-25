@@ -31,6 +31,7 @@ use crate::ingest::metrics::Dropped;
 use crate::ingest::pipeline::recent_ids::RecentIds;
 use crate::ingest::pipeline::spool::{Attempt, Position, Reader, Record};
 use crate::ingest::source_maps::{Need, SourceMaps};
+use crate::services::platforms;
 use crate::support::event_payload;
 
 /// The version of the spool record format that the handlers write.
@@ -400,6 +401,7 @@ fn new_event(
         release: event.release.clone(),
         level: level_name(event.level).into(),
         platform: Some(event.platform.clone()),
+        project_platform: platforms::of_event(event.sdk.as_ref().map(|sdk| sdk.name.as_str()), &event.platform),
         user_id: event.user.as_ref().and_then(|user| user.id.clone()),
         client: client_names(event),
         payload,

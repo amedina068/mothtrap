@@ -2,7 +2,7 @@
 //! within 5 seconds of a change.
 //!
 //! The page always masks a server key, also for an owner. The full value shows one time, in the
-//! `server_token` flash of the rotate action. The database holds only its digest.
+//! `server_token` flash of a new key and of the rotate action. The database holds only its digest.
 //!
 //! A server key that a browser page sent has `browser_used_at`: the time of the last
 //! `server_key_in_browser` refusal of its current value (`services::server_key_in_browser`). The
@@ -115,6 +115,16 @@ pub async fn index(ProjectMember { project, role }: ProjectMember) -> laravel::R
     ))
 }
 
+/// `POST /projects/{project}/keys`: adds a server key. The setup guide offers it when the page has
+/// no key to show. The other keys keep working, so no app stops.
+pub async fn store(manager: ProjectManager) -> laravel::Result<Redirect> {
+    let created = project_keys::add_server_key(manager.project.id).await?;
+    flash_server_token(&created.key, &created.value)?;
+    toast_success(format!("{} is ready. The other keys did not change.", created.key.name))?;
+
+    Ok(Redirect::back())
+}
+
 /// `PATCH /projects/{project}/keys/{key}`: changes the name or the rate limit, or turns the key on
 /// or off.
 pub async fn update(
@@ -173,12 +183,12 @@ async fn find_key(project_id: ProjectId, key_id: i64) -> laravel::Result<Project
 }
 
 /// Shows a server key one time. `value` is its full value. A browser key shows on the page, so it
-/// needs no flash.
+/// needs no flash. `project_id` stops a page of another project in a second tab from using it.
 pub fn flash_server_token(key: &ProjectKey, value: &KeyValue) -> laravel::Result<()> {
     if key.is_server_token() {
         inertia::flash(
             "server_token",
-            json!({ "id": key.id, "name": key.name, "value": value.as_str() }),
+            json!({ "id": key.id, "project_id": key.project_id, "name": key.name, "value": value.as_str() }),
         )?;
     }
 

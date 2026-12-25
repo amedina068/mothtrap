@@ -9,7 +9,7 @@ import type { GeneralValues, PlatformOption } from '@/types/projects';
 export default function Create({ platforms }: { platforms: PlatformOption[] }) {
     const form = useForm<GeneralValues>({
         name: '',
-        platform: platforms[0]?.value ?? 'other',
+        platform: null,
     });
 
     return (
@@ -20,8 +20,7 @@ export default function Create({ platforms }: { platforms: PlatformOption[] }) {
                 <div className="flex flex-col gap-1">
                     <h1 className="text-xl font-semibold">New project</h1>
                     <p className="text-muted-foreground sm:text-sm">
-                        A project receives the errors of one app. Mothtrap makes
-                        a server key and a browser key for it.
+                        A project receives the errors of one app.
                     </p>
                 </div>
 

@@ -87,7 +87,7 @@ fn the_readme_proxy_configs_are_the_output_of_the_installer() {
 #[test]
 fn install_md_sends_the_test_event_with_the_v1_batch() {
     let step = section(INSTALL, "## 6. Send a test event");
-    let readme = section(README, "### Send a test event");
+    let readme = section(README, "### Send a test error with curl");
 
     assert!(!step.contains("/envelope/"), "{step}");
     assert!(!step.contains("X-Sentry-Auth"), "{step}");

@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use app::services::platforms;
 use app::services::sdk_snippets::{self, Group};
 
 /// The ids of each snippet, as `group/snippet` or `group/child group/snippet`.
@@ -46,11 +47,13 @@ fn the_data_file_has_the_sdks_of_the_plan() {
         [
             "mothtrap/laravel",
             "mothtrap/php",
+            "mothtrap/browser",
             "mothtrap/vue",
             "mothtrap/react",
-            "mothtrap/browser",
             "mothtrap/node",
             "mothtrap/python",
+            "mothtrap/django",
+            "mothtrap/fastapi",
         ]
     );
 }
@@ -62,7 +65,6 @@ fn the_mothtrap_group_is_the_only_group() {
     assert_eq!(data.groups.len(), 1);
     assert_eq!(data.groups[0].id, "mothtrap");
     assert!(data.groups[0].groups.is_empty());
-    assert!(data.groups[0].summary.contains("pre-1.0"));
     for name in [
         "DSN",
         "ROLLBAR_TOKEN",
@@ -74,98 +76,260 @@ fn the_mothtrap_group_is_the_only_group() {
     }
 }
 
+/// The code of each step of a snippet.
+fn code<'a>(groups: &'a [Group], id: &str) -> Vec<(&'a str, &'a str)> {
+    group(groups, &["mothtrap"])
+        .snippets
+        .iter()
+        .find(|snippet| snippet.id == id)
+        .unwrap_or_else(|| panic!("the snippet {id}"))
+        .steps
+        .iter()
+        .map(|step| (step.language.as_str(), step.code.as_str()))
+        .collect()
+}
+
+const FRONT_END: [&str; 3] = ["browser", "vue", "react"];
+
+/// The id, the install command, the code that starts the SDK, and the test command of each back end.
+/// The Laravel package starts itself.
+const BACK_END: [(&str, &str, &str, &str); 6] = [
+    (
+        "laravel",
+        "composer require mothtrap/mothtrap-laravel",
+        "",
+        "php artisan mothtrap:test",
+    ),
+    (
+        "php",
+        "composer require mothtrap/mothtrap-php",
+        "Mothtrap\\Mothtrap::init();",
+        "throw new Exception('Mothtrap test');",
+    ),
+    (
+        "node",
+        "npm install @mothtrap/node",
+        "Mothtrap.init()",
+        "node --env-file=.env --import ./app.js -e \"throw new Error('Mothtrap test')\"",
+    ),
+    (
+        "python",
+        "pip install mothtrap",
+        "mothtrap.init()",
+        "python -c \"import app, mothtrap; mothtrap.capture_exception(Exception('Mothtrap test'))\"",
+    ),
+    (
+        "django",
+        "pip install mothtrap",
+        "MOTHTRAP = {}",
+        "python manage.py shell -c \"import mothtrap; mothtrap.capture_exception(Exception('Mothtrap test'))\"",
+    ),
+    (
+        "fastapi",
+        "pip install mothtrap",
+        "mothtrap.init()",
+        "python -c \"import main, mothtrap; mothtrap.capture_exception(Exception('Mothtrap test'))\"",
+    ),
+];
+
+/// The code of the necessary steps.
+fn necessary<'a>(groups: &'a [Group], id: &str) -> Vec<(&'a str, &'a str)> {
+    let snippets = &group(groups, &["mothtrap"]).snippets;
+    let snippet = snippets.iter().find(|snippet| snippet.id == id).expect("the snippet");
+    let count = snippet.steps.iter().filter(|step| !step.optional).count();
+
+    code(groups, id)[..count].to_vec()
+}
+
+/// "First event received" is the last thing that a person sees, so the test error is the last
+/// necessary step. Before it, the app starts the SDK. No step changes a file of the app with a script.
 #[test]
-fn the_mothtrap_snippets_use_the_env_names_and_the_init_code_of_the_sdk_readmes() {
+fn the_test_error_comes_after_the_start_of_the_sdk() {
     let data = sdk_snippets::data().expect("the data file is valid");
-    let mothtrap = group(&data.groups, &["mothtrap"]);
-    let code = |id: &str| -> String {
-        mothtrap
-            .snippets
-            .iter()
-            .find(|snippet| snippet.id == id)
-            .unwrap_or_else(|| panic!("the snippet {id}"))
+
+    for (id, install, start, test) in BACK_END {
+        let steps = necessary(&data.groups, id);
+        assert_eq!(steps[0], ("bash", install), "{id}");
+        assert_eq!(
+            steps[1],
+            ("dotenv", "MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{SERVER_KEY}}"),
+            "{id}"
+        );
+        assert!(id == "laravel" || steps[2].1.contains(start), "{id}: {}", steps[2].1);
+        assert_eq!(steps.last().map(|(_, code)| *code), Some(test), "{id}");
+    }
+    // The SDK does not see the errors of the routes with no step for the framework.
+    for (id, framework) in [
+        ("node", "Mothtrap.errorHandler()"),
+        ("python", "init_app(app)"),
+        ("django", "MothtrapMiddleware"),
+        ("fastapi", "MothtrapASGIMiddleware"),
+    ] {
+        let steps = necessary(&data.groups, id);
+        assert!(steps.iter().any(|(_, code)| code.contains(framework)), "{id}");
+    }
+    assert_eq!(necessary(&data.groups, "laravel").len(), 3);
+    for id in FRONT_END {
+        assert_eq!(necessary(&data.groups, id).len(), 3, "{id}");
+    }
+}
+
+/// The page names this step when no error arrives. The Laravel package starts itself, so a person
+/// cannot miss the step.
+#[test]
+fn the_data_marks_the_step_that_starts_the_sdk() {
+    let data = sdk_snippets::data().expect("the data file is valid");
+
+    for snippet in &group(&data.groups, &["mothtrap"]).snippets {
+        let marked: Vec<&str> = snippet
             .steps
             .iter()
+            .filter(|step| step.starts_sdk)
             .map(|step| step.code.as_str())
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
+            .collect();
 
-    let laravel = code("laravel");
-    assert!(
-        laravel.contains("composer require mothtrap/mothtrap-laravel"),
-        "{laravel}"
-    );
-    assert!(
-        laravel.contains("MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{SERVER_KEY}}"),
-        "{laravel}"
-    );
-    assert!(laravel.contains("'driver' => 'mothtrap',"), "{laravel}");
-    assert!(laravel.contains("artisan mothtrap:test"), "{laravel}");
-
-    let php = code("php");
-    assert!(php.contains("composer require mothtrap/mothtrap-php"), "{php}");
-    assert!(php.contains("Mothtrap\\Mothtrap::init(["), "{php}");
-
-    let vue = code("vue");
-    assert!(vue.contains("npm install @mothtrap/browser @mothtrap/vue"), "{vue}");
-    assert!(
-        vue.contains("VITE_MOTHTRAP_BROWSER_KEY={{MOTHTRAP_BROWSER_KEY}}"),
-        "{vue}"
-    );
-    assert!(vue.contains("app.use(createMothtrap({"), "{vue}");
-    assert!(vue.contains("instrumentInertia(router, {"), "{vue}");
-
-    let browser = code("browser");
-    assert!(browser.contains("npm install @mothtrap/browser"), "{browser}");
-    assert!(browser.contains("Mothtrap.init({"), "{browser}");
-    assert!(browser.contains("dist/mothtrap.iife.js"), "{browser}");
-
-    let react = code("react");
-    assert!(
-        react.contains("npm install @mothtrap/browser @mothtrap/react"),
-        "{react}"
-    );
-    assert!(
-        react.contains("import { ErrorBoundary, init } from '@mothtrap/react'"),
-        "{react}"
-    );
-    assert!(
-        react.contains("init({ url: '{{MOTHTRAP_URL}}', key: '{{MOTHTRAP_BROWSER_KEY}}' })"),
-        "{react}"
-    );
-    assert!(react.contains("<ErrorBoundary fallback="), "{react}");
-
-    let node = code("node");
-    assert!(node.contains("npm install @mothtrap/node"), "{node}");
-    assert!(
-        node.contains("MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{SERVER_KEY}}"),
-        "{node}"
-    );
-    assert!(node.contains("import * as Mothtrap from \"@mothtrap/node\";"), "{node}");
-    assert!(node.contains("Mothtrap.init();"), "{node}");
-    assert!(node.contains("app.use(Mothtrap.requestHandler());"), "{node}");
-    assert!(node.contains("app.use(Mothtrap.errorHandler());"), "{node}");
-
-    let python = code("python");
-    assert!(python.contains("pip install mothtrap"), "{python}");
-    assert!(
-        python.contains("mothtrap.init(url=\"{{MOTHTRAP_URL}}\", key=\"{{SERVER_KEY}}\")"),
-        "{python}"
-    );
-    assert!(python.contains("\"mothtrap.integrations.django\","), "{python}");
-    assert!(
-        python.contains("\"mothtrap.integrations.django.MothtrapMiddleware\","),
-        "{python}"
-    );
-
-    // The front-end snippets never ask for the server key.
-    for front_end in [&vue, &browser, &react] {
-        assert!(!front_end.contains("SERVER_KEY"), "{front_end}");
+        match BACK_END.iter().find(|(id, ..)| *id == snippet.id) {
+            Some((id, _, start, _)) if !start.is_empty() => {
+                assert_eq!(marked.len(), 1, "{id}");
+                assert!(marked[0].contains(start), "{id}: {}", marked[0]);
+            }
+            _ => assert!(marked.is_empty(), "{}", snippet.id),
+        }
     }
-    // The back-end snippets never ask for the browser key.
-    for back_end in [&laravel, &php, &node, &python] {
-        assert!(!back_end.contains("BROWSER_KEY"), "{back_end}");
+}
+
+/// The command that starts the app holds the terminal.
+#[test]
+fn the_node_steps_send_the_test_error_from_another_terminal() {
+    let data = sdk_snippets::data().expect("the data file is valid");
+    let snippets = &group(&data.groups, &["mothtrap"]).snippets;
+    let steps = &snippets
+        .iter()
+        .find(|snippet| snippet.id == "node")
+        .expect("node")
+        .steps;
+    let start = steps
+        .iter()
+        .position(|step| step.code == "node --env-file=.env app.js")
+        .expect("the start");
+
+    assert!(steps[start + 1].code.contains("Mothtrap test"));
+    assert!(
+        steps[start]
+            .title
+            .contains(&format!("do step {} in another terminal", start + 2)),
+        "{}",
+        steps[start].title
+    );
+}
+
+/// `npm init` makes a project with `require`. A project with `import` needs the other form.
+#[test]
+fn the_node_steps_have_the_code_for_both_kinds_of_file() {
+    let data = sdk_snippets::data().expect("the data file is valid");
+    let snippets = &group(&data.groups, &["mothtrap"]).snippets;
+    let step = &snippets
+        .iter()
+        .find(|snippet| snippet.id == "node")
+        .expect("node")
+        .steps[2];
+
+    assert!(step.code.starts_with("const Mothtrap = require('@mothtrap/node')"));
+    let other = step.other.as_ref().expect("the code with import");
+    assert!(other.code.starts_with("import * as Mothtrap from '@mothtrap/node'"));
+}
+
+/// Each choice of a new project has its steps, with the same name and in the same order.
+#[test]
+fn the_guide_and_the_new_project_have_the_same_list() {
+    let data = sdk_snippets::data().expect("the data file is valid");
+    let snippets = &group(&data.groups, &["mothtrap"]).snippets;
+    let guide: Vec<&str> = snippets.iter().map(|snippet| snippet.label.as_str()).collect();
+    let mut platforms: Vec<&str> = platforms::options().iter().map(|option| option.label).collect();
+
+    assert_eq!(platforms.pop(), Some("Other"));
+    assert_eq!(guide, platforms);
+}
+
+/// The necessary steps come first. The page and the README put the title "Optional" one time.
+#[test]
+fn the_optional_steps_are_last() {
+    let data = sdk_snippets::data().expect("the data file is valid");
+
+    for snippet in &group(&data.groups, &["mothtrap"]).snippets {
+        let optional: Vec<bool> = snippet.steps.iter().map(|step| step.optional).collect();
+        assert!(optional.is_sorted(), "{}: {optional:?}", snippet.id);
+        assert!(!optional[2], "{}", snippet.id);
+        for step in &snippet.steps {
+            assert!(!step.title.starts_with("Optional"), "{}: {}", snippet.id, step.title);
+        }
+    }
+}
+
+/// The server key is a secret. Only the two lines for `.env` have it, so it is not in a source file
+/// and not in the shell history.
+#[test]
+fn the_server_key_is_never_in_code() {
+    let data = sdk_snippets::data().expect("the data file is valid");
+
+    for (id, ..) in BACK_END {
+        for (language, code) in code(&data.groups, id) {
+            assert!(!code.contains("BROWSER_KEY"), "{id}: {code}");
+            assert!(!code.contains("SERVER_KEY") || language == "dotenv", "{id}: {code}");
+        }
+        let with_key = code(&data.groups, id)
+            .iter()
+            .filter(|(_, code)| code.contains("SERVER_KEY"))
+            .count();
+        assert_eq!(with_key, 1, "{id} shows the two lines one time");
+    }
+    for id in FRONT_END {
+        for (_, code) in code(&data.groups, id) {
+            assert!(!code.contains("SERVER_KEY"), "{id}: {code}");
+        }
+    }
+}
+
+/// The test error of a browser is a line for the console, so no app keeps it.
+#[test]
+fn a_browser_app_sends_the_test_error_from_the_console() {
+    let data = sdk_snippets::data().expect("the data file is valid");
+
+    for id in FRONT_END {
+        let steps = code(&data.groups, id);
+        assert!(steps[0].1.starts_with("npm install @mothtrap/browser"), "{id}");
+        assert!(steps[1].1.contains("url: '{{MOTHTRAP_URL}}',"), "{id}");
+        assert!(steps[1].1.contains("key: '{{MOTHTRAP_BROWSER_KEY}}',"), "{id}");
+        assert!(!steps[1].1.contains("throw"), "{id}");
+        assert_eq!(
+            steps[2].1, "setTimeout(() => { throw new Error('Mothtrap test') })",
+            "{id}"
+        );
+    }
+}
+
+/// A fixed release or version is wrong for each app. Only the integrity hash of the script tag
+/// needs an exact version.
+#[test]
+fn no_snippet_has_a_fixed_release() {
+    let data = sdk_snippets::data().expect("the data file is valid");
+
+    for snippet in &group(&data.groups, &["mothtrap"]).snippets {
+        for step in &snippet.steps {
+            assert!(!step.code.contains("release: \""), "{}: {}", snippet.id, step.code);
+            assert!(!step.code.contains("release: '"), "{}: {}", snippet.id, step.code);
+            assert_eq!(
+                step.code.contains("integrity="),
+                step.code.contains("@mothtrap/browser@"),
+                "{}: {}",
+                snippet.id,
+                step.code
+            );
+            // The server SDKs read a commit of 7 characters. The browser needs the same text.
+            if step.code.contains("rev-parse") {
+                assert!(step.code.contains("rev-parse --short=7 HEAD"), "{}", step.code);
+            }
+        }
     }
 }
 
@@ -215,25 +379,19 @@ fn render_replaces_each_placeholder() {
     let json = serde_json::to_string(&rendered).expect("the snippets serialize");
 
     assert!(!json.contains("{{"));
-    assert_eq!(
-        rendered.groups[0].snippets[0].steps[1].code,
-        "MOTHTRAP_URL=http://localhost:8080\nMOTHTRAP_KEY=mts_..."
-    );
     assert!(
-        rendered.groups[0].snippets[4].steps[1]
-            .code
-            .contains("key: \"rbp_0123456789abcdef0123456789abcdef\",")
+        code(&rendered.groups, "laravel")
+            .iter()
+            .any(|(_, code)| *code == "MOTHTRAP_URL=http://localhost:8080\nMOTHTRAP_KEY=mts_...")
     );
-    assert!(
-        rendered.groups[0].snippets[3].steps[1]
-            .code
-            .contains("key: 'rbp_0123456789abcdef0123456789abcdef'")
-    );
-    assert!(
-        rendered.groups[0].snippets[6].steps[1]
-            .code
-            .contains("url=\"http://localhost:8080\", key=\"mts_...\"")
-    );
+    for id in FRONT_END {
+        assert!(
+            code(&rendered.groups, id)[1]
+                .1
+                .contains("key: 'rbp_0123456789abcdef0123456789abcdef',"),
+            "{id}"
+        );
+    }
     assert!(
         rendered
             .test_event
@@ -260,6 +418,7 @@ fn the_readme_shows_only_the_mothtrap_snippets() {
 
     assert!(block.contains("### Mothtrap SDKs"), "{block}");
     assert!(block.contains("composer require mothtrap/mothtrap-laravel"), "{block}");
+    assert_eq!(block.matches("**Optional**").count(), 5, "{block}");
     assert!(!block.contains("Legacy SDKs"), "{block}");
     assert!(!block.contains("sentry/sentry-laravel"), "{block}");
     assert!(!block.contains("rollbar/rollbar-laravel"), "{block}");

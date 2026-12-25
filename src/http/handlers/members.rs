@@ -23,6 +23,28 @@ pub struct RoleChange {
     pub role: Role,
 }
 
+#[laravel::input]
+#[validate(authenticated)]
+pub struct OrganizationName {
+    #[validate(required, max_length(255), regex(r"[^\p{C}\s]").message("Enter a name."))]
+    pub name: String,
+}
+
+/// `PATCH /organization`: only an owner changes the name. The slug stays, because the paths of the
+/// API have it.
+pub async fn rename_organization(membership: Membership, request: Request) -> laravel::Result<Redirect> {
+    if !membership.has_role(Role::Owner) {
+        return Err(laravel::abort(StatusCode::FORBIDDEN));
+    }
+
+    let form: OrganizationName = request.validate().await?;
+    let mut organization = membership.organization;
+    members::rename_organization(&mut organization, &form.name).await?;
+    toast(format!("The organization is now {}.", organization.name))?;
+
+    Ok(Redirect::back())
+}
+
 /// `GET /members`. Only an owner or an admin sees the emails and the open invitations.
 pub async fn index(membership: Membership) -> laravel::Result<Page> {
     let organization_id = membership.organization.id;

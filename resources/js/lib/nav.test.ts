@@ -12,8 +12,13 @@ import {
 } from '@/lib/nav';
 import type { Workspace } from '@/types/projects';
 
-const storefront = { id: 1, name: 'Storefront', platform: 'php' };
-const api = { id: 2, name: 'API', platform: null };
+const storefront = {
+    id: 1,
+    name: 'Storefront',
+    platform: 'php',
+    has_issues: true,
+};
+const api = { id: 2, name: 'API', platform: null, has_issues: false };
 
 function workspace(overrides: Partial<Workspace> = {}): Workspace {
     return {
@@ -26,7 +31,11 @@ function workspace(overrides: Partial<Workspace> = {}): Workspace {
 
 describe('projectNav', () => {
     it('lists the project pages in order, with the setup guide', () => {
-        expect(projectNav(7).map((item) => [item.title, item.href])).toEqual([
+        expect(
+            projectNav({ id: 7, has_issues: false }, '/projects/7/keys').map(
+                (item) => [item.title, item.href],
+            ),
+        ).toEqual([
             ['Issues', '/projects/7/issues'],
             ['Releases', '/projects/7/releases'],
             ['Alerts', '/projects/7/alerts'],
@@ -34,6 +43,16 @@ describe('projectNav', () => {
             ['Keys', '/projects/7/keys'],
             ['Settings', '/projects/7/settings'],
         ]);
+    });
+
+    it('has no setup guide after the first issue, except on the guide', () => {
+        const titles = (url: string) =>
+            projectNav({ id: 7, has_issues: true }, url).map(
+                (item) => item.title,
+            );
+
+        expect(titles('/projects/7/issues')).not.toContain('Setup guide');
+        expect(titles('/projects/7/first-event')).toContain('Setup guide');
     });
 });
 
@@ -49,7 +68,7 @@ describe('organizationNav', () => {
 });
 
 describe('isCurrent', () => {
-    const issues = projectNav(7)[0];
+    const issues = projectNav({ id: 7, has_issues: false }, '/')[0];
     const projects = organizationNav[0];
 
     it('matches the page and its child pages', () => {

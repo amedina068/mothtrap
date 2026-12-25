@@ -11,7 +11,7 @@ type GeneralFormProps = {
 
 /**
  * The name and the platform of a project. The new project page and the
- * settings page use the same fields.
+ * settings page use the same fields. The platform is optional.
  */
 export function GeneralForm({
     data,
@@ -50,7 +50,7 @@ export function GeneralForm({
                     id="platform-legend"
                     className="mb-2 text-sm font-medium text-foreground"
                 >
-                    Platform
+                    What is your app?
                 </legend>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {platforms.map((platform) => (
@@ -73,7 +73,8 @@ export function GeneralForm({
                     ))}
                 </div>
                 <p id={hintId} className="text-sm text-muted-foreground">
-                    The platform picks the SDK snippets of the setup guide.
+                    The setup guide opens with the steps for it. If you choose
+                    nothing, the first event sets it.
                 </p>
                 {errors.platform && (
                     <p id={errorId} className="text-sm text-destructive">

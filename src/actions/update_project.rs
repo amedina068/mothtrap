@@ -12,6 +12,7 @@ use laravel::model::update;
 use serde_json::{Value, json};
 
 use crate::models::{Environment, Project};
+use crate::support::names;
 
 /// The validated input of the general settings.
 #[derive(Debug, Clone)]
@@ -41,7 +42,7 @@ pub async fn update_settings(project: &mut Project, settings: Settings) -> larav
     let platform = settings.platform.or_else(|| project.platform.clone());
 
     update!(project {
-        name: settings.name.trim(),
+        name: names::clean(&settings.name),
         platform,
         event_retention_days: settings.event_retention_days,
         rate_limit_per_minute: settings.rate_limit_per_minute,
@@ -68,12 +69,12 @@ pub struct SettingsPatch {
     pub hide_emails: Option<bool>,
 }
 
-/// Writes only the fields of `patch` that are set, and `updated_at`. The name is trimmed.
+/// Writes only the fields of `patch` that are set, and `updated_at`. The name is on one line (`names::clean`).
 pub async fn patch_settings(project: &mut Project, patch: SettingsPatch) -> laravel::Result<()> {
     let mut builder = project.update();
 
     if let Some(name) = patch.name {
-        builder = builder.name(name.trim().to_owned());
+        builder = builder.name(names::clean(&name));
     }
 
     if let Some(platform) = patch.platform {

@@ -70,7 +70,16 @@ async fn workspace(user: Option<User>, current_project: Option<ProjectId>) -> la
     };
 
     let projects = queries::projects::live_of_organization(membership.organization.id).await?;
-    let summary = |project: &Project| json!({ "id": project.id, "name": project.name, "platform": project.platform });
+    let with_issues = queries::projects::with_issues(membership.organization.id).await?;
+    // The menu shows the setup guide until the project has an issue.
+    let summary = |project: &Project| {
+        json!({
+            "id": project.id,
+            "name": project.name,
+            "platform": project.platform,
+            "has_issues": with_issues.contains(&project.id),
+        })
+    };
     let current = projects
         .iter()
         .find(|project| Some(project.id) == current_project)

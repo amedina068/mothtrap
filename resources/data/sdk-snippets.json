@@ -6,7 +6,7 @@
             "readme": "https://mothtrap.example.com"
         },
         "SERVER_KEY": {
-            "description": "The server key of the project. The database holds only its digest, so the page and the README show a placeholder. The Keys page shows a new server key one time.",
+            "description": "The server key of the project. The database holds only its digest, so the server and the README give a placeholder. The setup guide replaces it in the browser while the page has a new key.",
             "readme": "mts_..."
         },
         "MOTHTRAP_BROWSER_KEY": {
@@ -18,7 +18,7 @@
         {
             "id": "mothtrap",
             "label": "Mothtrap SDKs",
-            "summary": "Use a Mothtrap SDK. A back end sends with the server key (mts_). A browser sends with the browser key (mtp_). The SDKs are pre-1.0, so their options can change before 1.0.",
+            "summary": "A back end sends with the server key (mts_). A browser sends with the browser key (mtp_).",
             "snippets": [
                 {
                     "id": "laravel",
@@ -26,24 +26,25 @@
                     "package": "mothtrap/mothtrap-laravel",
                     "steps": [
                         {
-                            "title": "Install the SDK. Laravel finds the service provider and the Mothtrap facade.",
+                            "title": "Install the SDK.",
                             "language": "bash",
                             "code": "composer require mothtrap/mothtrap-laravel"
                         },
                         {
-                            "title": "Add the URL and the server key to .env and to the secrets of the deploy. The Keys page shows the server key one time, when it is new or after a rotate.",
+                            "title": "Add these two lines to `.env`. On your server, set the same two values, then run `php artisan config:cache`.",
                             "language": "dotenv",
                             "code": "MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{SERVER_KEY}}"
                         },
                         {
-                            "title": "Add the Mothtrap channel to config/logging.php, and add it to the stack channel.",
-                            "language": "php",
-                            "code": "'stack' => [\n    'driver' => 'stack',\n    'channels' => ['daily', 'mothtrap'],\n],\n\n'mothtrap' => [\n    'driver' => 'mothtrap',\n    'level' => 'warning',\n],"
-                        },
-                        {
-                            "title": "Send a test exception and a test message.",
+                            "title": "Send a test error.",
                             "language": "bash",
                             "code": "php artisan mothtrap:test"
+                        },
+                        {
+                            "title": "Mothtrap now gets the exceptions. To send the log messages too, add this channel to `config/logging.php`, and set `LOG_STACK=single,mothtrap` in `.env`.",
+                            "language": "php",
+                            "code": "'mothtrap' => [\n    'driver' => 'mothtrap',\n    'level' => 'warning',\n],",
+                            "optional": true
                         }
                     ]
                 },
@@ -58,63 +59,32 @@
                             "code": "composer require mothtrap/mothtrap-php"
                         },
                         {
-                            "title": "Set the URL and the server key in the environment. The Keys page shows the server key one time, when it is new or after a rotate.",
+                            "title": "Add these two lines to `.env`. Keep `.env` out of git. On your server, set the same two values.",
                             "language": "dotenv",
                             "code": "MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{SERVER_KEY}}"
                         },
                         {
-                            "title": "Start the SDK as early as possible, for example in public/index.php.",
+                            "title": "Start the SDK as early as possible, for example in `public/index.php`.",
                             "language": "php",
-                            "code": "require __DIR__.'/../vendor/autoload.php';\n\nMothtrap\\Mothtrap::init([\n    'environment' => 'production',\n]);"
-                        }
-                    ]
-                },
-                {
-                    "id": "vue",
-                    "label": "Vue with Inertia",
-                    "package": "@mothtrap/vue",
-                    "note": "The browser key is public. Each visitor of the page can read it. Never put the server key (mts_) in the front end.",
-                    "steps": [
+                            "code": "require __DIR__.'/../vendor/autoload.php';\n\nMothtrap\\Mothtrap::init();",
+                            "starts_sdk": true
+                        },
                         {
-                            "title": "Install the SDK.",
+                            "title": "PHP does not read `.env`. With PHP-FPM or Apache, set the two values in the configuration of the server. With `php -S`, run this command before you start it.",
                             "language": "bash",
-                            "code": "npm install @mothtrap/browser @mothtrap/vue"
+                            "code": "export $(grep '^MOTHTRAP_' .env)"
                         },
                         {
-                            "title": "Add the URL and the browser key to .env.",
-                            "language": "dotenv",
-                            "code": "VITE_MOTHTRAP_URL={{MOTHTRAP_URL}}\nVITE_MOTHTRAP_BROWSER_KEY={{MOTHTRAP_BROWSER_KEY}}\nVITE_MOTHTRAP_RELEASE=\"${MOTHTRAP_RELEASE}\""
-                        },
-                        {
-                            "title": "In resources/js/app.js (or app.ts), install the plugin in setup of createInertiaApp. The SSR entry needs no change.",
-                            "language": "javascript",
-                            "code": "import { createMothtrap } from '@mothtrap/vue'\nimport { instrumentInertia } from '@mothtrap/vue/inertia'\nimport { router } from '@inertiajs/vue3'\n\n// in setup({ el, App, props, plugin }):\nconst app = createApp({ render: () => h(App, props) }).use(plugin)\napp.use(createMothtrap({\n  url: import.meta.env.VITE_MOTHTRAP_URL,\n  key: import.meta.env.VITE_MOTHTRAP_BROWSER_KEY,\n  environment: import.meta.env.MODE,\n  release: import.meta.env.VITE_MOTHTRAP_RELEASE,\n}))\ninstrumentInertia(router, {\n  user: (page) => (page.props.auth?.user ? { id: page.props.auth.user.id } : null),\n})\napp.mount(el)"
-                        }
-                    ]
-                },
-                {
-                    "id": "react",
-                    "label": "React",
-                    "package": "@mothtrap/react",
-                    "note": "The browser key is public. Each visitor of the page can read it. Never put the server key (mts_) in the front end.",
-                    "steps": [
-                        {
-                            "title": "Install the SDK.",
-                            "language": "bash",
-                            "code": "npm install @mothtrap/browser @mothtrap/react"
-                        },
-                        {
-                            "title": "Start the SDK before the first render. Then put the app in an ErrorBoundary. On React 19, also give reactErrorHandler() to createRoot. The README of @mothtrap/react has the Inertia code.",
-                            "language": "jsx",
-                            "code": "import { createRoot } from 'react-dom/client'\nimport { ErrorBoundary, init } from '@mothtrap/react'\nimport App from './App'\n\ninit({ url: '{{MOTHTRAP_URL}}', key: '{{MOTHTRAP_BROWSER_KEY}}' })\n\ncreateRoot(document.getElementById('root')).render(\n  <ErrorBoundary fallback={<p>Something went wrong.</p>}>\n    <App />\n  </ErrorBoundary>,\n)"
+                            "title": "Add this line after `init()`, open a page of your app one time, then remove the line. The page shows an error or stays empty. This is correct. If no error arrives, a line with `[mothtrap]` in the error log of PHP tells the cause.",
+                            "language": "php",
+                            "code": "throw new Exception('Mothtrap test');"
                         }
                     ]
                 },
                 {
                     "id": "browser",
-                    "label": "Browser",
+                    "label": "JavaScript (browser)",
                     "package": "@mothtrap/browser",
-                    "note": "The browser key is public. Each visitor of the page can read it. Never put the server key (mts_) in the front end.",
                     "steps": [
                         {
                             "title": "Install the SDK.",
@@ -122,14 +92,92 @@
                             "code": "npm install @mothtrap/browser"
                         },
                         {
-                            "title": "Start the SDK one time, before the other code of the page.",
+                            "title": "Add these lines at the top of the entry file, for example `src/main.js`. The browser key is public, so it can be in the code.",
                             "language": "javascript",
-                            "code": "import * as Mothtrap from \"@mothtrap/browser\";\n\nMothtrap.init({\n  url: \"{{MOTHTRAP_URL}}\",\n  key: \"{{MOTHTRAP_BROWSER_KEY}}\",\n  environment: \"production\",\n  release: \"shop@2.4.0\",\n});"
+                            "code": "import * as Mothtrap from '@mothtrap/browser'\n\nMothtrap.init({\n  url: '{{MOTHTRAP_URL}}',\n  key: '{{MOTHTRAP_BROWSER_KEY}}',\n})"
                         },
                         {
-                            "title": "With no bundler, use a script tag in place of steps 1 and 2. Pin the version, and put the SHA-384 hash of that file in integrity.",
+                            "title": "Open your app in the browser and paste this line in the console. It sends a test error. The first time, the browser can ask you to type `allow pasting`.",
+                            "language": "javascript",
+                            "code": "setTimeout(() => { throw new Error('Mothtrap test') })"
+                        },
+                        {
+                            "title": "To see which deploy has an error, give the release to the build. With Vite, add `release: import.meta.env.VITE_MOTHTRAP_RELEASE` to the options of step 2, then build with this command.",
+                            "language": "bash",
+                            "code": "VITE_MOTHTRAP_RELEASE=\"$(git rev-parse --short=7 HEAD)\" npm run build",
+                            "optional": true
+                        },
+                        {
+                            "title": "With no bundler, put these tags in the `head` of the page in place of steps 1 and 2. The `integrity` hash is for this exact file.",
                             "language": "html",
-                            "code": "<script\n  src=\"https://unpkg.com/@mothtrap/browser@0.4.0/dist/mothtrap.iife.js\"\n  integrity=\"sha384-liy4JtMQ4kBJducfS5/A6LlD8lwIGWC8z2GwGibYD7+penI9zGpTrjyDjI8KuQtw\"\n  crossorigin=\"anonymous\"\n></script>\n<script>\n  Mothtrap.init({\n    url: \"{{MOTHTRAP_URL}}\",\n    key: \"{{MOTHTRAP_BROWSER_KEY}}\",\n  });\n</script>"
+                            "code": "<script\n  src=\"https://unpkg.com/@mothtrap/browser@0.8.0/dist/mothtrap.iife.js\"\n  integrity=\"sha384-zfm5dwXu/uDXVWdWhlgEhjfVU39S7kuoH+ZTX3T44jyFN+tksDg6VC1UPb7y+pCP\"\n  crossorigin=\"anonymous\"\n></script>\n<script>\n  Mothtrap.init({\n    url: '{{MOTHTRAP_URL}}',\n    key: '{{MOTHTRAP_BROWSER_KEY}}',\n  })\n</script>",
+                            "optional": true
+                        }
+                    ]
+                },
+                {
+                    "id": "vue",
+                    "label": "Vue",
+                    "package": "@mothtrap/vue",
+                    "steps": [
+                        {
+                            "title": "Install the SDK.",
+                            "language": "bash",
+                            "code": "npm install @mothtrap/browser @mothtrap/vue"
+                        },
+                        {
+                            "title": "In `src/main.js` (or `main.ts`), add the marked lines. Do not replace the file. The browser key is public, so it can be in the code.",
+                            "language": "javascript",
+                            "code": "import { createApp } from 'vue'\nimport { createMothtrap } from '@mothtrap/vue' // Add this line.\nimport App from './App.vue'\n// Keep your other imports.\n\ncreateApp(App)\n  // Add the 4 lines of .use().\n  .use(createMothtrap({\n    url: '{{MOTHTRAP_URL}}',\n    key: '{{MOTHTRAP_BROWSER_KEY}}',\n  }))\n  .mount('#app')",
+                            "other": {
+                                "title": "With Inertia, do this in `resources/js/app.js` (or `app.ts`) in place of the code above. The SSR entry needs no change.",
+                                "code": "import { createInertiaApp, router } from '@inertiajs/vue3'\n// Add the lines from here to instrumentInertia(). Keep your other imports.\nimport { createMothtrap, init } from '@mothtrap/vue'\nimport { instrumentInertia } from '@mothtrap/vue/inertia'\n\ninit({\n  url: '{{MOTHTRAP_URL}}',\n  key: '{{MOTHTRAP_BROWSER_KEY}}',\n})\ninstrumentInertia(router, {\n  user: ({ props: { auth } }) => (auth?.user ? { id: auth.user.id } : null),\n})\n\ncreateInertiaApp({\n  // Keep your other options.\n  setup({ el, App, props, plugin }) {\n    createApp({ render: () => h(App, props) })\n      .use(plugin)\n      .use(createMothtrap()) // Add this line.\n      .mount(el)\n  },\n})"
+                            }
+                        },
+                        {
+                            "title": "Open your app in the browser and paste this line in the console. It sends a test error. The first time, the browser can ask you to type `allow pasting`.",
+                            "language": "javascript",
+                            "code": "setTimeout(() => { throw new Error('Mothtrap test') })"
+                        },
+                        {
+                            "title": "To see which deploy has an error, give the release to the build. With Vite, add `release: import.meta.env.VITE_MOTHTRAP_RELEASE` to the options of step 2, then build with this command.",
+                            "language": "bash",
+                            "code": "VITE_MOTHTRAP_RELEASE=\"$(git rev-parse --short=7 HEAD)\" npm run build",
+                            "optional": true
+                        }
+                    ]
+                },
+                {
+                    "id": "react",
+                    "label": "React",
+                    "package": "@mothtrap/react",
+                    "steps": [
+                        {
+                            "title": "Install the SDK.",
+                            "language": "bash",
+                            "code": "npm install @mothtrap/browser @mothtrap/react"
+                        },
+                        {
+                            "title": "Add these lines at the top of `src/main.jsx` (or `main.tsx`). The browser key is public, so it can be in the code.",
+                            "language": "javascript",
+                            "code": "import { init } from '@mothtrap/react'\n\ninit({\n  url: '{{MOTHTRAP_URL}}',\n  key: '{{MOTHTRAP_BROWSER_KEY}}',\n})"
+                        },
+                        {
+                            "title": "Open your app in the browser and paste this line in the console. It sends a test error. The first time, the browser can ask you to type `allow pasting`.",
+                            "language": "javascript",
+                            "code": "setTimeout(() => { throw new Error('Mothtrap test') })"
+                        },
+                        {
+                            "title": "To see the component of an error, and to show a text in place of an empty page, change `createRoot` in the same file. On React 18, remove `reactErrorHandler()`.",
+                            "language": "jsx",
+                            "code": "import { ErrorBoundary, reactErrorHandler } from '@mothtrap/react'\n\ncreateRoot(document.getElementById('root'), reactErrorHandler()).render(\n  <ErrorBoundary fallback={<p>Something went wrong.</p>}>\n    <App />\n  </ErrorBoundary>,\n)",
+                            "optional": true
+                        },
+                        {
+                            "title": "To see which deploy has an error, give the release to the build. With Vite, add `release: import.meta.env.VITE_MOTHTRAP_RELEASE` to the options of step 2, then build with this command.",
+                            "language": "bash",
+                            "code": "VITE_MOTHTRAP_RELEASE=\"$(git rev-parse --short=7 HEAD)\" npm run build",
+                            "optional": true
                         }
                     ]
                 },
@@ -144,19 +192,40 @@
                             "code": "npm install @mothtrap/node"
                         },
                         {
-                            "title": "Set the URL and the server key in the environment. The Keys page shows the server key one time, when it is new or after a rotate.",
+                            "title": "Add these two lines to `.env`. Keep `.env` out of git. On your server, set the same two values.",
                             "language": "dotenv",
                             "code": "MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{SERVER_KEY}}"
                         },
                         {
-                            "title": "Start the SDK before the other code of the app. With CommonJS, use require(\"@mothtrap/node\").",
+                            "title": "Start the SDK at the top of the entry file, for example `app.js`. If the file uses `require`, add these lines.",
                             "language": "javascript",
-                            "code": "import * as Mothtrap from \"@mothtrap/node\";\n\nMothtrap.init();"
+                            "code": "const Mothtrap = require('@mothtrap/node')\n\nMothtrap.init()",
+                            "other": {
+                                "title": "If the file uses `import`, add these lines in place of the lines above.",
+                                "code": "import * as Mothtrap from '@mothtrap/node'\n\nMothtrap.init()"
+                            },
+                            "starts_sdk": true
                         },
                         {
-                            "title": "With Express, add requestHandler() before the routes and errorHandler() after the routes.",
+                            "title": "With Express, add `requestHandler()` before the routes and `errorHandler()` after the routes.",
                             "language": "javascript",
-                            "code": "import express from \"express\";\n\nconst app = express();\napp.use(Mothtrap.requestHandler());\n\n// The routes of the app.\n\napp.use(Mothtrap.errorHandler());\napp.listen(3000);"
+                            "code": "app.use(Mothtrap.requestHandler())\n\n// The routes of the app.\n\napp.use(Mothtrap.errorHandler())"
+                        },
+                        {
+                            "title": "If your app does not load `.env`, start it with this command from now on. The app stays open, so do step 6 in another terminal.",
+                            "language": "bash",
+                            "code": "node --env-file=.env app.js"
+                        },
+                        {
+                            "title": "Send a test error through your app. The command starts `app.js`, then stops with the error `Mothtrap test`. This is correct. A line that starts with `[mothtrap]` tells the cause of a problem.",
+                            "language": "bash",
+                            "code": "node --env-file=.env --import ./app.js -e \"throw new Error('Mothtrap test')\""
+                        },
+                        {
+                            "title": "To see which deploy has an error, set the release in the deploy, before the app starts.",
+                            "language": "bash",
+                            "code": "export MOTHTRAP_RELEASE=\"$(git rev-parse --short=7 HEAD)\"",
+                            "optional": true
                         }
                     ]
                 },
@@ -171,14 +240,96 @@
                             "code": "pip install mothtrap"
                         },
                         {
-                            "title": "Start the SDK as early as possible, for example at the top of the entry point of the app. The Keys page shows the server key one time, when it is new or after a rotate. If MOTHTRAP_URL and MOTHTRAP_KEY are in the environment, call mothtrap.init() with no arguments.",
-                            "language": "python",
-                            "code": "import mothtrap\n\nmothtrap.init(url=\"{{MOTHTRAP_URL}}\", key=\"{{SERVER_KEY}}\")"
+                            "title": "Add these two lines to `.env`. Keep `.env` out of git. On your server, set the same two values.",
+                            "language": "dotenv",
+                            "code": "MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{SERVER_KEY}}"
                         },
                         {
-                            "title": "With Django, add the app and the middleware to settings.py in place of step 2. Put the middleware first. The app starts the SDK with the MOTHTRAP setting.",
+                            "title": "Start the SDK at the top of the entry file, for example `app.py`.",
                             "language": "python",
-                            "code": "INSTALLED_APPS = [\n    \"mothtrap.integrations.django\",\n    # ...\n]\n\nMIDDLEWARE = [\n    \"mothtrap.integrations.django.MothtrapMiddleware\",\n    # ...\n]\n\nMOTHTRAP = {\"url\": \"{{MOTHTRAP_URL}}\", \"key\": \"{{SERVER_KEY}}\"}"
+                            "code": "import mothtrap\n\nmothtrap.init()",
+                            "starts_sdk": true
+                        },
+                        {
+                            "title": "With Flask, add the integration after you make the app.",
+                            "language": "python",
+                            "code": "from mothtrap.integrations.flask import init_app\n\ninit_app(app)"
+                        },
+                        {
+                            "title": "Load the two values in the terminal. If your app does not load `.env`, do this each time before you start the app.",
+                            "language": "bash",
+                            "code": "export $(grep '^MOTHTRAP_' .env)"
+                        },
+                        {
+                            "title": "Send a test error through your app. The command imports `app.py`. No output is correct. A line that starts with `[mothtrap]` tells the cause of a problem.",
+                            "language": "bash",
+                            "code": "python -c \"import app, mothtrap; mothtrap.capture_exception(Exception('Mothtrap test'))\""
+                        }
+                    ]
+                },
+                {
+                    "id": "django",
+                    "label": "Django",
+                    "package": "mothtrap",
+                    "steps": [
+                        {
+                            "title": "Install the SDK.",
+                            "language": "bash",
+                            "code": "pip install mothtrap"
+                        },
+                        {
+                            "title": "Add these two lines to `.env`. Keep `.env` out of git. On your server, set the same two values.",
+                            "language": "dotenv",
+                            "code": "MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{SERVER_KEY}}"
+                        },
+                        {
+                            "title": "Add the app and the middleware to `settings.py`. Put the middleware first.",
+                            "language": "python",
+                            "code": "INSTALLED_APPS = [\n    \"mothtrap.integrations.django\",\n    # ...\n]\n\nMIDDLEWARE = [\n    \"mothtrap.integrations.django.MothtrapMiddleware\",\n    # ...\n]\n\nMOTHTRAP = {}",
+                            "starts_sdk": true
+                        },
+                        {
+                            "title": "Load the two values in the terminal. If your app does not load `.env`, do this each time before you start the app.",
+                            "language": "bash",
+                            "code": "export $(grep '^MOTHTRAP_' .env)"
+                        },
+                        {
+                            "title": "Send a test error through your app. A line that starts with `[mothtrap]` tells the cause of a problem.",
+                            "language": "bash",
+                            "code": "python manage.py shell -c \"import mothtrap; mothtrap.capture_exception(Exception('Mothtrap test'))\""
+                        }
+                    ]
+                },
+                {
+                    "id": "fastapi",
+                    "label": "FastAPI",
+                    "package": "mothtrap",
+                    "steps": [
+                        {
+                            "title": "Install the SDK.",
+                            "language": "bash",
+                            "code": "pip install mothtrap"
+                        },
+                        {
+                            "title": "Add these two lines to `.env`. Keep `.env` out of git. On your server, set the same two values.",
+                            "language": "dotenv",
+                            "code": "MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{SERVER_KEY}}"
+                        },
+                        {
+                            "title": "In `main.py`, start the SDK before the app. Add the Mothtrap middleware after your other middleware.",
+                            "language": "python",
+                            "code": "from fastapi import FastAPI\nimport mothtrap\nfrom mothtrap.integrations.asgi import MothtrapASGIMiddleware\n\nmothtrap.init()\napp = FastAPI()\n# Add your other middleware here.\napp.add_middleware(MothtrapASGIMiddleware)",
+                            "starts_sdk": true
+                        },
+                        {
+                            "title": "Load the two values in the terminal. If your app does not load `.env`, do this each time before you start the app.",
+                            "language": "bash",
+                            "code": "export $(grep '^MOTHTRAP_' .env)"
+                        },
+                        {
+                            "title": "Send a test error through your app. The command imports `main.py`. No output is correct. A line that starts with `[mothtrap]` tells the cause of a problem.",
+                            "language": "bash",
+                            "code": "python -c \"import main, mothtrap; mothtrap.capture_exception(Exception('Mothtrap test'))\""
                         }
                     ]
                 }
@@ -186,8 +337,8 @@
         }
     ],
     "test_event": {
-        "title": "Send a test event",
-        "description": "This command sends a batch of the ingest protocol v1 with one error event. It needs only curl. Replace mts_... with the server key of the project.",
+        "title": "Send a test error with curl",
+        "description": "This command needs only curl. It sends one error to the ingest API.",
         "language": "bash",
         "code": "curl -sS -X POST '{{MOTHTRAP_URL}}/api/ingest/v1/batch' \\\n  -H 'Authorization: Bearer {{SERVER_KEY}}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"sdk\":{\"name\":\"curl\",\"version\":\"1\"},\"items\":[{\"type\":\"event\",\"data\":{\"level\":\"error\",\"message\":{\"formatted\":\"Mothtrap test event\"}}}]}'"
     }

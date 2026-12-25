@@ -358,12 +358,16 @@ fn each_database_attempt_of_the_start_script_has_a_time_limit() {
 #[test]
 fn the_product_shows_no_php_artisan_command() {
     const ALLOWED_FILES: [&str; 3] = ["CHANGELOG.md", "docs/ingest-v1.md", "scripts/test-upgrade.sh"];
-    const ALLOWED_LINES: [(&str, &str); 4] = [
+    const ALLOWED_LINES: [(&str, &str); 7] = [
         ("INSTALL.md", "Change the MCP config command from"),
         ("README.md", "artisan mothtrap:test"),
         // The deploy command of the Laravel SDK runs in the app, not in the Mothtrap image.
         ("README.md", "artisan mothtrap:deploy"),
         ("resources/data/sdk-snippets.json", "artisan mothtrap:test"),
+        ("tests/sdk_snippets.rs", "artisan mothtrap:test"),
+        // The cache of the config of the Laravel app that has the SDK.
+        ("README.md", "artisan config:cache"),
+        ("resources/data/sdk-snippets.json", "artisan config:cache"),
     ];
     const ROOTS: [&str; 22] = [
         "src",

@@ -25,7 +25,7 @@ use crate::support::utc;
 #[laravel::input]
 #[validate(authenticated)]
 pub struct UpdateSettings {
-    #[validate(required, max_length(255))]
+    #[validate(required, max_length(255), regex(r"[^\p{C}\s]").message("Enter a name."))]
     pub name: String,
     pub platform: Option<Platform>,
     #[validate(required, min_value(1), max_value(3650))]

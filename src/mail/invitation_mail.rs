@@ -3,6 +3,7 @@
 use laravel::mail::{Mailable, Message};
 
 use crate::models::OrganizationInvitation;
+use crate::support::names;
 
 pub struct InvitationMail {
     pub organization: String,
@@ -10,8 +11,9 @@ pub struct InvitationMail {
 }
 
 impl InvitationMail {
+    /// The mail library refuses a subject with a line break, and an older name can have one.
     pub fn subject(&self) -> String {
-        format!("Join {} on Mothtrap", self.organization)
+        format!("Join {} on Mothtrap", names::clean(&self.organization))
     }
 
     /// The text body. The link works for `OrganizationInvitation::LIFETIME_DAYS` days.
@@ -34,6 +36,16 @@ impl Mailable for InvitationMail {
 #[cfg(test)]
 mod tests {
     use super::InvitationMail;
+
+    #[test]
+    fn the_subject_is_one_line() {
+        let mail = InvitationMail {
+            organization: "Acme\r\nShop".to_owned(),
+            url: "http://localhost/invitations/abc".to_owned(),
+        };
+
+        assert_eq!(mail.subject(), "Join Acme Shop on Mothtrap");
+    }
 
     #[test]
     fn the_text_says_how_long_the_link_works() {

@@ -14,7 +14,7 @@ use laravel::prelude::*;
 use crate::actions::project_keys::CreatedKey;
 use crate::actions::{alert_rules, last_owner, project_keys};
 use crate::models::{Organization, OrganizationId, Project};
-use crate::support::transaction;
+use crate::support::{names, transaction};
 
 pub const DEFAULT_RATE_LIMIT_PER_MINUTE: i32 = 1000;
 
@@ -47,7 +47,7 @@ pub async fn create_project_with_keys(
     platform: Option<&str>,
 ) -> laravel::Result<NewProject> {
     let organization_id = organization.id;
-    let name = name.to_owned();
+    let name = names::clean(name);
     let platform = platform.map(str::to_owned);
 
     // On SQLite, another process can write after this transaction read. Then the transaction runs

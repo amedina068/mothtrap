@@ -120,7 +120,7 @@ async fn each_page_shares_the_user_and_the_workspace(app: Application) -> larave
         )
         .equals(
             "workspace.projects",
-            json!([{ "id": project.id, "name": "Backend", "platform": null }]),
+            json!([{ "id": project.id, "name": "Backend", "platform": null, "has_issues": false }]),
         )
         .equals("workspace.project", json!(null))
         .has("mail_health");
@@ -138,7 +138,7 @@ async fn an_admin_creates_a_project_with_keys(app: Application) -> laravel::Resu
         .assert_ok()
         .assert_inertia()
         .component("projects/Create")
-        .has_count("platforms", 8)
+        .has_count("platforms", 10)
         .equals(
             "platforms.2",
             json!({ "value": "javascript", "label": "JavaScript (browser)" }),
@@ -147,7 +147,7 @@ async fn an_admin_creates_a_project_with_keys(app: Application) -> laravel::Resu
     let response = app
         .post("/projects")
         .acting_as(&user)
-        .form([("name", "  Billing API "), ("platform", "laravel")])
+        .form([("name", "  Billing\n\u{202E}API "), ("platform", "laravel")])
         .await;
 
     let project = Project::query()
@@ -229,6 +229,28 @@ async fn an_admin_creates_a_project_with_keys(app: Application) -> laravel::Resu
     Ok(())
 }
 
+/// The first event sets the platform when the person chose none.
+#[laravel::test]
+async fn a_project_needs_only_a_name(app: Application) -> laravel::Result<()> {
+    let (user, _) = member(Role::Admin).await?;
+
+    app.post("/projects")
+        .acting_as(&user)
+        .form([("name", "Billing API"), ("platform", "")])
+        .await
+        .assert_redirect();
+    app.post("/projects")
+        .acting_as(&user)
+        .form([("name", "Shop")])
+        .await
+        .assert_redirect();
+
+    let platforms = Project::query().pluck(Project::platform).await?;
+    assert_eq!(platforms, [None, None]);
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn the_create_form_refuses_bad_values(app: Application) -> laravel::Result<()> {
     let (user, _) = member(Role::Owner).await?;
@@ -244,7 +266,7 @@ async fn the_create_form_refuses_bad_values(app: Application) -> laravel::Result
         .from("/projects/create")
         .form([("name", "x".repeat(256))])
         .await
-        .assert_invalid(&["name", "platform"]);
+        .assert_invalid(&["name"]);
 
     assert_eq!(Project::query().count().await?, 0);
 
@@ -362,7 +384,7 @@ async fn the_current_organization_is_the_first_one_joined(app: Application) -> l
         .equals("can.manage", false)
         .equals(
             "workspace.project",
-            json!({ "id": first_project.id, "name": "First app", "platform": null }),
+            json!({ "id": first_project.id, "name": "First app", "platform": null, "has_issues": false }),
         );
 
     Ok(())

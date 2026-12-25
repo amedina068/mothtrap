@@ -1,6 +1,8 @@
 //! The reads of the projects of an organization.
 
-use crate::models::{OrganizationId, Project};
+use laravel::db;
+
+use crate::models::{OrganizationId, Project, ProjectId};
 
 /// The live projects of the organization, by name. A project with a delete in progress is not in
 /// the list.
@@ -19,4 +21,22 @@ pub async fn first_of_organization(organization_id: OrganizationId) -> laravel::
         .order_by(Project::id.asc())
         .first()
         .await
+}
+
+#[derive(db::FromRow)]
+struct ProjectRow {
+    id: ProjectId,
+}
+
+/// The projects of the organization that have an issue. Each `EXISTS` reads one row of the
+/// `project_id` index of the issues table, so the number of the issues has no effect.
+pub async fn with_issues(organization_id: OrganizationId) -> laravel::Result<Vec<ProjectId>> {
+    let rows = db::query!(
+        "SELECT id FROM projects WHERE organization_id = {organization_id} \
+         AND EXISTS (SELECT 1 FROM issues WHERE issues.project_id = projects.id)"
+    )
+    .select_as::<ProjectRow>()
+    .await?;
+
+    Ok(rows.into_iter().map(|row| row.id).collect())
 }

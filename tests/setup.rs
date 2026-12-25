@@ -36,8 +36,8 @@ async fn the_page_without_a_token_shows_where_to_find_the_url(app: Application) 
         .equals("tokenIsValid", false)
         .equals("tokenWasWrong", false)
         .has_count("setupUrlCommands", 3)
-        .equals("defaults.organization", "My organization")
-        .equals("defaults.project", "My first project")
+        .missing("defaults")
+        .equals("passwordHint", json!(null))
         .missing("token");
 }
 
@@ -146,6 +146,28 @@ async fn the_form_creates_the_owner_the_organization_and_the_project(app: Applic
         .await?
         .expect("the server key");
     assert_eq!(Some(server.public_key), project_keys::digest(&value));
+
+    Ok(())
+}
+
+/// The page asks for a name, an email and a password. The other values have defaults.
+#[laravel::test]
+async fn three_fields_are_enough(app: Application) -> laravel::Result<()> {
+    let token = instance_setup::token()?;
+    let form: Vec<_> = owner_form(&token)
+        .into_iter()
+        .filter(|(key, _)| ["token", "name", "email", "password"].contains(key))
+        // A name with no visible character is the same as no name.
+        .chain([("organization", "\u{202E}\n".to_owned())])
+        .collect();
+
+    app.post("/setup").form(form).await.assert_redirect();
+
+    let organization = Organization::query().first().await?.expect("the organization");
+    let project = Project::query().first().await?.expect("the project");
+    assert_eq!(organization.name, "My organization");
+    assert_eq!(project.name, "My first project");
+    assert_eq!(project.platform, None);
 
     Ok(())
 }

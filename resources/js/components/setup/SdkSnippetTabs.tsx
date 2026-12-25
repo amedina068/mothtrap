@@ -1,98 +1,355 @@
-import { CodeBlock } from '@/components/setup/CodeBlock';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import type { SdkGroup, SdkSnippet } from '@/types/sdk-snippets';
+import { Link } from '@inertiajs/react';
+import { useState, type ReactNode, type Ref } from 'react';
 
-function SnippetSteps({ snippet }: { snippet: SdkSnippet }) {
-    return (
-        <div className="flex flex-col gap-4">
-            <p className="text-muted-foreground sm:text-sm">
-                Package:{' '}
-                <code className="font-mono text-[0.8125rem] text-foreground">
-                    {snippet.package}
-                </code>
+import { CodeBlock } from '@/components/setup/CodeBlock';
+import { SecretField } from '@/components/setup/SecretField';
+import { StepText } from '@/components/setup/StepText';
+import { TestResult, type ErrorState } from '@/components/setup/TestResult';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { cn } from '@/lib/utils';
+import { index as keysIndex } from '@/routes/projects/keys';
+import type {
+    ProjectConnection,
+    SdkGroup,
+    SdkSnippet,
+    SdkStep,
+    TestEvent,
+} from '@/types/sdk-snippets';
+
+/** The text of the server in place of a key that it does not have. */
+const SERVER_KEY = 'mts_...';
+const BROWSER_KEY = 'mtp_...';
+
+const LINK_CLASS =
+    'rounded-sm font-medium text-primary underline underline-offset-4 focus-ring';
+
+/** The tab of the platforms whose tab has another id. */
+const TABS: Record<string, string> = { javascript: 'browser' };
+
+type SdkSnippetsProps = {
+    projectId: number;
+    groups: SdkGroup[];
+    testEvent: TestEvent;
+    connection: ProjectConnection;
+    /** The platform of the project. Null opens no tab. */
+    platform: string | null;
+    /** The new server key. The page has it one time. */
+    serverKey: string | null;
+    /** Gets the focus when a new key removes its button. */
+    keyNote: Ref<HTMLParagraphElement>;
+    canManageKeys: boolean;
+    makingKey: boolean;
+    onMakeKey: () => void;
+    firstError: ErrorState;
+};
+
+/** Says where the server key is, or gives a way to get one. */
+function ServerKeyNote({
+    serverKey,
+    keyNote,
+    canManageKeys,
+    makingKey,
+    onMakeKey,
+}: Pick<
+    SdkSnippetsProps,
+    'serverKey' | 'keyNote' | 'canManageKeys' | 'makingKey' | 'onMakeKey'
+>) {
+    if (serverKey) {
+        return (
+            <p
+                ref={keyNote}
+                tabIndex={-1}
+                className="text-body outline-none sm:text-sm"
+            >
+                Your new server key is in the code below. Mothtrap shows it only
+                now, so copy the code before you leave this page.
             </p>
-            {snippet.note && (
-                <p className="rounded-lg bg-warning/10 px-3 py-2 text-foreground sm:text-sm">
-                    {snippet.note}
-                </p>
-            )}
-            <ol className="flex flex-col gap-6">
-                {snippet.steps.map((step, index) => (
-                    <li
-                        key={index}
-                        className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-3 gap-y-2"
-                    >
-                        <span
-                            aria-hidden
-                            className="flex size-6 items-center justify-center rounded-full bg-muted font-mono text-xs text-muted-foreground"
-                        >
-                            {index + 1}
-                        </span>
-                        <p className="self-center text-body sm:text-sm">
-                            {step.title}
-                        </p>
-                        <CodeBlock
-                            className="col-start-2"
-                            code={step.code}
-                            language={step.language}
-                            label={`Code of step ${index + 1}`}
-                            copyLabel={`Copy the code of step ${index + 1}`}
-                        />
-                    </li>
-                ))}
-            </ol>
+        );
+    }
+
+    if (!canManageKeys) {
+        return (
+            <p className="text-body sm:text-sm">
+                Ask an owner or an admin to open this page and click{' '}
+                <strong className="font-medium text-foreground">
+                    Make a new server key
+                </strong>
+                . Then put that key in place of{' '}
+                <code className="font-mono">{SERVER_KEY}</code> in the steps.
+            </p>
+        );
+    }
+
+    return (
+        <div className="flex flex-col items-start gap-3">
+            <p className="text-body sm:text-sm">
+                Mothtrap shows a server key only when it is new. Make a new key
+                to put it in the code below. The other keys do not change.
+            </p>
+            <Button onClick={onMakeKey} loading={makingKey}>
+                Make a new server key
+            </Button>
         </div>
     );
 }
 
-/** The summary and the platform tabs of one group of snippets. */
-function GroupSnippets({ group }: { group: SdkGroup }) {
+function BrowserKeyNote({ projectId }: { projectId: number }) {
     return (
-        <div className="flex min-w-0 flex-col gap-4">
-            <p className="text-body sm:text-sm">{group.summary}</p>
+        <p className="text-body sm:text-sm">
+            This project has no active browser key. Turn one on on the{' '}
+            <Link href={keysIndex(projectId)} className={LINK_CLASS}>
+                keys page
+            </Link>
+            .
+        </p>
+    );
+}
 
-            <Tabs defaultValue={group.snippets[0]?.id} className="gap-4">
-                {/* Many platforms scroll inside the strip at 360 px. */}
-                <TabsList
-                    variant="line"
-                    aria-label={`${group.label} platform`}
-                    className="h-auto max-w-full justify-start overflow-x-auto pb-2"
+/** The steps from the number `first`. */
+function StepList({ steps, first }: { steps: SdkStep[]; first: number }) {
+    return (
+        <ol start={first} className="flex flex-col gap-6">
+            {steps.map((step, index) => (
+                <li
+                    key={index}
+                    className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-3 gap-y-2"
                 >
-                    {group.snippets.map((snippet) => (
-                        <TabsTrigger
-                            key={snippet.id}
-                            value={snippet.id}
-                            className="flex-none px-3"
-                        >
-                            {snippet.label}
-                        </TabsTrigger>
-                    ))}
-                </TabsList>
-
-                {group.snippets.map((snippet) => (
-                    <TabsContent
-                        key={snippet.id}
-                        value={snippet.id}
-                        className="min-w-0 rounded-md focus-ring"
+                    <span
+                        aria-hidden
+                        className="flex size-6 items-center justify-center rounded-full bg-muted font-mono text-xs text-muted-foreground"
                     >
-                        <SnippetSteps snippet={snippet} />
-                    </TabsContent>
-                ))}
-            </Tabs>
+                        {first + index}
+                    </span>
+                    <p className="self-center break-words text-body sm:text-sm">
+                        <StepText text={step.title} />
+                    </p>
+                    <CodeBlock
+                        className="col-span-2 sm:col-span-1 sm:col-start-2"
+                        code={step.code}
+                        language={step.language}
+                        label={`Code of step ${first + index}`}
+                        copyLabel={`Copy the code of step ${first + index}`}
+                    />
+                    {step.other && (
+                        <>
+                            <p className="col-span-2 break-words text-body sm:col-span-1 sm:col-start-2 sm:text-sm">
+                                <StepText text={step.other.title} />
+                            </p>
+                            <CodeBlock
+                                className="col-span-2 sm:col-span-1 sm:col-start-2"
+                                code={step.other.code}
+                                language={step.language}
+                                label={`Other code of step ${first + index}`}
+                                copyLabel={`Copy the other code of step ${first + index}`}
+                            />
+                        </>
+                    )}
+                </li>
+            ))}
+        </ol>
+    );
+}
+
+/** The check of the step that starts the SDK. Laravel has no such step. */
+function startCheck(snippet: SdkSnippet): string[] {
+    const index = snippet.steps.findIndex((step) => step.starts_sdk);
+
+    return index < 0
+        ? []
+        : [
+              `Your app has the code of step ${index + 1}. This code starts the SDK.`,
+          ];
+}
+
+function SnippetSteps({
+    snippet,
+    result,
+    children,
+}: {
+    snippet: SdkSnippet;
+    /** The state of the first error, after the step that sends it. */
+    result: ReactNode;
+    children: ReactNode;
+}) {
+    const necessary = snippet.steps.filter((step) => !step.optional);
+    const optional = snippet.steps.filter((step) => step.optional);
+
+    return (
+        <div className="flex flex-col gap-6">
+            {children}
+            <StepList steps={necessary} first={1} />
+            {result}
+            {optional.length > 0 && (
+                <>
+                    <h3 className="text-sm font-medium text-foreground">
+                        Optional
+                    </h3>
+                    <StepList steps={optional} first={necessary.length + 1} />
+                </>
+            )}
         </div>
     );
 }
 
 /**
- * The SDK snippets of the first-run page. Each group shows its platform
- * tabs.
+ * The question "What is your app?" of the setup guide, and the steps for the
+ * answer. The steps have the real values of the project. The server never
+ * has the server key, so the browser puts a new key into the steps.
  */
-export function SdkSnippets({ groups }: { groups: SdkGroup[] }) {
+export function SdkSnippets({
+    projectId,
+    groups,
+    testEvent,
+    connection,
+    platform,
+    firstError,
+    ...keyProps
+}: SdkSnippetsProps) {
+    const { serverKey } = keyProps;
+    const withKey = (code: string) =>
+        serverKey ? code.replaceAll(SERVER_KEY, serverKey) : code;
+    const uses = (snippet: SdkSnippet, key: string) =>
+        snippet.steps.some((step) => step.code.includes(key));
+    const snippets = groups.flatMap((group) => group.snippets);
+    const [tab, setTab] = useState(
+        platform ? (TABS[platform] ?? platform) : '',
+    );
+    const { url, browser_key: browserKey } = connection.mothtrap;
+
+    // With no choice, the tabs look like the choices of a new project.
+    const chosen = tab !== '';
+    const reach = `\`${url}\` opens from the computer of the app.`;
+    const cause = (place: string) =>
+        `If the ${place} has a line with \`[mothtrap]\`, the line tells the cause.`;
+
     return (
-        <div className="flex min-w-0 flex-col gap-6">
-            {groups.map((group) => (
-                <GroupSnippets key={group.id} group={group} />
+        <Tabs
+            value={tab}
+            onValueChange={setTab}
+            // The focus of the keyboard does not choose an app.
+            activationMode={chosen ? 'automatic' : 'manual'}
+            className="gap-6"
+        >
+            {!chosen && serverKey && (
+                <p className="text-body sm:text-sm">
+                    Your new server key is ready. Choose your app to see it in
+                    the steps. Mothtrap shows it only now.
+                </p>
+            )}
+            {/* Each choice is visible at each width. */}
+            <TabsList
+                aria-label="What is your app?"
+                className={cn(
+                    'h-auto w-full group-data-[orientation=horizontal]/tabs:h-auto',
+                    chosen
+                        ? 'flex-wrap justify-start gap-1'
+                        : 'grid grid-cols-2 gap-2 bg-transparent p-0 sm:grid-cols-4',
+                )}
+            >
+                {[...snippets, { id: 'other', label: 'Other' }].map(
+                    ({ id, label }) => (
+                        <TabsTrigger
+                            key={id}
+                            value={id}
+                            className={
+                                chosen
+                                    ? 'h-8 flex-none px-3'
+                                    : 'h-auto min-h-10 bg-card px-3 py-2 whitespace-normal text-body shadow-xs inset-ring inset-ring-input hover:bg-accent dark:bg-foreground/5'
+                            }
+                        >
+                            {label}
+                        </TabsTrigger>
+                    ),
+                )}
+            </TabsList>
+
+            {snippets.map((snippet) => (
+                <TabsContent
+                    key={snippet.id}
+                    value={snippet.id}
+                    className="min-w-0 rounded-md focus-ring"
+                >
+                    <SnippetSteps
+                        snippet={{
+                            ...snippet,
+                            steps: snippet.steps.map((step) => ({
+                                ...step,
+                                code: withKey(step.code),
+                            })),
+                        }}
+                        result={
+                            <TestResult
+                                state={firstError}
+                                checks={
+                                    uses(snippet, SERVER_KEY)
+                                        ? [
+                                              'The file `.env` is in the folder where you run the commands.',
+                                              ...startCheck(snippet),
+                                              cause('output or the log'),
+                                              reach,
+                                          ]
+                                        : [
+                                              'You opened the app again after you added the code.',
+                                              cause('console of the browser'),
+                                              reach,
+                                          ]
+                                }
+                            />
+                        }
+                    >
+                        {uses(snippet, SERVER_KEY) && (
+                            <ServerKeyNote {...keyProps} />
+                        )}
+                        {uses(snippet, BROWSER_KEY) && (
+                            <BrowserKeyNote projectId={projectId} />
+                        )}
+                    </SnippetSteps>
+                </TabsContent>
             ))}
-        </div>
+
+            <TabsContent
+                value="other"
+                className="flex min-w-0 flex-col gap-6 rounded-md focus-ring"
+            >
+                <ServerKeyNote {...keyProps} />
+                <SecretField
+                    label="Mothtrap URL"
+                    hint="MOTHTRAP_URL"
+                    value={url}
+                />
+                {serverKey && (
+                    <SecretField
+                        label="Mothtrap server key"
+                        hint="MOTHTRAP_KEY, for a back end"
+                        value={serverKey}
+                    />
+                )}
+                <SecretField
+                    label="Mothtrap browser key"
+                    hint="For a front end"
+                    value={browserKey}
+                    missing={<BrowserKeyNote projectId={projectId} />}
+                />
+                <div className="flex flex-col gap-2">
+                    <h3 className="text-sm font-medium text-foreground">
+                        {testEvent.title}
+                    </h3>
+                    <p className="text-muted-foreground sm:text-sm">
+                        {testEvent.description}
+                    </p>
+                    <CodeBlock
+                        code={withKey(testEvent.code)}
+                        language={testEvent.language}
+                        label="Test command"
+                        copyLabel="Copy the test command"
+                    />
+                    <TestResult
+                        state={firstError}
+                        checks={['The answer has `"accepted":1`.', reach]}
+                    />
+                </div>
+            </TabsContent>
+        </Tabs>
     );
 }

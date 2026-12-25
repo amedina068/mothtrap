@@ -114,6 +114,7 @@ pub fn routes(route: &mut Router) {
                     route.get("/releases/{release}", releases::show);
 
                     route.get("/keys", project_keys::index);
+                    route.post("/keys", project_keys::store);
                     route.patch("/keys/{key}", project_keys::update);
                     route.post("/keys/{key}/rotate", project_keys::rotate);
 
@@ -146,6 +147,7 @@ pub fn routes(route: &mut Router) {
                     .post("/projects/{project}/issues/{issue}/suspects", issue_suspects::refresh)
                     .middleware(Throttle::per_minute(5).bucket("issue-suspects"));
 
+                route.patch("/organization", members::rename_organization);
                 route.get("/members", members::index);
                 route.post("/members/invitations", member_invitations::store);
                 route.delete("/members/invitations/{invitation}", member_invitations::destroy);
