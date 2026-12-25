@@ -300,9 +300,9 @@ fn fields_with_assignee(issue: &Issue, assignee: Option<&User>) -> Value {
     fields
 }
 
-/// The payload of the event, and the number of values that it does not show
-/// (`event_payload::MAX_VALUES`). A broken payload gives an empty event, so the page still shows the
-/// issue.
+/// The payload of the event, and the number of values that it does not have
+/// (`ingest_core::values::MAX_VALUES`). A broken payload gives an empty event, so the page still
+/// shows the issue.
 fn payload(event: &Event) -> (Map<String, Value>, usize) {
     event_payload::decode_with_omitted(&event.payload).unwrap_or_else(|error| {
         tracing::error!(event = event.id, %error, "The event payload could not be read.");

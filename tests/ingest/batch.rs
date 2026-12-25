@@ -19,6 +19,7 @@ use app::models::ProjectId;
 use app::queries::issue_list;
 use app::queries::issue_search::{IssueFilters, QueryParams};
 use app::services::server_key_in_browser::{self, BrowserUse};
+use app::support::event_payload;
 use axum::body::Body;
 use axum::http::Request;
 use laravel::testing::prelude::*;
@@ -172,6 +173,27 @@ fn spool_records(app: &TestApp) -> Vec<Vec<u8>> {
 }
 
 // ---- The way to the dashboard ----
+
+/// A small upload can have hundreds of thousands of values. The server stores the first items of each
+/// list and says how many values it did not store. A read of the event has the same number.
+#[laravel::test]
+async fn an_event_with_very_many_values_is_stored_in_part(laravel: Application) {
+    let mut app = with_keys(&laravel).await;
+    let mut batch = one_event();
+    batch["items"][0]["data"]["extra"] = json!({ "numbers": vec![1; 400_000], "password": "hunter2" });
+
+    let answer = app.send(server_post(&batch)).await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    assert_eq!(app.process().await, 1);
+
+    let payload = app.payload(EVENT_ID).await;
+    assert_eq!(payload["contexts"]["mothtrap"]["values_omitted"], 390_000);
+    assert_eq!(payload["extra"]["numbers"].as_array().unwrap().len(), 10_001);
+    assert_eq!(payload["extra"]["numbers"][10_000], "390000 more items are not shown");
+    assert_eq!(payload["extra"]["password"], "[Filtered]");
+    let (_, omitted) = event_payload::decode_with_omitted(&event_payload::encode(&payload)).unwrap();
+    assert_eq!(omitted, 390_000);
+}
 
 #[laravel::test]
 async fn a_server_key_batch_shows_in_the_issue_list(laravel: Application) {

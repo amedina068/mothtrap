@@ -44,6 +44,7 @@ use crate::model::{
     Protocol, Request, Sdk, Source, Stacktrace, TraceContext, User,
 };
 use crate::time::{self, Time, parse_value, to_model};
+use crate::values;
 
 /// The SDK name of a batch with no `sdk` object.
 pub const UNKNOWN_SDK: &str = "unknown";
@@ -54,6 +55,9 @@ pub const CLOCK_TOLERANCE_SECONDS: i64 = 60;
 
 /// The context of the server facts about the event.
 pub const SERVER_CONTEXT: &str = "mothtrap";
+
+/// The server fact with the number of values that `values::limit` removed from the event.
+pub const VALUES_OMITTED: &str = "values_omitted";
 
 /// The context of the server facts in protocol 1.0. The events that the
 /// server stored before v0.5.0 have it.
@@ -146,6 +150,12 @@ pub fn normalize(data: &Value, batch: &Batch, received: &Received) -> Result<Eve
         fill_javascript_modules(&mut event);
     }
     finish(&mut event);
+    let omitted = values::limit(&mut event);
+    if omitted > 0 {
+        let contexts = event.contexts.get_or_insert_with(|| context_map(&Map::new(), &[]));
+        let server_facts = contexts.other.entry(SERVER_CONTEXT.into()).or_default();
+        server_facts.insert(VALUES_OMITTED.into(), Value::from(omitted));
+    }
 
     Ok(event)
 }

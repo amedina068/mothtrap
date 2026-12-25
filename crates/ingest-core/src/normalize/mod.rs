@@ -621,12 +621,8 @@ pub(crate) fn is_empty(contexts: &Contexts) -> bool {
 
 /// The keys of a context that are not typed fields, as a free-form object.
 fn rest(context: &Map<String, Value>, typed: &[&str]) -> Map<String, Value> {
-    let rest: Map<String, Value> = context
-        .iter()
-        .filter(|(key, _)| !typed.contains(&key.as_str()))
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect();
-    free_map(&rest)
+    let rest = context.iter().filter(|(key, _)| !typed.contains(&key.as_str()));
+    rest.map(|(key, value)| (key.clone(), free_value(value, 1))).collect()
 }
 
 pub(crate) fn named_context(context: &Map<String, Value>) -> NamedContext {
