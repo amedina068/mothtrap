@@ -31,7 +31,7 @@ To change the key, paste a new key in **New Linear API key (optional)**, then cl
 
 ## Create a Linear issue
 
-1. On the issue page, click **Create ticket**. Then click **Linear issue**.
+1. On the issue page, open the menu **Ticket**. Then click **Create a Linear issue**.
 2. Read the title and the body. If necessary, change them.
 3. Click **Create ticket**.
 
@@ -53,7 +53,7 @@ If the create fails, Mothtrap saves nothing and shows the reason:
 
 ## Link a ticket
 
-To save the URL of a Linear issue that exists, click **Link a ticket**. Paste the URL, for example `https://linear.app/acme/issue/ENG-42`. A slug after the key is optional. A link calls no Linear API, so it works with no key.
+To save the URL of a Linear issue that exists, open the menu **Ticket** and click **Link a ticket**. Paste the URL, for example `https://linear.app/acme/issue/ENG-42`. A slug after the key is optional. A link calls no Linear API, so it works with no key. If the organization has no integration, only an admin sees the **Ticket** menu.
 
 **Unlink** removes the link in Mothtrap only. The issue stays open in Linear.
 

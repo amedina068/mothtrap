@@ -119,7 +119,7 @@ test.describe('issue filters', () => {
         await expect(page).toHaveURL(/\/issues\?query=MaxAttemptsExceededE$/);
         await expect(
             page.getByRole('link', {
-                name: /^Illuminate\\Queue\\MaxAttemptsExceededException/,
+                name: /^App\\Jobs\\SendInvoiceEmail has been attempted/,
             }),
         ).toBeVisible();
         await expect(page.getByRole('table').getByRole('row')).toHaveCount(2);
@@ -138,11 +138,11 @@ test.describe('issue filters', () => {
         await expect(page).toHaveURL(/\/issues\?level=fatal$/);
         const table = page.getByRole('table');
         await expect(
-            table.getByRole('link', { name: /^RedisException/ }),
+            table.getByRole('link', { name: /^read error on connection/ }),
         ).toBeVisible();
         await expect(
             table.getByRole('link', {
-                name: 'RuntimeException: trace with 12 system frames',
+                name: 'trace with 12 system frames',
             }),
         ).toHaveCount(0);
 
@@ -382,7 +382,7 @@ test.describe('issue filters', () => {
             'fatal',
         );
         await expect(
-            page.getByRole('link', { name: /^RedisException/ }),
+            page.getByRole('link', { name: /^read error on connection/ }),
         ).toBeVisible();
     });
 

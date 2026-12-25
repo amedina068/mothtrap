@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { IssueFacts } from '@/components/issues/detail/IssueFacts';
@@ -32,6 +32,32 @@ describe('IssueFacts', () => {
         expect(
             screen.getByRole('link', { name: 'Open the project settings' }),
         ).toHaveAttribute('href', '/projects/7/settings');
+    });
+
+    it('shows 7 characters of a commit and copies the full release', async () => {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, 'clipboard', {
+            value: { writeText },
+            configurable: true,
+        });
+        const sha = '9f2c1ab47de05b3c8a61f0d2e7b94c5a13d8e6f0';
+        render(
+            <IssueFacts
+                issue={{ ...issue, first_release: sha, last_release: '1.4.2' }}
+                counts={issue}
+                live={live}
+            />,
+        );
+
+        expect(screen.getByText('9f2c1ab')).toHaveAttribute('title', sha);
+        expect(screen.getByText('1.4.2')).toBeInTheDocument();
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Copy the release' }),
+            );
+        });
+        expect(writeText).toHaveBeenCalledWith(sha);
+        Reflect.deleteProperty(navigator, 'clipboard');
     });
 
     it('does not talk about samples when each event is stored', () => {

@@ -1,66 +1,109 @@
 import type { ReactNode } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { CopyButton } from '@/components/common/CopyButton';
 import { Time } from '@/components/common/Time';
+import { ShowAll, useIsCut } from '@/components/issues/detail/LongText';
 import { LevelBadge } from '@/components/issues/LevelBadge';
 import { StatusBadge } from '@/components/issues/StatusBadge';
+import { issueMessage, issueOrigin, issueOriginTitle } from '@/lib/issue-title';
+import { cn } from '@/lib/utils';
 import type { IssueSummary } from '@/types/issues';
 
 type IssueHeaderProps = {
     issue: IssueSummary;
     /** The full URL of the issue at the event on the page. */
     link: string;
+    /** The tickets of the issue. */
+    tickets?: ReactNode;
     /** The issue actions. Read-only members get a note in their place. */
     actions?: ReactNode;
 };
 
 /**
- * The short id, the level, the status, the title (the one h1) and the
- * culprit. The title
- * and the culprit are event data, so they render as text.
+ * The message (the one h1), then the class and the place of the error. The
+ * short id, the level, the status and the tickets are above them. The
+ * actions are last in the DOM, so on a phone they come after the title. On
+ * a wide screen they are next to the short id. The title and the culprit
+ * are event data, so they render as text.
  */
-export function IssueHeader({ issue, link, actions }: IssueHeaderProps) {
+export function IssueHeader({
+    issue,
+    link,
+    tickets,
+    actions,
+}: IssueHeaderProps) {
+    const id = useId();
+    const [open, setOpen] = useState(false);
     const mutedUntil = issue.status === 'muted' ? issue.muted_until : null;
+    const message = issueMessage(issue.title);
+    const origin = issueOrigin(issue);
+    const heading = useRef<HTMLHeadingElement>(null);
+    const cut = useIsCut(heading, message, open);
 
     return (
-        <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-            <div className="flex min-w-0 flex-col gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                    <span className="flex items-center">
-                        <span className="font-mono text-sm text-muted-foreground">
-                            {issue.short_id}
-                        </span>
-                        <CopyButton
-                            value={issue.short_id}
-                            label="Copy the short id"
-                        />
+        <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-6 lg:gap-y-2">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="flex items-center">
+                    <span className="font-mono text-sm text-muted-foreground">
+                        {issue.short_id}
                     </span>
-                    <LevelBadge level={issue.level} />
-                    <StatusBadge
-                        status={issue.status}
-                        regression={issue.is_regression}
-                        resolvedInRelease={issue.resolved_in_release}
-                        resolvedInNextRelease={issue.resolved_in_next_release}
+                    <CopyButton
+                        value={issue.short_id}
+                        label="Copy the short id"
                     />
-                    {mutedUntil && (
-                        <span className="text-sm text-muted-foreground">
-                            until <Time value={mutedUntil} format="local" />
-                        </span>
-                    )}
-                </div>
-                <div className="flex items-start gap-1">
-                    <h1 className="min-w-0 text-xl font-semibold break-words text-foreground">
-                        {issue.title}
+                </span>
+                <LevelBadge level={issue.level} />
+                <StatusBadge
+                    status={issue.status}
+                    regression={issue.is_regression}
+                    resolvedInRelease={issue.resolved_in_release}
+                    resolvedInNextRelease={issue.resolved_in_next_release}
+                />
+                {mutedUntil && (
+                    <span className="text-sm text-muted-foreground">
+                        until <Time value={mutedUntil} format="local" />
+                    </span>
+                )}
+                {tickets}
+            </div>
+            <div className="flex min-w-0 flex-col items-start gap-1 lg:col-span-2 lg:row-start-2">
+                <div className="flex max-w-full items-start gap-1">
+                    <h1
+                        ref={heading}
+                        id={id}
+                        title={issue.title}
+                        className={cn(
+                            'min-w-0 text-lg font-semibold break-words text-foreground sm:text-xl',
+                            !open && 'line-clamp-3',
+                        )}
+                    >
+                        {message}
                     </h1>
                     <CopyButton value={link} label="Copy the link" />
                 </div>
-                {issue.culprit && (
-                    <p className="font-mono text-[0.8125rem] break-words text-muted-foreground">
-                        {issue.culprit}
+                {cut && (
+                    <ShowAll
+                        name="title"
+                        open={open}
+                        controls={id}
+                        onToggle={() => setOpen(!open)}
+                    />
+                )}
+                {origin && (
+                    <p
+                        title={issueOriginTitle(issue)}
+                        className="max-w-full font-mono text-[0.8125rem] break-words text-muted-foreground"
+                    >
+                        {origin}
                     </p>
                 )}
             </div>
-            {actions}
+            {actions && (
+                <div className="min-w-0 lg:col-start-2 lg:row-start-1">
+                    {actions}
+                </div>
+            )}
         </div>
     );
 }

@@ -26,13 +26,18 @@ export const TICKET_TITLE_MAX_LENGTH = 255;
 export const TICKET_BODY_MAX_LENGTH = 65_000;
 
 type IssueRef = { projectId: number; issueId: number };
-
-type CreateTicketDialogProps = IssueRef & {
-    /** The provider of the menu item, or null when the dialog is closed. */
-    provider: TicketProviderItem | null;
-    draft: { title: string; body: string };
-    onClose: () => void;
+type FocusProps = {
+    /** Moves the focus after the dialog closes. */
+    onCloseAutoFocus?: (event: Event) => void;
 };
+
+type CreateTicketDialogProps = IssueRef &
+    FocusProps & {
+        /** The provider of the menu item, or null when the dialog is closed. */
+        provider: TicketProviderItem | null;
+        draft: { title: string; body: string };
+        onClose: () => void;
+    };
 
 /**
  * The title and the body of a new ticket. Both start with the draft of the
@@ -43,6 +48,7 @@ export function CreateTicketDialog({
     provider,
     draft,
     onClose,
+    onCloseAutoFocus,
     ...issue
 }: CreateTicketDialogProps) {
     return (
@@ -50,7 +56,10 @@ export function CreateTicketDialog({
             open={provider !== null}
             onOpenChange={(open) => !open && onClose()}
         >
-            <DialogContent className="sm:max-w-2xl">
+            <DialogContent
+                className="sm:max-w-2xl"
+                onCloseAutoFocus={onCloseAutoFocus}
+            >
                 {provider && (
                     <CreateTicketForm
                         {...issue}
@@ -169,10 +178,11 @@ function CreateTicketForm({
     );
 }
 
-type LinkTicketDialogProps = IssueRef & {
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
-};
+type LinkTicketDialogProps = IssueRef &
+    FocusProps & {
+        open: boolean;
+        onOpenChange: (open: boolean) => void;
+    };
 
 /**
  * Saves the URL of a ticket that exists. Mothtrap does not call the
@@ -181,11 +191,15 @@ type LinkTicketDialogProps = IssueRef & {
 export function LinkTicketDialog({
     open,
     onOpenChange,
+    onCloseAutoFocus,
     ...issue
 }: LinkTicketDialogProps) {
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-md">
+            <DialogContent
+                className="sm:max-w-md"
+                onCloseAutoFocus={onCloseAutoFocus}
+            >
                 {open && (
                     <LinkTicketForm
                         {...issue}

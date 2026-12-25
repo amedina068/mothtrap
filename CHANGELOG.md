@@ -39,8 +39,17 @@ The upgrade adds one migration. It adds the alert rule "Regressions" to each pro
 - **MCP:** a title, a culprit or a message in a list has at most 300 characters. A longer text ends in `…`, and the key `truncated` says how to read it. The answers of the tools that change an issue do the same.
 - **MCP:** an error for a wrong value names the correct values. An internal error has a code and a fix.
 
+- The issue page has a new order. The first screen has the message, the facts of the event (user, environment, release, URL or job) and the stack trace with the error line open. The counts, the chart, the tags and the activity are in a column on the right. On a phone, they come after the stack trace.
+- The issue page and the issue list show the message first. The second line has the short class name and the place of the error, for example `QueryException · SyncInventory::handle`. The full class name is in the stack trace and in the tooltip. The stored title does not change, so the grouping, the API, the MCP servers and the alerts are the same.
+- The issue page shows each fact one time. "Request" has the route and the action, and "Job" has the data of the queue job. One line has the system, for example "Linux 6.8 · PHP 8.4.28 · Laravel 13.17.0". "Raw event" has the event ID, the size, the SDK, the source and the time of arrival.
+- "Create ticket" and "Link a ticket" are now one menu "Ticket" next to "Assign". If the organization has no integration, the menu has a link to the Integrations page for an admin. A member does not see the menu.
+- If the first frame of an error is minified code, the page shows the CLI command that uploads the source maps, with the release of the event.
+- A release that is a commit of 40 characters shows 7 characters. The copy button gives the full value.
+- "Copy the event JSON" gives the protocol name `mothtrap`. Before, it gave `rustybar`. The REST API and the MCP servers still give the stored value.
+
 ### Fixed
 
+- The event chart had another color in the dark theme. Now it has the gray of the charts in the issue list.
 - A long name of a project or a channel made some pages wider than a phone.
 - The page "Forgot password" said that it sent a reset link on a server that sends no email. Now it shows the command that makes the link. The page says the same for each email address.
 - The activity of an issue that came back says "reopened this issue: it came back in 1.4.0".

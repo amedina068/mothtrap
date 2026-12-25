@@ -8,10 +8,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 
-import { CopyButton } from '@/components/common/CopyButton';
 import { Time } from '@/components/common/Time';
 import { Button } from '@/components/ui/button';
-import { formatBytes } from '@/lib/format';
 import { show as issueShow } from '@/routes/projects/issues';
 import type { EventSummary, IssueDetail } from '@/types/issues';
 
@@ -29,8 +27,7 @@ const STEP_CLASS =
     'pointer-coarse:size-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-card';
 
 /**
- * The event on the page, with its id, time, environment, release and size,
- * and the links to the oldest, older, newer and latest event. A step with
+ * The time of the event on the page, and the links to the oldest, older, newer and latest event. A step with
  * no event is a button with `aria-disabled`, so it keeps the focus.
  */
 export function EventNav({
@@ -82,36 +79,12 @@ export function EventNav({
         <nav
             ref={nav}
             aria-label="Events of the issue"
-            className="flex flex-col gap-3 rounded-xl bg-muted/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+            className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground max-sm:w-full max-sm:justify-between"
         >
-            <div className="flex min-w-0 flex-col gap-1">
-                <div className="flex min-w-0 items-center gap-1">
-                    <span className="text-muted-foreground sm:text-sm">
-                        Event
-                    </span>
-                    <code className="min-w-0 font-mono text-[0.8125rem] break-all text-foreground">
-                        {event.event_id}
-                    </code>
-                    <CopyButton
-                        value={event.event_id}
-                        label="Copy the event id"
-                    />
-                </div>
-                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-                    <Time value={event.received_at} format="local" />
-                    {event.environment && (
-                        <span className="break-all">{event.environment}</span>
-                    )}
-                    {event.release && (
-                        <span className="font-mono break-all">
-                            {event.release}
-                        </span>
-                    )}
-                    <span className="font-mono">
-                        {formatBytes(event.payload_size)}
-                    </span>
-                </p>
-            </div>
+            <span className="inline-flex items-baseline gap-1.5">
+                Event{' '}
+                <Time value={event.received_at} className="text-foreground" />
+            </span>
             <div className="flex shrink-0 gap-1">
                 {steps.map(({ label, icon: Icon, target }) =>
                     target ? (

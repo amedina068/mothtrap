@@ -5,6 +5,7 @@ import {
     RotateCcw,
     UserRound,
 } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
 import { AssigneeMenuItems } from '@/components/issues/AssigneeMenuItems';
@@ -23,6 +24,7 @@ import {
 import { useMutation } from '@/hooks/use-mutation';
 import { focusAfterToast } from '@/lib/focus';
 import type { IssueStateChange } from '@/lib/issue-state';
+import { shortRelease } from '@/lib/release';
 import { TOUCH } from '@/lib/touch';
 import type { IssueSummary } from '@/types/issues';
 import type { Member } from '@/types/members';
@@ -32,6 +34,8 @@ type IssueActionsProps = {
     members: Member[];
     /** False for a member who can only read the issue. */
     canUpdate: boolean;
+    /** The "Ticket" menu. It comes after "Assign". */
+    ticketMenu?: ReactNode;
 };
 
 /**
@@ -40,7 +44,12 @@ type IssueActionsProps = {
  * cancels the first one and its Undo toast. After a status change, the
  * focus moves to the button of the new state (QA-a11y-4).
  */
-export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
+export function IssueActions({
+    issue,
+    members,
+    canUpdate,
+    ticketMenu,
+}: IssueActionsProps) {
     const { processing, changeIssueState } = useMutation();
     const group = useRef<HTMLDivElement>(null);
     const stateButton = useRef<HTMLButtonElement>(null);
@@ -151,7 +160,7 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
                                         <span>Resolve in the next release</span>
                                         <span className="text-xs text-muted-foreground">
                                             {issue.last_release
-                                                ? `Events of ${issue.last_release} do not open it again.`
+                                                ? `Events of ${shortRelease(issue.last_release)} do not open it again.`
                                                 : 'The issue has no release.'}
                                         </span>
                                     </div>
@@ -229,6 +238,8 @@ export function IssueActions({ issue, members, canUpdate }: IssueActionsProps) {
                     />
                 </DropdownMenuContent>
             </DropdownMenu>
+
+            {ticketMenu}
 
             <MuteUntilDialog
                 open={dateOpen}

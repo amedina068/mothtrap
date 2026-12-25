@@ -19,6 +19,7 @@ import {
 import { formatCount } from '@/lib/format';
 import type { IssueFilters, IssueSort } from '@/lib/issue-filters';
 import { ISSUE_SORT_LABELS, ISSUE_STATUS_LABELS } from '@/lib/issue-filters';
+import { issueMessage, issueOrigin, issueOriginTitle } from '@/lib/issue-title';
 import { cn } from '@/lib/utils';
 import { show as issueShow } from '@/routes/projects/issues';
 import type { IssueRow } from '@/types/issues';
@@ -101,7 +102,8 @@ function CheckboxCell({
 }
 
 /**
- * One page of issues. The title links to the issue. The last seen time is a
+ * One page of issues. Line 1 is the message and links to the issue. Line 2
+ * is the class and the place of the error. The last seen time is a
  * tab stop of its own, outside the link, so each row has two tab stops.
  */
 export function IssueTable({
@@ -189,6 +191,7 @@ function IssueTableRow({
 }) {
     const regression = issue.status === 'unresolved' && issue.is_regression;
     const selected = selection?.selected.has(issue.id) ?? false;
+    const origin = issueOrigin(issue);
 
     return (
         <TableRow
@@ -213,8 +216,16 @@ function IssueTableRow({
                     {...{ [ISSUE_LINK_ATTRIBUTE]: issue.id }}
                     className="line-clamp-2 rounded-sm font-medium break-words text-foreground underline-offset-2 focus-ring hover:underline"
                 >
-                    {withBreakPoints(issue.title)}
+                    {withBreakPoints(issueMessage(issue.title))}
                 </Link>
+                {origin && (
+                    <p
+                        title={issueOriginTitle(issue)}
+                        className="mt-1 truncate font-mono text-xs text-muted-foreground"
+                    >
+                        {origin}
+                    </p>
+                )}
                 <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="shrink-0 font-mono text-xs text-muted-foreground">
                         {issue.short_id}
@@ -225,14 +236,6 @@ function IssueTableRow({
                             status={issue.status}
                             regression={issue.is_regression}
                         />
-                    )}
-                    {issue.culprit && (
-                        <span
-                            title={issue.culprit}
-                            className="max-w-full min-w-0 truncate font-mono text-xs text-muted-foreground"
-                        >
-                            {issue.culprit}
-                        </span>
                     )}
                 </div>
                 <p className="mt-1.5 flex flex-wrap gap-x-3 font-mono text-xs text-muted-foreground tabular-nums lg:hidden">

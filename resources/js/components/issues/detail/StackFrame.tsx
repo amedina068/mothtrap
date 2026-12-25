@@ -1,4 +1,5 @@
 import { ChevronRight, ExternalLink } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useId } from 'react';
 
 import { KeyValueTable } from '@/components/common/KeyValueTable';
@@ -25,6 +26,8 @@ type StackFrameProps = {
     frame: Frame;
     open: boolean;
     onToggle: () => void;
+    /** A note under the row, for example why the frame has no code. */
+    note?: ReactNode;
 };
 
 const BRANCH_NOTE =
@@ -129,7 +132,7 @@ function Source({ lines, label }: { lines: SourceLine[]; label: string }) {
  * local variables is a button that opens them. All of it is SDK data, so
  * it renders as text.
  */
-export function StackFrame({ frame, open, onToggle }: StackFrameProps) {
+export function StackFrame({ frame, open, onToggle, note }: StackFrameProps) {
     const lines = sourceLines(frame);
     const vars = hasVars(frame);
     const detail = lines.length > 0 || vars;
@@ -192,6 +195,11 @@ export function StackFrame({ frame, open, onToggle }: StackFrameProps) {
                 )}
                 <SourceLinkButton frame={frame} />
             </div>
+            {note && (
+                <div className="border-t border-border bg-muted/40 p-3">
+                    {note}
+                </div>
+            )}
             {detail && open && (
                 <div className="border-t border-border bg-muted/40">
                     {lines.length > 0 && (

@@ -216,7 +216,7 @@ test.describe('issues list', () => {
             table.getByRole('columnheader', { name: 'Last seen' }),
         ).toHaveAttribute('aria-sort', 'descending');
 
-        const title = 'RuntimeException: trace with 12 system frames';
+        const title = 'trace with 12 system frames';
         const row = table.getByRole('row').filter({ hasText: title });
         await expect(row.getByRole('link', { name: title })).toHaveAttribute(
             'href',
@@ -258,7 +258,7 @@ test.describe('issues list', () => {
         ).toBeVisible();
         await expect(
             table.getByRole('link', {
-                name: 'RuntimeException: trace with 12 system frames',
+                name: 'trace with 12 system frames',
             }),
         ).toHaveCount(0);
     });
@@ -439,7 +439,9 @@ test.describe('issues list', () => {
 
         const title =
             'Illuminate\\Http\\Client\\ConnectionException: cURL error 28: Operation timed out after 10001 milliseconds';
-        const link = page.getByRole('link', { name: title });
+        const link = page.getByRole('link', {
+            name: 'cURL error 28: Operation timed out after 10001 milliseconds',
+        });
 
         await expect(link).toHaveAttribute('title', title);
     });

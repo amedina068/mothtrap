@@ -47,4 +47,37 @@ describe('IssueHeader', () => {
         expect(writeText).toHaveBeenCalledWith('MOTH-48213');
         expect(await screen.findByText('Copied')).toBeInTheDocument();
     });
+
+    it('shows the message first and the class second', () => {
+        render(<IssueHeader issue={issue} link="https://errors.example/i" />);
+
+        const title = screen.getByRole('heading', { level: 1 });
+        expect(title).toHaveTextContent(/^The invoice mailer failed$/);
+        // The full title stays in the tooltip.
+        expect(title).toHaveAttribute('title', issue.title);
+        expect(
+            screen.getByText('RuntimeException · InvoiceMailer::send'),
+        ).toHaveAttribute(
+            'title',
+            'RuntimeException · App\\Services\\InvoiceMailer::send',
+        );
+    });
+
+    it('opens a long title on request', () => {
+        render(
+            <IssueHeader
+                issue={{ ...issue, title: `Error: ${'long '.repeat(80)}` }}
+                link="https://errors.example/i"
+            />,
+        );
+
+        const title = screen.getByRole('heading', { level: 1 });
+        const button = screen.getByRole('button', {
+            name: 'Show the full title',
+        });
+        expect(title).toHaveClass('line-clamp-3');
+        fireEvent.click(button);
+        expect(title).not.toHaveClass('line-clamp-3');
+        expect(button).toHaveAccessibleName('Show less of the title');
+    });
 });

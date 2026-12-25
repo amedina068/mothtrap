@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
 import { Time } from '@/components/common/Time';
+import { ReleaseName } from '@/components/issues/ReleaseName';
 import { Button } from '@/components/ui/button';
 import type { LivePoll } from '@/hooks/use-live-poll';
 import { formatNumber } from '@/lib/format';
@@ -41,8 +42,8 @@ function Fact({
 
 function Release({ value }: { value: string | null }) {
     return value ? (
-        <span className="max-w-full text-sm font-normal break-words text-muted-foreground">
-            {value}
+        <span className="max-w-full text-sm font-normal text-muted-foreground">
+            <ReleaseName value={value} />
         </span>
     ) : null;
 }
@@ -86,7 +87,7 @@ function SampledNote({
 export function IssueFacts({ issue, counts, live }: IssueFactsProps) {
     return (
         <div className="flex flex-col gap-3">
-            <dl className="grid grid-cols-1 gap-x-6 gap-y-4 rounded-xl bg-muted/60 p-4 sm:grid-cols-2 sm:px-5 lg:grid-cols-4">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-4 rounded-xl bg-muted/60 p-4 md:grid-cols-4 xl:grid-cols-2">
                 <Fact label="Events" live>
                     {formatNumber(counts.times_seen)}
                 </Fact>

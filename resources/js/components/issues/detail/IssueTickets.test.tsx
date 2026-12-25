@@ -1,9 +1,10 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import {
-    IssueTickets,
     ticketHref,
+    TicketLinks,
+    TicketMenu,
 } from '@/components/issues/detail/IssueTickets';
 import { CreateTicketDialog } from '@/components/issues/detail/TicketDialogs';
 import type { IssueTicket, TicketProviders } from '@/types/issues';
@@ -35,17 +36,17 @@ function providers(overrides: Partial<TicketProviders> = {}): TicketProviders {
     return { providers: [], draft, can_connect: false, ...overrides };
 }
 
-describe('IssueTickets', () => {
+const ids = { projectId: 2, issueId: 7 };
+
+function openMenu() {
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Ticket' }), {
+        key: 'Enter',
+    });
+}
+
+describe('TicketLinks', () => {
     it('shows a ticket as a link that opens in a new tab', () => {
-        render(
-            <IssueTickets
-                projectId={2}
-                issueId={7}
-                tickets={[ticket]}
-                providers={providers()}
-                canUpdate
-            />,
-        );
+        render(<TicketLinks {...ids} tickets={[ticket]} canUpdate />);
 
         const link = screen.getByRole('link', { name: 'acme/shop#57' });
         expect(link).toHaveAttribute(
@@ -60,9 +61,8 @@ describe('IssueTickets', () => {
 
     it('shows a ticket URL that is not https as text', () => {
         render(
-            <IssueTickets
-                projectId={2}
-                issueId={7}
+            <TicketLinks
+                {...ids}
                 tickets={[
                     {
                         ...ticket,
@@ -81,52 +81,70 @@ describe('IssueTickets', () => {
         expect(ticketHref('http://github.com/a/b/issues/1')).toBeNull();
         expect(ticketHref('not a url')).toBeNull();
     });
+});
 
-    it('hides Create ticket from a member when no provider is connected', () => {
-        render(
-            <IssueTickets
-                projectId={2}
-                issueId={7}
-                tickets={[]}
-                providers={providers()}
-                canUpdate
-            />,
+describe('TicketMenu', () => {
+    it('does not show for a member when no provider is connected', () => {
+        const { container } = render(
+            <TicketMenu {...ids} providers={providers()} />,
         );
 
+        expect(container).toBeEmptyDOMElement();
+    });
+
+    it('links an admin to the integrations when no provider is connected', () => {
+        render(
+            <TicketMenu
+                {...ids}
+                providers={providers({ can_connect: true })}
+            />,
+        );
+        openMenu();
+
         expect(
-            screen.queryByRole('button', { name: /Create ticket/ }),
+            screen.getAllByRole('menuitem').map((item) => item.textContent),
+        ).toEqual([
+            'Connect GitHub or Linear Open the Integrations page',
+            'Link a ticket Paste the URL of a ticket that exists',
+        ]);
+        expect(
+            screen.getByRole('menuitem', { name: /^Connect/ }),
+        ).toHaveAttribute('href', '/integrations');
+    });
+
+    it('creates a ticket and links a ticket from one menu', () => {
+        render(
+            <TicketMenu
+                {...ids}
+                providers={providers({ providers: [github] })}
+            />,
+        );
+        openMenu();
+
+        expect(
+            screen.queryByRole('menuitem', { name: /^Connect/ }),
         ).not.toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('menuitem', { name: /^Create a GitHub issue/ }),
+        );
         expect(
-            screen.getByRole('button', { name: 'Link a ticket' }),
+            screen.getByRole('heading', { name: 'Create a GitHub issue' }),
         ).toBeInTheDocument();
     });
 
-    it('shows Create ticket to an admin and to a member with a provider', () => {
-        const { rerender } = render(
-            <IssueTickets
-                projectId={2}
-                issueId={7}
-                tickets={[]}
-                providers={providers({ can_connect: true })}
-                canUpdate
-            />,
-        );
-        expect(
-            screen.getByRole('button', { name: /Create ticket/ }),
-        ).toBeInTheDocument();
-
-        rerender(
-            <IssueTickets
-                projectId={2}
-                issueId={7}
-                tickets={[]}
+    it('opens the link dialog', () => {
+        render(
+            <TicketMenu
+                {...ids}
                 providers={providers({ providers: [github] })}
-                canUpdate
             />,
         );
-        expect(
-            screen.getByRole('button', { name: /Create ticket/ }),
-        ).toBeInTheDocument();
+        openMenu();
+        fireEvent.click(
+            screen.getByRole('menuitem', { name: /^Link a ticket/ }),
+        );
+
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
     });
 });
 

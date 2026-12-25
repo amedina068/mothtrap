@@ -24,7 +24,8 @@ export function bucketLabel(point: ChartPoint, range: Range): string {
 /**
  * The events of the issue in the last 24 hours or the last 14 days. The
  * text summary above the bars is the text version of the chart. The axis
- * and the bar titles use local time.
+ * and the bar titles use local time. The bars have the color of the
+ * sparklines of the issue list, in both themes.
  */
 export function EventChart({ chart }: { chart: IssueChart }) {
     const [range, setRange] = useState<Range>('hours');
@@ -55,7 +56,7 @@ export function EventChart({ chart }: { chart: IssueChart }) {
                     <ToggleGroupItem value="days">14 days</ToggleGroupItem>
                 </ToggleGroup>
             </div>
-            <div aria-hidden className="flex h-24 items-end gap-px">
+            <div aria-hidden className="flex h-16 items-end gap-px">
                 {points.map((point) => (
                     <div
                         key={point.time}
@@ -65,7 +66,7 @@ export function EventChart({ chart }: { chart: IssueChart }) {
                         <div
                             className={
                                 point.count > 0
-                                    ? 'w-full rounded-t-sm bg-chart-1'
+                                    ? 'w-full rounded-t-sm bg-muted-foreground'
                                     : 'w-full rounded-t-sm bg-muted'
                             }
                             style={{

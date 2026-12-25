@@ -41,6 +41,15 @@ describe('EventChart', () => {
         ).toBeInTheDocument();
     });
 
+    it('has the color of the sparklines in both themes', () => {
+        const { container } = render(<EventChart chart={{ hours, days }} />);
+
+        expect(container.querySelectorAll('.bg-muted-foreground')).toHaveLength(
+            1,
+        );
+        expect(container.querySelector('.bg-chart-1')).toBeNull();
+    });
+
     it('switches to the days and labels them as calendar days', () => {
         render(<EventChart chart={{ hours, days }} />);
 
