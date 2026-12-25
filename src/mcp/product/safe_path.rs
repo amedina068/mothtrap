@@ -1,61 +1,72 @@
-//! Which file path of a frame is safe. The sender writes the path, and an agent can put it in a
-//! shell command or in a tool that opens files.
+//! How safe the file path of a frame is. The sender writes the path, and an agent can put it in a
+//! shell command or in a tool that opens files. There are three levels:
 //!
-//! The rule is a list of permitted characters, because a list of bad characters always misses one.
-//! A letter or a digit of each script is permitted. The marks of real paths are permitted where
-//! they are usual: `[slug]`, `(shop)`, `@modal`, `+page.svelte`, `users.$id.tsx`, `Program Files
-//! (x86)`. In these places, no shell reads them as a command, a variable or a second path that
-//! leaves the folder.
+//! - `Plain`: letters, digits and `/ . _ - @ +` in their usual places. The path is one name in
+//!   bash, zsh and PowerShell, with quotes and with no quotes. Most real paths are here.
+//! - `Quoted`: a path that also has a mark such as `$`, `(`, `[`, `~`, `&` or a space, for example
+//!   `app/(shop)/[slug]/users.$id.tsx`. The path is one name in single quotes in bash, zsh and
+//!   PowerShell, and in a tool that opens files.
+//! - `Unsafe`: all the other paths. A path with a quote can end the quotes, and a path with `..`
+//!   leaves the folder.
+//!
+//! The levels do not promise more. A `Quoted` path with no quotes, or in double quotes, can be a
+//! command, a variable or more than one path: with no quotes, bash runs `id` for `src/a&id`. The
+//! rules below find the usual forms of this, because an agent can forget the quotes, but such a
+//! list is never complete. Single quotes do nothing in `cmd.exe`. Also, `Plain` and `Quoted` do not
+//! tell that the file is in the repository: `/etc/passwd` is `Plain`.
 
 use crate::mcp::text::has_hidden;
 
-/// Whether the path has only permitted text. A URL and a name such as `<anonymous>` are safe to
-/// show, but they are not files of the repository. An absolute path is usual on a server.
-pub fn is_safe(path: &str) -> bool {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    Plain,
+    Quoted,
+    Unsafe,
+}
+
+/// The level of the path or the URL of a frame.
+pub fn level(path: &str) -> Level {
     if path.is_empty() {
-        return true;
+        return Level::Plain;
     }
 
     if has_hidden(path) {
-        return false;
+        return Level::Unsafe;
     }
 
     if is_web(path) {
-        return is_url(path);
+        return url_level(path);
     }
 
-    // The module folder of Go writes a capital letter as `!` and the small letter.
-    if path.contains('!') && !path.contains("/pkg/mod/") {
-        return false;
-    }
-
-    // The runtime has no file for these frames.
+    // The runtime has no file for a frame such as `<anonymous>`.
     if let Some(name) = path.strip_prefix('<').and_then(|rest| rest.strip_suffix('>')) {
-        return !name.is_empty() && !name.contains(['/', '\\']) && is_plain(name);
+        let is_name = !name.is_empty() && !name.contains(['/', '\\']);
+
+        return if is_name {
+            path_level(name).max(Level::Quoted)
+        } else {
+            Level::Unsafe
+        };
     }
 
     match path.split_once(':') {
         // `webpack:///./src/pay.js?1a2b`, `node:internal/timers` or `blob:https://...`.
         Some((scheme, rest)) if is_scheme(scheme) => {
             if is_web(rest) {
-                return is_url(rest);
+                return url_level(rest);
             }
 
-            let (rest, query) = match rest.split_once('?') {
+            let (file, query) = match rest.split_once('?') {
                 Some((file, query)) if rest.starts_with("//") => (file, query),
                 _ => (rest, ""),
             };
 
-            is_url(query) && is_plain(rest.trim_start_matches('/'))
+            path_level(file.trim_start_matches('/')).max(url_level(query))
         }
         // `C:\shop\Pay.cs`.
-        Some((drive, rest)) if drive.len() == 1 && drive.starts_with(|char: char| char.is_ascii_alphabetic()) => {
-            rest.starts_with(['/', '\\']) && is_plain(rest.trim_start_matches(['/', '\\']))
-        }
-        Some(_) => false,
-        // `\\host\share` is a file of another computer.
-        None if is_network_share(path) => false,
-        None => is_plain(path.trim_start_matches(['/', '\\'])),
+        Some((drive, rest)) if is_drive(drive) && rest.starts_with(['/', '\\']) => path_level(rest),
+        Some(_) => Level::Unsafe,
+        None => path_level(path),
     }
 }
 
@@ -63,20 +74,19 @@ pub fn is_safe(path: &str) -> bool {
 pub fn in_repository(path: &str) -> Option<String> {
     let path = path.replace('\\', "/");
     let path = path.strip_prefix("./").unwrap_or(&path);
-    let is_relative = !path.is_empty() && !path.starts_with('/') && !path.contains([':', '!']);
-    let has_dots = path.split('/').any(|segment| segment == ".");
+    let is_relative = !path.is_empty() && !path.starts_with('/');
+    let has_dot_folder = path.split('/').any(|segment| segment == ".");
+    let is_safe = !has_hidden(path) && path_level(path) < Level::Unsafe;
 
-    (is_relative && !has_dots && !has_hidden(path) && is_plain(path)).then(|| path.to_owned())
+    (is_relative && !has_dot_folder && is_safe).then(|| path.to_owned())
 }
 
 fn is_web(path: &str) -> bool {
     path.starts_with("https://") || path.starts_with("http://")
 }
 
-fn is_network_share(path: &str) -> bool {
-    let start = path.get(..2).unwrap_or_default();
-
-    start.contains('\\') && start.chars().all(|char| matches!(char, '/' | '\\'))
+fn is_drive(name: &str) -> bool {
+    name.len() == 1 && name.starts_with(|char: char| char.is_ascii_alphabetic())
 }
 
 /// A scheme that is not `file`, with 2 or more characters. One letter is a Windows drive.
@@ -89,90 +99,171 @@ fn is_scheme(scheme: &str) -> bool {
         && !scheme.eq_ignore_ascii_case("file")
 }
 
-/// The characters of a URL, with no quote, no `;` and no `$(`.
-fn is_url(url: &str) -> bool {
-    let mut chars = url.chars().peekable();
-
-    while let Some(char) = chars.next() {
-        let permitted = match char {
-            '$' => chars.peek() != Some(&'('),
-            '-' | '.' | '_' | '~' | ':' | '/' | '?' | '#' | '[' | ']' | '@' | '!' | '&' | '(' | ')' | '*' | '+'
-            | ',' | '=' | '%' => true,
-            char => is_letter(char),
-        };
-
-        if !permitted {
-            return false;
-        }
+/// A URL is not a file, so it can have `..`. A quote, a space, `<`, `>`, `|`, `$(` and `${` are
+/// `Unsafe`, because a browser encodes them.
+fn url_level(url: &str) -> Level {
+    if url.contains("$(") {
+        return Level::Unsafe;
     }
 
-    true
+    level_of_marks(url, |char| match char {
+        '-' | '.' | '_' | '@' | '+' | '/' | ':' | '?' | '=' | '%' => Level::Plain,
+        '&' | '$' | '(' | ')' | ';' | '*' | '!' | '#' | '[' | ']' | ',' | '~' => Level::Quoted,
+        _ => Level::Unsafe,
+    })
 }
 
-/// Whether each character is permitted in its place, and no segment leaves the folder. `path` has
-/// no root and no scheme.
-fn is_plain(path: &str) -> bool {
-    // The start of the path is the start of a segment.
-    let mut before = '/';
-    let mut chars = path.chars().enumerate().peekable();
+/// The level of a path with no scheme and no drive.
+fn path_level(path: &str) -> Level {
+    let level = level_of_marks(path, |char| match char {
+        '/' | '.' | '_' | '-' | '@' | '+' => Level::Plain,
+        '\\' | '$' | '(' | ')' | '[' | ']' | ',' | '=' | '~' | '!' | '#' | '&' | '%' | '{' | '}' | ' ' => Level::Quoted,
+        _ => Level::Unsafe,
+    });
 
-    while let Some((index, char)) = chars.next() {
-        let next = chars.peek().map(|next| next.1);
-
-        if !is_permitted(index, before, char, next) {
-            return false;
-        }
-
-        before = char;
+    if level == Level::Unsafe || !has_safe_start_and_end(path) || !has_safe_words(path) || !has_safe_segments(path) {
+        return Level::Unsafe;
     }
 
-    has_safe_segments(path)
+    if level == Level::Quoted && !has_safe_marks(path) {
+        return Level::Unsafe;
+    }
+
+    // PowerShell reads `@name` at the start of a word as a variable.
+    if path.starts_with('@') {
+        return Level::Quoted;
+    }
+
+    level
 }
 
-fn is_permitted(index: usize, before: char, char: char, next: Option<char>) -> bool {
-    let starts_segment = matches!(before, '/' | '\\');
-
-    // A word after a space can be a second path, an option or a variable.
-    if before == ' ' {
-        return is_letter(char) || matches!(char, '_' | '(' | '[') || (char == '-' && next == Some(' '));
-    }
-
-    match char {
-        '/' | '\\' | '.' | '_' | ',' | '@' | '+' | '[' | ']' => true,
-        // An option of a command starts with `-`.
-        '-' => index > 0,
-        // `users.$id.tsx` and `files.$.tsx`. `$HOME`, `$(` and `$[` are not permitted.
-        '$' => index > 0 && next.is_some_and(|next| next.is_ascii_lowercase() || next == '.'),
-        // A home folder, also after `=`.
-        '~' => is_letter(before) || matches!(before, '_' | '-' | '.'),
-        // zsh reads `=name` as the path of a command, and runs `=(name)`.
-        '=' => !starts_segment && next != Some('('),
-        // `/go/pkg/mod/github.com/!burnt!sushi/toml@v1.2.0`.
-        '!' => next.is_some_and(|next| next.is_ascii_lowercase()) && (starts_segment || is_letter(before)),
-        // `Program Files (x86)`.
-        ' ' => !starts_segment && next.is_some(),
-        // `@(.)` is a pattern of a shell, and `(.)photo` is a folder.
-        '(' => !(matches!(before, '@' | '+') && next == Some('.')),
-        // zsh runs the code in `file(e:code:)` and in `file(+code)` at the end of a word.
-        ')' => next.is_some_and(|next| next != ' '),
-        char => is_letter(char),
-    }
+/// The highest level of the characters. A letter or a digit is `Plain`.
+fn level_of_marks(text: &str, level_of: impl Fn(char) -> Level) -> Level {
+    text.chars()
+        .map(|char| if is_letter(char) { Level::Plain } else { level_of(char) })
+        .max()
+        .unwrap_or(Level::Plain)
 }
 
-/// A shell removes `\`, and it reads `.[.]` as a pattern, so `.\.` and `.[.]` can be `..`.
+/// Two separators at the start are a network share. A `\` at the end can join the next word.
+fn has_safe_start_and_end(path: &str) -> bool {
+    let separators = path.chars().take_while(|char| matches!(char, '/' | '\\')).count();
+
+    separators < 2 && !path.ends_with('\\') && !path.starts_with(' ') && !path.ends_with(' ')
+}
+
+/// With no quotes, a shell reads each word as one argument. A word can be a second path outside of
+/// the folder, an option (`-x`), a home folder (`~`) or a command in zsh (`=x` and `x(+code)`).
+fn has_safe_words(path: &str) -> bool {
+    path.split(' ').enumerate().all(|(index, word)| {
+        let is_dash = word == "-";
+        let is_outside = index > 0 && word.starts_with(['/', '\\', '$', ',']);
+        let is_special = word.starts_with(['-', '~', '=']) && !is_dash;
+        // `(index)` is a folder. `x(+code)` runs code in zsh.
+        let is_qualifier = word.strip_suffix(')').is_some_and(|word| {
+            let inside = word.rsplit('(').next().unwrap_or(word);
+
+            !inside.chars().all(|char| is_letter(char) || matches!(char, '_' | '-'))
+        });
+
+        !is_outside && !is_special && !is_qualifier
+    })
+}
+
+/// The marks that make a path a command, a variable or a list of paths.
+fn has_safe_marks(path: &str) -> bool {
+    let after = |mark: char| path.split(mark).skip(1);
+    // `$(`, `${` and `$[` run code or read a variable. A shell sets variables such as `$HOME`.
+    let has_bad_variable = after('$').any(|rest| rest.starts_with(['(', '{', '[']) || is_environment_name(rest))
+        || is_only_variables(path);
+    // `=(` runs a command in zsh, and `=~` is a home folder.
+    let has_bad_value = after('=').any(|rest| rest.starts_with(['(', '~']));
+    // `a,../b` is two paths in PowerShell, and `{a,b}` is two paths in bash.
+    let has_list = after(',').any(|rest| rest.starts_with(['.', '/', '\\', '$', '~']))
+        || path.split_once('{').is_some_and(|(_, rest)| rest.contains(','));
+    // `(ni a)/x` runs a command in PowerShell.
+    let has_command = path
+        .split_once('(')
+        .and_then(|(_, rest)| rest.rsplit_once(')'))
+        .is_some_and(|(inside, _)| {
+            inside
+                .split(')')
+                .any(|part| part.rsplit('(').next().is_some_and(|part| part.contains(' ')))
+        });
+
+    !has_bad_variable && !has_bad_value && !has_list && !has_command && !has_cmd_variable(path)
+}
+
+/// `HOME` or `IFS`: 2 or more capital letters, digits and `_`, up to the end of the name.
+fn is_environment_name(rest: &str) -> bool {
+    let end = rest
+        .find(|char: char| !char.is_ascii_alphanumeric() && char != '_')
+        .unwrap_or(rest.len());
+    let name = &rest[..end];
+
+    name.len() > 1
+        && name.starts_with(|char: char| char.is_ascii_uppercase() || char == '_')
+        && !name.contains(|char: char| char.is_ascii_lowercase())
+}
+
+/// `%NAME%` is a variable in `cmd.exe`. `%E3%81` is a letter in a URL.
+fn has_cmd_variable(path: &str) -> bool {
+    let mut parts: Vec<&str> = path.split('%').skip(1).collect();
+    parts.pop();
+
+    parts.iter().any(|name| {
+        name.starts_with(|char: char| char.is_ascii_alphabetic() || char == '_')
+            && name.chars().all(|char| char.is_ascii_alphanumeric() || char == '_')
+            && !(name.len() == 2 && name.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    })
+}
+
+/// A path with no name: when the variables are empty, it is another folder.
+fn is_only_variables(path: &str) -> bool {
+    let start = without_variables(path);
+
+    start.is_empty() || (start.starts_with(['/', '\\']) && !path.starts_with(['/', '\\']))
+}
+
+/// The text that is left when each variable is empty. A shell takes the characters after `$` as the
+/// name, and each shell has its own rule, so the name goes up to the next dot, separator or space.
+fn without_variables(text: &str) -> String {
+    let mut is_name = false;
+
+    text.chars()
+        .filter(|char| {
+            is_name = match char {
+                '$' => true,
+                '.' | '/' | '\\' | ' ' => false,
+                _ => is_name,
+            };
+
+            !is_name
+        })
+        .collect()
+}
+
+/// No segment is `..` in a file tool, and no segment can become `..` in a shell. A shell removes `\`
+/// and the empty variables, and it reads `.[.]` as a pattern.
 fn has_safe_segments(path: &str) -> bool {
     let has_backslash = path.contains('\\');
     let mut segments = path.split(['/', '\\']).enumerate().peekable();
 
     while let Some((index, segment)) = segments.next() {
         let next = segments.peek().map_or("", |next| next.1);
-        let is_here = segment == "." && (!has_backslash || (index == 0 && !next.starts_with('.')));
 
-        if !is_here && segment.split(' ').any(is_only_dots) {
+        // `./src` and `.\src` are usual, and `.\.` is `..` in bash.
+        if segment == "." && (!has_backslash || (index == 0 && !next.starts_with('.'))) {
+            continue;
+        }
+
+        let text = without_variables(segment);
+
+        if text.split([' ', '=', ',', '&']).any(is_only_dots) {
             return false;
         }
 
-        if segment.starts_with('.') && segment.contains(['[', '(']) {
+        if text.starts_with('.') && text.contains(['[', '(', '{']) {
             return false;
         }
     }
@@ -181,9 +272,12 @@ fn has_safe_segments(path: &str) -> bool {
 }
 
 fn is_only_dots(word: &str) -> bool {
-    let word = word.trim_matches(['(', ')', '[', ']', '@', '+']);
+    let mut marks = word
+        .chars()
+        .filter(|char| !matches!(char, '(' | ')' | '[' | ']' | '{' | '}' | '@' | '+'))
+        .peekable();
 
-    !word.is_empty() && word.bytes().all(|byte| byte == b'.')
+    marks.peek().is_some() && marks.all(|char| char == '.')
 }
 
 /// A letter, a digit or a mark that belongs to the letter before it. macOS writes `é` as `e` and
@@ -197,26 +291,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_ascii_mark_is_permitted_only_in_its_place() {
-        let bad = [
-            '*', '?', '"', '\'', '`', ';', '|', '&', '<', '>', '{', '}', '#', '%', '^', '\n', '\t', '\u{0}',
-        ];
-
-        for mark in bad {
+    fn a_mark_with_no_safe_place_is_unsafe() {
+        for mark in [
+            '*', '?', '"', '\'', '`', ';', '|', '<', '>', '^', '\n', '\t', '\u{0}', '\u{2019}', '\u{A0}',
+        ] {
             for path in [
                 format!("{mark}a"),
                 format!("a{mark}b"),
                 format!("src/a{mark}"),
                 format!("a/{mark}/b"),
             ] {
-                assert!(!is_safe(&path), "{path:?}");
+                assert_eq!(level(&path), Level::Unsafe, "{path:?}");
                 assert_eq!(in_repository(&path), None, "{path:?}");
             }
         }
     }
 
     #[test]
-    fn a_path_that_leaves_the_folder_is_not_safe() {
+    fn a_path_that_leaves_the_folder_is_unsafe() {
         for path in [
             "..",
             "a/..",
@@ -231,28 +323,31 @@ mod tests {
             "[..]/x",
             ".. x/y",
             "a/.. b",
-            "a/ b",
-            "a  b",
-            "a ",
+            "a /b",
             " a",
-            "a /etc/passwd",
+            "a ",
             "a ~/x",
             "a $home/x",
             "a -x",
-            "a +x",
-            "a @x",
-            "\\\\host\\share",
-            "/\\host\\share",
-            "$id.tsx",
-            "a@(.)./x",
+            "~/x",
+            "~ada/x",
+            "$home/x",
+            "$x",
+            ".$x.",
+            "a/$x..$y/b",
+            "a=../b",
+            "a@(.)./../x",
+            ".@(.)/x",
+            ".{x}./y",
             "smb://host/../x",
             "C:x",
+            "C:\\\\x",
             "a:b",
             "webpack:///../a.js",
             "<../x>",
             "<>",
         ] {
-            assert!(!is_safe(path), "{path:?}");
+            assert_eq!(level(path), Level::Unsafe, "{path:?}");
             assert_eq!(in_repository(path), None, "{path:?}");
         }
     }
@@ -269,13 +364,11 @@ mod tests {
         assert_eq!(in_repository("<anonymous>"), None);
     }
 
-    /// `bash` gives each safe path back with no change, or with an empty variable. It runs nothing.
-    #[test]
-    #[cfg(unix)]
-    fn a_shell_runs_nothing_for_a_safe_path() {
+    /// Random paths that are not `Unsafe`, from marks that are special in a shell.
+    fn random_paths(count: usize) -> Vec<(Level, String)> {
         let pieces = [
-            "a", "B", "7", "/", "\\", ".", "..", "_", "-", "@", "+", "=", ",", "~", " ", "(", ")", "[", "]", "$", "!",
-            "{", "}", "*", "?", ";", "&", "|", "<", ">", "`", "id", "$(id)", ":", "#", "%", "'", "\"",
+            "a", "B", "7", "ñ", "/", "\\", ".", "..", "_", "-", "@", "+", "=", ",", "~", " ", "(", ")", "[", "]", "$",
+            "!", "{", "}", "*", "?", ";", "&", "|", "<", ">", "`", "id", "$(id)", ":", "#", "%", "'", "\"", "HOME",
         ];
         // A simple generator, so each run has the same paths.
         let mut state = 7_u64;
@@ -287,44 +380,46 @@ mod tests {
         };
         let mut paths = Vec::new();
 
-        while paths.len() < 1000 {
-            let path: String = (0..=random(9)).map(|_| pieces[random(pieces.len())]).collect();
+        while paths.len() < count {
+            // Each second path has only the first pieces, so there are enough `Plain` paths.
+            let most = if paths.len() % 2 == 0 { 12 } else { pieces.len() };
+            let path: String = (0..=random(9)).map(|_| pieces[random(most)]).collect();
+            let level = path_level(&path);
 
-            if in_repository(&path).is_some() {
-                paths.push(path);
+            if level < Level::Unsafe {
+                paths.push((level, path));
             }
         }
 
-        for paths in paths.chunks(250) {
-            // `eval` keeps a syntax error in its own line. A `(` with no quotes is one.
-            let lines: Vec<String> = paths
-                .iter()
-                .filter_map(|path| in_repository(path))
-                .map(|path| format!("eval \"$(cat <<'END'\nprintf '%s ' {path}\nEND\n)\" 2>/dev/null; echo\n"))
-                .collect();
+        paths
+    }
+
+    /// The argument that bash gives to a command is the path itself.
+    #[test]
+    #[cfg(unix)]
+    fn a_safe_path_is_one_name_in_bash() {
+        for paths in random_paths(2000).chunks(500) {
+            let mut expected = Vec::new();
+            let mut script = Vec::new();
+
+            for (level, path) in paths {
+                script.push(format!("printf '<%s>' '{path}'; echo\n"));
+                expected.push(format!("<{path}>"));
+
+                if *level == Level::Plain {
+                    script.push(format!("printf '<%s>' {path}; echo\n"));
+                    expected.push(format!("<{path}>"));
+                }
+            }
+
             let output = std::process::Command::new("bash")
-                .args(["--norc", "-c", &lines.concat()])
-                .current_dir("/")
-                .env_clear()
-                .env("PATH", "/usr/bin:/bin")
-                .env("HOME", "/home/ada")
+                .args(["--norc", "-c", &script.concat()])
                 .output()
                 .expect("bash runs");
             let shown = String::from_utf8_lossy(&output.stdout);
-            let shown: Vec<&str> = shown.lines().collect();
-            assert_eq!(shown.len(), paths.len());
 
-            for (path, shown) in paths.iter().zip(shown) {
-                assert!(
-                    !shown.contains("uid=") && !shown.contains("/home/ada"),
-                    "{path:?}: {shown}"
-                );
-                assert!(
-                    !shown.split(['/', ' ']).any(|segment| segment == ".."),
-                    "{path:?}: {shown}"
-                );
-                assert!(!shown.starts_with('/') && !shown.contains(" /"), "{path:?}: {shown}");
-            }
+            assert_eq!(shown.lines().collect::<Vec<_>>(), expected);
+            assert!(expected.len() > paths.len() + 100);
         }
     }
 }

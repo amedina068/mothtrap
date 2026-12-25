@@ -135,8 +135,12 @@ fn start_of_json(value: &Value, chars: usize) -> (Value, usize) {
     (Value::String(text), cleaner.cut.max(1))
 }
 
-/// The first entries of the object that fit in `budget` characters.
-pub fn entries(object: &Map<String, Value>, caps: &[usize], budget: usize) -> (Map<String, Value>, usize) {
+/// The first entries of an object that fit in `budget` characters.
+pub fn entries<'v>(
+    object: impl Iterator<Item = (&'v String, &'v Value)>,
+    caps: &[usize],
+    budget: usize,
+) -> (Map<String, Value>, usize) {
     let mut shown = Map::new();
     let mut left = budget;
     let mut cut = 0;

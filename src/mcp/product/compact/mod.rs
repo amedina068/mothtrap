@@ -154,12 +154,13 @@ fn frames_of<'v>(exception: &'v Value, key: &str) -> &'v [Value] {
 }
 
 /// The fields of a frame that `keep` selects. `index` is its position in the stack trace, 0 for the
-/// last call. A path that an agent must not open has `path_warning`.
+/// last call. A path that is not plain has
+/// `path_note` or `path_warning`.
 fn frame_view(frame: &Value, index: usize, keep: impl Fn(&str) -> bool) -> View<'_> {
     let mut fields = vec![("index", Cow::Owned(json!(index)))];
 
-    if locations::has_unsafe_path(frame) {
-        fields.push(("path_warning", Cow::Owned(json!(locations::PATH_WARNING))));
+    if let Some((key, text)) = locations::path_mark(frame) {
+        fields.push((key, Cow::Owned(json!(text))));
     }
 
     for (key, value) in frame.as_object().into_iter().flatten() {

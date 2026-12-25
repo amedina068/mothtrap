@@ -43,8 +43,9 @@ fn frames(paths: &[&str]) -> Vec<Value> {
         .collect()
 }
 
+/// A path that no quote makes safe, or that a shell reads as more than one path.
 #[laravel::test]
-async fn a_path_that_can_run_a_command_or_leave_the_repository_has_a_warning(_app: Application) -> laravel::Result<()> {
+async fn a_dangerous_path_has_a_warning(_app: Application) -> laravel::Result<()> {
     let (issue, caller) = issue_and_caller().await?;
     let paths = [
         "<(touch PWNED) #>",
@@ -54,9 +55,14 @@ async fn a_path_that_can_run_a_command_or_leave_the_repository_has_a_warning(_ap
         "x$IFS/etc/passwd",
         "x$[1]",
         "a#$(x)",
+        ".$x./secret",
+        "src/.$x.$y/secret",
+        ".$@./secret",
+        "$home/.ssh/id_rsa",
         ".\\./.\\./.ssh/id_rsa",
         "src\\.\\./.\\./.ssh/id_rsa",
         ".{.,.}/.{.,.}/secret",
+        ".{.,x}/secret",
         "{/etc/passwd,x}",
         "{touch,PWNED}",
         ".?/.?/secret",
@@ -65,15 +71,24 @@ async fn a_path_that_can_run_a_command_or_leave_the_repository_has_a_warning(_ap
         "$env:USERPROFILE\\.ssh\\id_rsa",
         "%USERPROFILE%\\.ssh\\id_rsa",
         "x y=~/s",
-        "x .ssh/../../s",
+        "x /etc/passwd",
         "=id",
         "x =id",
-        "src/~/x",
+        "(ni PWNED)/x",
+        "x/a(e[touch PWNED])\\",
+        "src\\",
+        "x,../secret",
+        "x,/etc/passwd",
+        "x,$home",
         "a(e:x:)/b",
-        "a(+id) b/c.php",
+        "a(+id)",
+        "//host/share",
+        "\\\\host\\share",
+        "/\\host/share",
         "app/x.php\ttouch",
         "x\nid",
-        "a!b",
+        "it's.php",
+        "a\u{2019}; id; \u{2019}b",
         "webpack:///./src/$(touch PWNED).js",
         "file:/etc/passwd",
     ];
@@ -83,110 +98,157 @@ async fn a_path_that_can_run_a_command_or_leave_the_repository_has_a_warning(_ap
         assert!(location.get("repository_path").is_none(), "{path:?}: {location}");
         // The path stays, so the agent and the user see what the sender wrote.
         assert!(location["filename"].is_string(), "{path:?}: {location}");
-        assert!(frame["path_warning"].is_string(), "{path:?}: {frame}");
+
+        for value in [location, frame] {
+            assert!(value["path_warning"].is_string(), "{path:?}: {value}");
+            assert!(value.get("path_note").is_none(), "{path:?}: {value}");
+        }
     }
 
     Ok(())
 }
 
 #[laravel::test]
-async fn a_url_that_can_run_a_command_has_a_warning(_app: Application) -> laravel::Result<()> {
+async fn a_url_has_the_level_of_its_marks(_app: Application) -> laravel::Result<()> {
     let (issue, caller) = issue_and_caller().await?;
     let urls = [
-        "https://x/$(touch PWNED).js",
-        "https://x/$(id).js",
-        "https://x/${IFS}.js",
-        "http://x;id",
-        "https://x/`id`",
-        "http://x|sh",
-        "https://x/a.js>y",
-        "https://x/<(id)",
-        "https://a.example/\";id;\"",
-        "https://a.example/'x'",
-        "https://a.example/a b.js",
+        ("https://shop.example.com:8080/a-b_c.js?a=1", ""),
+        ("https://shop.example.com/%5Bslug%5D/@x+y.js", ""),
+        ("http://localhost:5173/src/App.vue?t=1700000000", ""),
+        ("https://x/&id", "path_note"),
+        ("https://shop.example.com/a.js?a=1&b=2#top", "path_note"),
+        ("https://shop.example.com/(shop)/[id].js", "path_note"),
+        ("http://x;id", "path_note"),
+        ("https://x/#!/a,b*$c", "path_note"),
+        ("https://x/$(touch PWNED).js", "path_warning"),
+        ("https://x/$(id).js", "path_warning"),
+        ("https://x/${IFS}.js", "path_warning"),
+        ("https://x/`id`", "path_warning"),
+        ("http://x|sh", "path_warning"),
+        ("https://x/a.js>y", "path_warning"),
+        ("https://x/<(id)", "path_warning"),
+        ("https://a.example/\";id;\"", "path_warning"),
+        ("https://a.example/'x'", "path_warning"),
+        ("https://a.example/a b.js", "path_warning"),
     ];
+    let paths: Vec<&str> = urls.iter().map(|url| url.0).collect();
 
-    for (url, (location, frame)) in urls.iter().zip(shown(issue, &caller, &frames(&urls)).await?) {
-        assert!(location["path_warning"].is_string(), "{url:?}: {location}");
-        assert!(frame["path_warning"].is_string(), "{url:?}: {frame}");
+    for ((url, level), (location, frame)) in urls.iter().zip(shown(issue, &caller, &frames(&paths)).await?) {
+        for value in [location, frame] {
+            assert_eq!(level_of(&value), *level, "{url:?}: {value}");
+        }
     }
 
     Ok(())
 }
 
-/// The path of each common tool. `true` tells that the path is in the repository.
-const REAL_PATHS: [(&str, bool); 62] = [
+/// `path_note`, `path_warning` or an empty text for a plain path.
+fn level_of(value: &Value) -> &'static str {
+    ["path_note", "path_warning"]
+        .into_iter()
+        .find(|key| value[*key].is_string())
+        .unwrap_or("")
+}
+
+/// The path of each common tool. The first `bool` tells that the path is in the repository, and the
+/// second one that it has a mark that needs quotes.
+const REAL_PATHS: [(&str, bool, bool); 73] = [
     // PHP and Laravel.
-    ("app/Http/Controllers/OrderController.php", true),
-    ("/var/www/html/app/Order.php", false),
-    ("phar:///usr/bin/composer/src/Composer.php", false),
-    ("[internal]", true),
+    ("app/Http/Controllers/OrderController.php", true, false),
+    ("/var/www/html/app/Order.php", false, false),
+    ("phar:///usr/bin/composer/src/Composer.php", false, false),
+    ("[internal]", true, true),
     // Next.js, Remix, TanStack, Nuxt and SvelteKit.
-    ("app/(shop)/[slug]/page.tsx", true),
-    ("app/@modal/(.)photo/[id]/page.tsx", true),
-    ("app/(..)(..)photo/page.tsx", true),
-    ("app/docs/[[...rest]]/page.tsx", true),
-    ("app/routes/users.$id.tsx", true),
-    ("app/routes/files.$.tsx", true),
-    ("app/routes/($lang)._index.tsx", true),
-    ("app/routes/sitemap[.]xml.tsx", true),
-    ("pages/[...slug].vue", true),
-    ("src/routes/+page.svelte", true),
-    ("+layout@(app).svelte", true),
-    ("src/routes/[[lang]]/[id=integer]/+page.server.ts", true),
-    ("webpack:///./src/checkout.js", true),
-    ("webpack://_N_E/./src/pay.ts?1a2b", false),
-    ("webpack-internal:///(app-pages-browser)/./src/pay.tsx", false),
-    ("turbopack:///[project]/src/app/page.tsx", false),
+    ("app/(shop)/[slug]/page.tsx", true, true),
+    ("app/@modal/(.)photo/[id]/page.tsx", true, true),
+    ("app/(..)(..)photo/page.tsx", true, true),
+    ("app/docs/[[...rest]]/page.tsx", true, true),
+    ("app/routes/users.$id.tsx", true, true),
+    ("app/routes/files.$.tsx", true, true),
+    ("app/routes/($lang)._index.tsx", true, true),
+    ("app/routes/sitemap[.]xml.tsx", true, true),
+    ("pages/[...slug].vue", true, true),
+    ("src/routes/+page.svelte", true, false),
+    ("+layout@(app).svelte", true, true),
+    ("src/routes/[[lang]]/[id=integer]/+page.server.ts", true, true),
+    ("webpack:///./src/checkout.js", true, false),
+    ("webpack://_N_E/./src/pay.ts?1a2b", false, false),
+    ("webpack-internal:///(app-pages-browser)/./src/pay.tsx", false, true),
+    ("turbopack:///[project]/src/app/page.tsx", false, true),
     (
         "node_modules/.pnpm/next@14.0.0_react@18/node_modules/next/dist/x.js",
         true,
+        false,
     ),
-    ("node_modules/@babel/core/lib/index.js", true),
-    ("node:internal/process/task_queues", false),
-    ("app:///main.jsbundle", false),
-    (".storybook/main.ts", true),
-    ("/app/.output/server/chunks/nitro.mjs", false),
-    ("https://shop.example.com/a.js?a=1&b=2#top", false),
-    ("http://localhost:5173/src/App.vue?t=1700000000", false),
-    ("https://shop.example.com/%5Bslug%5D/(shop)/[id].js", false),
-    ("blob:https://shop.example.com/0f1e-22", false),
+    ("node_modules/@babel/core/lib/index.js", true, false),
+    ("node:internal/process/task_queues", false, false),
+    ("app:///main.jsbundle", false, false),
+    (".storybook/main.ts", true, false),
+    ("/app/.output/server/chunks/nitro.mjs", false, false),
+    ("https://shop.example.com/a.js?a=1&b=2#top", false, true),
+    ("http://localhost:5173/src/App.vue?t=1700000000", false, false),
+    ("https://shop.example.com/%5Bslug%5D/(shop)/[id].js", false, true),
+    ("blob:https://shop.example.com/0f1e-22", false, false),
     // Ruby, Python, Go, Rust, Java and .NET.
-    ("app/models/concerns/billable.rb", true),
-    ("/usr/local/bundle/gems/rack-2.2.3/lib/rack.rb", false),
-    ("billing/charge.py", true),
-    ("/usr/lib/python3.11/site-packages/django/core/handlers/base.py", false),
-    ("<frozen importlib._bootstrap>", false),
-    ("<ipython-input-3-ab12>", false),
-    ("<__array_function__ internals>", false),
-    ("<anonymous>", false),
-    ("/root/go/pkg/mod/github.com/acme/pay@v1.2.3+incompatible/pay.go", false),
-    ("/root/go/pkg/mod/github.com/!burnt!sushi/toml@v1.2.0/decode.go", false),
-    ("github.com/acme/pay/internal/pay.go", true),
-    ("/rustc/ab12cd/library/std/src/panicking.rs", false),
-    ("OrderService.java", true),
-    ("/_/src/Acme.Pay/Pay.cs", false),
+    ("app/models/concerns/billable.rb", true, false),
+    ("/usr/local/bundle/gems/rack-2.2.3/lib/rack.rb", false, false),
+    ("billing/charge.py", true, false),
+    (
+        "/usr/lib/python3.11/site-packages/django/core/handlers/base.py",
+        false,
+        false,
+    ),
+    ("<frozen importlib._bootstrap>", false, true),
+    ("<ipython-input-3-ab12>", false, true),
+    ("<__array_function__ internals>", false, true),
+    ("<anonymous>", false, true),
+    (
+        "/root/go/pkg/mod/github.com/acme/pay@v1.2.3+incompatible/pay.go",
+        false,
+        false,
+    ),
+    (
+        "/root/go/pkg/mod/github.com/!burnt!sushi/toml@v1.2.0/decode.go",
+        false,
+        true,
+    ),
+    ("github.com/acme/pay/internal/pay.go", true, false),
+    ("/rustc/ab12cd/library/std/src/panicking.rs", false, false),
+    ("OrderService.java", true, false),
+    ("/_/src/Acme.Pay/Pay.cs", false, false),
     // Windows.
-    ("app\\Http\\Kernel.php", true),
-    (".\\src\\Pay.cs", true),
-    ("C:\\inetpub\\shop\\Pay.cs", false),
-    ("C:/inetpub/shop/Pay.cs", false),
-    ("C:\\Program Files (x86)\\Shop\\Pay.cs", false),
-    ("C:\\Users\\RUNNER~1\\AppData\\Pay.cs", false),
+    ("app\\Http\\Kernel.php", true, true),
+    (".\\src\\Pay.cs", true, true),
+    ("C:\\inetpub\\shop\\Pay.cs", false, true),
+    ("C:/inetpub/shop/Pay.cs", false, false),
+    ("C:\\Program Files (x86)\\Shop\\Pay.cs", false, true),
+    ("C:\\Users\\RUNNER~1\\AppData\\Pay.cs", false, true),
     // Spaces, other scripts and marks.
-    ("src/My App/Pay Page.swift", true),
-    ("src/My App - Copy/Pay.swift", true),
-    ("src/Old (copy)/Pay.swift", true),
-    ("src/año/pagó.php", true),
-    ("src/pago\u{301}.php", true),
-    ("src/支払い/注文.rb", true),
-    ("src/заказ/оплата.py", true),
-    ("src/हिन्दी/भुगतान.py", true),
+    ("src/My App/Pay Page.swift", true, true),
+    ("src/My App - Copy/Pay.swift", true, true),
+    ("src/Old (copy)/Pay.swift", true, true),
+    ("src/año/pagó.php", true, false),
+    ("src/pago\u{301}.php", true, false),
+    ("src/支払い/注文.rb", true, false),
+    ("src/заказ/оплата.py", true, false),
+    ("src/हिन्दी/भुगतान.py", true, false),
     // Marks that are usual in a name.
-    ("data/year=2026/load.py", true),
-    ("src/a,b.php", true),
-    ("src/pay~old.php", true),
-    ("./src/pay.php", true),
+    ("data/year=2026/load.py", true, true),
+    ("src/a,b.php", true, true),
+    ("src/pay~old.php", true, true),
+    ("./src/pay.php", true, false),
+    // Paths that had a false warning.
+    ("src/C#/Pay.cs", true, true),
+    ("src/R&D/pay.py", true, true),
+    ("webpack:///./~/react/index.js", false, true),
+    ("src/node_modules/~/react/index.js", true, true),
+    ("(index)", true, true),
+    ("src/100% real/pay.py", true, true),
+    ("app/routes/{-$lang}/about.tsx", true, true),
+    ("$id.tsx", true, true),
+    ("src/a!b.php", true, true),
+    ("@modal/page.tsx", true, true),
+    ("Microsoft .NET/Pay.cs", true, true),
 ];
 
 #[laravel::test]
@@ -194,17 +256,20 @@ async fn a_real_path_has_no_warning(_app: Application) -> laravel::Result<()> {
     let (issue, caller) = issue_and_caller().await?;
     let paths: Vec<&str> = REAL_PATHS.iter().map(|path| path.0).collect();
 
-    for ((path, in_repository), (location, frame)) in
+    for ((path, in_repository, needs_quotes), (location, frame)) in
         REAL_PATHS.iter().zip(shown(issue, &caller, &frames(&paths)).await?)
     {
         assert_eq!(location["filename"], json!(path));
-        assert!(location.get("path_warning").is_none(), "{path:?}: {location}");
-        assert!(frame.get("path_warning").is_none(), "{path:?}: {frame}");
         assert_eq!(
             location.get("repository_path").is_some(),
             *in_repository,
             "{path:?}: {location}"
         );
+
+        for value in [location, frame] {
+            assert_eq!(level_of(&value) == "path_note", *needs_quotes, "{path:?}: {value}");
+            assert!(value.get("path_warning").is_none(), "{path:?}: {value}");
+        }
     }
 
     Ok(())
@@ -244,7 +309,11 @@ async fn each_frame_of_each_exception_can_have_a_warning(_app: Application) -> l
     let frames = &summary["untrusted_event_data"]["exceptions"][0]["frames"];
     assert_eq!(frames[2]["filename"], "../../library");
     assert!(frames[2]["path_warning"].is_string());
-    assert!(summary["notice"].as_str().unwrap_or_default().contains("single quotes"));
+    let notice = summary["notice"].as_str().unwrap_or_default();
+    assert!(
+        notice.contains("path_note") && notice.contains("single quotes"),
+        "{notice}"
+    );
 
     Ok(())
 }
