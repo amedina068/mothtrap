@@ -9,6 +9,8 @@
 )]
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::ingest_support::*;
 use app::alerts::dispatcher;
@@ -1339,6 +1341,33 @@ async fn an_issue_keeps_at_most_100_devices(laravel: Application) {
     send_event(&app, &other).await;
     assert_eq!(app.process().await, 1);
     assert_eq!(app.count(DEVICES).await, 101);
+}
+
+/// The worker remembers the names of the day, so a batch with known names adds no query.
+#[laravel::test]
+async fn a_known_name_costs_no_query(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    let queries = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&queries);
+    laravel::db::listen(move |query| {
+        if query.sql.contains("issue_clients") {
+            count.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+
+    for (event, expected) in [
+        // The lookup, the count and the insert.
+        (visitor_event("curl/8.5.0"), 3),
+        (visitor_event("curl/8.5.0"), 0),
+        (visitor_event("Wget/1.21.4"), 3),
+        (visitor_event("curl/8.5.0"), 0),
+    ] {
+        queries.store(0, Ordering::Relaxed);
+        send_event(&app, &event).await;
+        assert_eq!(app.process().await, 1);
+        assert_eq!(queries.load(Ordering::Relaxed), expected);
+    }
+    assert_eq!(app.count("SELECT COUNT(*) FROM issue_clients").await, 2);
 }
 
 /// The retention reads the last day of a pair.

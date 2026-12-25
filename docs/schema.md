@@ -291,7 +291,7 @@ ON CONFLICT (issue_id, "release") DO NOTHING
 
 One row for each distinct browser, system and device of an issue. The tag filter of the issue list reads it for the keys `browser`, `os` and `device`. Rust writes it in the transaction of the events.
 
-- Rust reads the rows of a batch with one query for each 100 values. It writes a row only when the value is new or when `last_seen_day` is older than the day of the event. So most batches write nothing.
+- Rust reads the rows of a batch with one query for each 100 values. It writes a row only when the value is new or when `last_seen_day` is older than the day of the event. The worker remembers up to 100,000 values of the day, so most batches send no query.
 - An issue has at most 100 values for each key. Anyone with the public browser key can invent a device. Over the limit, the event keeps its columns, and the tag summary counts them, but the filter does not find the value.
 - The primary key is `(issue_id, key, value)`. It also serves the cascade delete of an issue. The index `(project_id, key, value, issue_id)` serves the filter and the retention job.
 - The retention job deletes a row when `last_seen_day` is before the day of the oldest event that the project keeps. `issue_environments` and `issue_releases` keep their rows.

@@ -29,7 +29,7 @@ use laravel::db::{self, Connection, Driver, Row, Transaction};
 
 pub use crate::ingest::store::error::{Backend, RefusedReason, WriteError};
 pub use crate::ingest::store::issue_clients::ClientNames;
-use crate::ingest::store::issue_clients::IssueClients;
+use crate::ingest::store::issue_clients::{IssueClients, KnownNames};
 pub use crate::ingest::store::load::{
     KeyRow, ProjectRow, Stamp, ThresholdRule, load_keys, load_projects, load_stamp, load_threshold_rules, ping,
     project_name, touch_key,
@@ -117,6 +117,8 @@ impl NewEvent {
 pub struct StoredCounts {
     /// The counts by issue id and key id.
     issues: BTreeMap<(i64, i64), Minutes>,
+    /// The names of the clients that `issue_clients` has.
+    names: KnownNames,
 }
 
 /// True when the clock of the server went back: `minute` is more than `LATE_MINUTES` older than
@@ -198,6 +200,7 @@ impl StoredCounts {
 
     /// Takes the counts of a batch that committed.
     pub fn add(&mut self, batch: StoredCounts) {
+        self.names.add(batch.names);
         for ((issue_id, key_id), minutes) in batch.issues {
             for (minute, count) in minutes.before.into_iter().chain([minutes.newest]) {
                 self.set(issue_id, key_id, minute, count);
@@ -626,6 +629,8 @@ async fn write_in_transaction(
     }
 
     write_counts(tx, pg, &state).await?;
+    let names = &mut state.result.stored.names;
+    state.clients.write(tx, pg, &stored.names, names).await?;
 
     let mut result = state.result;
     if !rules.is_empty() {
@@ -992,7 +997,7 @@ async fn write_counts(tx: &mut Transaction<'_>, pg: bool, state: &BatchState<'_>
         &state.pairs.releases,
     )
     .await?;
-    state.clients.write(tx, pg).await
+    Ok(())
 }
 
 /// Writes each pair one time. A pair that the table has already is a probe of the primary key,

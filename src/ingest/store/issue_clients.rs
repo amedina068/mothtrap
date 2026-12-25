@@ -2,9 +2,11 @@
 //! filter of the issue list reads it.
 //!
 //! The device is text from the public browser key, so an issue keeps at most `MAX_VALUES` of them.
-//! In most batches the table has each value already. Then the batch only reads.
+//! In most batches the table has each value already. The worker remembers these values, so they add no
+//! query.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::{BuildHasher, RandomState};
 use std::sync::LazyLock;
 
 use ingest_core::client::Client;
@@ -52,6 +54,31 @@ impl ClientNames {
 /// The issue, the key and the value.
 type Name<'a> = (i64, &'static str, &'a str);
 
+/// The names that need no query: the issue, the key, the value and the day, as a hash. A row of the
+/// day stays for the full retention, and the id of an issue is never used again. A value over the
+/// limit is here too.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct KnownNames(HashSet<u64>);
+
+impl KnownNames {
+    /// The most names in memory, about 2 MB. Over it, only the names of the last batch stay.
+    const MAX_NAMES: usize = 100_000;
+
+    fn hash(name: Name<'_>, day: &str) -> u64 {
+        /// The seed is random, so nobody can send a value with the hash of another value.
+        static SEED: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+        SEED.hash_one((name, day))
+    }
+
+    /// Takes the names of a batch that committed.
+    pub(super) fn add(&mut self, batch: KnownNames) {
+        if self.0.len() + batch.0.len() > Self::MAX_NAMES {
+            self.0.clear();
+        }
+        self.0.extend(batch.0);
+    }
+}
+
 /// The values of a batch, each with its project and the day of its newest event.
 #[derive(Default)]
 pub(super) struct IssueClients<'a>(BTreeMap<Name<'a>, (i64, String)>);
@@ -70,9 +97,20 @@ impl<'a> IssueClients<'a> {
         }
     }
 
-    /// Writes the values that the table does not have, and the newer days.
-    pub(super) async fn write(&self, tx: &mut Transaction<'_>, pg: bool) -> laravel::Result<()> {
-        let rows: Vec<_> = self.0.iter().collect();
+    /// Writes the values that the table does not have, and the newer days. `known` has the values of
+    /// the batches before this one, and `written` gets the values of this batch.
+    pub(super) async fn write(
+        &self,
+        tx: &mut Transaction<'_>,
+        pg: bool,
+        known: &KnownNames,
+        written: &mut KnownNames,
+    ) -> laravel::Result<()> {
+        let is_new = |(name, (_, day)): &(&Name<'_>, &(i64, String))| {
+            let hash = KnownNames::hash(**name, day);
+            !known.0.contains(&hash) && written.0.insert(hash)
+        };
+        let rows: Vec<_> = self.0.iter().filter(is_new).collect();
         let mut counts: HashMap<(i64, &str), i64> = HashMap::new();
         for chunk in rows.chunks(LOOKUP_ROWS) {
             for (index, is_new) in lookup(tx, pg, chunk).await? {
