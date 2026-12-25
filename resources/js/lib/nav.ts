@@ -21,21 +21,32 @@ import { index as keysIndex } from '@/routes/projects/keys';
 import { index as releasesIndex } from '@/routes/projects/releases';
 import { edit as settingsEdit } from '@/routes/projects/settings';
 import type { NavItem } from '@/types/navigation';
-import type { Workspace } from '@/types/projects';
-
-export type WorkspaceProject = Workspace['projects'][number];
+import type { Workspace, WorkspaceProject } from '@/types/projects';
 
 const LAST_PROJECT_KEY = 'mothtrap:last-project';
 
 /** The id of the main landmark of the shell. The skip link points to it. */
 export const MAIN_ID = 'main-content';
 
-export function projectNav(id: number): NavItem[] {
+/**
+ * The pages of a project. After the first issue, the setup guide is only on
+ * the Keys page. It stays in the menu while the user reads it.
+ */
+export function projectNav(
+    { id, has_issues }: Pick<WorkspaceProject, 'id' | 'has_issues'>,
+    url: string,
+): NavItem[] {
+    const guide = {
+        title: 'Setup guide',
+        href: firstEvent(id).url,
+        icon: Plug,
+    };
+
     return [
         { title: 'Issues', href: issuesIndex(id).url, icon: Bug },
         { title: 'Releases', href: releasesIndex(id).url, icon: Tag },
         { title: 'Alerts', href: alertsIndex(id).url, icon: Bell },
-        { title: 'Setup guide', href: firstEvent(id).url, icon: Plug },
+        ...(!has_issues || isCurrent(guide, url) ? [guide] : []),
         { title: 'Keys', href: keysIndex(id).url, icon: KeyRound },
         { title: 'Settings', href: settingsEdit(id).url, icon: Settings2 },
     ];

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Index from '@/pages/members/Index';
+import { setPageProps } from '@/test/inertia-mock';
 import type { InvitationRow, MemberRow } from '@/types/members';
 
 type VisitOptions = {
@@ -476,5 +477,33 @@ describe('members page', () => {
         );
 
         expect(screen.queryByText(/Send this link to/)).not.toBeInTheDocument();
+    });
+});
+
+describe('the name of the organization', () => {
+    it('is a form for an owner only', () => {
+        setPageProps({ workspace: { organization: { name: 'Acme' } } });
+        renderPage([ana]);
+
+        fireEvent.change(screen.getByLabelText('Organization name'), {
+            target: { value: 'Acme Shop' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Save the name' }));
+        expect(inertia.visits).toMatchObject([
+            {
+                url: '/organization',
+                method: 'patch',
+                options: { data: { name: 'Acme Shop' } },
+            },
+        ]);
+    });
+
+    it('is not on the page of an admin', () => {
+        setPageProps({ workspace: { organization: { name: 'Acme' } } });
+        renderPage([ana], { manage: true, manageOwners: false });
+
+        expect(
+            screen.queryByLabelText('Organization name'),
+        ).not.toBeInTheDocument();
     });
 });

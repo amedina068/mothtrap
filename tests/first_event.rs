@@ -55,6 +55,25 @@ fn contains(code: Option<&serde_json::Value>, needle: &str) -> bool {
         .is_some_and(|code| code.contains(needle))
 }
 
+/// The code of each step of a snippet of the page.
+fn snippet(groups: Option<&serde_json::Value>, id: &str) -> String {
+    let snippets = groups
+        .and_then(|groups| groups[0]["snippets"].as_array())
+        .expect("snippets");
+    let snippet = snippets
+        .iter()
+        .find(|snippet| snippet["id"] == id)
+        .expect("the snippet");
+
+    snippet["steps"]
+        .as_array()
+        .expect("steps")
+        .iter()
+        .filter_map(|step| step["code"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[laravel::test]
 async fn the_page_shows_the_mothtrap_values_and_the_snippets(app: Application) -> laravel::Result<()> {
     let (owner, project, _) = new_project().await?;
@@ -74,7 +93,10 @@ async fn the_page_shows_the_mothtrap_values_and_the_snippets(app: Application) -
         .assert_inertia();
 
     page.component("projects/FirstEvent")
-        .equals("project", json!({ "id": project.id, "name": "Backend" }))
+        .equals(
+            "project",
+            json!({ "id": project.id, "name": "Backend", "platform": "laravel" }),
+        )
         .equals("connection.mothtrap.url", "http://localhost")
         .equals("connection.mothtrap.browser_key", browser.public_key.as_str())
         .missing("connection.dsn")
@@ -83,26 +105,22 @@ async fn the_page_shows_the_mothtrap_values_and_the_snippets(app: Application) -
         .equals("can.manageKeys", true)
         .has_count("snippets.groups", 1)
         .equals("snippets.groups.0.id", "mothtrap")
-        .equals(
-            "snippets.groups.0.snippets.0.steps.1.code",
-            "MOTHTRAP_URL=http://localhost\nMOTHTRAP_KEY=mts_...",
-        )
         .equals("firstEvent", json!(null));
 
-    for (index, needle) in [
-        (2, format!("VITE_MOTHTRAP_BROWSER_KEY={}", browser.public_key.as_str())),
-        (3, format!("key: '{}'", browser.public_key.as_str())),
-        (4, format!("key: \"{}\",", browser.public_key.as_str())),
-        (5, "MOTHTRAP_URL=http://localhost\nMOTHTRAP_KEY=mts_...".to_owned()),
-        (6, "url=\"http://localhost\", key=\"mts_...\"".to_owned()),
+    let browser_key = browser.public_key.as_str();
+    for (id, needle) in [
+        (
+            "laravel",
+            "MOTHTRAP_URL=http://localhost\nMOTHTRAP_KEY=mts_...".to_owned(),
+        ),
+        ("node", "'http://localhost' 'mts_...' >> .env.new".to_owned()),
+        ("vue", format!("key: '{browser_key}'")),
+        ("vue-inertia", format!("key: '{browser_key}'")),
+        ("react", format!("key: '{browser_key}'")),
+        ("browser", format!("key: '{browser_key}'")),
     ] {
-        assert!(
-            contains(
-                page.prop(&format!("snippets.groups.0.snippets.{index}.steps.1.code")),
-                &needle
-            ),
-            "{needle}"
-        );
+        let code = snippet(page.prop("snippets.groups"), id);
+        assert!(code.contains(&needle), "{id}: {code}");
     }
     let test_event = page.prop("snippets.test_event.code");
     assert!(contains(test_event, "'http://localhost/api/ingest/v1/batch'"));
@@ -132,6 +150,42 @@ async fn the_page_reports_the_first_event(app: Application) -> laravel::Result<(
             "received_at": "2026-12-11T10:00:00Z",
         }),
     );
+
+    Ok(())
+}
+
+/// The retention deletes the old events, and the issues stay. The page must not say that it waits.
+#[laravel::test]
+async fn the_page_reports_the_first_issue_when_no_event_is_left(app: Application) -> laravel::Result<()> {
+    let (owner, project, _) = new_project().await?;
+    let issue_id = issue(&project, "RuntimeException: Mothtrap test event", None).await?;
+    issue(&project, "A later issue", None).await?;
+
+    app.get(url(&project))
+        .acting_as(&owner)
+        .await
+        .assert_inertia()
+        .equals("firstEvent.issue_id", issue_id)
+        .equals("firstEvent.title", "RuntimeException: Mothtrap test event")
+        .has("firstEvent.received_at");
+
+    Ok(())
+}
+
+/// The menu hides the setup guide of a project that has an issue.
+#[laravel::test]
+async fn the_workspace_says_if_the_project_has_an_issue(app: Application) -> laravel::Result<()> {
+    let (owner, project, _) = new_project().await?;
+    let other = create_project(&Organization::query().first().await?.expect("one"), "Other", None).await?;
+
+    let has_issues = async || -> laravel::Result<serde_json::Value> {
+        let page = app.get(url(&project)).acting_as(&owner).await.assert_inertia();
+        Ok(page.prop("workspace.project.has_issues").cloned().unwrap_or_default())
+    };
+    issue(&other, "An issue of another project", None).await?;
+    assert_eq!(has_issues().await?, json!(false));
+    issue(&project, "RuntimeException", None).await?;
+    assert_eq!(has_issues().await?, json!(true));
 
     Ok(())
 }
@@ -244,10 +298,9 @@ async fn a_new_project_with_only_rustybar_keys_gets_the_mothtrap_values(app: App
         .equals("connection.mothtrap.browser_key", browser.public_key.as_str())
         .missing("connection.dsn")
         .equals("snippets.groups.0.id", "mothtrap");
-    assert!(contains(
-        page.prop("snippets.groups.0.snippets.4.steps.1.code"),
-        &format!("key: \"{}\",", browser.public_key.as_str())
-    ));
+    assert!(
+        snippet(page.prop("snippets.groups"), "browser").contains(&format!("key: '{}',", browser.public_key.as_str()))
+    );
 
     Ok(())
 }
@@ -260,10 +313,7 @@ async fn a_project_with_no_active_browser_key_gets_a_placeholder(app: Applicatio
     let page = app.get(url(&project)).acting_as(&owner).await.assert_inertia();
 
     page.equals("connection.mothtrap.browser_key", json!(null));
-    assert!(contains(
-        page.prop("snippets.groups.0.snippets.4.steps.1.code"),
-        "key: \"mtp_...\","
-    ));
+    assert!(snippet(page.prop("snippets.groups"), "browser").contains("key: 'mtp_...',"));
 
     Ok(())
 }

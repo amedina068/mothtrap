@@ -1,8 +1,22 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import type { ComponentProps, ReactNode } from 'react';
+import { createRef } from 'react';
+import { describe, expect, it, vi } from 'vitest';
 
 import { SdkSnippets } from '@/components/setup/SdkSnippetTabs';
-import type { SdkGroup, SdkSnippet } from '@/types/sdk-snippets';
+import type { SdkSnippet } from '@/types/sdk-snippets';
+
+vi.mock('@inertiajs/react', () => ({
+    Link: ({
+        href,
+        children,
+    }: {
+        href: { url: string };
+        children: ReactNode;
+    }) => <a href={href.url}>{children}</a>,
+}));
+
+const KEY = 'mts_0123456789abcdef0123456789abcdef';
 
 function snippet(id: string, label: string, code: string): SdkSnippet {
     return {
@@ -13,31 +27,106 @@ function snippet(id: string, label: string, code: string): SdkSnippet {
     };
 }
 
-const groups: SdkGroup[] = [
-    {
-        id: 'mothtrap',
-        label: 'Mothtrap SDKs',
-        summary: 'Use a Mothtrap SDK.',
-        snippets: [
-            snippet(
-                'laravel',
-                'Laravel',
-                'composer require mothtrap/mothtrap-laravel',
-            ),
+function renderSnippets(
+    props: Partial<ComponentProps<typeof SdkSnippets>> = {},
+) {
+    const all = {
+        projectId: 7,
+        groups: [
+            {
+                id: 'mothtrap',
+                label: 'Mothtrap SDKs',
+                summary: '',
+                snippets: [
+                    snippet('laravel', 'Laravel', 'MOTHTRAP_KEY=mts_...'),
+                    snippet('browser', 'Browser', "key: 'mtp_1'"),
+                ],
+                groups: [],
+            },
         ],
-        groups: [],
-    },
-];
+        testEvent: {
+            title: 'Send a test error with curl',
+            description: 'It needs only curl.',
+            language: 'bash',
+            code: "curl -H 'Authorization: Bearer mts_...'",
+        },
+        connection: {
+            mothtrap: { url: 'https://errors.example.com', browser_key: 'k' },
+        },
+        platform: 'laravel',
+        serverKey: null,
+        keyNote: createRef<HTMLParagraphElement>(),
+        canManageKeys: true,
+        makingKey: false,
+        onMakeKey: vi.fn(),
+        ...props,
+    };
+
+    return {
+        ...render(<SdkSnippets {...all} />),
+        onMakeKey: all.onMakeKey,
+    };
+}
+
+const selected = () =>
+    screen.queryByRole('tab', { selected: true })?.textContent;
+
+/** Radix opens a tab on the mouse down. */
+const open = (name: string) =>
+    fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 });
 
 describe('SdkSnippets', () => {
-    it('shows the Mothtrap snippets with their platform tabs', () => {
-        render(<SdkSnippets groups={groups} />);
+    it.each([
+        ['laravel', 'Laravel'],
+        ['javascript', 'Browser'],
+        ['other', 'Other'],
+        [null, undefined],
+    ])('opens the steps of the platform %s', (platform, tab) => {
+        renderSnippets({ platform });
 
         expect(
-            screen.getByRole('tablist', { name: 'Mothtrap SDKs platform' }),
+            screen.getByRole('tablist', { name: 'What is your app?' }),
+        ).toBeInTheDocument();
+        expect(selected()).toBe(tab);
+    });
+
+    it('puts the new server key into each step and the test command', () => {
+        renderSnippets({ serverKey: KEY });
+
+        expect(screen.getByText(`MOTHTRAP_KEY=${KEY}`)).toBeInTheDocument();
+        expect(screen.queryByText(/mts_\.\.\./)).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Make a new server key' }),
+        ).not.toBeInTheDocument();
+
+        open('Other');
+        expect(
+            screen.getByRole('group', { name: 'Test command' }),
+        ).toHaveTextContent(`Bearer ${KEY}`);
+    });
+
+    it('offers a new key only where the steps need a server key', () => {
+        const { onMakeKey } = renderSnippets();
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Make a new server key' }),
+        );
+        expect(onMakeKey).toHaveBeenCalledOnce();
+
+        open('Browser');
+        expect(
+            screen.queryByRole('button', { name: 'Make a new server key' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('sends a member to an admin for the server key', () => {
+        renderSnippets({ canManageKeys: false });
+
+        expect(
+            screen.getByText(/Ask an owner or an admin for the server key/),
         ).toBeInTheDocument();
         expect(
-            screen.getByText('composer require mothtrap/mothtrap-laravel'),
-        ).toBeInTheDocument();
+            screen.queryByRole('button', { name: 'Make a new server key' }),
+        ).not.toBeInTheDocument();
     });
 });

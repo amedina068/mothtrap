@@ -88,12 +88,15 @@ test.describe('new project page', () => {
             }),
         ).toBeVisible();
 
-        // The setup guide shows the new server key one time.
-        const banner = page.getByRole('status').filter({
-            hasText: 'Copy the server key Server key now.',
-        });
-        await expect(banner).toBeVisible();
-        await expect(banner.locator('code')).toHaveText(/^mts_[0-9a-f]{32}$/);
+        // The setup guide has the steps of the platform, with the new
+        // server key in them.
+        await expect(
+            page.getByRole('tab', { name: 'Node.js' }),
+        ).toHaveAttribute('aria-selected', 'true');
+        await expect(
+            page.getByRole('group', { name: 'Code of step 1' }),
+        ).toContainText(/mts_[0-9a-f]{32}/);
+        await expect(page.getByText('mts_...')).toHaveCount(0);
     });
 
     test('shows the server error under an empty name', async ({ page }) => {

@@ -1,11 +1,17 @@
-//! Changes the role of a member and removes a member. Both keep the last owner of the
-//! organization: see `last_owner`. The caller checks who can make the change.
+//! Renames the organization, changes the role of a member and removes a member. The last two keep
+//! the last owner of the organization: see `last_owner`. The caller checks who can make the change.
 
 use laravel::db;
+use laravel::model::update;
 
 use crate::actions::last_owner;
-use crate::models::{OrganizationId, OrganizationUser, Role, UserId};
+use crate::models::{Organization, OrganizationId, OrganizationUser, Role, UserId};
 use crate::support::transaction;
+
+/// Changes the name. The slug stays.
+pub async fn rename_organization(organization: &mut Organization, name: &str) -> laravel::Result<()> {
+    update!(organization { name: name.trim() }).await
+}
 
 /// Gives `member_id` the role `role`. A change to owner needs no guard, because it adds an owner.
 pub async fn change_role(organization_id: OrganizationId, member_id: UserId, role: Role) -> laravel::Result<()> {

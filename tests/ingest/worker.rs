@@ -169,6 +169,61 @@ async fn the_worker_writes_the_event_columns_and_the_issue(laravel: Application)
     }
 }
 
+/// The platform of project 1 after one event of the SDK. The project starts with `before`.
+async fn platform_after(app: &mut TestApp, before: &str, sdk: &str, platform: &str) -> Option<String> {
+    app.exec(&format!("UPDATE projects SET platform = {before} WHERE id = 1"))
+        .await;
+    let mut event = error_event(&new_id(), "KeyError", &format!("f_{}", new_id().replace('-', "")), 10);
+    event["platform"] = json!(platform);
+    let mut body: Value = serde_json::from_slice(&batch(&[event])).unwrap();
+    body["sdk"]["name"] = json!(sdk);
+    let authorization = format!("Bearer {INGEST_KEY}");
+    let headers = [
+        ("content-type", "application/json"),
+        ("authorization", authorization.as_str()),
+    ];
+    let answer = app.send(post_with(BATCH_URI, &headers, body.to_string())).await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED);
+    assert_eq!(app.process().await, 1);
+    app.text("SELECT COALESCE(platform, 'none') FROM projects WHERE id = 1")
+        .await
+}
+
+#[laravel::test]
+async fn the_first_event_sets_the_platform_of_a_project_with_none(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        for (sdk, platform, expected) in [
+            ("mothtrap.php.laravel", "php", "laravel"),
+            ("mothtrap.php", "php", "php"),
+            ("mothtrap.javascript.browser", "javascript", "javascript"),
+            ("mothtrap.javascript.vue", "javascript", "vue"),
+            ("mothtrap.javascript.react", "javascript", "react"),
+            ("mothtrap.javascript.node", "node", "node"),
+            ("mothtrap.python", "python", "python"),
+            ("rustybar.php.laravel", "php", "laravel"),
+            ("a.custom.client", "python", "python"),
+            // The test event of curl has no platform that a person knows.
+            ("curl", "other", "none"),
+            ("a.custom.client", "ruby", "none"),
+        ] {
+            assert_eq!(
+                platform_after(&mut app, "NULL", sdk, platform).await.as_deref(),
+                Some(expected),
+                "{sdk}"
+            );
+        }
+        // The choice of a person stays, also "other".
+        for chosen in ["other", "vue"] {
+            assert_eq!(
+                platform_after(&mut app, &format!("'{chosen}'"), "mothtrap.python", "python")
+                    .await
+                    .as_deref(),
+                Some(chosen)
+            );
+        }
+    }
+}
+
 #[laravel::test]
 async fn a_repeated_event_id_is_stored_one_time(laravel: Application) {
     for mut app in TestApp::all(&laravel).await {
@@ -1059,6 +1114,7 @@ fn plain_event() -> app::ingest::store::NewEvent {
         environment: None,
         release: None,
         level: "error".into(),
+        project_platform: None,
         platform: None,
         user_id: None,
         payload: Vec::new(),

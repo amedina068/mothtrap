@@ -1,6 +1,7 @@
 //! The data of the first-run page of a project: the Mothtrap URL, the browser key, the SDK
-//! snippets and the first event. The page never holds the Mothtrap server key, not even masked. The server snippets show a
-//! placeholder, and the Keys page shows a new server key one time.
+//! snippets and the first event. No prop of the page holds the Mothtrap server key, not even masked.
+//! The server snippets have a placeholder. The `server_token` flash of a new key replaces it in the
+//! browser.
 
 use std::collections::BTreeMap;
 
@@ -93,7 +94,8 @@ pub async fn snippets(project_id: ProjectId) -> laravel::Result<Rendered> {
 }
 
 /// The oldest event of the project, or `None`. The `(project_id, received_at)` index of the events
-/// table serves the query.
+/// table serves the query. The retention deletes old events and keeps their issues, so a project
+/// with no event gives its first issue.
 pub async fn first_event(project_id: ProjectId) -> laravel::Result<Option<FirstEvent>> {
     let Some(event) = db::query!(
         "SELECT issue_id, received_at FROM events WHERE project_id = {project_id} \
@@ -103,7 +105,7 @@ pub async fn first_event(project_id: ProjectId) -> laravel::Result<Option<FirstE
     .await?
     .into_iter()
     .next() else {
-        return Ok(None);
+        return first_issue(project_id).await;
     };
 
     let title = Issue::find(event.issue_id).await?.map(|issue| issue.title);
@@ -113,5 +115,23 @@ pub async fn first_event(project_id: ProjectId) -> laravel::Result<Option<FirstE
         issue_url: project_urls::issue(project_id, event.issue_id),
         title,
         received_at: utc::iso_opt(Some(event.received_at)),
+    }))
+}
+
+/// The first issue of the project. The page polls this query while the project has no issue. The
+/// order needs no index: the `project_id` indexes find the rows of the project.
+async fn first_issue(project_id: ProjectId) -> laravel::Result<Option<FirstEvent>> {
+    let issue = Issue::query()
+        .filter(Issue::project_id.eq(project_id))
+        .order_by(Issue::first_seen.asc())
+        .order_by(Issue::id.asc())
+        .first()
+        .await?;
+
+    Ok(issue.map(|issue| FirstEvent {
+        issue_id: issue.id,
+        issue_url: project_urls::issue(project_id, issue.id),
+        received_at: utc::iso_opt(Some(issue.first_seen)),
+        title: Some(issue.title),
     }))
 }

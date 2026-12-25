@@ -27,7 +27,7 @@ test.describe('setup guide', () => {
         }
     });
 
-    test('shows the first event, the connection details and the snippets', async ({
+    test('shows the first event, the snippets and the connection details', async ({
         page,
     }) => {
         const { users, projects } = fixtures();
@@ -61,16 +61,31 @@ test.describe('setup guide', () => {
             new RegExp(`/projects/${project?.id}/issues/\\d+$`),
         );
 
-        // The Mothtrap values come first. The server key never shows here.
+        // The platforms use the tablist pattern.
+        const platforms = main.getByRole('tablist', {
+            name: 'What is your app?',
+        });
+        await platforms.getByRole('tab', { name: 'Laravel' }).click();
+        await page.keyboard.press('ArrowRight');
+        await expect(
+            platforms.getByRole('tab', { name: 'PHP' }),
+        ).toHaveAttribute('aria-selected', 'true');
+
+        // The key of the project is gone, so the page offers a new one.
+        await expect(main.getByText(/mts_\.\.\./).first()).toBeVisible();
+        await expect(
+            main.getByRole('button', { name: 'Make a new server key' }),
+        ).toBeVisible();
+        await checkEveryViewport(page, 'setup-guide');
+        await page.setViewportSize({ width: 1280, height: 800 });
+
+        await platforms.getByRole('tab', { name: 'Other' }).click();
         await expect(
             main.getByRole('button', { name: 'Copy the Mothtrap URL' }),
         ).toBeVisible();
         await expect(
             main.getByRole('button', { name: 'Copy the Mothtrap browser key' }),
         ).toBeVisible();
-        await expect(
-            main.getByRole('link', { name: 'keys page' }).first(),
-        ).toHaveAttribute('href', new RegExp(`/projects/${project?.id}/keys$`));
 
         // The page has no Sentry or Rollbar values.
         await expect(main.getByText(/Sentry|Rollbar/)).toHaveCount(0);
@@ -83,22 +98,7 @@ test.describe('setup guide', () => {
         await expect(command).toContainText('/api/ingest/v1/batch');
         await expect(command).toContainText('Bearer mts_...');
 
-        // The Mothtrap platforms use the tablist pattern.
-        const platforms = main.getByRole('tablist', {
-            name: 'Mothtrap SDKs platform',
-        });
-        const laravel = platforms.getByRole('tab', { name: 'Laravel' });
-        await expect(laravel).toHaveAttribute('aria-selected', 'true');
-        await laravel.focus();
-        await page.keyboard.press('ArrowRight');
-        await expect(
-            platforms.getByRole('tab', { name: 'PHP' }),
-        ).toHaveAttribute('aria-selected', 'true');
-
-        // The server snippets show a placeholder, never the server key.
-        await expect(main.getByText(/mts_\.\.\./).first()).toBeVisible();
-
-        await checkEveryViewport(page, 'setup-guide');
+        await checkEveryViewport(page, 'setup-guide-other');
 
         // The code scrolls inside its block at 360 px. checkEveryViewport
         // ends at 1280 px, so set the width here.
@@ -197,7 +197,7 @@ test.describe('setup guide', () => {
         );
     });
 
-    test('a new project shows its browser key and no old SDK values', async ({
+    test('a new server key goes into the steps and keeps the focus', async ({
         page,
     }) => {
         const name = `Setup guide keys e2e ${Date.now()}`;
@@ -206,14 +206,32 @@ test.describe('setup guide', () => {
         created = await createProject(page, name, 'php');
         const id = created.id;
 
-        // A new project gets a server key and a browser key.
         await page.goto(`/projects/${id}/first-event`);
 
         const main = page.getByRole('main');
+        const block = main.getByRole('group', { name: 'Code of step 1' });
+
+        // The key of the new project shows one time. No storage has it, so a
+        // reload removes it.
+        await expect(block).toContainText(/mts_[0-9a-f]{32}/);
+        await page.reload();
+        await expect(block).toContainText('mts_...');
+
+        // A double click makes one key.
+        let posts = 0;
+        page.on('request', (request) => {
+            if (request.method() === 'POST' && /\/keys$/.test(request.url())) {
+                posts++;
+            }
+        });
+        await main
+            .getByRole('button', { name: 'Make a new server key' })
+            .dblclick();
+        await expect(block).toContainText(/mts_[0-9a-f]{32}/);
         await expect(
-            main.getByRole('button', { name: 'Copy the Mothtrap browser key' }),
-        ).toBeVisible();
-        await expect(main.getByText(/Sentry|Rollbar/)).toHaveCount(0);
+            main.getByText(/Your new server key is in the code below/),
+        ).toBeFocused();
+        expect(posts).toBe(1);
         await expectNoAxeViolations(page);
     });
 });

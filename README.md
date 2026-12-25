@@ -18,7 +18,7 @@ docker logs -f mothtrap
 #   → Open http://localhost:8080/setup?token=...
 ```
 
-You need no `.env` file, no keys and no database server. The setup page creates the owner account, the organization and the first project. Then the app shows the Mothtrap URL and the keys of the project, the SDK snippets and a test command.
+You need no `.env` file, no keys and no database server. The setup page asks for a name, an email address and a password. Mothtrap makes the organization and the first project. Then the app shows the setup guide: choose your app, copy one block and run it. The block has the URL and the key of the project, and it sends a test error.
 
 The app answers only at its own URL. The default URL is `http://localhost:8080`. If you publish another host port, or you open the app at the IP address of the server, set `APP_URL` to that address, for example `-e APP_URL=http://192.168.1.50:8080`. Without it, the app answers `400` for the IP address, and the page and the links use port 8080. For a domain name, see [Run in production](#run-in-production).
 
@@ -26,7 +26,7 @@ The app answers only at its own URL. The default URL is `http://localhost:8080`.
 |---|---|
 | ![The issue list with the level, the count of events and users, and a 24-hour chart for each issue](.github/screenshots/issues.webp) | ![An issue page with the stack trace, the source context and the breadcrumbs of a Laravel queue job](.github/screenshots/issue.webp) |
 | **The first-run page** | **The Keys page** |
-| ![The first-run page with the install steps of the Mothtrap SDK for Laravel, with the URL of the project](.github/screenshots/first-event.webp) | ![The Keys page with the server key (mts_) and the browser key (mtp_) of a project](.github/screenshots/keys.webp) |
+| ![The setup guide with one block that installs the Mothtrap SDK for Laravel, with the URL and the new key of the project](.github/screenshots/first-event.webp) | ![The Keys page with the server key (mts_) and the browser key (mtp_) of a project](.github/screenshots/keys.webp) |
 
 The screenshots show the demo data of `mothtrap demo`.
 
@@ -122,7 +122,9 @@ An app on another platform can send its errors to the ingest protocol v1 directl
 
 ## Send your first error
 
-After the setup, the app opens the first-run page of your project. A new project opens the same page. The page shows the same snippets with the real URL and browser key, and a **Copy** button for each one. The page shows a new server key one time. After that, the server snippets show `mts_...`, and a rotate on the **Keys** page gives a new server key. When the first event arrives, the page shows "First event received" and a link to the issue. A new key works after about 10 seconds: the ingest reads the keys again every 5 seconds, and it answers `403` for the key before that.
+After the setup, the app opens the setup guide of your project. A new project opens the same page. The page shows the same snippets with the real URL and keys, and a **Copy** button for each one. The server key is in the snippets one time, when it is new. After that, the server snippets show `mts_...`, and **Make a new server key** puts a new key in them. The other keys do not change. When the first event arrives, the page shows "First event received" and a link to the issue. After that, the menu does not show the guide. The **Keys** page has a link to it.
+
+If you do not choose a platform for the project, the first event sets it. A new key works after about 10 seconds: the ingest reads the keys again every 5 seconds, and it answers `403` for the key before that.
 
 The same page has the step "Where do alerts go?". Enter an email address, or a Slack, Discord or other webhook URL, then click **Send a test**. Mothtrap sends an alert when a new error starts, and when a resolved error comes back. If the server sends email at the setup, the owner already gets the alerts by email.
 
@@ -131,42 +133,35 @@ The same page has the step "Where do alerts go?". Enter an email address, or a S
 
 ### Mothtrap SDKs
 
-Use a Mothtrap SDK. A back end sends with the server key (mts_). A browser sends with the browser key (mtp_). The SDKs are pre-1.0, so their options can change before 1.0.
+A back end sends with the server key (mts_). A browser sends with the browser key (mtp_).
 
 <details>
 <summary><b>Laravel</b> (<code>mothtrap/mothtrap-laravel</code>)</summary>
 
-1. Install the SDK. Laravel finds the service provider and the Mothtrap facade.
+1. Run this in the folder of your app. It installs the SDK, puts the URL and the server key in .env, and sends a test error.
 
    ```bash
-   composer require mothtrap/mothtrap-laravel
+   composer require mothtrap/mothtrap-laravel &&
+   awk '!/^MOTHTRAP_(URL|KEY)=/' .env > .env.new &&
+   printf 'MOTHTRAP_URL=%s\nMOTHTRAP_KEY=%s\n' 'https://mothtrap.example.com' 'mts_...' >> .env.new &&
+   cp .env.new .env && rm .env.new &&
+   php artisan mothtrap:test
    ```
 
-2. Add the URL and the server key to .env and to the secrets of the deploy. The Keys page shows the server key one time, when it is new or after a rotate.
+2. On your server, set the same two values in the environment of the app. Then run php artisan config:cache.
 
    ```dotenv
    MOTHTRAP_URL=https://mothtrap.example.com
    MOTHTRAP_KEY=mts_...
    ```
 
-3. Add the Mothtrap channel to config/logging.php, and add it to the stack channel.
+3. Optional: Mothtrap now gets the exceptions. To send the log messages too, add this channel to config/logging.php, and set LOG_STACK=single,mothtrap in .env.
 
    ```php
-   'stack' => [
-       'driver' => 'stack',
-       'channels' => ['daily', 'mothtrap'],
-   ],
-
    'mothtrap' => [
        'driver' => 'mothtrap',
        'level' => 'warning',
    ],
-   ```
-
-4. Send a test exception and a test message.
-
-   ```bash
-   php artisan mothtrap:test
    ```
 
 </details>
@@ -174,35 +169,43 @@ Use a Mothtrap SDK. A back end sends with the server key (mts_). A browser sends
 <details>
 <summary><b>PHP</b> (<code>mothtrap/mothtrap-php</code>)</summary>
 
-1. Install the SDK.
+1. Run this in the folder of your app. It installs the SDK, puts the URL and the server key in .env, and sends a test error. It also keeps .env out of git.
 
    ```bash
-   composer require mothtrap/mothtrap-php
+   git check-ignore -q .env 2>/dev/null || grep -qsx .env .gitignore || printf '\n.env\n' >> .gitignore
+   composer require mothtrap/mothtrap-php &&
+   touch .env &&
+   awk '!/^MOTHTRAP_(URL|KEY)=/' .env > .env.new &&
+   printf 'MOTHTRAP_URL=%s\nMOTHTRAP_KEY=%s\n' 'https://mothtrap.example.com' 'mts_...' >> .env.new &&
+   cp .env.new .env && rm .env.new &&
+   env $(grep -E '^MOTHTRAP_(URL|KEY)=' .env) php -r 'require "vendor/autoload.php"; Mothtrap\Mothtrap::init(); Mothtrap\Mothtrap::captureException(new Exception("Mothtrap test")); foreach (Mothtrap\Mothtrap::flush() as $result) { echo $result->ok() ? "Mothtrap received the test error." : "Error: {$result->status} {$result->code}", PHP_EOL; }'
    ```
 
-2. Set the URL and the server key in the environment. The Keys page shows the server key one time, when it is new or after a rotate.
+2. Start the SDK as early as possible, for example in public/index.php.
+
+   ```php
+   require __DIR__.'/../vendor/autoload.php';
+
+   Mothtrap\Mothtrap::init();
+   ```
+
+3. The SDK reads the two values from the environment and does not load .env. If your app does not load .env, start it with this command.
+
+   ```bash
+   env $(grep -E '^MOTHTRAP_(URL|KEY)=' .env) php -S localhost:8000 -t public
+   ```
+
+4. On your server, set the same two values in the environment of the app.
 
    ```dotenv
    MOTHTRAP_URL=https://mothtrap.example.com
    MOTHTRAP_KEY=mts_...
    ```
 
-3. Start the SDK as early as possible, for example in public/index.php.
-
-   ```php
-   require __DIR__.'/../vendor/autoload.php';
-
-   Mothtrap\Mothtrap::init([
-       'environment' => 'production',
-   ]);
-   ```
-
 </details>
 
 <details>
-<summary><b>Vue with Inertia</b> (<code>@mothtrap/vue</code>)</summary>
-
-The browser key is public. Each visitor of the page can read it. Never put the server key (mts_) in the front end.
+<summary><b>Vue</b> (<code>@mothtrap/vue</code>)</summary>
 
 1. Install the SDK.
 
@@ -210,33 +213,82 @@ The browser key is public. Each visitor of the page can read it. Never put the s
    npm install @mothtrap/browser @mothtrap/vue
    ```
 
-2. Add the URL and the browser key to .env.
-
-   ```dotenv
-   VITE_MOTHTRAP_URL=https://mothtrap.example.com
-   VITE_MOTHTRAP_BROWSER_KEY=mtp_...
-   VITE_MOTHTRAP_RELEASE="${MOTHTRAP_RELEASE}"
-   ```
-
-3. In resources/js/app.js (or app.ts), install the plugin in setup of createInertiaApp. The SSR entry needs no change.
+2. In src/main.js (or main.ts), add the plugin before app.mount. The browser key is public, so it can be in the code.
 
    ```javascript
+   import { createApp } from 'vue'
    import { createMothtrap } from '@mothtrap/vue'
-   import { instrumentInertia } from '@mothtrap/vue/inertia'
-   import { router } from '@inertiajs/vue3'
+   import App from './App.vue'
 
-   // in setup({ el, App, props, plugin }):
-   const app = createApp({ render: () => h(App, props) }).use(plugin)
+   const app = createApp(App)
    app.use(createMothtrap({
-     url: import.meta.env.VITE_MOTHTRAP_URL,
-     key: import.meta.env.VITE_MOTHTRAP_BROWSER_KEY,
+     url: 'https://mothtrap.example.com',
+     key: 'mtp_...',
+   }))
+   app.mount('#app')
+   ```
+
+3. Open your app in the browser and paste this line in the console. It sends a test error. The first time, the browser can ask you to type allow pasting.
+
+   ```javascript
+   setTimeout(() => { throw new Error('Mothtrap test') })
+   ```
+
+4. Optional: to see which deploy has an error, give the release to the build. With Vite, add release: import.meta.env.VITE_MOTHTRAP_RELEASE to the options of step 2, then build with this command.
+
+   ```bash
+   VITE_MOTHTRAP_RELEASE="$(git rev-parse --short=7 HEAD)" npm run build
+   ```
+
+</details>
+
+<details>
+<summary><b>Vue with Inertia</b> (<code>@mothtrap/vue</code>)</summary>
+
+1. Install the SDK.
+
+   ```bash
+   npm install @mothtrap/browser @mothtrap/vue
+   ```
+
+2. In resources/js/app.js (or app.ts), start the SDK before createInertiaApp, and add the plugin in setup. The SSR entry needs no change. The browser key is public, so it can be in the code.
+
+   ```javascript
+   import { createInertiaApp, router } from '@inertiajs/vue3'
+   import { createMothtrap, init } from '@mothtrap/vue'
+   import { instrumentInertia } from '@mothtrap/vue/inertia'
+
+   init({
+     url: 'https://mothtrap.example.com',
+     key: 'mtp_...',
      environment: import.meta.env.MODE,
      release: import.meta.env.VITE_MOTHTRAP_RELEASE,
-   }))
-   instrumentInertia(router, {
-     user: (page) => (page.props.auth?.user ? { id: page.props.auth.user.id } : null),
    })
-   app.mount(el)
+   instrumentInertia(router, {
+     user: ({ props: { auth } }) => (auth?.user ? { id: auth.user.id } : null),
+   })
+
+   createInertiaApp({
+     // Keep your other options.
+     setup({ el, App, props, plugin }) {
+       createApp({ render: () => h(App, props) })
+         .use(plugin)
+         .use(createMothtrap())
+         .mount(el)
+     },
+   })
+   ```
+
+3. Open your app in the browser and paste this line in the console. It sends a test error. The first time, the browser can ask you to type allow pasting.
+
+   ```javascript
+   setTimeout(() => { throw new Error('Mothtrap test') })
+   ```
+
+4. Optional: to see which deploy has an error, give the release to the build.
+
+   ```bash
+   VITE_MOTHTRAP_RELEASE="$(git rev-parse --short=7 HEAD)" npm run build
    ```
 
 </details>
@@ -244,28 +296,41 @@ The browser key is public. Each visitor of the page can read it. Never put the s
 <details>
 <summary><b>React</b> (<code>@mothtrap/react</code>)</summary>
 
-The browser key is public. Each visitor of the page can read it. Never put the server key (mts_) in the front end.
-
 1. Install the SDK.
 
    ```bash
    npm install @mothtrap/browser @mothtrap/react
    ```
 
-2. Start the SDK before the first render. Then put the app in an ErrorBoundary. On React 19, also give reactErrorHandler() to createRoot. The README of @mothtrap/react has the Inertia code.
+2. In src/main.jsx, start the SDK before the first render, and put the app in an ErrorBoundary. On React 18, remove reactErrorHandler(). The browser key is public, so it can be in the code.
 
    ```jsx
    import { createRoot } from 'react-dom/client'
-   import { ErrorBoundary, init } from '@mothtrap/react'
+   import { ErrorBoundary, init, reactErrorHandler } from '@mothtrap/react'
    import App from './App'
 
-   init({ url: 'https://mothtrap.example.com', key: 'mtp_...' })
+   init({
+     url: 'https://mothtrap.example.com',
+     key: 'mtp_...',
+   })
 
-   createRoot(document.getElementById('root')).render(
+   createRoot(document.getElementById('root'), reactErrorHandler()).render(
      <ErrorBoundary fallback={<p>Something went wrong.</p>}>
        <App />
      </ErrorBoundary>,
    )
+   ```
+
+3. Open your app in the browser and paste this line in the console. It sends a test error. The first time, the browser can ask you to type allow pasting.
+
+   ```javascript
+   setTimeout(() => { throw new Error('Mothtrap test') })
+   ```
+
+4. Optional: to see which deploy has an error, give the release to the build. With Vite, add release: import.meta.env.VITE_MOTHTRAP_RELEASE to the options of step 2, then build with this command.
+
+   ```bash
+   VITE_MOTHTRAP_RELEASE="$(git rev-parse --short=7 HEAD)" npm run build
    ```
 
 </details>
@@ -273,40 +338,48 @@ The browser key is public. Each visitor of the page can read it. Never put the s
 <details>
 <summary><b>Browser</b> (<code>@mothtrap/browser</code>)</summary>
 
-The browser key is public. Each visitor of the page can read it. Never put the server key (mts_) in the front end.
-
 1. Install the SDK.
 
    ```bash
    npm install @mothtrap/browser
    ```
 
-2. Start the SDK one time, before the other code of the page.
+2. Start the SDK one time, before the other code of the page. The browser key is public, so it can be in the code.
 
    ```javascript
-   import * as Mothtrap from "@mothtrap/browser";
+   import * as Mothtrap from '@mothtrap/browser'
 
    Mothtrap.init({
-     url: "https://mothtrap.example.com",
-     key: "mtp_...",
-     environment: "production",
-     release: "shop@2.4.0",
-   });
+     url: 'https://mothtrap.example.com',
+     key: 'mtp_...',
+   })
    ```
 
-3. With no bundler, use a script tag in place of steps 1 and 2. Pin the version, and put the SHA-384 hash of that file in integrity.
+3. Open your app in the browser and paste this line in the console. It sends a test error. The first time, the browser can ask you to type allow pasting.
+
+   ```javascript
+   setTimeout(() => { throw new Error('Mothtrap test') })
+   ```
+
+4. Optional: to see which deploy has an error, give the release to the build. With Vite, add release: import.meta.env.VITE_MOTHTRAP_RELEASE to the options of step 2, then build with this command.
+
+   ```bash
+   VITE_MOTHTRAP_RELEASE="$(git rev-parse --short=7 HEAD)" npm run build
+   ```
+
+5. With no bundler, put these tags in the head of the page in place of steps 1 and 2. The integrity hash is for this exact file.
 
    ```html
    <script
-     src="https://unpkg.com/@mothtrap/browser@0.4.0/dist/mothtrap.iife.js"
-     integrity="sha384-liy4JtMQ4kBJducfS5/A6LlD8lwIGWC8z2GwGibYD7+penI9zGpTrjyDjI8KuQtw"
+     src="https://unpkg.com/@mothtrap/browser@0.8.0/dist/mothtrap.iife.js"
+     integrity="sha384-zfm5dwXu/uDXVWdWhlgEhjfVU39S7kuoH+ZTX3T44jyFN+tksDg6VC1UPb7y+pCP"
      crossorigin="anonymous"
    ></script>
    <script>
      Mothtrap.init({
-       url: "https://mothtrap.example.com",
-       key: "mtp_...",
-     });
+       url: 'https://mothtrap.example.com',
+       key: 'mtp_...',
+     })
    </script>
    ```
 
@@ -315,20 +388,19 @@ The browser key is public. Each visitor of the page can read it. Never put the s
 <details>
 <summary><b>Node.js</b> (<code>@mothtrap/node</code>)</summary>
 
-1. Install the SDK.
+1. Run this in the folder of your app. It installs the SDK, puts the URL and the server key in .env, and sends a test error. It also keeps .env out of git.
 
    ```bash
-   npm install @mothtrap/node
+   git check-ignore -q .env 2>/dev/null || grep -qsx .env .gitignore || printf '\n.env\n' >> .gitignore
+   npm install @mothtrap/node &&
+   touch .env &&
+   awk '!/^MOTHTRAP_(URL|KEY)=/' .env > .env.new &&
+   printf 'MOTHTRAP_URL=%s\nMOTHTRAP_KEY=%s\n' 'https://mothtrap.example.com' 'mts_...' >> .env.new &&
+   cp .env.new .env && rm .env.new &&
+   node --env-file=.env --input-type=module -e 'import * as Mothtrap from "@mothtrap/node"; Mothtrap.init({ debug: true }); Mothtrap.captureException(new Error("Mothtrap test")); await Mothtrap.flush()'
    ```
 
-2. Set the URL and the server key in the environment. The Keys page shows the server key one time, when it is new or after a rotate.
-
-   ```dotenv
-   MOTHTRAP_URL=https://mothtrap.example.com
-   MOTHTRAP_KEY=mts_...
-   ```
-
-3. Start the SDK before the other code of the app. With CommonJS, use require("@mothtrap/node").
+2. Start the SDK before the other code of the app. With CommonJS, use require("@mothtrap/node").
 
    ```javascript
    import * as Mothtrap from "@mothtrap/node";
@@ -336,7 +408,7 @@ The browser key is public. Each visitor of the page can read it. Never put the s
    Mothtrap.init();
    ```
 
-4. With Express, add requestHandler() before the routes and errorHandler() after the routes.
+3. With Express, add requestHandler() before the routes and errorHandler() after the routes.
 
    ```javascript
    import express from "express";
@@ -350,26 +422,81 @@ The browser key is public. Each visitor of the page can read it. Never put the s
    app.listen(3000);
    ```
 
+4. The SDK reads the two values from the environment and does not load .env. If your app does not load .env, start it with this command.
+
+   ```bash
+   node --env-file=.env app.js
+   ```
+
+5. On your server, set the same two values in the environment of the app.
+
+   ```dotenv
+   MOTHTRAP_URL=https://mothtrap.example.com
+   MOTHTRAP_KEY=mts_...
+   ```
+
+6. Optional: to see which deploy has an error, set the release in the deploy, before the app starts.
+
+   ```bash
+   export MOTHTRAP_RELEASE="$(git rev-parse --short=7 HEAD)"
+   ```
+
 </details>
 
 <details>
 <summary><b>Python</b> (<code>mothtrap</code>)</summary>
 
-1. Install the SDK.
+1. Run this in the folder of your app. It installs the SDK, puts the URL and the server key in .env, and sends a test error. It also keeps .env out of git.
 
    ```bash
-   pip install mothtrap
+   git check-ignore -q .env 2>/dev/null || grep -qsx .env .gitignore || printf '\n.env\n' >> .gitignore
+   pip install mothtrap &&
+   touch .env &&
+   awk '!/^MOTHTRAP_(URL|KEY)=/' .env > .env.new &&
+   printf 'MOTHTRAP_URL=%s\nMOTHTRAP_KEY=%s\n' 'https://mothtrap.example.com' 'mts_...' >> .env.new &&
+   cp .env.new .env && rm .env.new &&
+   env $(grep -E '^MOTHTRAP_(URL|KEY)=' .env) MOTHTRAP_DEBUG=1 python -c 'import mothtrap; mothtrap.init(); mothtrap.capture_exception(Exception("Mothtrap test")); mothtrap.flush()'
    ```
 
-2. Start the SDK as early as possible, for example at the top of the entry point of the app. The Keys page shows the server key one time, when it is new or after a rotate. If MOTHTRAP_URL and MOTHTRAP_KEY are in the environment, call mothtrap.init() with no arguments.
+2. Start the SDK at the top of the entry point of the app.
 
    ```python
    import mothtrap
 
-   mothtrap.init(url="https://mothtrap.example.com", key="mts_...")
+   mothtrap.init()
    ```
 
-3. With Django, add the app and the middleware to settings.py in place of step 2. Put the middleware first. The app starts the SDK with the MOTHTRAP setting.
+3. The SDK reads the two values from the environment and does not load .env. If your app does not load .env, start it with this command.
+
+   ```bash
+   env $(grep -E '^MOTHTRAP_(URL|KEY)=' .env) python app.py
+   ```
+
+4. On your server, set the same two values in the environment of the app.
+
+   ```dotenv
+   MOTHTRAP_URL=https://mothtrap.example.com
+   MOTHTRAP_KEY=mts_...
+   ```
+
+</details>
+
+<details>
+<summary><b>Django</b> (<code>mothtrap</code>)</summary>
+
+1. Run this in the folder of your app. It installs the SDK, puts the URL and the server key in .env, and sends a test error. It also keeps .env out of git.
+
+   ```bash
+   git check-ignore -q .env 2>/dev/null || grep -qsx .env .gitignore || printf '\n.env\n' >> .gitignore
+   pip install mothtrap &&
+   touch .env &&
+   awk '!/^MOTHTRAP_(URL|KEY)=/' .env > .env.new &&
+   printf 'MOTHTRAP_URL=%s\nMOTHTRAP_KEY=%s\n' 'https://mothtrap.example.com' 'mts_...' >> .env.new &&
+   cp .env.new .env && rm .env.new &&
+   env $(grep -E '^MOTHTRAP_(URL|KEY)=' .env) MOTHTRAP_DEBUG=1 python -c 'import mothtrap; mothtrap.init(); mothtrap.capture_exception(Exception("Mothtrap test")); mothtrap.flush()'
+   ```
+
+2. Add the app and the middleware to settings.py. Put the middleware first.
 
    ```python
    INSTALLED_APPS = [
@@ -382,14 +509,70 @@ The browser key is public. Each visitor of the page can read it. Never put the s
        # ...
    ]
 
-   MOTHTRAP = {"url": "https://mothtrap.example.com", "key": "mts_..."}
+   MOTHTRAP = {}
+   ```
+
+3. The SDK reads the two values from the environment and does not load .env. If your app does not load .env, start it with this command.
+
+   ```bash
+   env $(grep -E '^MOTHTRAP_(URL|KEY)=' .env) python manage.py runserver
+   ```
+
+4. On your server, set the same two values in the environment of the app.
+
+   ```dotenv
+   MOTHTRAP_URL=https://mothtrap.example.com
+   MOTHTRAP_KEY=mts_...
    ```
 
 </details>
 
-### Send a test event
+<details>
+<summary><b>FastAPI</b> (<code>mothtrap</code>)</summary>
 
-This command sends a batch of the ingest protocol v1 with one error event. It needs only curl. Replace mts_... with the server key of the project.
+1. Run this in the folder of your app. It installs the SDK, puts the URL and the server key in .env, and sends a test error. It also keeps .env out of git.
+
+   ```bash
+   git check-ignore -q .env 2>/dev/null || grep -qsx .env .gitignore || printf '\n.env\n' >> .gitignore
+   pip install mothtrap &&
+   touch .env &&
+   awk '!/^MOTHTRAP_(URL|KEY)=/' .env > .env.new &&
+   printf 'MOTHTRAP_URL=%s\nMOTHTRAP_KEY=%s\n' 'https://mothtrap.example.com' 'mts_...' >> .env.new &&
+   cp .env.new .env && rm .env.new &&
+   env $(grep -E '^MOTHTRAP_(URL|KEY)=' .env) MOTHTRAP_DEBUG=1 python -c 'import mothtrap; mothtrap.init(); mothtrap.capture_exception(Exception("Mothtrap test")); mothtrap.flush()'
+   ```
+
+2. In main.py, start the SDK before the app. Add the Mothtrap middleware after your other middleware.
+
+   ```python
+   from fastapi import FastAPI
+   import mothtrap
+   from mothtrap.integrations.asgi import MothtrapASGIMiddleware
+
+   mothtrap.init()
+   app = FastAPI()
+   # Add your other middleware here.
+   app.add_middleware(MothtrapASGIMiddleware)
+   ```
+
+3. The SDK reads the two values from the environment and does not load .env. If your app does not load .env, start it with this command.
+
+   ```bash
+   env $(grep -E '^MOTHTRAP_(URL|KEY)=' .env) uvicorn main:app --reload
+   ```
+
+4. On your server, set the same two values in the environment of the app.
+
+   ```dotenv
+   MOTHTRAP_URL=https://mothtrap.example.com
+   MOTHTRAP_KEY=mts_...
+   ```
+
+</details>
+
+### Send a test error with curl
+
+This command needs only curl. It sends one error to the ingest API.
 
 ```bash
 curl -sS -X POST 'https://mothtrap.example.com/api/ingest/v1/batch' \

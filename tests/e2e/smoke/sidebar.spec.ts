@@ -13,7 +13,6 @@ const PROJECT_PAGES = [
     ['Issues', 'issues'],
     ['Releases', 'releases'],
     ['Alerts', 'alerts'],
-    ['Setup guide', 'first-event'],
     ['Keys', 'keys'],
     ['Settings', 'settings'],
 ] as const;
@@ -115,6 +114,19 @@ test.describe('sidebar', () => {
                 new RegExp(`/projects/${target.id}/${path}$`),
             );
         }
+
+        // The project has issues, so the keys page has the guide.
+        await expect(
+            mainNav(page).getByRole('link', { name: 'Setup guide' }),
+        ).toHaveCount(0);
+        await page.goto(`/projects/${target.id}/keys`);
+        await page
+            .getByRole('main')
+            .getByRole('link', { name: 'setup guide' })
+            .click();
+        await expect(
+            mainNav(page).getByRole('link', { name: 'Setup guide' }),
+        ).toHaveAttribute('aria-current', 'page');
     });
 
     test('shows the user menu', async ({ page }) => {

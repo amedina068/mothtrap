@@ -16,7 +16,7 @@ use crate::actions::create_instance_owner::{self, NewOwner};
 use crate::http::handlers::{dashboard, first_event, project_keys};
 use crate::models::{Project, User};
 use crate::queries;
-use crate::services::{current_organization, instance_setup};
+use crate::services::{current_organization, instance_setup, password_rules};
 
 const SESSION_TOKEN: &str = "setup_token";
 
@@ -45,8 +45,9 @@ pub struct SetupForm {
     #[transform(lowercase)]
     #[validate(required, email, max_length(255), unique(User::email))]
     pub email: String,
-    #[validate(required, password, confirmed)]
+    #[validate(required, password)]
     pub password: Password,
+    /// The page does not ask for the two names. A script can send them.
     #[validate(max_length(255))]
     pub organization: Option<String>,
     #[validate(max_length(255))]
@@ -93,10 +94,8 @@ pub async fn show(session: Session, Query(query): Query<SetupQuery>) -> laravel:
             tokenIsValid => instance_setup::token_matches(&token)?,
             tokenWasWrong => session.get::<bool>(SESSION_TOKEN_WRONG).unwrap_or(false),
             setupUrlCommands => commands,
-            defaults => json!({
-                "organization": create_instance_owner::DEFAULT_ORGANIZATION,
-                "project": create_instance_owner::DEFAULT_PROJECT,
-            }),
+            passwordRules => password_rules::for_password_managers(),
+            passwordHint => password_rules::for_people(),
         },
     );
 

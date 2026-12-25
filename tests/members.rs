@@ -154,6 +154,56 @@ async fn an_owner_still_reads_the_emails_on_the_members_page(app: Application) -
 }
 
 #[laravel::test]
+async fn an_owner_renames_the_organization(app: Application) -> laravel::Result<()> {
+    let (owner, _, organization) = workspace(Role::Owner).await?;
+    let other = self::organization("Other").await?;
+
+    app.patch("/organization")
+        .acting_as(&owner)
+        .from("/members")
+        .form([("name", "  Acme Shop ")])
+        .await
+        .assert_redirect_to("/members");
+
+    let renamed = Organization::find(organization.id).await?.expect("the organization");
+    assert_eq!(renamed.name, "Acme Shop");
+    assert_eq!(renamed.slug, organization.slug, "the paths of the API keep the slug");
+    assert_eq!(Organization::find(other.id).await?.expect("the other").name, "Other");
+
+    for name in [String::new(), "x".repeat(256)] {
+        app.patch("/organization")
+            .acting_as(&owner)
+            .from("/members")
+            .form([("name", name)])
+            .await
+            .assert_invalid(&["name"]);
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn only_an_owner_renames_the_organization(app: Application) -> laravel::Result<()> {
+    let (_, _, organization) = workspace(Role::Owner).await?;
+
+    for role in [Role::Admin, Role::Member] {
+        let user = member_of(&organization, role).await?;
+        app.patch("/organization")
+            .acting_as(&user)
+            .form([("name", "Taken")])
+            .await
+            .assert_forbidden();
+    }
+    app.patch("/organization")
+        .form([("name", "Taken")])
+        .await
+        .assert_redirect_to("/login");
+    assert_eq!(Organization::find(organization.id).await?.expect("one").name, "Acme");
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn the_members_page_needs_a_login_and_an_organization(app: Application) -> laravel::Result<()> {
     app.get("/members").await.assert_redirect_to("/login");
 

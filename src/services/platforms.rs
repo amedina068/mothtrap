@@ -1,5 +1,5 @@
-//! The platforms that a user can choose for a project. The platform is a label. It selects the SDK
-//! snippets of the first-run page.
+//! The platforms of a project. The platform is a label. It selects the SDK snippets of the first-run
+//! page. A person chooses it, or the first event sets it.
 
 use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -77,6 +77,27 @@ pub fn options() -> Vec<PlatformOption> {
             label: platform.label(),
         })
         .collect()
+}
+
+/// The platform of a project whose first event has this SDK and this platform. An SDK of Mothtrap
+/// says more than the platform of the event: the Laravel SDK sends `php`. `None` when Mothtrap does
+/// not know the platform, for example for a test event of `curl`.
+pub fn of_event(sdk: Option<&str>, platform: &str) -> Option<Platform> {
+    let sdk = sdk.and_then(|name| {
+        name.strip_prefix("mothtrap.")
+            .or_else(|| name.strip_prefix("rustybar."))
+    });
+
+    match (sdk, platform) {
+        (Some("php.laravel"), _) => Some(Platform::Laravel),
+        (Some("javascript.vue"), _) => Some(Platform::Vue),
+        (Some("javascript.react"), _) => Some(Platform::React),
+        (_, "php") => Some(Platform::Php),
+        (_, "javascript") => Some(Platform::Javascript),
+        (_, "node") => Some(Platform::Node),
+        (_, "python") => Some(Platform::Python),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

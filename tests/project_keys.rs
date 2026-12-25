@@ -155,20 +155,27 @@ async fn the_key_forms_refuse_bad_values(app: Application) -> laravel::Result<()
 
     Ok(())
 }
+
+/// `POST /projects/{project}/keys` makes only a Mothtrap server key, for each body.
 #[laravel::test]
-async fn the_keys_page_adds_no_key(app: Application) -> laravel::Result<()> {
+async fn a_new_key_is_always_a_mothtrap_server_key(app: Application) -> laravel::Result<()> {
     let (user, _, project) = project_workspace(Role::Owner).await?;
 
-    let answer = app
-        .post(keys_url(project.id))
+    app.post(keys_url(project.id))
         .acting_as(&user)
-        .form([("name", "Second DSN"), ("kind", "sentry")])
-        .await;
-    assert_eq!(answer.status(), StatusCode::METHOD_NOT_ALLOWED);
-    assert_eq!(ProjectKey::query().count().await?, 0);
+        .form([("name", "Second DSN"), ("kind", "sentry"), ("scope", "browser")])
+        .await
+        .assert_redirect();
+
+    let keys = ProjectKey::query().get().await?;
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys[0].name, "Server key");
+    assert_eq!(keys[0].kind, KeyKind::Rustybar);
+    assert_eq!(keys[0].scope, Some(KeyScope::Server));
 
     Ok(())
 }
+
 /// An owner of one organization cannot write the keys of a project of another organization. Each
 /// write answers 404, the same as for a project that does not exist, and changes nothing.
 #[laravel::test]
@@ -227,6 +234,47 @@ async fn a_key_of_another_project_answers_404(app: Application) -> laravel::Resu
     Ok(())
 }
 
+/// The setup guide adds a server key when the first one is gone. The app with the old key keeps
+/// its key.
+#[laravel::test]
+async fn a_new_server_key_does_not_stop_the_old_one(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = project_workspace(Role::Admin).await?;
+    let old = key(&project, "Server key", KeyKind::Rustybar, Some(KeyScope::Server)).await?;
+    let keys = keys_url(project.id);
+    let guide = format!("/projects/{}/first-event", project.id);
+
+    let response = app.post(&keys).acting_as(&user).from(&guide).await;
+    response.assert_redirect_to(&guide);
+    let page = app.get(&guide).acting_as(&user).with_cookies_from(&response).await;
+    let inertia = page.assert_inertia();
+    inertia.flash("server_token.name", "Server key 2").flash(
+        "toast",
+        json!({ "type": "success", "message": "Server key 2 is ready. The other keys did not change." }),
+    );
+    let value = inertia.page().flash["server_token"]["value"]
+        .as_str()
+        .expect("the key")
+        .to_owned();
+
+    let new = ProjectKey::query()
+        .filter(ProjectKey::project_id.eq(project.id) & ProjectKey::name.eq("Server key 2"))
+        .first()
+        .await?
+        .expect("the new key");
+    assert_eq!(Some(new.public_key), digest(&value));
+    assert!(new.is_active);
+    assert_eq!(new.scope, Some(KeyScope::Server));
+    let unchanged = fresh(&old).await?;
+    assert_eq!(unchanged.public_key, old.public_key);
+    assert!(unchanged.is_active);
+
+    // The next page has no key.
+    let again = app.get(&guide).acting_as(&user).with_cookies_from(&page).await;
+    assert!(!again.text().contains(&value));
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn a_member_reads_the_keys_but_cannot_change_them(app: Application) -> laravel::Result<()> {
     let (user, _, project) = project_workspace(Role::Member).await?;
@@ -244,6 +292,8 @@ async fn a_member_reads_the_keys_but_cannot_change_them(app: Application) -> lar
         .acting_as(&user)
         .await
         .assert_forbidden();
+    app.post(&keys).acting_as(&user).await.assert_forbidden();
+    assert_eq!(ProjectKey::query().count().await?, 1);
     app.patch(format!("{keys}/{}", target.id))
         .acting_as(&user)
         .json(json!({ "is_active": false }))

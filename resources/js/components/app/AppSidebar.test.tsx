@@ -26,8 +26,8 @@ vi.mock('@inertiajs/react', () => ({
     ),
 }));
 
-const alpha = { id: 1, name: 'Alpha', platform: null };
-const beta = { id: 2, name: 'Beta', platform: null };
+const alpha = { id: 1, name: 'Alpha', platform: null, has_issues: false };
+const beta = { id: 2, name: 'Beta', platform: null, has_issues: false };
 
 function showPage(url: string, project: Workspace['project']) {
     const workspace: Workspace = {

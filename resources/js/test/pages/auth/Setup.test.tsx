@@ -51,7 +51,8 @@ function renderSetup(
             tokenIsValid={false}
             tokenWasWrong={false}
             setupUrlCommands={commands}
-            defaults={{ organization: 'My organization', project: 'My app' }}
+            passwordRules="minlength: 12;"
+            passwordHint="12 characters or more."
             {...overrides}
         />,
     );
@@ -105,33 +106,28 @@ describe('Setup without a valid token', () => {
 });
 
 describe('Setup with a valid token', () => {
-    it('shows every field with a label and the defaults', () => {
+    it('asks for three values only', () => {
         renderSetup({ tokenIsValid: true });
 
         expect(
             screen.getByRole('heading', { level: 1, name: 'Set up Mothtrap' }),
         ).toBeInTheDocument();
 
-        for (const label of [
-            'Name',
-            'Email address',
-            'Password',
-            'Confirm password',
-        ]) {
+        for (const label of ['Name', 'Email address', 'Password']) {
             expect(screen.getByLabelText(label)).toBeRequired();
         }
 
-        expect(screen.getByLabelText('Organization')).toHaveValue(
-            'My organization',
-        );
-        expect(screen.getByLabelText('First project')).toHaveValue('My app');
+        expect(document.querySelectorAll('input')).toHaveLength(3);
+        const password = screen.getByLabelText('Password');
+        expect(password).toHaveAccessibleDescription('12 characters or more.');
+        expect(password).toHaveAttribute('passwordrules', 'minlength: 12;');
     });
 
     it('posts to /setup with no token in the URL or the form', () => {
         renderSetup({ tokenIsValid: true });
 
         const form = screen
-            .getByRole('button', { name: 'Create the instance' })
+            .getByRole('button', { name: 'Create your account' })
             .closest('form')!;
         expect(form).toHaveAttribute('method', 'post');
         expect(form).toHaveAttribute('action', '/setup');
@@ -163,7 +159,7 @@ describe('Setup with a valid token', () => {
         renderSetup({ tokenIsValid: true });
 
         const button = screen.getByRole('button', {
-            name: 'Create the instance',
+            name: 'Create your account',
         });
         expect(button).toHaveAttribute('aria-disabled', 'true');
         expect(button).toHaveAttribute('aria-busy', 'true');

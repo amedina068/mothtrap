@@ -20,6 +20,9 @@ The answers of the MCP servers also change. Read [docs/UPGRADING.md](docs/UPGRAD
 - The name of a route parameter is a key name for the PII rules. For the route `/password/reset/{token}`, Mothtrap filters the value in the URL, also when it is short. For a name such as `{hash}` or `{slug}`, a long value stays.
 - `tests/fixtures/scrub/filter-cases.json` has the cases of the PII rules that the server and the SDKs share.
 - The setup guide has the step "Where do alerts go?". It takes an email address, or a Slack, Discord or other webhook URL, and finds the type from the text. If the organization has a channel, one click uses it. Then the step shows the channels of the project with "Send a test". If the server does not send email, the step asks for a webhook and names the variables that turn email on.
+- The setup guide has the steps for plain Vue and for FastAPI, and the tab "Other" with the URL, the keys and a `curl` command.
+- The setup guide has "Make a new server key". It adds a server key and puts it in the steps. The other keys do not change, so a running app does not stop.
+- An owner can change the name of the organization on the page of the members.
 - A new project has the alert rule "Regressions", so an error that comes back sends an alert. Before, no rule existed for it.
 - If the server sends email, the owner of a new instance gets the alerts of the first project by email with no other step.
 - The issue list, the alert rules and the setup guide say when no one gets the alerts of a project, or of some of its rules. A paused channel does not count, and an email channel does not count on a server that sends no email. The text names the paused channels and the email channels that do not work. The page of the alert rules lists the channels of the organization, each with the projects that use it. One click adds a channel to the rules that have none. A channel that a person adds for a project has the project in its name, for example "Slack (Shop)".
@@ -34,6 +37,11 @@ The answers of the MCP servers also change. Read [docs/UPGRADING.md](docs/UPGRAD
 
 ### Changed
 
+- The first setup asks for a name, an email address and a password. It does not ask for the password two times. The organization and the first project get a default name, and you can change each name later.
+- The steps of the setup guide have the new server key, so there is no text to replace. For a back end, one block installs the SDK, writes the URL and the key to `.env` and sends a test error. You can run the block again: `.env` keeps one line for each value. For a front end, one line in the browser console sends the test error, so no test code stays in the app.
+- The steps have no example release. They show how the build gives the release, where the SDK needs it.
+- A new project has no platform until you choose one. If you choose none, the first event sets it.
+- The setup guide opens the steps of the platform of the project. After the first issue, the menu does not show the guide. The page of the keys has a link to it.
 - The PII rules keep `true`, `false`, `null` and an empty value under each name, for example `authenticated: true`.
 - The PII rules filter `code` and `key` only in the query, the form, the body, the headers and the URL of a request. They also filter a `code` that looks like a secret in the data of a request that an app logs. In the context, the tags, the breadcrumbs, the variables and the messages, they stay, for example `code: "card_declined"`. A name such as `api.key` or `mfa.code` does not stay.
 - The PII rules keep a name with the end `_type`, `_provider`, `_status`, `_enabled`, `_method`, `_count`, `_at` or `_expires_in`, for example `auth_provider`. The name `oauth_app` also stays.
@@ -77,6 +85,7 @@ The answers of the MCP servers also change. Read [docs/UPGRADING.md](docs/UPGRAD
 
 ### Fixed
 
+- The setup guide does not go back to "Waiting for the first event" when the retention deletes the events of a project. It shows the oldest issue.
 - The event chart had another color in the dark theme. Now it has the gray of the charts in the issue list.
 - A long name of a project or a channel made some pages wider than a phone.
 - The page "Forgot password" said that it sent a reset link on a server that sends no email. Now it shows the command that makes the link. The page says the same for each email address.

@@ -101,7 +101,7 @@ The 403, 404, 419 and 500 pages have a "Go to the dashboard" link.
 
 - Role: the operator of a new server, before any account exists.
 - Location: `<url>/setup`. The container log and `setup-url` give the setup URL with its token.
-- Must do: create the owner account, the organization and the first project. Then show the first-event page. The page closes for good when the first user exists.
+- Must do: ask for three values, and create the owner account, the organization and the first project. Then show the first-event page. The page closes for good when the first user exists.
 - Needs: an empty instance (`QA_EMPTY=1`). On a seeded instance, only do steps 8 and 9.
 
 QA steps:
@@ -109,10 +109,10 @@ QA steps:
 1. Open `<url>/login` on an empty instance. Expected: the app goes to `<url>/setup`.
 2. Open `<url>/setup` with no token. Expected: the title "Find the setup URL", three commands with Copy buttons, and a field "Setup token or setup URL".
 3. Paste a wrong token and click "Continue". Expected: the alert "The token in this URL is not correct. Copy the full setup URL again."
-4. Paste the full setup URL from `instance.json` and click "Continue". Expected: the title "Set up Mothtrap" with the fieldsets "Owner account" and "Workspace".
+4. Paste the full setup URL from `instance.json` and click "Continue". Expected: the title "Set up Mothtrap" with three fields: "Name", "Email address" and "Password".
 5. Submit the form empty. Expected: an error next to each required field.
 6. Enter a weak password, for example `password`. Expected: an error that gives the password rules. A production instance needs 12 characters, mixed case, a number and a symbol.
-7. Fill in a name, `owner@example.com`, a strong password two times, and keep the default organization and project. Click "Create the owner account". Expected: you are logged in and you see the first-event page of "My first project".
+7. Fill in a name, `owner@example.com` and a strong password. Click "Show the password". Expected: you can read the password. Click "Create your account". Expected: you are logged in and you see the first-event page of "My first project".
 8. Open `<url>/setup` again. Expected: the login page with "This instance is already set up. Log in with your account."
 9. Open `<url>/register`. Expected: 404. Mothtrap has no public sign-up.
 
@@ -288,7 +288,7 @@ QA steps:
 
 QA steps:
 
-1. Click "New project". Expected: "New project" with "Name", a "Platform" choice with 8 options (default "Laravel"), and "Create the project".
+1. Click "New project". Expected: "New project" with "Name", the choice "What is your app?" with 8 options and none selected, and "Create the project".
 2. Submit with no name. Expected: an error on "Name".
 3. Enter "QA Shop API", select "Node.js" and click "Create the project". Expected: "Project QA Shop API created." and the first-event page of the new project.
 4. Open the keys page of the new project. Expected: one Mothtrap server key, shown as a hint, and one Mothtrap browser key. No Sentry key and no Rollbar token.
@@ -299,16 +299,16 @@ QA steps:
 
 - Role: every user of the organization.
 - Location: `<url>/projects/<id>/first-event`. The app opens it after the first setup and after a new project.
-- Must do: show the Mothtrap URL, the browser key, a test command, and the snippets of the Mothtrap SDKs with the real values of the project. Show no Sentry or Rollbar values and no Sentry or Rollbar snippets. Check every 3 seconds until the first event arrives, then link to the issue.
+- Must do: show the Mothtrap URL, the browser key, a test command, and the snippets of the Mothtrap SDKs with the real values of the project, also a new server key. Show no Sentry or Rollbar values and no Sentry or Rollbar snippets. Check every 3 seconds until the first event arrives, then link to the issue.
 
 QA steps:
 
-1. Open the first-event page of a new project. Expected: "Send the first event", the server key one time at the top, and the box "Waiting for the first event".
-2. Read "Connection details". Expected: the "Mothtrap URL" and the "Mothtrap browser key", each with a Copy button. The server key is not shown. The page says to rotate it on the keys page to get a new value.
+1. Open the first-event page of a new project. Expected: "Send the first event to <project>", the box "Waiting for the first event" and "What is your app?" with the tab of the platform open. With no platform, no tab is open.
+2. Open the tab "Other". Expected: the "Mothtrap URL", the new "Mothtrap server key" and the "Mothtrap browser key", each with a Copy button, and a `curl` command with the server key.
 3. Click each Copy button. Expected: the button shows "Copied", and the clipboard holds the value.
-4. Open each tab of "Mothtrap SDKs" (Laravel, PHP, Vue with Inertia, Browser). Expected: each snippet uses the real URL of this project. The browser snippets use the real browser key. The server snippets show `mts_...`.
-5. Copy the command of "Send a test event". Replace `mts_...` with the server key of step 1. Run it in a terminal. Expected: within about 5 seconds, the page shows "First event received", the title "Mothtrap test event" and "Open the issue". You do not reload the page.
-6. Click "Open the issue". Expected: the issue page of the test event.
+4. Open each tab of "What is your app?". Expected: each snippet uses the real URL and the real key of this project. No snippet has `mts_...` or an example release. Reload the page. Expected: the server snippets show `mts_...` with "Make a new server key". Click it. Expected: "Server key 2 is ready. The other keys did not change." and the new key in the snippets.
+5. Wait 10 seconds. Copy the command of "Send a test error with curl" in the tab "Other". Run it in a terminal with no change. Expected: within about 5 seconds, the page shows "First event received", the title "Mothtrap test event" and "Open the issue". You do not reload the page.
+6. Click "Open the issue". Expected: the issue page of the test event. The menu does not have "Setup guide" now, and the keys page has a link to it.
 7. Read "Where do alerts go?". Expected: the channels of the project, each with "Send a test". In an organization with no channel, one field for a Slack, Discord or other webhook URL and one line with the variables that turn email on.
 8. In an organization with no channel, enter a webhook URL and click "Add the channel". Expected: "Channel added. It gets the alerts of <project>." and the channel with "Send a test". The name of the channel ends with the project, for example "Slack (<project>)". Open the alert rules of another project with no channel. Expected: "No one gets the alerts of <other project>." and "Use <channel>".
 
@@ -326,6 +326,7 @@ QA steps:
 4. As the only owner, change your own role to admin. Expected: the error "The organization must keep at least one owner." The role stays owner on the screen and after a reload.
 5. As the admin, open "Members". Expected: no role control and no "Remove" on the owner row. The role list has no "owner".
 6. As the member, open "Members". Expected: names and role badges only. No emails, no invitations, no controls.
+7. As the owner, change "Organization name" and click "Save the name". Expected: "The organization is now <name>." and the new name in the menu. As the admin, expected: no such field.
 
 ### F-16 Invitations
 

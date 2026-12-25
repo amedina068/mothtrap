@@ -32,7 +32,7 @@ SQLite does not check the length of a `varchar`. Postgres does. Rust must cut ea
 
 "Writer" names the process that writes the column. "Laravel, Rust" means that both processes write the column. The notes say when.
 
-Rust writes `events`, `event_tags`, `issue_hourly_counts`, `issue_sampled_counts`, `project_event_losses`, `issue_environments`, `issue_releases`, `issue_signals`, and `deploys`. Rust inserts `issues`, `releases`, and `environments`, and updates the counters of `issues`. For a deploy, Rust also updates `released_at` and the commit columns of `releases`. Rust also inserts the `regressed` and `level_raised` rows of `issue_activity`. Laravel writes everything else, and the state columns of `issues`. Laravel also deletes old rows of `events` (retention), and deletes projects and their rows.
+Rust writes `events`, `event_tags`, `issue_hourly_counts`, `issue_sampled_counts`, `project_event_losses`, `issue_environments`, `issue_releases`, `issue_signals`, and `deploys`. Rust inserts `issues`, `releases`, and `environments`, and updates the counters of `issues`. For the first issue of a project, Rust also sets `projects.platform` if it is null. For a deploy, Rust also updates `released_at` and the commit columns of `releases`. Rust also inserts the `regressed` and `level_raised` rows of `issue_activity`. Laravel writes everything else, and the state columns of `issues`. Laravel also deletes old rows of `events` (retention), and deletes projects and their rows.
 
 ## Tables
 
@@ -57,7 +57,7 @@ Rust reads the projects into a memory cache. The cache reloads when `MAX(updated
 | `team_id` | `integer` | `bigint` | yes | Laravel | |
 | `name` | `varchar` | `character varying(255)` | no | Laravel | |
 | `slug` | `varchar` | `character varying(255)` | no | Laravel | Unique in an organization. |
-| `platform` | `varchar` | `character varying(32)` | yes | Laravel | |
+| `platform` | `varchar` | `character varying(32)` | yes | Laravel, Rust | Null until a person chooses one. If it is null, Rust sets it from the SDK and the platform of an event that makes a new issue. |
 | `grouping_version` | `integer` | `smallint` | no | Laravel | Not in use. v0.9.2 and older read it, so the column stays for a downgrade. Default `1`. |
 | `scrub_defaults` | `tinyint(1)` | `boolean` | no | Laravel | Rust reads it. When true, Rust applies the default PII rules. Default true. |
 | `scrub_rules` | `text` | `json` | yes | Laravel | Rust reads it. The extra PII rules of the project: a JSON array of lowercase key words, for example `["iban","phone"]`. A value under a key that contains one of the words becomes `[Filtered]`, as with PII rule 3. Rust also reads the items `{"type": "key", "value": "iban"}` (the same rule) and `{"type": "pattern", "value": "ACC-[0-9]+"}` (each match of the regular expression, in the places of PII rule 4). Rust ignores an item that it cannot read. |

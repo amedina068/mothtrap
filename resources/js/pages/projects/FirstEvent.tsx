@@ -1,16 +1,14 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import { CircleCheck, CirclePause } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import { OneTimeSecretBanner } from '@/components/common/OneTimeSecretBanner';
 import { Time } from '@/components/common/Time';
 import { AlertsStep } from '@/components/setup/AlertsStep';
-import { CodeBlock } from '@/components/setup/CodeBlock';
 import { SdkSnippets } from '@/components/setup/SdkSnippetTabs';
-import { SecretField } from '@/components/setup/SecretField';
 import { Button } from '@/components/ui/button';
 import { useLivePoll } from '@/hooks/use-live-poll';
+import { useMutation } from '@/hooks/use-mutation';
 import AppLayout from '@/layouts/AppLayout';
 import { cn } from '@/lib/utils';
 import {
@@ -18,7 +16,7 @@ import {
     index as projectsIndex,
 } from '@/routes/projects';
 import { index as issuesIndex } from '@/routes/projects/issues';
-import { index as keysIndex } from '@/routes/projects/keys';
+import { store as makeServerKey } from '@/routes/projects/keys';
 import type { ProjectAlerts } from '@/types/channels';
 import type { ServerToken } from '@/types/projects';
 import type {
@@ -29,7 +27,7 @@ import type {
 } from '@/types/sdk-snippets';
 
 type FirstEventProps = {
-    project: { id: number; name: string };
+    project: { id: number; name: string; platform: string | null };
     connection: ProjectConnection;
     snippets: { groups: SdkGroup[]; test_event: TestEvent };
     firstEvent: FirstEventData | null;
@@ -114,8 +112,7 @@ function LiveStatus({ firstEvent }: { firstEvent: FirstEventData | null }) {
         title = 'Waiting for the first event';
         body = (
             <p className="text-body sm:text-sm">
-                The page checks every {POLL_SECONDS} seconds. Keep the page open
-                while you install an SDK or run the test command.
+                This page shows the first error when it arrives.
             </p>
         );
     }
@@ -147,7 +144,7 @@ function Section({
     children,
 }: {
     title: string;
-    description: string;
+    description?: string;
     children: ReactNode;
 }) {
     return (
@@ -156,16 +153,18 @@ function Section({
                 <h2 className="text-base font-semibold text-foreground">
                     {title}
                 </h2>
-                <p className="text-muted-foreground sm:text-sm">
-                    {description}
-                </p>
+                {description && (
+                    <p className="text-muted-foreground sm:text-sm">
+                        {description}
+                    </p>
+                )}
             </div>
             {children}
         </section>
     );
 }
 
-/** The `server_token` flash of a new project, or null. */
+/** The `server_token` flash of a new server key, or null. */
 function flashedServerKey(
     flash: Record<string, unknown> | undefined,
 ): ServerToken | null {
@@ -182,13 +181,38 @@ export default function FirstEvent({
     alerts,
     can,
 }: FirstEventProps) {
-    const heading = useRef<HTMLHeadingElement>(null);
     const { flash } = usePage();
-    // The create of the project flashes its new server key one time. The
-    // live poll reloads the page, so the page keeps the key in its state.
+    const { run, processing } = useMutation();
+    // The server flashes a new server key one time. The live poll reloads
+    // the page, so the page keeps the key in its state. No storage has it.
     const [serverKey, setServerKey] = useState(() =>
         flashedServerKey(flash as Record<string, unknown> | undefined),
     );
+    const keyNote = useRef<HTMLParagraphElement>(null);
+    const made = useRef(false);
+
+    // The new key removes its button, so the text of the key gets the focus.
+    useEffect(() => {
+        if (serverKey && made.current) {
+            made.current = false;
+            keyNote.current?.focus();
+        }
+    }, [serverKey]);
+
+    function makeKey(): void {
+        run('make-key', makeServerKey(project.id), {
+            preserveState: true,
+            onFlash: (next) => {
+                const key = flashedServerKey(next as Record<string, unknown>);
+
+                if (key) {
+                    made.current = true;
+                    setServerKey(key);
+                }
+            },
+        });
+    }
+
     const title = `Send the first event to ${project.name}`;
 
     return (
@@ -203,32 +227,30 @@ export default function FirstEvent({
 
             <div className="flex max-w-2xl flex-col gap-8">
                 <div className="flex flex-col gap-1">
-                    <h1
-                        ref={heading}
-                        tabIndex={-1}
-                        className="text-xl font-semibold break-words outline-none"
-                    >
+                    <h1 className="text-xl font-semibold break-words">
                         {title}
                     </h1>
                     <p className="text-muted-foreground sm:text-sm">
-                        Install a Mothtrap SDK in your app. Set the Mothtrap URL
-                        and a key of this project. This page shows the event
-                        when it arrives.
+                        Choose your app and do step 1.
                     </p>
                 </div>
 
-                {serverKey && (
-                    <OneTimeSecretBanner
-                        title={`Copy the server key ${serverKey.name} now.`}
-                        hint="A Mothtrap SDK sends with it from the back end (MOTHTRAP_KEY). To get a new value, rotate the key on the keys page."
-                        copyLabel="Copy the server key"
-                        value={serverKey.value}
-                        onDone={() => setServerKey(null)}
-                        focusAfterDone={heading}
-                    />
-                )}
-
                 <LiveStatus firstEvent={firstEvent} />
+
+                <Section title="What is your app?">
+                    <SdkSnippets
+                        projectId={project.id}
+                        groups={snippets.groups}
+                        testEvent={snippets.test_event}
+                        connection={connection}
+                        platform={project.platform}
+                        serverKey={serverKey?.value ?? null}
+                        keyNote={keyNote}
+                        canManageKeys={can.manageKeys}
+                        makingKey={processing('make-key')}
+                        onMakeKey={makeKey}
+                    />
+                </Section>
 
                 <Section
                     title="Where do alerts go?"
@@ -240,79 +262,6 @@ export default function FirstEvent({
                         // The channels and the keys need the same role.
                         canManage={can.manageKeys}
                     />
-                </Section>
-
-                <Section
-                    title="Connection details"
-                    description="A Mothtrap SDK needs the URL and a key. A back end uses the server key. A browser app uses the browser key."
-                >
-                    <div className="flex flex-col gap-6">
-                        <SecretField
-                            label="Mothtrap URL"
-                            hint="MOTHTRAP_URL"
-                            value={connection.mothtrap.url}
-                        />
-                        <SecretField
-                            label="Mothtrap server key"
-                            hint="MOTHTRAP_KEY, mts_"
-                            value={null}
-                            missing={
-                                <p>
-                                    The server snippets show a placeholder. The
-                                    server key shows one time, when it is new or
-                                    after a rotate. To get a new value, rotate
-                                    the server key on the{' '}
-                                    <Link
-                                        href={keysIndex(project.id)}
-                                        className="rounded-sm font-medium text-primary underline underline-offset-4 focus-ring"
-                                    >
-                                        keys page
-                                    </Link>
-                                    .
-                                    {!can.manageKeys &&
-                                        ' Only an owner or an admin can rotate it.'}
-                                </p>
-                            }
-                        />
-                        <SecretField
-                            label="Mothtrap browser key"
-                            hint="@mothtrap/browser, @mothtrap/vue, @mothtrap/react, mtp_"
-                            value={connection.mothtrap.browser_key}
-                            missing={
-                                <p>
-                                    This project has no active browser key. The
-                                    browser snippets show a placeholder. Turn on
-                                    or add a browser key on the{' '}
-                                    <Link
-                                        href={keysIndex(project.id)}
-                                        className="rounded-sm font-medium text-primary underline underline-offset-4 focus-ring"
-                                    >
-                                        keys page
-                                    </Link>
-                                    .
-                                </p>
-                            }
-                        />
-                    </div>
-                </Section>
-
-                <Section
-                    title={snippets.test_event.title}
-                    description={`${snippets.test_event.description} Run it in a terminal that can reach this server.`}
-                >
-                    <CodeBlock
-                        code={snippets.test_event.code}
-                        language={snippets.test_event.language}
-                        label="Test command"
-                        copyLabel="Copy the test command"
-                    />
-                </Section>
-
-                <Section
-                    title="Install an SDK"
-                    description="The snippets use the values of this project."
-                >
-                    <SdkSnippets groups={snippets.groups} />
                 </Section>
             </div>
         </AppLayout>

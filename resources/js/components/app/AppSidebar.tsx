@@ -71,7 +71,8 @@ function NavGroup({ label, items }: { label: string; items: NavItem[] }) {
  * organization nav, and the user menu. Below 768 px it is a sheet.
  */
 export default function AppSidebar() {
-    const { workspace } = usePage().props;
+    const { props, url } = usePage();
+    const { workspace } = props;
     const { setOpenMobile } = useSidebar();
     const lastProjectId = useSyncExternalStore(
         subscribeLastProject,
@@ -118,7 +119,7 @@ export default function AppSidebar() {
                     {project && (
                         <NavGroup
                             label="Project"
-                            items={projectNav(project.id)}
+                            items={projectNav(project, url)}
                         />
                     )}
                     <NavGroup

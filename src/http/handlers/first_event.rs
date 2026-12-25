@@ -15,12 +15,14 @@ pub async fn show(member: ProjectMember) -> laravel::Result<Page> {
     let manage_keys = member.role >= project_access::MANAGE;
     let id = member.project.id;
     let name = member.project.name.clone();
+    // The page opens the snippets of this platform. `null` until a person or the first event sets it.
+    let platform = member.project.platform.clone();
     let project = member.project;
 
     Ok(inertia::render(
         "projects/FirstEvent",
         props! {
-            project => inertia::lazy(async move || json!({ "id": id, "name": name })),
+            project => inertia::lazy(async move || json!({ "id": id, "name": name, "platform": platform })),
             connection => inertia::lazy(async move || first_event::connection(id).await),
             can => inertia::lazy(async move || json!({ "manageKeys": manage_keys })),
             alerts => inertia::lazy(async move || channels::of_project(&project, manage_keys).await),

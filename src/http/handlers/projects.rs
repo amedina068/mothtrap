@@ -21,8 +21,8 @@ use crate::services::project_access::ProjectMember;
 pub struct NewProject {
     #[validate(required, max_length(255))]
     pub name: String,
-    #[validate(required)]
-    pub platform: Platform,
+    /// With no platform, the first event sets it (`ingest::store`).
+    pub platform: Option<Platform>,
 }
 
 /// The fields of a project card. A list of fields, not the model, so a new column never reaches
@@ -92,8 +92,8 @@ pub async fn store(
     membership: OrganizationManager<NotAuthorized>,
     Valid(form): Valid<NewProject>,
 ) -> laravel::Result<Redirect> {
-    let created =
-        create_project_with_keys(&membership.organization, form.name.trim(), Some(form.platform.as_str())).await?;
+    let platform = form.platform.map(Platform::as_str);
+    let created = create_project_with_keys(&membership.organization, form.name.trim(), platform).await?;
     let project = created.project;
     project_keys::flash_server_token(&created.server_key.key, &created.server_key.value)?;
 

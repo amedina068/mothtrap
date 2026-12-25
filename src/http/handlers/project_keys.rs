@@ -2,7 +2,7 @@
 //! within 5 seconds of a change.
 //!
 //! The page always masks a server key, also for an owner. The full value shows one time, in the
-//! `server_token` flash of the rotate action. The database holds only its digest.
+//! `server_token` flash of a new key and of the rotate action. The database holds only its digest.
 //!
 //! A server key that a browser page sent has `browser_used_at`: the time of the last
 //! `server_key_in_browser` refusal of its current value (`services::server_key_in_browser`). The
@@ -113,6 +113,16 @@ pub async fn index(ProjectMember { project, role }: ProjectMember) -> laravel::R
             can => json!({ "manage": role >= project_access::MANAGE }),
         },
     ))
+}
+
+/// `POST /projects/{project}/keys`: adds a server key. The setup guide offers it when the page has
+/// no key to show. The other keys keep working, so no app stops.
+pub async fn store(manager: ProjectManager) -> laravel::Result<Redirect> {
+    let created = project_keys::add_server_key(manager.project.id).await?;
+    flash_server_token(&created.key, &created.value)?;
+    toast_success(format!("{} is ready. The other keys did not change.", created.key.name))?;
+
+    Ok(Redirect::back())
 }
 
 /// `PATCH /projects/{project}/keys/{key}`: changes the name or the rate limit, or turns the key on

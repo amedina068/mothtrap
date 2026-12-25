@@ -147,8 +147,7 @@ test('a new instance goes from setup to the first event and an alert channel', a
         await page.getByLabel('Name').fill(OWNER.name);
         await page.getByLabel('Email address').fill(OWNER.email);
         await page.getByLabel('Password', { exact: true }).fill(OWNER.password);
-        await page.getByLabel('Confirm password').fill(OWNER.password);
-        await page.getByRole('button', { name: 'Create the instance' }).click();
+        await page.getByRole('button', { name: 'Create your account' }).click();
         await heading(page, /^Send the first event to /);
     }
 
@@ -165,6 +164,8 @@ test('a new instance goes from setup to the first event and an alert channel', a
     await heading(page, `Send the first event to ${name}`);
     const projectId = projectOf(page);
     await expectNoAxeViolations(page);
+    const menu = page.getByRole('navigation', { name: 'Main' });
+    await expect(menu.getByRole('link', { name: 'Setup guide' })).toBeVisible();
 
     // The server sends no email, so the guide asks for a webhook.
     const target = page.getByLabel('Slack, Discord or other webhook URL');
@@ -182,6 +183,10 @@ test('a new instance goes from setup to the first event and an alert channel', a
     ).toBeVisible();
     await page.getByRole('link', { name: 'Open the issue' }).click();
     await heading(page, /Invoice 1042 has no customer email/);
+    // The guide leaves the menu. The keys page has a link to it.
+    await expect(menu.getByRole('link', { name: 'Setup guide' })).toHaveCount(
+        0,
+    );
     await expectNoAxeViolations(page);
 
     // 5. The default alert rules, with the note that they send to no one.
@@ -257,6 +262,7 @@ async function createProject(page: Page, name: string) {
     await page.getByLabel('Name').fill(name);
     await page.getByRole('button', { name: 'Create the project' }).click();
     await heading(page, `Send the first event to ${name}`);
+    await page.getByRole('tab', { name: 'Other' }).click();
     const key = /mts_[A-Za-z0-9]{8,}/.exec(await page.content())?.[0] ?? '';
     expect(key).not.toBe('');
 

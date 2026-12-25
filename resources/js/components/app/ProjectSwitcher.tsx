@@ -16,10 +16,9 @@ import {
     SidebarMenuItem,
     useSidebar,
 } from '@/components/ui/sidebar';
-import type { WorkspaceProject } from '@/lib/nav';
 import { create as projectsCreate } from '@/routes/projects';
 import { index as issuesIndex } from '@/routes/projects/issues';
-import type { Workspace } from '@/types/projects';
+import type { Workspace, WorkspaceProject } from '@/types/projects';
 
 type Props = {
     workspace: Workspace;
