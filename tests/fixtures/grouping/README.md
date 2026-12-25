@@ -8,6 +8,6 @@ These events are what the published SDKs sent to a local server on 2026-12-24: P
 - `sdk` and `data` are the values of the batch. The files have no breadcrumbs, no contexts and no source lines of libraries, because the grouping does not read them.
 - `maps/` has the source maps of `browser.jsonl` and `builds.jsonl`. The file name is the release, `~`, and the name of the map.
 - `pinned.jsonl` has its own events, each with its hashes of version 1 and version 2. `maps` is true when the event runs with the source maps. `main` gave the hashes of version 1 at 620b7c35, before the server had version 2. The last lines are the events of `builds.jsonl` and events that a person wrote for the message rules, for example a ULID, an HTTP status, a port and an SQL query. They are newer than 620b7c35. The same code of version 1 gave their hashes. Do not change a line: the issues of the projects have these hashes. A new version of the rules adds a new field.
-- `scrubbed.jsonl` has a text for each PII rule that v0.11.0 changed or added. `rules` is the PII rules of the project. The code of the tag v0.10.0 gave the hashes. Do not change a line.
+- `scrubbed.jsonl` has a text for each PII rule that changed after v0.10.0. `rules` is the PII rules of the project. The code of the tag v0.10.0 gave the hashes. Do not change a line.
 
 The apps ran at the neutral paths `/srv/shop`, `/srv/shop/releases/1` and `/srv/shop/releases/2`. The folder of the Python libraries is `/srv/venv` in the file.

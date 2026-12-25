@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, and from v0.10 to v0.11. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, and from v0.10 to the next version. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -146,7 +146,7 @@ The rules that put events into issues are new. There is nothing to configure, an
 - **A key that you need.** If the server filters a key that has no secret, open the settings page of the project and add the key to **Allowed keys**. For a form or a URL, write the full name, for example `user[token_type]`. The change applies to new events.
 - **A downgrade to v0.9.2.** v0.9.2 does not know the new rules. Each error that had an event after the upgrade makes a new issue with its alert. If the old issue is muted, the new one is not. The new issues stay after the next upgrade.
 
-## From v0.10 to v0.11
+## From v0.10 to the next version
 
 Back up the `/data` volume first, as for each upgrade. The upgrade adds one migration. `add_hide_emails` adds the column `projects.hide_emails` with the default false. It changes no old row. The ingest waits for this migration and keeps the new events in the spool.
 
@@ -158,3 +158,14 @@ Back up the `/data` volume first, as for each upgrade. The upgrade adds one migr
 - **An old SDK filters first.** An SDK removes values before it sends an event. If a value is still `[Filtered]` after the upgrade, upgrade the SDK of the app when a version with the new rules is available.
 
 A downgrade to v0.10 is not tested. v0.10 does not read the new column, and the column has a default.
+
+These changes are for the clients of the MCP servers:
+
+- **The first key.** An answer with text from an app has the key `notice` before the other keys. If a client reads the keys by name, it needs no change.
+- **`assign-issue`.** To remove the assignee, send `assignee_id` with the value `null`. A call with no assignee, or with only a null or empty `assignee_email`, is now an error.
+- **The project slug.** If two of your organizations have a project with the same slug, send `organization-slug/project-slug` or the id. The slug alone gives the error `ambiguous_project`.
+- **The long texts.** A title, a culprit or a message in a list has at most 300 characters. To read the full text, call `get-issue` or `get-event`.
+- **The summary of an event.** `get-issue` and `get-event` give at most 24,000 characters. If a client reads `raw_frames`, `vars`, all the breadcrumbs, or the headers, the cookies, the query, the body or the `env` of the request, call the tool with `section`. Then call it with `offset` set to `next_offset` until `next_offset` is `null`. A key that is not in the answer is in `omitted`.
+- **The code locations.** An entry of `code_locations` has no `abs_path` and no `module`. It has `context_line` only when its frame is not in the answer. If a client reads them, read the frame that `exception` and `index` name: `exception` is the key `exception` of an entry of `exceptions`, and `index` is the key `index` of its frame. The list also has the frames of the cause exceptions.
+- **The file paths.** If a client puts a path in a shell command, read the keys of its location or its frame. If it has `path_note`, put the path in single quotes. In PowerShell, also use `-LiteralPath`. If it has `path_warning`, do not use the path. `cmd.exe` has no single quotes, so do not use a path with `path_note` there.
+- **The token of `mcp:connect --token=new`.** The new token cannot change a project or write a release. The tokens that you have do not change. If a script needs the other abilities, use `token:create --abilities=<list>`.

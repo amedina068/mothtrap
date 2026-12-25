@@ -13,6 +13,7 @@ pub mod admin;
 pub mod args;
 pub mod product;
 pub mod protocol;
+pub mod text;
 
 use std::sync::LazyLock;
 

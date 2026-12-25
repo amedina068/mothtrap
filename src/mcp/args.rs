@@ -225,8 +225,12 @@ impl Checker<'_> {
                 }
                 _ => None,
             },
-            Rule::In(values) => (!value.as_str().is_some_and(|text| values.contains(&text)))
-                .then(|| ("in", format!("The selected {name} is invalid."))),
+            Rule::In(values) => (!value.as_str().is_some_and(|text| values.contains(&text))).then(|| {
+                (
+                    "in",
+                    format!("The selected {name} is invalid. Use one of: {}.", values.join(", ")),
+                )
+            }),
             Rule::Email => (!value.as_str().is_some_and(is_email))
                 .then(|| ("email", format!("The {name} field must be a valid email address."))),
             Rule::Prohibits(other) => self.map.get(other).is_some_and(|other| !is_empty(other)).then(|| {
@@ -393,6 +397,13 @@ mod tests {
                 &[("tag", &[Rule::Array, Rule::Each(&[Rule::Str])])]
             ),
             Err("The tag field must be a string.".into())
+        );
+        assert_eq!(
+            run(
+                json!({ "role": "boss" }),
+                &[("role", &[Rule::In(&["member", "admin"])])]
+            ),
+            Err("The selected role is invalid. Use one of: member, admin.".into())
         );
         assert_eq!(
             run(

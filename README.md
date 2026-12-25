@@ -52,7 +52,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Resolve by commit.** A commit message or a merged pull request with `Fixes MOTH-123` resolves the issue. The GitHub webhook resolves it in the next release, and the next deploy that holds the commit sets the exact release (see [GitHub](docs/integrations/github.md#resolve-by-commit)).
 - **Linear tickets.** Connect Linear with one API key, then create a Linear issue from an issue, or link the URL of a Linear issue (see [Linear](docs/integrations/linear.md)).
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression.
-- **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP `get-issue` tool. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
+- **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP tools. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
 - **Alerts.** Email, Slack, Discord, Telegram and webhook alerts for a new issue, a regression, an issue that gets worse or a threshold rule.
 - **Releases and environments.** Mothtrap records each release and each environment that the SDKs send.
 - **Source maps.** A CI job uploads the source maps of a JavaScript build. The stack traces of minified code then show the original files, lines and functions, with a button for the minified frames (see "Upload source maps").
@@ -516,7 +516,7 @@ The client CLI does steps 4 and 5 in one command, and checks each map before the
 - A `413` with an HTML body comes from the web server in front of Mothtrap, not from Mothtrap. Mothtrap answers `413` with JSON. Set the body limit of the web server to 50 MiB, as in [Behind nginx, Apache or Caddy](#behind-nginx-apache-or-caddy).
 - Upload the maps before the deploy. The grouping reads the original frames, so the events from before the upload make another issue.
 - The release page lists the maps. `GET /api/v1/projects/{project}/releases/{release}/source-maps` lists them too, and `DELETE /api/v1/projects/{project}/source-maps/{id}` removes one. No route serves the content of a map.
-- On the issue page, **Show minified frames** shows the frames as the browser sent them. The REST API and the MCP `get-issue` tool give them in `raw_frames`.
+- On the issue page, **Show minified frames** shows the frames as the browser sent them. The REST API gives them in `raw_frames`. The MCP tools `get-issue` and `get-event` give them with `section` set to `exceptions`.
 - Each project holds at most 1 GiB of maps (`MOTHTRAP_SOURCE_MAP_PROJECT_MB`). An upload over the limit gets `422` and stores nothing. `source-maps:prune` removes each day the maps that no event used in the retention period of the project.
 - A name must be relative or start with `~/`, `http://`, `https://` or `app://`. A name with `..`, a backslash or more than 1,024 bytes gets `422`.
 - The worker keeps the parsed maps in memory, at most 256 MB (`MOTHTRAP_SOURCE_MAP_CACHE_MB`). The files are in `MOTHTRAP_SOURCE_MAP_DIR`, in the data volume of the Docker image.
@@ -859,9 +859,11 @@ claude mcp add --transport http mothtrap https://errors.example.com/mcp \
   --header "Authorization: Bearer ${MOTHTRAP_TOKEN}"
 ```
 
-To show the lines again, run `docker exec mothtrap mothtrap mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`.
+To show the lines again, run `docker exec mothtrap mothtrap mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`. With `--token=new`, the command also makes a smaller token for an agent. This token can read the errors and change the issues, but it cannot change a project or write a release.
 
 With the MCP server, your agent can list the issues, read an issue with its latest stack trace, breadcrumbs and tags, and resolve, mute, assign or comment on an issue.
+
+Any person can send an event with the browser key of a project, so an error text can hold instructions for your agent. Each answer with such text starts with a notice that tells the agent not to follow it. Give the agent only the abilities that it needs.
 
 A second MCP server operates the instance itself: status, doctor, users, tokens, projects, the queue and the health of the ingest. It runs over SSH, with no open port:
 

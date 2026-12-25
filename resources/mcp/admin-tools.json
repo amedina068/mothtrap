@@ -287,7 +287,7 @@
         "inputSchema": {
             "properties": {
                 "project": {
-                    "description": "The project id or slug from list-projects.",
+                    "description": "The project id or slug from list-projects, or organization-slug/project-slug.",
                     "type": "string"
                 },
                 "key": {
@@ -337,7 +337,7 @@
             "readOnlyHint": true,
             "destructiveHint": false,
             "idempotentHint": true,
-            "openWorldHint": false
+            "openWorldHint": true
         }
     },
     {
@@ -394,7 +394,7 @@
             "readOnlyHint": true,
             "destructiveHint": false,
             "idempotentHint": true,
-            "openWorldHint": false
+            "openWorldHint": true
         }
     },
     {

@@ -2,7 +2,7 @@
 //! can move an error to a new issue. The texts for the hash keep the rules of v0.10.0
 //! (`Place::Hash`). If a test here fails, the change is wrong, not the file.
 //!
-//! `tests/fixtures/grouping/scrubbed.jsonl` has a text for each rule that v0.11.0 changed or added,
+//! `tests/fixtures/grouping/scrubbed.jsonl` has a text for each rule that changed after v0.10.0,
 //! and the hashes that the code of the tag v0.10.0 gave.
 
 #![expect(clippy::expect_used, reason = "the test helpers stop the test on the first failure")]
