@@ -1,7 +1,8 @@
 import { Link } from '@inertiajs/react';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 
-import { formatCount } from '@/lib/format';
+import { Button } from '@/components/ui/button';
+import { formatCount, formatNumber } from '@/lib/format';
 import type { IssueFilters, TagFilter } from '@/lib/issue-filters';
 import {
     addTagFilter,
@@ -10,7 +11,14 @@ import {
     issueFiltersHref,
     MAX_TAG_FILTERS,
 } from '@/lib/issue-filters';
+import { shortRelease } from '@/lib/release';
+import { TOUCH } from '@/lib/touch';
 import type { TagSummary as TagSummaryData } from '@/types/issues';
+
+/** The page shows this many tags. A button shows the others. */
+const FIRST_TAGS = 8;
+/** The server counts the tags of this many events, the newest ones. */
+const COUNTED_EVENTS = 5000;
 
 type TagSummaryProps = {
     tags: TagSummaryData[];
@@ -18,6 +26,8 @@ type TagSummaryProps = {
     issuesPath: string;
     /** The filters that a value link adds its tag to. */
     filters?: IssueFilters;
+    /** The events of the issue. With more than 5,000, the text names the limit. */
+    events?: number;
 };
 
 function percent(share: number): string {
@@ -52,6 +62,7 @@ function tagHref(
 }
 
 type TagValueRowProps = {
+    tag: string;
     value: TagSummaryData['values'][number];
     /** Null when the value has no link. */
     href: string | null;
@@ -59,9 +70,11 @@ type TagValueRowProps = {
     describedBy?: string;
 };
 
-function TagValueRow({ value, href, describedBy }: TagValueRowProps) {
+function TagValueRow({ tag, value, href, describedBy }: TagValueRowProps) {
     // text-xs is 16 px high. With py-3 a touch target is 40 px high.
-    const text = 'min-w-0 flex-1 truncate py-1 font-mono pointer-coarse:py-3';
+    const style = 'min-w-0 flex-1 truncate py-1 font-mono pointer-coarse:py-3';
+
+    const text = shortRelease(value.value);
 
     return (
         <li className="relative min-w-0 overflow-hidden rounded-sm">
@@ -75,17 +88,17 @@ function TagValueRow({ value, href, describedBy }: TagValueRowProps) {
                     <span
                         aria-describedby={describedBy}
                         title={value.value}
-                        className={`${text} text-muted-foreground`}
+                        className={`${style} text-muted-foreground`}
                     >
-                        {value.value}
+                        {text}
                     </span>
                 ) : (
                     <Link
                         href={href}
-                        title={value.value}
-                        className={`${text} rounded-sm text-foreground underline-offset-2 focus-ring hover:underline`}
+                        title={`Show the issues with ${tag}: ${value.value}`}
+                        className={`${style} rounded-sm text-foreground underline-offset-2 focus-ring hover:underline`}
                     >
-                        {value.value}
+                        {text}
                     </Link>
                 )}
                 <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
@@ -101,10 +114,12 @@ export function TagSummary({
     tags,
     issuesPath,
     filters = DEFAULT_ISSUE_FILTERS,
+    events = 0,
 }: TagSummaryProps) {
     const id = useId();
     const limitId = `${id}-limit`;
     const atLimit = filters.tags.length >= MAX_TAG_FILTERS;
+    const [all, setAll] = useState(false);
 
     return (
         <section
@@ -112,16 +127,19 @@ export function TagSummary({
             className="flex min-w-0 flex-col gap-4"
         >
             <header className="flex flex-col gap-1">
-                <h2
-                    id={`${id}-title`}
-                    className="text-base font-semibold text-foreground"
-                >
-                    Tags
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                    The top values in the last 5,000 events. Select a value to
-                    show the issues with that tag.
-                </p>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                    <h2
+                        id={`${id}-title`}
+                        className="text-base font-semibold text-foreground"
+                    >
+                        Tags
+                    </h2>
+                    {events > COUNTED_EVENTS && (
+                        <p className="text-xs text-muted-foreground">
+                            Newest {formatNumber(COUNTED_EVENTS)} events
+                        </p>
+                    )}
+                </div>
                 {atLimit && (
                     <p id={limitId} className="mt-2 text-sm text-body">
                         You can filter by {MAX_TAG_FILTERS} tags at most. Remove
@@ -133,53 +151,74 @@ export function TagSummary({
             {tags.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No tags.</p>
             ) : (
-                <div className="grid gap-x-8 gap-y-6 md:grid-cols-2 xl:grid-cols-3">
-                    {tags.map((tag, index) => (
-                        <div key={tag.key} className="min-w-0">
-                            <div className="mb-1.5 flex items-baseline justify-between gap-2">
-                                <h3
-                                    id={`${id}-key-${index}`}
-                                    title={tag.key}
-                                    className="min-w-0 truncate font-mono text-xs font-medium text-foreground"
+                <div
+                    id={`${id}-list`}
+                    className="grid gap-x-8 gap-y-5 md:grid-cols-2 xl:grid-cols-1"
+                >
+                    {(all ? tags : tags.slice(0, FIRST_TAGS)).map(
+                        (tag, index) => (
+                            <div key={tag.key} className="min-w-0">
+                                <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                                    <h3
+                                        id={`${id}-key-${index}`}
+                                        title={tag.key}
+                                        className="min-w-0 truncate font-mono text-xs font-medium text-foreground"
+                                    >
+                                        {tag.key}
+                                    </h3>
+                                    <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                                        {formatCount(tag.total)}
+                                    </span>
+                                </div>
+                                <ul
+                                    aria-labelledby={`${id}-key-${index}`}
+                                    className="flex flex-col gap-1"
                                 >
-                                    {tag.key}
-                                </h3>
-                                <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-                                    {formatCount(tag.total)}
-                                </span>
+                                    {tag.values.map((item) =>
+                                        canFilterByKey(tag.key) ? (
+                                            <TagValueRow
+                                                key={item.value}
+                                                tag={tag.key}
+                                                value={item}
+                                                href={tagHref(
+                                                    issuesPath,
+                                                    filters,
+                                                    atLimit,
+                                                    {
+                                                        key: tag.key,
+                                                        value: item.value,
+                                                    },
+                                                )}
+                                                describedBy={limitId}
+                                            />
+                                        ) : (
+                                            <TagValueRow
+                                                key={item.value}
+                                                tag={tag.key}
+                                                value={item}
+                                                href={null}
+                                            />
+                                        ),
+                                    )}
+                                </ul>
                             </div>
-                            <ul
-                                aria-labelledby={`${id}-key-${index}`}
-                                className="flex flex-col gap-1"
-                            >
-                                {tag.values.map((item) =>
-                                    canFilterByKey(tag.key) ? (
-                                        <TagValueRow
-                                            key={item.value}
-                                            value={item}
-                                            href={tagHref(
-                                                issuesPath,
-                                                filters,
-                                                atLimit,
-                                                {
-                                                    key: tag.key,
-                                                    value: item.value,
-                                                },
-                                            )}
-                                            describedBy={limitId}
-                                        />
-                                    ) : (
-                                        <TagValueRow
-                                            key={item.value}
-                                            value={item}
-                                            href={null}
-                                        />
-                                    ),
-                                )}
-                            </ul>
-                        </div>
-                    ))}
+                        ),
+                    )}
                 </div>
+            )}
+            {tags.length > FIRST_TAGS && (
+                <Button
+                    variant="outline"
+                    size="sm"
+                    aria-expanded={all}
+                    aria-controls={`${id}-list`}
+                    onClick={() => setAll(!all)}
+                    className={`self-start ${TOUCH}`}
+                >
+                    {all
+                        ? `Show ${FIRST_TAGS} tags`
+                        : `Show all ${tags.length} tags`}
+                </Button>
             )}
         </section>
     );

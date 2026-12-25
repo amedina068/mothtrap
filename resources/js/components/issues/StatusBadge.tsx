@@ -2,6 +2,7 @@ import { BellOff, CircleCheck, CircleDot, RotateCcw } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { formatTime } from '@/lib/format';
+import { shortRelease } from '@/lib/release';
 import type { IssueStatus } from '@/types/issues';
 
 type StatusBadgeProps = {
@@ -41,7 +42,7 @@ export function StatusBadge({
                                 title={resolvedInRelease}
                                 className="min-w-0 truncate font-mono"
                             >
-                                {resolvedInRelease}
+                                {shortRelease(resolvedInRelease)}
                             </span>
                         </>
                     ) : (

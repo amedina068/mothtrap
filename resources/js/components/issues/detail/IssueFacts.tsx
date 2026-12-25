@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
 import { Time } from '@/components/common/Time';
+import { ReleaseName } from '@/components/issues/ReleaseName';
 import { Button } from '@/components/ui/button';
 import type { LivePoll } from '@/hooks/use-live-poll';
 import { formatNumber } from '@/lib/format';
@@ -41,10 +42,31 @@ function Fact({
 
 function Release({ value }: { value: string | null }) {
     return value ? (
-        <span className="max-w-full text-sm font-normal break-words text-muted-foreground">
-            {value}
+        <span className="max-w-full text-sm font-normal text-muted-foreground">
+            <ReleaseName value={value} />
         </span>
     ) : null;
+}
+
+/**
+ * The numbers of the issue in one line, for a screen with no right column:
+ * there the full facts come after the event. A screen reader reads the line
+ * at each width, because the full facts are last in the DOM order.
+ */
+export function IssueNumbers({
+    issue,
+    counts,
+}: Pick<IssueFactsProps, 'issue' | 'counts'>) {
+    const { times_seen: events, users_seen: users } = counts;
+
+    return (
+        <p className="text-sm text-muted-foreground tabular-nums xl:sr-only">
+            {formatNumber(events)} {events === 1 ? 'event' : 'events'} ·{' '}
+            {counts.times_sampled > 0 && 'at least '}
+            {formatNumber(users)} {users === 1 ? 'user' : 'users'} · first seen{' '}
+            <Time plain value={issue.first_seen} />
+        </p>
+    );
 }
 
 /** Says that some events only count, how many, and where the limit is. */
@@ -86,7 +108,7 @@ function SampledNote({
 export function IssueFacts({ issue, counts, live }: IssueFactsProps) {
     return (
         <div className="flex flex-col gap-3">
-            <dl className="grid grid-cols-1 gap-x-6 gap-y-4 rounded-xl bg-muted/60 p-4 sm:grid-cols-2 sm:px-5 lg:grid-cols-4">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-4 rounded-xl bg-muted/60 p-4 md:grid-cols-4 xl:grid-cols-2">
                 <Fact label="Events" live>
                     {formatNumber(counts.times_seen)}
                 </Fact>

@@ -4,6 +4,7 @@ import { Time } from '@/components/common/Time';
 import { CommentForm } from '@/components/issues/detail/CommentForm';
 import { DeferredSection } from '@/components/issues/detail/DeferredSection';
 import { asText, formatTime } from '@/lib/format';
+import { shortRelease } from '@/lib/release';
 import { show as issueShow } from '@/routes/projects/issues';
 import type { ActivityItem } from '@/types/issues';
 
@@ -21,6 +22,13 @@ function commitText(data: Record<string, unknown>): string {
     return repository ? `commit ${sha} in ${repository}` : `commit ${sha}`;
 }
 
+/** The release of the row. A commit id shows 7 characters. */
+function releaseText(data: Record<string, unknown>): string | null {
+    const release = asText(data.release);
+
+    return release && shortRelease(release);
+}
+
 /** One activity row in words. The actor goes before it. */
 export function describeActivity(item: ActivityItem): string {
     const data = item.data ?? {};
@@ -30,13 +38,13 @@ export function describeActivity(item: ActivityItem): string {
             return 'resolved the issue';
         case 'resolved_in_release':
             return data.next_release === true
-                ? `resolved the issue in the next release after ${asText(data.release) ?? 'the latest release'}`
-                : `resolved the issue in ${asText(data.release) ?? 'a release'}`;
+                ? `resolved the issue in the next release after ${releaseText(data) ?? 'the latest release'}`
+                : `resolved the issue in ${releaseText(data) ?? 'a release'}`;
         case 'regressed':
         // The demo data of v0.10.0 and earlier has this name.
         case 'regression':
             return asText(data.release)
-                ? `reopened this issue: it came back in ${asText(data.release)}`
+                ? `reopened this issue: it came back in ${releaseText(data)}`
                 : 'reopened this issue: it came back';
         case 'level_raised':
             return `raised the level from ${asText(data.from) ?? 'a lower level'} to ${asText(data.to) ?? 'a higher level'}`;
@@ -60,11 +68,11 @@ export function describeActivity(item: ActivityItem): string {
             return `unlinked the ticket ${asText(data.external_key) ?? ''}`.trimEnd();
         case 'resolved_by_commit':
             if (data.next_release === true) {
-                return `resolved the issue in the next release after ${asText(data.release) ?? 'the latest release'} with ${commitText(data)}`;
+                return `resolved the issue in the next release after ${releaseText(data) ?? 'the latest release'} with ${commitText(data)}`;
             }
 
             return asText(data.release)
-                ? `resolved the issue in ${asText(data.release)} with ${commitText(data)}`
+                ? `resolved the issue in ${releaseText(data)} with ${commitText(data)}`
                 : `resolved the issue with ${commitText(data)}`;
         case 'commit_referenced':
             return `referenced the issue in ${commitText(data)}`;

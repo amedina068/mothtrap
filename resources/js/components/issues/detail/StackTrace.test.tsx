@@ -102,6 +102,112 @@ describe('StackTrace', () => {
         expect(screen.queryByText('chargeCard')).not.toBeInTheDocument();
     });
 
+    it('tells how to upload the source maps of a minified frame', () => {
+        const raw = symbolicated();
+        const minified = { ...raw, frames: raw.raw_frames!, raw_frames: null };
+        const { rerender } = render(
+            <StackTrace
+                exceptions={[minified]}
+                release="shop@2.4.0"
+                projectId={3}
+            />,
+        );
+
+        expect(
+            screen.getByText(
+                'Minified code. Upload source maps to see the file and line.',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                'mothtrap sourcemaps upload public/build/assets --release "shop@2.4.0" --url-prefix "~/build/assets/" --project 3',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: /^Mothtrap client CLI/ }),
+        ).toHaveAttribute(
+            'href',
+            'https://github.com/amedina068/mothtrap#client-cli-on-your-computer',
+        );
+        expect(
+            screen.getByRole('button', { name: 'Copy the command' }),
+        ).toBeInTheDocument();
+
+        // A mapped source has no hint, also when the minified frames show.
+        rerender(<div />);
+        rerender(<StackTrace exceptions={[raw]} projectId={3} />);
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Show minified frames' }),
+        );
+        expect(screen.queryByText(/^Minified code/)).not.toBeInTheDocument();
+    });
+
+    it('says that source maps need a release', () => {
+        const raw = symbolicated();
+        const minified = { ...raw, frames: raw.raw_frames!, raw_frames: null };
+        render(<StackTrace exceptions={[minified]} projectId={3} />);
+
+        expect(
+            screen.getByText(
+                (_, node) =>
+                    node?.tagName === 'P' &&
+                    node.textContent ===
+                        'Minified code. This event has no release, so source maps cannot apply to it. Set release in the SDK, then upload the maps.',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(/--release "YOUR_RELEASE"/),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/git rev-parse/)).not.toBeInTheDocument();
+    });
+
+    it('wraps the error line only, and not a very long line', () => {
+        const long = `$x = '${'a'.repeat(600)}';`;
+        const withCode = (context_line: string) => ({
+            ...twelveSystemFrames(),
+            frames: [
+                frame({
+                    lineno: 42,
+                    pre_context: ['    $order = $this->orders->find($id);'],
+                    context_line,
+                }),
+            ],
+        });
+        const { rerender } = render(
+            <StackTrace
+                exceptions={[
+                    withCode('    return $this->gateway->pay($a, $b);'),
+                ]}
+            />,
+        );
+        const error = () =>
+            screen.getByText('Error line:').parentElement as HTMLElement;
+
+        expect(error()).toHaveClass('whitespace-pre-wrap');
+        // The text stays exact, so a copy of the line has no new space.
+        expect(error().textContent).toBe(
+            'Error line:     return $this->gateway->pay($a, $b);',
+        );
+        expect(
+            screen.getByText('$order = $this->orders->find($id);'),
+        ).toHaveClass('whitespace-pre');
+
+        rerender(<StackTrace exceptions={[withCode(long)]} />);
+        expect(error()).toHaveClass('whitespace-pre');
+    });
+
+    it('says that an exception has no frames', () => {
+        render(
+            <StackTrace
+                exceptions={[{ ...twelveSystemFrames(), frames: [] }]}
+            />,
+        );
+
+        expect(
+            screen.getByText('The SDK sent no frames for this exception.'),
+        ).toBeInTheDocument();
+    });
+
     it('has no minified toggle for an event with no source map', () => {
         render(<StackTrace exceptions={[twelveSystemFrames()]} />);
 
@@ -174,7 +280,7 @@ describe('StackTrace', () => {
         );
     });
 
-    it('explains Handled and Unhandled in plain words', () => {
+    it('explains Handled and Unhandled in a tooltip', async () => {
         const unhandled = {
             ...twelveSystemFrames(),
             mechanism: { type: 'generic', handled: false },
@@ -185,16 +291,15 @@ describe('StackTrace', () => {
         };
         render(<StackTrace exceptions={[unhandled, handled]} />);
 
-        expect(screen.getByText('Unhandled')).toBeInTheDocument();
-        expect(
-            screen.getByText(
-                'The app did not catch this error. It can stop a request or a job.',
-            ),
-        ).toBeInTheDocument();
-        expect(screen.getByText('Handled')).toBeInTheDocument();
-        expect(
-            screen.getByText('The app caught this error and reported it.'),
-        ).toBeInTheDocument();
+        fireEvent.focus(screen.getByText('Unhandled'));
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(
+            'The app did not catch this error. It can stop a request or a job.',
+        );
+        fireEvent.blur(screen.getByText('Unhandled'));
+        fireEvent.focus(screen.getByText('Handled'));
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(
+            'The app caught this error and reported it.',
+        );
     });
 
     it('shows the source of a linked exception and marks a group', () => {

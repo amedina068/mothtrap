@@ -114,6 +114,17 @@ export type IssueCounts = Pick<
     'times_seen' | 'times_sampled' | 'users_seen' | 'last_seen'
 >;
 
+/**
+ * The browser, the system and the device of the visitor, for example
+ * "Chrome 143", "iOS 18.2" and "iPhone". The server reads them from the user
+ * agent. A value that the user agent does not tell is null.
+ */
+export type EventClient = {
+    browser: string | null;
+    os: string | null;
+    device: string | null;
+};
+
 export type EventSummary = {
     id: number;
     event_id: string;
@@ -137,12 +148,7 @@ export type EventSummary = {
     modules: Record<string, string> | null;
     sdk: { name?: string; version?: string } | null;
     source: { protocol?: string; endpoint?: string } | null;
-    /** The client of the visitor, for example `Chrome 143`, `iOS 18.2` and `iPhone`. */
-    client: {
-        browser: string | null;
-        os: string | null;
-        device: string | null;
-    };
+    client: EventClient;
 };
 
 export type RequestInfo = {

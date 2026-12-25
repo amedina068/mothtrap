@@ -17,10 +17,10 @@ export function formatCount(value: number): string {
 
 /**
  * The styles of a time. "relative" is a short age ("4m ago"). "local" and
- * "utc" are the full date and time ("2026-12-12 09:30:00 UTC"). "hour" and
- * "day" are the labels of a chart axis, in local time.
+ * "utc" are the full date and time ("2026-12-12 09:30:00 UTC"). "exact" is
+ * the local date and time with no zone. "hour" and "day" are the labels of a chart axis, in local time.
  */
-export type TimeStyle = 'relative' | 'local' | 'utc' | 'hour' | 'day';
+export type TimeStyle = 'relative' | 'local' | 'exact' | 'utc' | 'hour' | 'day';
 
 /**
  * The one formatter for times. It gives an empty string for a missing or
@@ -47,6 +47,8 @@ export function formatTime(
             return relative(time, now);
         case 'local':
             return dateTime(time);
+        case 'exact':
+            return dateTime(time).slice(0, EXACT_LENGTH);
         case 'utc':
             return dateTime(time, 'UTC');
         case 'hour':
@@ -93,6 +95,8 @@ function duration(seconds: number): string {
 
     return days < 60 ? `${days}d` : `${Math.floor(days / 30)}mo`;
 }
+
+const EXACT_LENGTH = '2026-12-12 03:30:00'.length;
 
 /** "2026-12-12 03:30:00 CST" in the local zone, or "... UTC" in UTC. */
 function dateTime(time: number, timeZone?: 'UTC'): string {

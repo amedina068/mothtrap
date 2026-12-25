@@ -131,7 +131,7 @@ If the card has no commit, it shows the reason. The [troubleshooting](#suspect-c
 
 ### Create a GitHub issue
 
-1. On the issue page, click **Create ticket**. Then click **GitHub issue**.
+1. On the issue page, open the menu **Ticket**. Then click **Create a GitHub issue**.
 2. Read the title and the body. If necessary, change them.
 3. Click **Create ticket**.
 
@@ -144,7 +144,7 @@ Mothtrap creates the ticket in the picked repository of the project. The issue p
 
 ### Link a ticket
 
-To save the URL of a GitHub issue that exists, click **Link a ticket**. A link calls no GitHub API, so it works with no GitHub App. **Unlink** removes the link in Mothtrap only. The ticket stays open on GitHub.
+To save the URL of a GitHub issue that exists, open the menu **Ticket** and click **Link a ticket**. A link calls no GitHub API, so it works with no GitHub App. If the organization has no integration, the menu of an admin also has a link to the **Integrations** page. **Unlink** removes the link in Mothtrap only. The ticket stays open on GitHub.
 
 The REST API and the MCP `get-issue` tool give the tickets in the `tickets` field.
 

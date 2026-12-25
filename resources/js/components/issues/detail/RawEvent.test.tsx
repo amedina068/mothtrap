@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
     EventMessage,
-    EventPanel,
+    RawEvent,
     sourceText,
-} from '@/components/issues/detail/EventPanel';
-import type { EventSummary } from '@/types/issues';
+} from '@/components/issues/detail/RawEvent';
+import { eventContext } from '@/lib/event-context';
+import type { EventSummary, IssueDetail } from '@/types/issues';
 
 const event = {
     event_id: 'c0ffee00-0000-4000-8000-000000000001',
@@ -26,7 +27,7 @@ const event = {
 
 describe('EventMessage', () => {
     it('shows the template when it differs from the message', () => {
-        render(<EventMessage event={event} />);
+        render(<EventMessage event={event} heading="Another title" />);
 
         expect(
             screen.getByRole('heading', { level: 2, name: 'Message' }),
@@ -43,6 +44,7 @@ describe('EventMessage', () => {
         render(
             <EventMessage
                 event={{ ...event, message_template: event.message }}
+                heading="Another title"
             />,
         );
 
@@ -51,44 +53,77 @@ describe('EventMessage', () => {
 
     it('renders nothing for an event with no message', () => {
         const { container } = render(
-            <EventMessage event={{ ...event, message: null }} />,
+            <EventMessage
+                event={{ ...event, message: null }}
+                heading="Another title"
+            />,
         );
 
         expect(container).toBeEmptyDOMElement();
     });
+
+    it('does not repeat the title of the page', () => {
+        const { container, rerender } = render(
+            <EventMessage
+                event={{ ...event, message_template: null }}
+                heading={String(event.message)}
+            />,
+        );
+        expect(container).toBeEmptyDOMElement();
+
+        rerender(
+            <EventMessage event={event} heading={String(event.message)} />,
+        );
+        expect(screen.queryByText(String(event.message))).toBeNull();
+        expect(screen.getByText(/^Template:/)).toBeInTheDocument();
+    });
 });
 
-describe('EventPanel', () => {
+describe('RawEvent', () => {
+    function renderRaw(overrides: Partial<EventSummary> = {}) {
+        const detail = {
+            event: { ...event, payload_size: 2048, ...overrides },
+            issue: { level: 'warning' },
+            contexts: {},
+        } as unknown as IssueDetail;
+        render(<RawEvent detail={detail} context={eventContext(detail)} />);
+    }
+
     it('lists the event facts and leaves out the empty ones', () => {
-        render(<EventPanel event={event} />);
+        renderRaw();
 
         expect(
             screen.getAllByRole('term').map((term) => term.textContent),
         ).toEqual([
-            'Platform',
-            'Level',
-            'Server',
+            'Event ID',
             'Received at',
+            'Size',
+            'Platform',
+            'Server',
             'Fingerprint',
             'SDK',
         ]);
         expect(screen.getByText('{{ default }}, checkout')).toBeInTheDocument();
         expect(screen.getByText('mothtrap.php 0.4.0')).toBeInTheDocument();
+        expect(screen.getByText('2.0 KB')).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Copy the event ID' }),
+        ).toBeInTheDocument();
         expect(document.querySelector('time')).toHaveAttribute(
             'datetime',
             '2026-12-12T09:30:00.000Z',
         );
     });
 
+    it('shows a level that differs from the level of the issue', () => {
+        renderRaw({ level: 'error' });
+
+        expect(screen.getByText('Level')).toBeInTheDocument();
+        expect(screen.getByText('error')).toBeInTheDocument();
+    });
+
     it('shows the stored protocol rustybar as mothtrap', () => {
-        render(
-            <EventPanel
-                event={{
-                    ...event,
-                    source: { protocol: 'rustybar', endpoint: 'batch' },
-                }}
-            />,
-        );
+        renderRaw({ source: { protocol: 'rustybar', endpoint: 'batch' } });
 
         expect(screen.getByText('mothtrap / batch')).toBeInTheDocument();
         expect(screen.queryByText(/rustybar/)).not.toBeInTheDocument();

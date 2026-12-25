@@ -101,6 +101,20 @@ describe('Time', () => {
         expect(tooltip).not.toHaveTextContent('CST');
     });
 
+    it('shows the time with seconds, and the age and the zones in the tooltip', () => {
+        vi.useFakeTimers({ now: now + 4 * 60_000 });
+        render(<Time value={iso} format="exact" />);
+
+        const time = screen.getByText('2026-12-12 03:30:00');
+        act(() => {
+            fireEvent.focus(time);
+        });
+
+        expect(screen.getByRole('tooltip')).toHaveTextContent(
+            '4m ago2026-12-12 03:30:00 CST2026-12-12 09:30:00 UTC',
+        );
+    });
+
     it('updates the relative text on one shared timer', () => {
         vi.useFakeTimers({ now: now + 4 * 60_000 });
         const { unmount } = render(

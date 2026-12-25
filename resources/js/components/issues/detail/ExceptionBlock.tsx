@@ -1,9 +1,18 @@
 import { ChevronRight } from 'lucide-react';
+import type { ReactNode } from 'react';
 
+import { LongText } from '@/components/issues/detail/LongText';
 import { StackFrame } from '@/components/issues/detail/StackFrame';
 import { Badge } from '@/components/ui/badge';
+import {
+    Tooltip,
+    TooltipContent,
+    TooltipProvider,
+    TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { asText } from '@/lib/format';
 import {
+    firstFrame,
     frameKey,
     frameRows,
     groupKey,
@@ -13,6 +22,7 @@ import {
 import { cn } from '@/lib/utils';
 import type { ExceptionValue, Frame } from '@/types/issues';
 
+/** One word. The tooltip says what it means. */
 function Handled({ exception }: { exception: ExceptionValue }) {
     const handled = handledState(exception);
 
@@ -21,20 +31,25 @@ function Handled({ exception }: { exception: ExceptionValue }) {
     }
 
     return (
-        <>
-            {handled ? (
-                <Badge variant="outline">Handled</Badge>
-            ) : (
-                <Badge variant="destructive" className="inset-ring-0">
-                    Unhandled
-                </Badge>
-            )}
-            <span className="text-base text-muted-foreground sm:text-sm">
-                {handled
-                    ? 'The app caught this error and reported it.'
-                    : 'The app did not catch this error. It can stop a request or a job.'}
-            </span>
-        </>
+        <TooltipProvider delayDuration={300}>
+            <Tooltip>
+                <TooltipTrigger asChild>
+                    <Badge
+                        variant={handled ? 'outline' : 'destructive'}
+                        className={handled ? undefined : 'inset-ring-0'}
+                        // The tooltip opens on focus, so the badge is a tab stop.
+                        tabIndex={0}
+                    >
+                        {handled ? 'Handled' : 'Unhandled'}
+                    </Badge>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-64">
+                    {handled
+                        ? 'The app caught this error and reported it.'
+                        : 'The app did not catch this error. It can stop a request or a job.'}
+                </TooltipContent>
+            </Tooltip>
+        </TooltipProvider>
     );
 }
 
@@ -78,6 +93,10 @@ type ExceptionBlockProps = {
     /** The frames and groups that the user opened or closed. */
     toggled: Record<string, boolean>;
     toggle: (key: string, open: boolean) => void;
+    /** The title of the page. A value that is the same text does not show. */
+    heading?: string;
+    /** A note under the frame that opens first. */
+    hint?: ReactNode;
 };
 
 /**
@@ -91,17 +110,13 @@ export function ExceptionBlock({
     all,
     toggled,
     toggle,
+    heading,
+    hint,
 }: ExceptionBlockProps) {
     const type = asText(exception.type);
     const value = asText(exception.value);
     // The newest app frame of the raised exception opens first.
-    const first =
-        position === 0
-            ? Math.max(
-                  0,
-                  exception.frames.findIndex((frame) => frame.in_app),
-              )
-            : -1;
+    const first = position === 0 ? firstFrame(exception.frames) : -1;
     const frame = (index: number, item: Frame) => {
         const key = frameKey(position, index);
         const open = toggled[key] ?? index === first;
@@ -112,6 +127,7 @@ export function ExceptionBlock({
                 frame={item}
                 open={open}
                 onToggle={() => toggle(key, !open)}
+                note={index === first && hint}
             />
         );
     };
@@ -143,9 +159,16 @@ export function ExceptionBlock({
                 )}
                 <Handled exception={exception} />
             </div>
-            {value && (
-                <p className="break-words whitespace-pre-wrap text-body sm:text-sm">
-                    {value}
+            {value && value !== heading && (
+                <LongText
+                    text={value}
+                    name="message"
+                    className="text-body sm:text-sm"
+                />
+            )}
+            {exception.frames.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                    The SDK sent no frames for this exception.
                 </p>
             )}
             {exception.frames.length > 0 && (

@@ -100,12 +100,10 @@ test.describe('stack trace', () => {
         await openInvoiceIssue(page);
 
         const section = trace(page);
-        await expect(
-            section.getByText('Handled', { exact: true }),
-        ).toBeVisible();
-        await expect(
-            section.getByText('The app caught this error and reported it.'),
-        ).toBeVisible();
+        await section.getByText('Handled', { exact: true }).focus();
+        await expect(page.getByRole('tooltip')).toHaveText(
+            'The app caught this error and reported it.',
+        );
 
         // The newest app frame is open. Its source box is a tab stop.
         const source = section.getByRole('figure', { name: /^Source of / });
@@ -115,9 +113,7 @@ test.describe('stack trace', () => {
         await expect(source).toContainText('Error line:');
 
         await expect(
-            page
-                .getByRole('main')
-                .getByRole('region', { name: 'Event details' }),
+            page.getByRole('main').getByRole('region', { name: 'Raw event' }),
         ).toContainText('Received at');
 
         // QA-a11y-5: axe finds no scroll area that a keyboard cannot reach.

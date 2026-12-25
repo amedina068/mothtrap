@@ -65,6 +65,32 @@ describe('IssueTable', () => {
         expect(screen.getByText('MOTH-8')).toBeInTheDocument();
     });
 
+    it('shows the message first, then the class and the place', () => {
+        render(
+            <IssueTable
+                projectId={2}
+                issues={[
+                    row(),
+                    row({ id: 8, title: 'App\\Exceptions\\Empty' }),
+                ]}
+                filters={filters()}
+            />,
+        );
+
+        const link = screen.getByRole('link', {
+            name: 'cURL error 28: Operation timed out after 10001 milliseconds',
+        });
+        expect(link).toHaveAttribute('title', longTitle);
+        expect(
+            screen.getByText('ConnectionException · ShippingRates::quote'),
+        ).toHaveAttribute(
+            'title',
+            'Illuminate\\Http\\Client\\ConnectionException · App\\Services\\ShippingRates::quote',
+        );
+        // With no message, the short class name is line 1.
+        expect(screen.getByRole('link', { name: 'Empty' })).toBeInTheDocument();
+    });
+
     it('says that the users of a sampled issue are at least a number', () => {
         const { rerender } = render(
             <IssueTable
@@ -121,13 +147,18 @@ describe('IssueTable', () => {
     });
 
     it('breaks a long class name after a namespace separator, not inside a word', () => {
+        const message =
+            'App\\Jobs\\SendInvoiceEmail has been attempted too many times.';
         render(
-            <IssueTable projectId={2} issues={[row()]} filters={filters()} />,
+            <IssueTable
+                projectId={2}
+                issues={[row({ title: `LogicException: ${message}` })]}
+                filters={filters()}
+            />,
         );
 
-        const link = screen.getByRole('link', { name: longTitle });
-        expect(link.textContent).toBe(longTitle);
-        expect(link).toHaveAttribute('title', longTitle);
+        const link = screen.getByRole('link', { name: message });
+        expect(link.textContent).toBe(message);
         expect(link.querySelector('wbr')).not.toBeNull();
     });
 

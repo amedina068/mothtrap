@@ -1,6 +1,7 @@
-import { Link } from '@inertiajs/react';
-import { ChevronDown, Link2, Ticket, Unlink } from 'lucide-react';
-import { useState } from 'react';
+import { Link, router } from '@inertiajs/react';
+import { ChevronDown, Ticket, Unlink } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useRef, useState } from 'react';
 
 import {
     CreateTicketDialog,
@@ -13,6 +14,7 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useDeferredProp } from '@/hooks/use-deferred-prop';
 import { useMutation } from '@/hooks/use-mutation';
 import { TOUCH } from '@/lib/touch';
 import { index as integrationsIndex } from '@/routes/integrations';
@@ -32,35 +34,18 @@ export function ticketHref(url: string): string | null {
     }
 }
 
-type IssueTicketsProps = {
-    projectId: number;
-    issueId: number;
-    tickets: IssueTicket[];
-    /** Deferred: absent until it loads, and after a failure. */
-    providers?: TicketProviders;
-    canUpdate: boolean;
-};
+type IssueRef = { projectId: number; issueId: number };
 
-/**
- * The tickets of the issue as links, with Unlink, and the "Create ticket"
- * menu and "Link a ticket". A member sees only the connected providers.
- * With no provider, an admin sees one item that opens the Integrations
- * page, and a member sees no "Create ticket" button.
- */
-export function IssueTickets({
+/** The tickets of the issue as links, with "Unlink". */
+export function TicketLinks({
     projectId,
     issueId,
     tickets,
-    providers,
     canUpdate,
-}: IssueTicketsProps) {
+}: IssueRef & { tickets: IssueTicket[]; canUpdate: boolean }) {
     const { run, processing } = useMutation();
-    const [creating, setCreating] = useState<TicketProviderItem | null>(null);
-    const [linking, setLinking] = useState(false);
-    const items = providers?.providers ?? [];
-    const showCreate = items.length > 0 || providers?.can_connect === true;
 
-    if (tickets.length === 0 && !canUpdate) {
+    if (tickets.length === 0) {
         return null;
     }
 
@@ -125,53 +110,123 @@ export function IssueTickets({
                     </span>
                 );
             })}
+        </div>
+    );
+}
 
-            {canUpdate && showCreate && (
-                <DropdownMenu modal={false}>
-                    <DropdownMenuTrigger asChild>
-                        <Button size="sm" variant="outline" className={TOUCH}>
-                            <Ticket /> Create ticket <ChevronDown />
-                        </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start" className="w-72">
-                        {items.map((item) => (
-                            <DropdownMenuItem
-                                key={item.provider}
-                                disabled={!item.available}
-                                onSelect={() => setCreating(item)}
-                            >
-                                <div className="grid">
-                                    <span>{item.label}</span>
-                                    <span className="text-xs text-muted-foreground">
-                                        {item.available
-                                            ? item.target
-                                            : item.reason}
-                                    </span>
-                                </div>
-                            </DropdownMenuItem>
-                        ))}
-                        {items.length === 0 && (
-                            <DropdownMenuItem asChild>
-                                <Link href={integrationsIndex()}>
-                                    Connect GitHub or Linear on the Integrations
-                                    page.
-                                </Link>
-                            </DropdownMenuItem>
-                        )}
-                    </DropdownMenuContent>
-                </DropdownMenu>
-            )}
+/** One item of the menu: what it does, and one line about it. */
+function ItemText({ title, note }: { title: string; note: ReactNode }) {
+    return (
+        <span className="grid">
+            <span>{title}</span>{' '}
+            <span className="text-xs text-muted-foreground">{note}</span>
+        </span>
+    );
+}
 
-            {canUpdate && (
-                <Button
-                    size="sm"
-                    variant="outline"
-                    className={TOUCH}
-                    onClick={() => setLinking(true)}
+type TicketMenuProps = IssueRef & {
+    /** Undefined until they load. */
+    providers?: TicketProviders;
+    /** True when the server could not load them. */
+    failed?: boolean;
+};
+
+/**
+ * The "Ticket" menu: create a ticket in a connected tracker, or link a
+ * ticket that exists. A link needs no tracker. With no tracker, an admin
+ * also gets a link to the Integrations page.
+ */
+export function TicketMenu({
+    projectId,
+    issueId,
+    providers,
+    failed = false,
+}: TicketMenuProps) {
+    const trigger = useRef<HTMLButtonElement>(null);
+    const [creating, setCreating] = useState<TicketProviderItem | null>(null);
+    const [linking, setLinking] = useState(false);
+    const items = providers?.providers ?? [];
+
+    // The menu item that opened the dialog is gone. Focus the menu button.
+    const onCloseAutoFocus = (event: Event) => {
+        event.preventDefault();
+        trigger.current?.focus();
+    };
+
+    return (
+        <>
+            <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                    <Button
+                        ref={trigger}
+                        size="sm"
+                        variant="outline"
+                        className={TOUCH}
+                    >
+                        <Ticket /> Ticket <ChevronDown />
+                    </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                    align="start"
+                    collisionPadding={16}
+                    className="w-72"
                 >
-                    <Link2 /> Link a ticket
-                </Button>
-            )}
+                    {items.map((item) => (
+                        <DropdownMenuItem
+                            key={item.provider}
+                            disabled={!item.available}
+                            onSelect={() => setCreating(item)}
+                        >
+                            <ItemText
+                                title={
+                                    item.available
+                                        ? `Create a ${item.label}`
+                                        : item.label
+                                }
+                                note={
+                                    item.available ? item.target : item.reason
+                                }
+                            />
+                        </DropdownMenuItem>
+                    ))}
+                    {providers?.can_connect && items.length === 0 && (
+                        <DropdownMenuItem asChild>
+                            <Link href={integrationsIndex()}>
+                                <ItemText
+                                    title="Connect GitHub or Linear"
+                                    note="Open the Integrations page"
+                                />
+                            </Link>
+                        </DropdownMenuItem>
+                    )}
+                    {!providers && !failed && (
+                        <DropdownMenuItem disabled>
+                            <ItemText
+                                title="Create a ticket"
+                                note="Loading the connected trackers"
+                            />
+                        </DropdownMenuItem>
+                    )}
+                    {!providers && failed && (
+                        <DropdownMenuItem
+                            onSelect={() =>
+                                router.reload({ only: TICKET_PROPS })
+                            }
+                        >
+                            <ItemText
+                                title="Try again"
+                                note="The connected trackers did not load."
+                            />
+                        </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem onSelect={() => setLinking(true)}>
+                        <ItemText
+                            title="Link a ticket"
+                            note="Paste the URL of a ticket that exists"
+                        />
+                    </DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
 
             {providers && (
                 <CreateTicketDialog
@@ -180,6 +235,7 @@ export function IssueTickets({
                     provider={creating}
                     draft={providers.draft}
                     onClose={() => setCreating(null)}
+                    onCloseAutoFocus={onCloseAutoFocus}
                 />
             )}
             <LinkTicketDialog
@@ -187,7 +243,21 @@ export function IssueTickets({
                 issueId={issueId}
                 open={linking}
                 onOpenChange={setLinking}
+                onCloseAutoFocus={onCloseAutoFocus}
             />
-        </div>
+        </>
     );
+}
+
+const TICKET_PROPS = ['ticketProviders'];
+
+/**
+ * The menu of the deferred prop `ticketProviders`. It is not in a
+ * `<Deferred>`: the answer to a refused ticket has no deferred props, and
+ * the open dialog must keep its text and show the error.
+ */
+export function DeferredTicketMenu({ providers, ...issue }: TicketMenuProps) {
+    const { value, failed } = useDeferredProp(TICKET_PROPS[0], providers);
+
+    return <TicketMenu {...issue} providers={value} failed={failed} />;
 }
