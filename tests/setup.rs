@@ -157,6 +157,8 @@ async fn three_fields_are_enough(app: Application) -> laravel::Result<()> {
     let form: Vec<_> = owner_form(&token)
         .into_iter()
         .filter(|(key, _)| ["token", "name", "email", "password"].contains(key))
+        // A name with no visible character is the same as no name.
+        .chain([("organization", "\u{202E}\n".to_owned())])
         .collect();
 
     app.post("/setup").form(form).await.assert_redirect();

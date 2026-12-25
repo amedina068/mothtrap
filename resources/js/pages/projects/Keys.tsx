@@ -10,6 +10,7 @@ import { SecretField } from '@/components/setup/SecretField';
 import type { MutationOptions } from '@/hooks/use-mutation';
 import { useMutation } from '@/hooks/use-mutation';
 import AppLayout from '@/layouts/AppLayout';
+import { flashedServerKey } from '@/lib/server-key';
 import { firstEvent } from '@/routes/projects';
 import { update } from '@/routes/projects/keys';
 import type {
@@ -61,8 +62,7 @@ export default function Keys({ project, keys, mothtrap, can }: KeysProps) {
     const [serverToken, setServerToken] = useState<ServerToken | null>(null);
 
     const readServerToken: MutationOptions['onFlash'] = (flash) => {
-        const token = (flash as Record<string, unknown>).server_token as
-            ServerToken | undefined;
+        const token = flashedServerKey(flash, project.id);
 
         if (token) {
             setServerToken(token);

@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import type { ReactNode, Ref } from 'react';
+import { Fragment, type ReactNode, type Ref } from 'react';
 
 import { CodeBlock } from '@/components/setup/CodeBlock';
 import { SecretField } from '@/components/setup/SecretField';
@@ -10,6 +10,7 @@ import type {
     ProjectConnection,
     SdkGroup,
     SdkSnippet,
+    SdkStep,
     TestEvent,
 } from '@/types/sdk-snippets';
 
@@ -97,6 +98,61 @@ function BrowserKeyNote({ projectId }: { projectId: number }) {
     );
 }
 
+/**
+ * A step title, with the text between backticks as code. A long name breaks
+ * after a dot, a slash or an underscore, so a phone does not cut a word.
+ */
+function StepTitle({ text }: { text: string }) {
+    return text.split('`').map((part, index) =>
+        index % 2 === 0 ? (
+            part
+        ) : (
+            <code
+                key={index}
+                className="font-mono text-[0.9em] text-foreground"
+            >
+                {part.split(/(?<=[./_])/).map((word, position) => (
+                    <Fragment key={position}>
+                        {position > 0 && <wbr />}
+                        {word}
+                    </Fragment>
+                ))}
+            </code>
+        ),
+    );
+}
+
+/** The steps from the number `first`. */
+function StepList({ steps, first }: { steps: SdkStep[]; first: number }) {
+    return (
+        <ol start={first} className="flex flex-col gap-6">
+            {steps.map((step, index) => (
+                <li
+                    key={index}
+                    className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-3 gap-y-2"
+                >
+                    <span
+                        aria-hidden
+                        className="flex size-6 items-center justify-center rounded-full bg-muted font-mono text-xs text-muted-foreground"
+                    >
+                        {first + index}
+                    </span>
+                    <p className="self-center break-words text-body sm:text-sm">
+                        <StepTitle text={step.title} />
+                    </p>
+                    <CodeBlock
+                        className="col-span-2 sm:col-span-1 sm:col-start-2"
+                        code={step.code}
+                        language={step.language}
+                        label={`Code of step ${first + index}`}
+                        copyLabel={`Copy the code of step ${first + index}`}
+                    />
+                </li>
+            ))}
+        </ol>
+    );
+}
+
 function SnippetSteps({
     snippet,
     children,
@@ -104,34 +160,21 @@ function SnippetSteps({
     snippet: SdkSnippet;
     children: ReactNode;
 }) {
+    const necessary = snippet.steps.filter((step) => !step.optional);
+    const optional = snippet.steps.filter((step) => step.optional);
+
     return (
         <div className="flex flex-col gap-6">
             {children}
-            <ol className="flex flex-col gap-6">
-                {snippet.steps.map((step, index) => (
-                    <li
-                        key={index}
-                        className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-3 gap-y-2"
-                    >
-                        <span
-                            aria-hidden
-                            className="flex size-6 items-center justify-center rounded-full bg-muted font-mono text-xs text-muted-foreground"
-                        >
-                            {index + 1}
-                        </span>
-                        <p className="self-center break-words text-body sm:text-sm">
-                            {step.title}
-                        </p>
-                        <CodeBlock
-                            className="col-span-2 sm:col-span-1 sm:col-start-2"
-                            code={step.code}
-                            language={step.language}
-                            label={`Code of step ${index + 1}`}
-                            copyLabel={`Copy the code of step ${index + 1}`}
-                        />
-                    </li>
-                ))}
-            </ol>
+            <StepList steps={necessary} first={1} />
+            {optional.length > 0 && (
+                <>
+                    <h3 className="text-sm font-medium text-foreground">
+                        Optional
+                    </h3>
+                    <StepList steps={optional} first={necessary.length + 1} />
+                </>
+            )}
         </div>
     );
 }

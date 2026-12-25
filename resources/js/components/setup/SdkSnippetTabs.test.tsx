@@ -23,7 +23,15 @@ function snippet(id: string, label: string, code: string): SdkSnippet {
         id,
         label,
         package: id,
-        steps: [{ title: 'Install the SDK.', language: 'bash', code }],
+        steps: [
+            { title: 'Install it.', language: 'bash', code, optional: false },
+            {
+                title: 'With Vite, add `release: import.meta.env.VITE_RELEASE` to it.',
+                language: 'bash',
+                code: 'npm run build',
+                optional: true,
+            },
+        ],
     };
 }
 
@@ -117,6 +125,35 @@ describe('SdkSnippets', () => {
         expect(
             screen.queryByRole('button', { name: 'Make a new server key' }),
         ).not.toBeInTheDocument();
+    });
+
+    it('puts the optional steps below a title, and keeps the numbers', () => {
+        renderSnippets();
+
+        const title = screen.getByRole('heading', { name: 'Optional' });
+        const [necessary, optional] = screen.getAllByRole('list');
+        expect(necessary).toHaveTextContent('Install it.');
+        expect(necessary).not.toHaveTextContent('With Vite');
+        expect(
+            title.compareDocumentPosition(necessary) &
+                Node.DOCUMENT_POSITION_PRECEDING,
+        ).toBeTruthy();
+        expect(optional).toHaveAttribute('start', '2');
+        expect(
+            screen.getByRole('button', { name: 'Copy the code of step 2' }),
+        ).toBeInTheDocument();
+    });
+
+    it('shows code in a step title, with line breaks between the words', () => {
+        renderSnippets();
+
+        const code = screen.getByText(
+            (_, element) =>
+                element?.tagName === 'CODE' &&
+                element.textContent === 'release: import.meta.env.VITE_RELEASE',
+        );
+        expect(code.querySelectorAll('wbr')).toHaveLength(4);
+        expect(screen.queryByText(/`/)).not.toBeInTheDocument();
     });
 
     it('sends a member to an admin for the server key', () => {

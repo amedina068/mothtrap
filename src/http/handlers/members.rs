@@ -26,7 +26,7 @@ pub struct RoleChange {
 #[laravel::input]
 #[validate(authenticated)]
 pub struct OrganizationName {
-    #[validate(required, max_length(255))]
+    #[validate(required, max_length(255), regex(r"[^\p{C}\s]").message("Enter a name."))]
     pub name: String,
 }
 

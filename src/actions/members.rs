@@ -6,11 +6,14 @@ use laravel::model::update;
 
 use crate::actions::last_owner;
 use crate::models::{Organization, OrganizationId, OrganizationUser, Role, UserId};
-use crate::support::transaction;
+use crate::support::{names, transaction};
 
-/// Changes the name. The slug stays.
+/// Changes the name, on one line (`names::clean`). The slug stays.
 pub async fn rename_organization(organization: &mut Organization, name: &str) -> laravel::Result<()> {
-    update!(organization { name: name.trim() }).await
+    update!(organization {
+        name: names::clean(name)
+    })
+    .await
 }
 
 /// Gives `member_id` the role `role`. A change to owner needs no guard, because it adds an owner.

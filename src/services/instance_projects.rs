@@ -5,6 +5,7 @@
 use crate::actions::create_project::{NewProject, create_project_with_keys};
 use crate::models::Organization;
 use crate::services::projects::is_platform_name;
+use crate::support::names;
 
 /// A rule of a new project that the input breaks. The text is the message for the caller.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -22,7 +23,7 @@ pub async fn create(
     name: &str,
     platform: Option<&str>,
 ) -> laravel::Result<Result<NewProject, InvalidProject>> {
-    let name = name.trim();
+    let name = names::clean(name);
     let platform = platform
         .map(|platform| platform.trim().to_lowercase())
         .filter(|platform| !platform.is_empty());
@@ -38,7 +39,7 @@ pub async fn create(
     }
 
     Ok(Ok(
-        create_project_with_keys(organization, name, platform.as_deref()).await?
+        create_project_with_keys(organization, &name, platform.as_deref()).await?
     ))
 }
 

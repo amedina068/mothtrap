@@ -19,7 +19,7 @@ use crate::services::project_access::ProjectMember;
 #[laravel::input]
 #[validate(authenticated)]
 pub struct NewProject {
-    #[validate(required, max_length(255))]
+    #[validate(required, max_length(255), regex(r"[^\p{C}\s]").message("Enter a name."))]
     pub name: String,
     /// With no platform, the first event sets it (`ingest::store`).
     pub platform: Option<Platform>,

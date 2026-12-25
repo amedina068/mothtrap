@@ -91,49 +91,68 @@ fn code<'a>(groups: &'a [Group], id: &str) -> Vec<(&'a str, &'a str)> {
 
 const FRONT_END: [&str; 4] = ["vue", "vue-inertia", "react", "browser"];
 
+/// The id, the install command and the last line of the test command of each back end.
 const BACK_END: [(&str, &str, &str); 6] = [
     (
         "laravel",
         "composer require mothtrap/mothtrap-laravel",
         "php artisan mothtrap:test",
     ),
-    (
-        "php",
-        "composer require mothtrap/mothtrap-php",
-        "Mothtrap\\Mothtrap::init();",
-    ),
-    (
-        "node",
-        "npm install @mothtrap/node",
-        "import * as Mothtrap from \"@mothtrap/node\"",
-    ),
-    ("python", "pip install mothtrap", "mothtrap.init();"),
-    ("django", "pip install mothtrap", "mothtrap.init();"),
-    ("fastapi", "pip install mothtrap", "mothtrap.init();"),
+    ("php", "composer require mothtrap/mothtrap-php", PHP_TEST),
+    ("node", "npm install @mothtrap/node", NODE_TEST),
+    ("python", "pip install mothtrap", PYTHON_TEST),
+    ("django", "pip install mothtrap", PYTHON_TEST),
+    ("fastapi", "pip install mothtrap", PYTHON_TEST),
 ];
 
-/// Step 1 of a back end is one block: it installs the SDK, writes the values and sends a test.
+const PHP_TEST: &str =
+    r#"php -r "require 'vendor/autoload.php'; Mothtrap\Mothtrap::init(); throw new Exception('Mothtrap test');""#;
+const NODE_TEST: &str =
+    r#"node --env-file=.env -e "require('@mothtrap/node').init(); throw new Error('Mothtrap test')""#;
+const PYTHON_TEST: &str = r#"python -c "import mothtrap; mothtrap.init(); raise Exception('Mothtrap test')""#;
+
+/// A back end starts with three short steps: install, two lines for `.env`, a test error. No step
+/// changes a file of the app with a script.
 #[test]
-fn one_block_sets_up_a_back_end() {
+fn a_back_end_starts_with_three_short_steps() {
     let data = sdk_snippets::data().expect("the data file is valid");
 
     for (id, install, test) in BACK_END {
-        let (language, block) = code(&data.groups, id)[0];
-        assert_eq!(language, "bash", "{id}");
-        for part in [
-            install,
-            // The block removes the old lines first, so a second run adds no second line.
-            "awk '!/^MOTHTRAP_(URL|KEY)=/' .env > .env.new &&",
-            "'{{MOTHTRAP_URL}}' '{{SERVER_KEY}}' >> .env.new &&",
-            "cp .env.new .env && rm .env.new &&",
-            test,
-        ] {
-            assert!(block.contains(part), "{id}: {part}\n{block}");
+        let steps = code(&data.groups, id);
+        assert_eq!(steps[0], ("bash", install), "{id}");
+        assert_eq!(
+            steps[1],
+            ("dotenv", "MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{SERVER_KEY}}"),
+            "{id}"
+        );
+        assert_eq!(steps[2].0, "bash", "{id}");
+        assert_eq!(steps[2].1.lines().last(), Some(test), "{id}");
+        assert!(steps[2].1.lines().count() <= 2, "{id}: {}", steps[2].1);
+        for (language, code) in steps {
+            assert!(language != "bash" || !code.contains('>'), "{id}: {code}");
         }
     }
 }
 
-/// The server key is a secret. It goes into .env and the environment, never into a source file.
+/// The necessary steps come first. The page and the README put the title "Optional" one time.
+#[test]
+fn the_optional_steps_are_last() {
+    let data = sdk_snippets::data().expect("the data file is valid");
+
+    for snippet in &group(&data.groups, &["mothtrap"]).snippets {
+        let optional: Vec<bool> = snippet.steps.iter().map(|step| step.optional).collect();
+        assert!(optional.is_sorted(), "{}: {optional:?}", snippet.id);
+        assert!(!optional[2], "{}", snippet.id);
+        for step in &snippet.steps {
+            assert!(!step.title.starts_with("Optional"), "{}: {}", snippet.id, step.title);
+        }
+    }
+    let laravel = &group(&data.groups, &["mothtrap"]).snippets[0];
+    assert_eq!(laravel.steps.iter().filter(|step| !step.optional).count(), 3);
+}
+
+/// The server key is a secret. Only the two lines for `.env` have it, so it is not in a source file
+/// and not in the shell history.
 #[test]
 fn the_server_key_is_never_in_code() {
     let data = sdk_snippets::data().expect("the data file is valid");
@@ -141,11 +160,13 @@ fn the_server_key_is_never_in_code() {
     for (id, _, _) in BACK_END {
         for (language, code) in code(&data.groups, id) {
             assert!(!code.contains("BROWSER_KEY"), "{id}: {code}");
-            if code.contains("SERVER_KEY") {
-                assert!(["bash", "dotenv"].contains(&language), "{id}: {code}");
-                assert!(!code.contains("export "), "{id}: {code}");
-            }
+            assert!(!code.contains("SERVER_KEY") || language == "dotenv", "{id}: {code}");
         }
+        let with_key = code(&data.groups, id)
+            .iter()
+            .filter(|(_, code)| code.contains("SERVER_KEY"))
+            .count();
+        assert_eq!(with_key, 1, "{id} shows the two lines one time");
     }
     for id in FRONT_END {
         for (_, code) in code(&data.groups, id) {
@@ -282,6 +303,7 @@ fn the_readme_shows_only_the_mothtrap_snippets() {
 
     assert!(block.contains("### Mothtrap SDKs"), "{block}");
     assert!(block.contains("composer require mothtrap/mothtrap-laravel"), "{block}");
+    assert_eq!(block.matches("**Optional**").count(), 6, "{block}");
     assert!(!block.contains("Legacy SDKs"), "{block}");
     assert!(!block.contains("sentry/sentry-laravel"), "{block}");
     assert!(!block.contains("rollbar/rollbar-laravel"), "{block}");

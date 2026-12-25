@@ -119,11 +119,10 @@ pub async fn first_event(project_id: ProjectId) -> laravel::Result<Option<FirstE
 }
 
 /// The first issue of the project. The page polls this query while the project has no issue. The
-/// order needs no index: the `project_id` indexes find the rows of the project.
+/// ids go up with the time. The order of `first_seen` would read all issues of the project.
 async fn first_issue(project_id: ProjectId) -> laravel::Result<Option<FirstEvent>> {
     let issue = Issue::query()
         .filter(Issue::project_id.eq(project_id))
-        .order_by(Issue::first_seen.asc())
         .order_by(Issue::id.asc())
         .first()
         .await?;

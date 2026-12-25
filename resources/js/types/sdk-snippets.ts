@@ -2,9 +2,12 @@
 // replaced the placeholders with the values of a project.
 
 export type SdkStep = {
+    // Text with code between backticks.
     title: string;
     language: string;
     code: string;
+    // The optional steps are the last ones.
+    optional: boolean;
 };
 
 export type SdkSnippet = {

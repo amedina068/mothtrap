@@ -40,7 +40,8 @@ The answers of the MCP servers also change. Read [docs/UPGRADING.md](docs/UPGRAD
 ### Changed
 
 - The first setup asks for a name, an email address and a password. It does not ask for the password two times. The organization and the first project get a default name, and you can change each name later.
-- The steps of the setup guide have the new server key, so there is no text to replace. For a back end, one block installs the SDK, writes the URL and the key to `.env` and sends a test error. You can run the block again: `.env` keeps one line for each value. For a front end, one line in the browser console sends the test error, so no test code stays in the app.
+- The steps of the setup guide have the new server key, so there is no text to replace. A back end starts with three short steps: install the SDK, add two lines to `.env`, and send a test error. The title "Optional" shows where the necessary steps end. For a front end, one line in the browser console sends the test error, so no test code stays in the app.
+- The name of an organization or a project is one line with no hidden character. Before, a name with a line break stopped the email of an invitation.
 - The steps have no example release. They show how the build gives the release, where the SDK needs it.
 - A new project has no platform until you choose one. If you choose none, the first event sets it.
 - The setup guide opens the steps of the platform of the project. After the first issue, the menu does not show the guide. The page of the keys has a link to it.

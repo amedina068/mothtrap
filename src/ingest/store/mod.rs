@@ -572,6 +572,9 @@ struct BatchState<'a> {
     /// The stored events of each issue before the batch.
     before: &'a StoredCounts,
     sampled: BTreeMap<SampledKey<'a>, i64>,
+    /// The platform of the first new issue of each project. The batch writes them at the end, in the
+    /// order of the project, so two batches do not lock each other.
+    platforms: BTreeMap<i64, Platform>,
 }
 
 impl BatchState<'_> {
@@ -606,6 +609,7 @@ async fn write_in_transaction(
         pairs: Pairs::default(),
         before: stored,
         sampled: BTreeMap::new(),
+        platforms: BTreeMap::new(),
     };
 
     // The releases and the environments first, so the regression rule can compare the release
@@ -618,6 +622,9 @@ async fn write_in_transaction(
     }
 
     write_counts(tx, pg, &state).await?;
+    for (project_id, platform) in &state.platforms {
+        set_platform(tx, pg, *project_id, *platform).await?;
+    }
 
     let mut result = state.result;
     if !rules.is_empty() {
@@ -753,7 +760,7 @@ async fn write_event<'a>(
     let (issue_id, stored) = match issue {
         IssueOf::New(id) => {
             if let Some(platform) = event.project_platform {
-                set_platform(tx, pg, event.project_id, platform).await?;
+                state.platforms.entry(event.project_id).or_insert(platform);
             }
             let signal = Signal {
                 data: Some(level_data(event, None)),

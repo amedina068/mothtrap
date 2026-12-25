@@ -183,12 +183,12 @@ async fn find_key(project_id: ProjectId, key_id: i64) -> laravel::Result<Project
 }
 
 /// Shows a server key one time. `value` is its full value. A browser key shows on the page, so it
-/// needs no flash.
+/// needs no flash. `project_id` stops a page of another project in a second tab from using it.
 pub fn flash_server_token(key: &ProjectKey, value: &KeyValue) -> laravel::Result<()> {
     if key.is_server_token() {
         inertia::flash(
             "server_token",
-            json!({ "id": key.id, "name": key.name, "value": value.as_str() }),
+            json!({ "id": key.id, "project_id": key.project_id, "name": key.name, "value": value.as_str() }),
         )?;
     }
 

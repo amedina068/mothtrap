@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { useLivePoll } from '@/hooks/use-live-poll';
 import { useMutation } from '@/hooks/use-mutation';
 import AppLayout from '@/layouts/AppLayout';
+import { flashedServerKey } from '@/lib/server-key';
 import { cn } from '@/lib/utils';
 import {
     firstEvent as firstEventRoute,
@@ -18,7 +19,6 @@ import {
 import { index as issuesIndex } from '@/routes/projects/issues';
 import { store as makeServerKey } from '@/routes/projects/keys';
 import type { ProjectAlerts } from '@/types/channels';
-import type { ServerToken } from '@/types/projects';
 import type {
     FirstEvent as FirstEventData,
     ProjectConnection,
@@ -164,15 +164,6 @@ function Section({
     );
 }
 
-/** The `server_token` flash of a new server key, or null. */
-function flashedServerKey(
-    flash: Record<string, unknown> | undefined,
-): ServerToken | null {
-    const value = flash?.server_token as ServerToken | undefined;
-
-    return typeof value?.value === 'string' ? value : null;
-}
-
 export default function FirstEvent({
     project,
     connection,
@@ -186,7 +177,7 @@ export default function FirstEvent({
     // The server flashes a new server key one time. The live poll reloads
     // the page, so the page keeps the key in its state. No storage has it.
     const [serverKey, setServerKey] = useState(() =>
-        flashedServerKey(flash as Record<string, unknown> | undefined),
+        flashedServerKey(flash, project.id),
     );
     const keyNote = useRef<HTMLParagraphElement>(null);
     const made = useRef(false);
@@ -203,7 +194,7 @@ export default function FirstEvent({
         run('make-key', makeServerKey(project.id), {
             preserveState: true,
             onFlash: (next) => {
-                const key = flashedServerKey(next as Record<string, unknown>);
+                const key = flashedServerKey(next, project.id);
 
                 if (key) {
                     made.current = true;

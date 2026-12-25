@@ -147,7 +147,7 @@ async fn an_admin_creates_a_project_with_keys(app: Application) -> laravel::Resu
     let response = app
         .post("/projects")
         .acting_as(&user)
-        .form([("name", "  Billing API "), ("platform", "laravel")])
+        .form([("name", "  Billing\n\u{202E}API "), ("platform", "laravel")])
         .await;
 
     let project = Project::query()

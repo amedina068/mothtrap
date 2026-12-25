@@ -247,6 +247,7 @@ async fn a_new_server_key_does_not_stop_the_old_one(app: Application) -> laravel
     response.assert_redirect_to(&guide);
     let page = app.get(&guide).acting_as(&user).with_cookies_from(&response).await;
     let inertia = page.assert_inertia();
+    inertia.flash("server_token.project_id", project.id);
     inertia.flash("server_token.name", "Server key 2").flash(
         "toast",
         json!({ "type": "success", "message": "Server key 2 is ready. The other keys did not change." }),

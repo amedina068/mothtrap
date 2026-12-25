@@ -161,7 +161,8 @@ async fn an_owner_renames_the_organization(app: Application) -> laravel::Result<
     app.patch("/organization")
         .acting_as(&owner)
         .from("/members")
-        .form([("name", "  Acme Shop ")])
+        // The name goes into the subject of the invitation mail, so it is one visible line.
+        .form([("name", "  Acme\r\nShop\u{202E}\u{0} ")])
         .await
         .assert_redirect_to("/members");
 
@@ -170,7 +171,7 @@ async fn an_owner_renames_the_organization(app: Application) -> laravel::Result<
     assert_eq!(renamed.slug, organization.slug, "the paths of the API keep the slug");
     assert_eq!(Organization::find(other.id).await?.expect("the other").name, "Other");
 
-    for name in [String::new(), "x".repeat(256)] {
+    for name in [String::new(), "\u{202E}\n".to_owned(), "x".repeat(256)] {
         app.patch("/organization")
             .acting_as(&owner)
             .from("/members")

@@ -94,7 +94,7 @@ test.describe('new project page', () => {
             page.getByRole('tab', { name: 'Node.js' }),
         ).toHaveAttribute('aria-selected', 'true');
         await expect(
-            page.getByRole('group', { name: 'Code of step 1' }),
+            page.getByRole('group', { name: 'Code of step 2' }),
         ).toContainText(/mts_[0-9a-f]{32}/);
         await expect(page.getByText('mts_...')).toHaveCount(0);
     });

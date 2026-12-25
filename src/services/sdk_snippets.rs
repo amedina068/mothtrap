@@ -55,6 +55,9 @@ pub struct Step {
     pub title: String,
     pub language: String,
     pub code: String,
+    /// The first error arrives with no optional step. These steps are the last ones.
+    #[serde(default)]
+    pub optional: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -186,7 +189,13 @@ fn readme_group(group: &Group, level: usize, lines: &mut Vec<String>) {
             lines.extend([note.clone(), String::new()]);
         }
 
+        let first_optional = snippet.steps.iter().position(|step| step.optional);
+
         for (number, step) in snippet.steps.iter().enumerate() {
+            if first_optional == Some(number) {
+                lines.extend(["**Optional**".to_owned(), String::new()]);
+            }
+
             lines.extend([format!("{}. {}", number + 1, step.title), String::new()]);
             lines.push(format!("   ```{}", step.language));
             lines.extend(step.code.split('\n').map(|line| {

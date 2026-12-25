@@ -209,7 +209,7 @@ test.describe('setup guide', () => {
         await page.goto(`/projects/${id}/first-event`);
 
         const main = page.getByRole('main');
-        const block = main.getByRole('group', { name: 'Code of step 1' });
+        const block = main.getByRole('group', { name: 'Code of step 2' });
 
         // The key of the new project shows one time. No storage has it, so a
         // reload removes it.
