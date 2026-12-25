@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, and from v0.10 to the next version. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, and from v0.10 to v0.11. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -146,9 +146,9 @@ The rules that put events into issues are new. There is nothing to configure, an
 - **A key that you need.** If the server filters a key that has no secret, open the settings page of the project and add the key to **Allowed keys**. For a form or a URL, write the full name, for example `user[token_type]`. The change applies to new events.
 - **A downgrade to v0.9.2.** v0.9.2 does not know the new rules. Each error that had an event after the upgrade makes a new issue with its alert. If the old issue is muted, the new one is not. The new issues stay after the next upgrade.
 
-## From v0.10 to the next version
+## From v0.10 to v0.11
 
-Back up the `/data` volume first, as for each upgrade. The upgrade adds three migrations, and they run in this order:
+Back up the `/data` volume first, as for each upgrade. The section 0.11.0 of [CHANGELOG.md](../CHANGELOG.md) has all the changes. The upgrade adds three migrations, and they run in this order:
 
 1. `2026_12_24_000300_add_regressions_rules` adds the alert rule "Regressions" to the projects. It adds rows only.
 2. `2026_12_24_000400_add_hide_emails` adds the column `projects.hide_emails` with the default false. It changes no old row.
