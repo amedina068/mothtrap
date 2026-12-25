@@ -2,8 +2,9 @@
 //! computes the grouping, and writes the events to the database in batches.
 //! One batch is one transaction.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io;
+use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -70,6 +71,8 @@ const MAX_CRASHES: u32 = 2;
 /// The time limit of one database write. A connection that hangs must not stop the worker: after
 /// the limit, the write is `Unavailable`, and the worker tries again after the backoff.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
+/// The bytes of the records that the worker parses at the same time (`prepare_groups`).
+const PREPARE_BYTES: usize = 1024 * 1024;
 
 /// The facts that the HTTP handler writes in front of each spooled event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -285,6 +288,24 @@ pub struct Normalized {
     pub event: Event,
     /// The id hashes of the other events that the record counts.
     pub others: Vec<u64>,
+}
+
+/// The groups of the records that the worker prepares together, in the order of the records. The
+/// records of a group have at most `PREPARE_BYTES` together. A larger record is a group of its own.
+fn prepare_groups(records: &[Record]) -> Vec<Range<usize>> {
+    let mut groups = Vec::new();
+    let (mut start, mut bytes) = (0, 0);
+    for (index, record) in records.iter().enumerate() {
+        if index > start && bytes + record.bytes.len() > PREPARE_BYTES {
+            groups.push(start..index);
+            (start, bytes) = (index, 0);
+        }
+        bytes += record.bytes.len();
+    }
+    if start < records.len() {
+        groups.push(start..records.len());
+    }
+    groups
 }
 
 /// Normalizes, scrubs and groups one event record with no source map, or reads one deploy record.
@@ -694,69 +715,80 @@ impl Worker {
         };
         let bound = self.crashed.replace(attempt).map(|crashed| crashed.last);
         let snapshot = self.state.keys().snapshot();
-        let parsed = {
-            let snapshot = Arc::clone(&snapshot);
-            let dir = self.state.spool().dir().to_owned();
-            tokio::task::spawn_blocking(move || {
-                let parsed = attempt.during(&dir, || {
-                    records
-                        .iter()
-                        .map(|record| parse(&record.bytes, &snapshot))
-                        .collect::<Vec<_>>()
-                });
-                (records, parsed)
-            })
-            .await
-        };
-        let (records, parsed) = match parsed {
-            Ok(result) => result,
-            Err(error) => return Progress::stopped(0, error),
-        };
-
-        // --- No mark is on the disk from here to the next CPU step. Put each call to the database
-        // here: a stop of the server during a wait must not count against an event.
-        //
-        // The rows of the source maps come from the database before the CPU step, so the CPU step
-        // reads only the files of the maps.
-        let needs: Vec<Need> = parsed
-            .iter()
-            .filter_map(|result| match result {
-                Ok(Parsed::Event(normalized)) => Need::of(normalized.project_id, &normalized.event),
-                _ => None,
-            })
-            .collect();
-        if !needs.is_empty() {
-            self.maps.prefetch(&needs).await;
-        }
-        let old_issues = self.projects_with_old_issues(&parsed).await;
-        // --- The mark is on the disk again in this CPU step.
-        let finished = {
-            let maps = Arc::clone(&self.maps);
-            let dir = self.state.spool().dir().to_owned();
-            tokio::task::spawn_blocking(move || {
-                attempt.during(&dir, || {
-                    let mut batch = maps.batch();
-                    let prepared = parsed
-                        .into_iter()
-                        .map(|result| match result? {
-                            Parsed::Event(normalized) => {
-                                let release = normalized.event.release.clone();
-                                let old = old_issues.contains(&normalized.project_id);
-                                let mut resolver = batch.resolver(normalized.project_id, release.as_deref());
-                                finish(normalized, &snapshot, &mut resolver, old).map(Prepared::Event)
-                            }
-                            Parsed::Deploy(deploy) => Ok(Prepared::Deploy(deploy)),
-                        })
-                        .collect::<Vec<_>>();
-                    (prepared, batch.into_used())
+        // A parsed event can be 40 times larger than its record, so the worker prepares the records
+        // in groups (`prepare_groups`), and only the prepared events of a group stay.
+        let records = Arc::new(records);
+        let mut prepared = Vec::with_capacity(records.len());
+        let mut maps = self.maps.batch();
+        // The projects of the batch, each with true when it has issues with a hash of the old rules.
+        let mut old_issues = BTreeMap::new();
+        for group in prepare_groups(&records) {
+            let parsed = {
+                let (records, snapshot) = (Arc::clone(&records), Arc::clone(&snapshot));
+                let dir = self.state.spool().dir().to_owned();
+                tokio::task::spawn_blocking(move || {
+                    attempt.during(&dir, || {
+                        records[group]
+                            .iter()
+                            .map(|record| parse(&record.bytes, &snapshot))
+                            .collect::<Vec<_>>()
+                    })
                 })
-            })
-            .await
-        };
-        let (prepared, used) = match finished {
-            Ok(result) => result,
-            Err(error) => return Progress::stopped(0, error),
-        };
+                .await
+            };
+            let parsed = match parsed {
+                Ok(parsed) => parsed,
+                Err(error) => return Progress::stopped(0, error),
+            };
+
+            // --- No mark is on the disk from here to the next CPU step. Put each call to the
+            // database here: a stop of the server during a wait must not count against an event.
+            //
+            // The rows of the source maps come from the database before the CPU step, so the CPU
+            // step reads only the files of the maps.
+            let needs: Vec<Need> = parsed
+                .iter()
+                .filter_map(|result| match result {
+                    Ok(Parsed::Event(normalized)) => Need::of(normalized.project_id, &normalized.event),
+                    _ => None,
+                })
+                .collect();
+            if !needs.is_empty() {
+                self.maps.prefetch(&needs).await;
+            }
+            self.find_old_issues(&parsed, &mut old_issues).await;
+            // --- The mark is on the disk again in this CPU step.
+            let finished = {
+                let (snapshot, old_issues) = (Arc::clone(&snapshot), old_issues.clone());
+                let dir = self.state.spool().dir().to_owned();
+                tokio::task::spawn_blocking(move || {
+                    attempt.during(&dir, || {
+                        let finished = parsed
+                            .into_iter()
+                            .map(|result| match result? {
+                                Parsed::Event(normalized) => {
+                                    let release = normalized.event.release.clone();
+                                    let old = old_issues.get(&normalized.project_id) == Some(&true);
+                                    let mut resolver = maps.resolver(normalized.project_id, release.as_deref());
+                                    finish(normalized, &snapshot, &mut resolver, old).map(Prepared::Event)
+                                }
+                                Parsed::Deploy(deploy) => Ok(Prepared::Deploy(deploy)),
+                            })
+                            .collect::<Vec<_>>();
+                        (finished, maps)
+                    })
+                })
+                .await
+            };
+            match finished {
+                Ok((finished, batch)) => {
+                    prepared.extend(finished);
+                    maps = batch;
+                }
+                Err(error) => return Progress::stopped(0, error),
+            }
+        }
+        let used = maps.into_used();
         // The work ended. The records of the old mark after these ones still go one by one.
         self.crashed = bound.filter(|bound| *bound > last).map(|bound| Attempt {
             first,
@@ -821,15 +853,15 @@ impl Worker {
         done
     }
 
-    /// The projects of the events that have issues with a hash of the old rules. When the database
-    /// does not answer, a project counts as one of them, and the next batch asks again.
-    async fn projects_with_old_issues(&mut self, parsed: &[Result<Parsed, DropReason>]) -> BTreeSet<i64> {
-        let mut found = BTreeSet::new();
+    /// Adds the projects of the events to `asked`, each with true when the project has issues with a
+    /// hash of the old rules. The batch asks one time for each project. When the database does not
+    /// answer, a project counts as one of them, and the next batch asks again.
+    async fn find_old_issues(&mut self, parsed: &[Result<Parsed, DropReason>], asked: &mut BTreeMap<i64, bool>) {
         for result in parsed {
             let Ok(Parsed::Event(Normalized { project_id, .. })) = result else {
                 continue;
             };
-            if found.contains(project_id) {
+            if asked.contains_key(project_id) {
                 continue;
             }
             let old = match self.old_issues.get(project_id) {
@@ -842,11 +874,8 @@ impl Worker {
                     Err(_) => true,
                 },
             };
-            if old {
-                found.insert(*project_id);
-            }
+            asked.insert(*project_id, old);
         }
-        found
     }
 
     /// Moves a record that stopped the process `MAX_CRASHES` times to the dead-letter folder and
@@ -1309,6 +1338,31 @@ mod tests {
         let result = within(Duration::from_millis(50), hung).await;
         assert_matches!(result, Err(WriteError::Unavailable(_)));
         assert!(within(Duration::from_millis(50), async { Ok(()) }).await.is_ok());
+    }
+
+    #[test]
+    fn the_prepare_groups_keep_the_order_and_the_size_limit() {
+        let record = |size: usize| Record {
+            end: Position { segment: 0, offset: 0 },
+            bytes: vec![0; size],
+        };
+        let records = |sizes: &[usize]| sizes.iter().map(|size| record(*size)).collect::<Vec<_>>();
+        // The start and the end of each group.
+        let groups = |sizes: &[usize]| {
+            let groups = prepare_groups(&records(sizes));
+            groups
+                .into_iter()
+                .map(|group| (group.start, group.end))
+                .collect::<Vec<_>>()
+        };
+        let half = PREPARE_BYTES / 2;
+
+        assert_eq!(groups(&[]), []);
+        assert_eq!(groups(&[1, 1, 1]), [(0, 3)]);
+        assert_eq!(groups(&[half, half, 1]), [(0, 2), (2, 3)]);
+        // A record that is larger than the limit is a group of its own.
+        assert_eq!(groups(&[PREPARE_BYTES * 3]), [(0, 1)]);
+        assert_eq!(groups(&[1, PREPARE_BYTES + 1, 1, 1]), [(0, 1), (1, 2), (2, 4)]);
     }
 
     #[test]
