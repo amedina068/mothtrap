@@ -1,18 +1,18 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
 import { Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
 
+import { ChooseChannel } from '@/components/alerts/ChooseChannel';
 import { DeleteRuleDialog } from '@/components/alerts/DeleteRuleDialog';
+import { NobodyBanner } from '@/components/alerts/NobodyBanner';
 import { RuleForm } from '@/components/alerts/RuleForm';
 import { RuleList } from '@/components/alerts/RuleList';
 import { MailLoggingBanner } from '@/components/channels/MailLoggingBanner';
-import { Banner } from '@/components/common/Banner';
 import { EmptyState } from '@/components/common/EmptyState';
 import { Button } from '@/components/ui/button';
 import { useConfirmRemoval } from '@/hooks/use-confirm-removal';
 import { useMutation } from '@/hooks/use-mutation';
 import AppLayout from '@/layouts/AppLayout';
-import { index as channelsIndex } from '@/routes/channels';
 import { show as projectShow } from '@/routes/projects';
 import {
     index as alertsIndex,
@@ -20,6 +20,7 @@ import {
     update as updateRule,
 } from '@/routes/projects/alerts';
 import type { AlertChannel, AlertRule, AlertTrigger } from '@/types/alerts';
+import type { ProjectAlerts } from '@/types/channels';
 import type { ProjectRef } from '@/types/projects';
 
 type IndexProps = {
@@ -30,6 +31,7 @@ type IndexProps = {
     environments: string[];
     levels: string[];
     triggers: AlertTrigger[];
+    alerts: ProjectAlerts;
     can: { manage: boolean };
 };
 
@@ -45,6 +47,7 @@ export default function Index({
     environments,
     levels,
     triggers,
+    alerts,
     can,
 }: IndexProps) {
     const { run, processing } = useMutation();
@@ -96,12 +99,13 @@ export default function Index({
                         >
                             Alert rules
                         </h1>
-                        <p className="text-muted-foreground sm:text-sm">
+                        <p className="wrap-anywhere text-muted-foreground sm:text-sm">
                             A rule sends a message to its channels when an issue
                             of {project.name} matches it. A muted issue sends no
                             alert. A rule sends at most 10 alerts one by one in
                             5 minutes. Then one message has the count of the
-                            other alerts and a link to the issue list.
+                            other alerts and a link to the issue list. This
+                            limit also counts the issues that come back.
                         </p>
                         {!can.manage && (
                             <p className="text-muted-foreground sm:text-sm">
@@ -113,26 +117,26 @@ export default function Index({
                     {can.manage && rules.length > 0 && newRuleButton}
                 </header>
 
-                {channels.length === 0 && (
-                    <Banner
-                        variant="warning"
-                        title="The organization has no notification channel."
-                        action={
-                            can.manage && (
-                                <Link
-                                    href={channelsIndex()}
-                                    className="rounded-sm font-medium text-foreground underline underline-offset-2 focus-ring sm:text-sm"
-                                >
-                                    Add a channel
-                                </Link>
-                            )
-                        }
-                    >
-                        A rule sends nothing until it has a channel.
-                    </Banner>
+                {alerts.silent && (
+                    <NobodyBanner
+                        project={project}
+                        silent={alerts.silent}
+                        canManage={can.manage}
+                    />
                 )}
 
-                <MailLoggingBanner />
+                {can.manage && (
+                    <ChooseChannel
+                        project={project}
+                        alerts={alerts}
+                        className="rounded-xl bg-card p-5 text-card-foreground shadow-sm ring-1 ring-edge"
+                        onSaved={() => heading.current?.focus()}
+                    />
+                )}
+
+                {channels.some((channel) => channel.type === 'email') && (
+                    <MailLoggingBanner />
+                )}
 
                 {rules.length > 0 ? (
                     <RuleList

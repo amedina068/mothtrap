@@ -1,5 +1,6 @@
 //! Creates the owner of a self-hosted instance, the first organization and the first project. The
-//! owner gets a verified email and the owner role in the organization.
+//! owner gets a verified email and the owner role in the organization. When the server sends email,
+//! the alerts of the first project go to the owner.
 
 use laravel::cache;
 use laravel::hash::{self, Password, PasswordHash};
@@ -7,9 +8,11 @@ use laravel::model::create;
 use laravel::prelude::*;
 
 use crate::actions::create_project::create_project_with_keys;
+use crate::actions::notification_channels::create_channel;
 use crate::actions::project_keys::CreatedKey;
+use crate::alerts::senders::{ChannelType, ConfigInput};
 use crate::models::{Organization, OrganizationUser, Role, User};
-use crate::services::instance_setup;
+use crate::services::{instance_setup, mail_health};
 use crate::support::transaction;
 
 pub const DEFAULT_ORGANIZATION: &str = "My organization";
@@ -91,6 +94,14 @@ async fn create_owner(owner: &NewOwner, password: &PasswordHash) -> laravel::Res
     .await?;
 
     let project = create_project_with_keys(&organization, &project_name, None).await?;
+
+    if mail_health::sends() {
+        let input = ConfigInput {
+            address: Some(owner.email.clone()),
+            ..ConfigInput::default()
+        };
+        create_channel(organization.id, ChannelType::Email, &owner.email, &input, None).await?;
+    }
 
     Ok(FirstOwner {
         user,

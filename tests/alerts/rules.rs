@@ -45,7 +45,7 @@ async fn the_alert_rules_page_and_crud(app: Application) -> laravel::Result<()> 
         )
         .equals("triggers", json!(["new_issue", "regression", "threshold"]))
         .equals("can.manage", true)
-        .has_count("rules", 1)
+        .has_count("rules", 2)
         .equals("rules.0.name", "New issues")
         .equals("rules.0.trigger", "new_issue")
         .equals("rules.0.cooldown_minutes", 60)
@@ -265,20 +265,26 @@ async fn a_rule_of_another_project_answers_404(app: Application) -> laravel::Res
 }
 
 #[laravel::test]
-async fn a_new_project_gets_one_new_issues_rule(_app: Application) -> laravel::Result<()> {
+async fn a_new_project_gets_a_rule_for_new_issues_and_one_for_regressions(_app: Application) -> laravel::Result<()> {
     let (_, project, _) = workspace(Role::Owner).await?;
     let rules = AlertRule::query()
         .filter(AlertRule::project_id.eq(project.id))
+        .order_by(AlertRule::id.asc())
         .get()
         .await?;
 
-    assert_eq!(rules.len(), 1);
-    assert_eq!(rules[0].name, "New issues");
-    assert_eq!(rules[0].trigger, SignalKind::NewIssue);
-    assert!(rules[0].is_active);
-    assert_eq!(rules[0].environment, None);
-    assert_eq!(rules[0].min_level, None);
-    assert_eq!(rule_channels(&rules[0]).await?, [] as [i64; 0]);
+    assert_eq!(rules.len(), 2);
+    for (rule, (name, trigger)) in rules.iter().zip([
+        ("New issues", SignalKind::NewIssue),
+        ("Regressions", SignalKind::Regression),
+    ]) {
+        assert_eq!(rule.name, name);
+        assert_eq!(rule.trigger, trigger);
+        assert!(rule.is_active);
+        assert_eq!(rule.environment, None);
+        assert_eq!(rule.min_level, None);
+        assert_eq!(rule_channels(rule).await?, [] as [i64; 0]);
+    }
 
     Ok(())
 }

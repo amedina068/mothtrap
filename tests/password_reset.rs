@@ -12,6 +12,11 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 use support::taylor;
 
+/// A server that sends email. The default test app writes it to the log.
+fn smtp_app() -> Application {
+    app::testing::configure().with_env("MAIL_MAILER", "smtp").create()
+}
+
 /// Asks for a link and returns the token of the queued mail.
 async fn reset_token(app: &Application, mail: &mail::MailFake, email: &str) -> String {
     app.post("/forgot-password")
@@ -24,7 +29,7 @@ async fn reset_token(app: &Application, mail: &mail::MailFake, email: &str) -> S
     queued.last().expect("a reset mail").mailable().token.clone()
 }
 
-#[laravel::test]
+#[laravel::test(app = smtp_app)]
 async fn the_forgot_password_page_renders(app: Application) -> laravel::Result<()> {
     taylor().await?;
 
@@ -33,12 +38,13 @@ async fn the_forgot_password_page_renders(app: Application) -> laravel::Result<(
         .assert_ok()
         .assert_inertia()
         .component("auth/ForgotPassword")
-        .equals("status", json!(null));
+        .equals("status", json!(null))
+        .equals("command", json!(null));
 
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = smtp_app)]
 async fn a_reset_link_can_be_requested(app: Application) -> laravel::Result<()> {
     let user = taylor().await?;
     let mail = mail::fake();
@@ -55,7 +61,7 @@ async fn a_reset_link_can_be_requested(app: Application) -> laravel::Result<()> 
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = smtp_app)]
 async fn an_unknown_email_gets_the_same_answer_and_no_mail(app: Application) -> laravel::Result<()> {
     taylor().await?;
     let mail = mail::fake();
@@ -71,7 +77,7 @@ async fn an_unknown_email_gets_the_same_answer_and_no_mail(app: Application) -> 
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = smtp_app)]
 async fn a_second_request_within_a_minute_gets_the_wait_error(app: Application) -> laravel::Result<()> {
     taylor().await?;
     let mail = mail::fake();
@@ -90,7 +96,7 @@ async fn a_second_request_within_a_minute_gets_the_wait_error(app: Application) 
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = smtp_app)]
 async fn the_reset_page_renders(app: Application) -> laravel::Result<()> {
     taylor().await?;
     let mail = mail::fake();
@@ -108,7 +114,7 @@ async fn the_reset_page_renders(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = smtp_app)]
 async fn the_password_can_be_reset_with_a_valid_token(app: Application) -> laravel::Result<()> {
     let user = taylor().await?;
     let other = create!(User::factory() { email: "other@example.com" }).await?;
@@ -157,7 +163,7 @@ async fn the_password_can_be_reset_with_a_valid_token(app: Application) -> larav
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = smtp_app)]
 async fn the_password_cannot_be_reset_with_an_invalid_token(app: Application) -> laravel::Result<()> {
     taylor().await?;
 
@@ -175,7 +181,7 @@ async fn the_password_cannot_be_reset_with_an_invalid_token(app: Application) ->
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = smtp_app)]
 async fn a_failed_reset_does_not_flash_the_token_or_the_passwords(app: Application) -> laravel::Result<()> {
     taylor().await?;
     let mail = mail::fake();
@@ -199,7 +205,7 @@ async fn a_failed_reset_does_not_flash_the_token_or_the_passwords(app: Applicati
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = smtp_app)]
 async fn a_reset_token_expires_after_60_minutes(app: Application) -> laravel::Result<()> {
     taylor().await?;
     let mail = mail::fake();
@@ -221,7 +227,7 @@ async fn a_reset_token_expires_after_60_minutes(app: Application) -> laravel::Re
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = smtp_app)]
 async fn a_logged_in_user_cannot_open_the_reset_pages(app: Application) -> laravel::Result<()> {
     let user = taylor().await?;
 
@@ -233,7 +239,7 @@ async fn a_logged_in_user_cannot_open_the_reset_pages(app: Application) -> larav
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = smtp_app)]
 async fn the_reset_link_uses_app_url_and_not_the_host_of_the_request(app: Application) -> laravel::Result<()> {
     taylor().await?;
     let mail = mail::fake();
@@ -251,4 +257,51 @@ async fn the_reset_link_uses_app_url_and_not_the_host_of_the_request(app: Applic
     assert!(url.ends_with("?email=taylor%40example.com"), "{url}");
 
     Ok(())
+}
+
+/// The server sends no email. The page gives the command, and it says the same for each email.
+#[laravel::test]
+async fn a_server_with_no_mail_shows_the_command_and_sends_nothing(app: Application) -> laravel::Result<()> {
+    taylor().await?;
+    let mail = mail::fake();
+
+    for email in ["taylor@example.com", "nobody@example.com", "taylor@example.com"] {
+        let response = app
+            .post("/forgot-password")
+            .from("/forgot-password")
+            .form([("email", email)])
+            .await;
+        response
+            .assert_redirect_to("/forgot-password")
+            .assert_valid(&["email"])
+            .assert_session_missing("status");
+
+        app.get("/forgot-password")
+            .with_cookies_from(&response)
+            .await
+            .assert_inertia()
+            .equals("status", json!(null))
+            .equals("command", "docker exec mothtrap mothtrap user:password you@example.com");
+    }
+
+    mail.assert_nothing_sent();
+
+    Ok(())
+}
+
+/// The operator can give the container another name, and the command uses it.
+#[laravel::test(app = named_container_app)]
+async fn the_command_has_the_name_of_the_container(app: Application) -> laravel::Result<()> {
+    app.get("/forgot-password")
+        .await
+        .assert_inertia()
+        .equals("command", "docker exec errors mothtrap user:password you@example.com");
+
+    Ok(())
+}
+
+fn named_container_app() -> Application {
+    app::testing::configure()
+        .with_env("MOTHTRAP_CONTAINER", "errors")
+        .create()
 }

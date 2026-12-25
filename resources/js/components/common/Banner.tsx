@@ -50,8 +50,8 @@ export function Banner({
             )}
         >
             <Icon aria-hidden className="mt-0.5 size-4 shrink-0" />
-            <div className="flex flex-1 flex-col gap-1 sm:text-sm">
-                <p className="font-medium">{title}</p>
+            <div className="flex min-w-0 flex-1 flex-col gap-1 sm:text-sm">
+                <p className="font-medium wrap-anywhere">{title}</p>
                 {children && <div className="text-foreground">{children}</div>}
             </div>
             {action}

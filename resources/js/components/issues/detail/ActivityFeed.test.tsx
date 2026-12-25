@@ -208,16 +208,14 @@ describe('ActivityFeed', () => {
                 type: 'regressed',
                 data: { release: 'cc-1.0.2', event_id: 'abc' },
             }),
-        ).toBe(
-            'reopened the issue as a regression: a new event came from cc-1.0.2',
-        );
+        ).toBe('reopened this issue: it came back in cc-1.0.2');
         expect(
             describeActivity({
                 ...activity[1],
-                type: 'regressed',
+                type: 'regression',
                 data: { release: null },
             }),
-        ).toBe('reopened the issue as a regression: a new event came');
+        ).toBe('reopened this issue: it came back');
     });
 
     it('links a rise of the level to its event', () => {

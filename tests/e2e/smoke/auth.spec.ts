@@ -20,34 +20,25 @@ async function expectHeading(page: Page, name: string): Promise<void> {
 }
 
 test.describe('forgot password page', () => {
-    test('sends the reset link, then shows the throttle error', async ({
-        page,
-    }, testInfo) => {
-        const { users } = fixtures();
-        // A user gets one link each 60 s, so a retry takes another user.
-        const user = [users.member, users.noProjects][testInfo.retry];
-
+    // The mail of the e2e server goes to the log. tests/password_reset.rs
+    // tests the form of a server that sends email.
+    test('shows the command for a reset link and no form', async ({ page }) => {
         await page.goto('/login');
         await page.getByRole('link', { name: 'Forgot your password?' }).click();
         await expectHeading(page, 'Forgot password');
         await expect(
             page.getByRole('link', { name: 'log in' }),
         ).toHaveAttribute('href', /\/login$/);
+        await expect(
+            page.getByText(
+                'docker exec mothtrap mothtrap user:password you@example.com',
+            ),
+        ).toBeVisible();
+        await expect(page.getByLabel('Email address')).toHaveCount(0);
         await checkEveryViewport(page, 'forgot-password');
 
-        const email = page.getByLabel('Email address');
-        await email.fill(user.email);
-        await page.getByRole('button', { name: 'Send the reset link' }).click();
-        await expect(page.getByRole('status')).toHaveText(
-            /We have emailed your password reset link/,
-        );
-
-        await email.fill(user.email);
-        await page.getByRole('button', { name: 'Send the reset link' }).click();
-        await expect(formAlert(page)).toHaveText(/Please wait before retrying/);
-        await expect(email).toBeFocused();
-        await expect(email).toHaveAttribute('aria-invalid', 'true');
-        await expectNoAxeViolations(page);
+        await page.getByRole('button', { name: 'Copy the command' }).click();
+        await expect(page.getByText('Copied', { exact: true })).toHaveCount(1);
     });
 });
 

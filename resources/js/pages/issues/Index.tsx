@@ -2,6 +2,7 @@ import { Deferred, Head, router, usePage } from '@inertiajs/react';
 import { Keyboard } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { NobodyBanner } from '@/components/alerts/NobodyBanner';
 import { ErrorState } from '@/components/common/ErrorState';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { Pagination } from '@/components/common/Pagination';
@@ -37,7 +38,9 @@ import {
     withoutFilters,
 } from '@/lib/issue-filters';
 import { show as projectShow } from '@/routes/projects';
+import { index as alertsIndex } from '@/routes/projects/alerts';
 import { index as issuesIndex } from '@/routes/projects/issues';
+import type { SilentAlerts } from '@/types/channels';
 import type { ListVisit, Page } from '@/types/common';
 import type { FilterOptions, IssueRow, StatusCounts } from '@/types/issues';
 import type { Member } from '@/types/members';
@@ -53,6 +56,7 @@ type IssuesIndexProps = {
     members?: Member[];
     /** The events that the server lost in the last 24 hours. */
     losses: EventLoss[];
+    silent_alerts: SilentAlerts | null;
     can: { update: boolean; manage: boolean };
     /** The server time of the rows. The poll sends it back as `since`. */
     as_of: string;
@@ -98,6 +102,7 @@ export default function Index({
     filters_options,
     members,
     losses,
+    silent_alerts,
     can,
     as_of,
     fresh,
@@ -352,10 +357,19 @@ export default function Index({
                     >
                         Issues
                     </h1>
-                    <p className="text-muted-foreground sm:text-sm">
+                    <p className="wrap-anywhere text-muted-foreground sm:text-sm">
                         The errors of {project.name}, grouped by fingerprint.
                     </p>
                 </header>
+
+                {silent_alerts && (
+                    <NobodyBanner
+                        project={project}
+                        silent={silent_alerts}
+                        canManage={can.manage}
+                        href={alertsIndex(project.id)}
+                    />
+                )}
 
                 <LossNotice
                     projectId={project.id}

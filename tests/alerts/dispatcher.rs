@@ -4,11 +4,13 @@
 use crate::alerts_support::{channel, event, fake_http, issue, rule, signal, workspace};
 use app::alerts::dispatcher::{self, DispatchResult, LOCK};
 use app::alerts::message::AlertMessage;
+use app::alerts::senders::{discord, slack, telegram};
 use app::alerts::webhook_http::FakeAnswer;
 use app::jobs::send_alert_notification::SendAlertNotification;
 use app::mail::alert_mail::AlertMail;
 use app::models::{
     AlertRule, Issue, IssueSignal, IssueStatus, Level, NotificationChannel, Organization, Project, Role, SignalKind,
+    User,
 };
 use laravel::model::update;
 use laravel::queue::QueueFake;
@@ -17,6 +19,7 @@ use laravel::{cache, db, mail, queue};
 use serde_json::{Value, json};
 
 struct Setup {
+    user: User,
     project: Project,
     organization: Organization,
     email: NotificationChannel,
@@ -24,7 +27,7 @@ struct Setup {
 }
 
 async fn setup() -> laravel::Result<Setup> {
-    let (_, project, organization) = workspace(Role::Owner).await?;
+    let (user, project, organization) = workspace(Role::Owner).await?;
     // Remove the default rule, so each test sets its own rules.
     AlertRule::query()
         .filter(AlertRule::project_id.eq(project.id))
@@ -47,6 +50,7 @@ async fn setup() -> laravel::Result<Setup> {
     .await?;
 
     Ok(Setup {
+        user,
         project,
         organization,
         email,
@@ -694,8 +698,10 @@ async fn the_alert_of_a_browser_key_does_not_show_its_marker(app: Application) -
     Ok(())
 }
 
+/// A bulk resolve of issues that are not corrected brings them all back. The rule sends 10 alerts and
+/// one message with the count, and its link shows the issues.
 #[laravel::test]
-async fn a_rule_never_holds_a_regression(app: Application) -> laravel::Result<()> {
+async fn a_rule_holds_the_regressions_after_the_limit(app: Application) -> laravel::Result<()> {
     let queue = queue::fake();
     let s = setup().await?;
     rule(&s.project, "Regressions", SignalKind::Regression, &[&s.email]).await?;
@@ -710,10 +716,40 @@ async fn a_rule_never_holds_a_regression(app: Application) -> laravel::Result<()
         signal(&issue, SignalKind::Regression, None, None, None).await?;
     }
 
-    assert_eq!(dispatch_json(&app).await["notifications"], 15);
-    app.travel(6.minutes());
-    assert_eq!(dispatch_json(&app).await["notifications"], 0);
+    assert_eq!(dispatch_json(&app).await["notifications"], 10);
     assert_eq!(held_messages(&queue).len(), 0);
+    app.travel(6.minutes());
+    assert_eq!(dispatch_json(&app).await["notifications"], 1);
+
+    let held = held_messages(&queue).remove(0);
+    assert_eq!(held.data["count"], 5);
+    assert_eq!(held.headline(), "5 more alerts in Checkout");
+    assert_eq!(
+        named(&held),
+        (11..=15)
+            .map(|number| ("error".to_owned(), format!("Back {number}")))
+            .collect::<Vec<_>>()
+    );
+    for text in [
+        slack::payload(&held).to_string(),
+        discord::payload(&held).to_string(),
+        telegram::text(&held),
+        AlertMail::new(held.clone()).subject(),
+    ] {
+        assert!(text.contains("Regressions"), "{text}");
+        assert!(!text.to_lowercase().contains("new issue"), "{text}");
+    }
+
+    // The list has the unresolved issues with the last event first, so it starts with these issues.
+    let url = held.url().expect("the link").to_owned();
+    assert!(url.ends_with(&format!("/projects/{}/issues", s.project.id)), "{url}");
+    let page = app
+        .get(format!("/projects/{}/issues", s.project.id))
+        .acting_as(&s.user)
+        .await;
+    for number in 11..=15 {
+        assert!(page.text().contains(&format!("Back {number}")));
+    }
 
     Ok(())
 }

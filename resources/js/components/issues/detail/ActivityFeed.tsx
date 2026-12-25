@@ -33,9 +33,11 @@ export function describeActivity(item: ActivityItem): string {
                 ? `resolved the issue in the next release after ${asText(data.release) ?? 'the latest release'}`
                 : `resolved the issue in ${asText(data.release) ?? 'a release'}`;
         case 'regressed':
+        // The demo data of v0.10.0 and earlier has this name.
+        case 'regression':
             return asText(data.release)
-                ? `reopened the issue as a regression: a new event came from ${asText(data.release)}`
-                : 'reopened the issue as a regression: a new event came';
+                ? `reopened this issue: it came back in ${asText(data.release)}`
+                : 'reopened this issue: it came back';
         case 'level_raised':
             return `raised the level from ${asText(data.from) ?? 'a lower level'} to ${asText(data.to) ?? 'a higher level'}`;
         case 'unresolved':

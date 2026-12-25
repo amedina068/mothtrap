@@ -959,7 +959,7 @@ async fn activity(times: &IssueTimes<'_>, team: &[User], assignee: Option<&User>
     if times.regression {
         rows.push((
             None,
-            "regression",
+            "regressed",
             Some(json!({ "release": times.last_release })),
             now - (5 + times.index) * HOUR,
         ));

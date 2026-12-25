@@ -6,6 +6,7 @@ mod alerts_support;
 mod architecture;
 mod channels;
 mod critical_level;
+mod defaults;
 mod dispatcher;
 mod golden;
 mod http_client;

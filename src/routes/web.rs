@@ -157,6 +157,7 @@ pub fn routes(route: &mut Router) {
                 route.post("/channels", channels::store);
                 route.patch("/channels/{channel}", channels::update);
                 route.delete("/channels/{channel}", channels::destroy);
+                route.post("/channels/{channel}/rules", channels::add_to_rules);
                 route
                     .post("/channels/{channel}/test", channels::test)
                     .middleware(Throttle::per_minute(10).bucket("channel-test"));
@@ -188,6 +189,10 @@ pub fn routes(route: &mut Router) {
 
                 route.get("/projects/{project}/alerts", alert_rules::index);
                 route.post("/projects/{project}/alerts", alert_rules::store);
+                route.post("/projects/{project}/channels/{channel}", channels::use_in_project);
+                route
+                    .post("/projects/{project}/channels/{channel}/test", channels::test_in_project)
+                    .middleware(Throttle::per_minute(10).bucket("channel-test"));
                 route.patch("/projects/{project}/alerts/{rule}", alert_rules::update);
                 route.delete("/projects/{project}/alerts/{rule}", alert_rules::destroy);
 

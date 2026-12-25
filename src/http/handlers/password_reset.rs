@@ -3,6 +3,8 @@
 //! The framework keeps the reset tokens in the cache store. A link works one time, for 60
 //! minutes, and only the newest link of a user works. The answer to a request is the same for
 //! each email, so it does not show who has an account.
+//!
+//! A server that sends no email makes no link here. The page shows the command that makes one.
 
 use laravel::auth::{Passwords, ResetPasswordEmail};
 use laravel::cache;
@@ -14,11 +16,17 @@ use laravel::validation::invalid;
 
 use crate::actions::device_authorizations;
 use crate::models::User;
-use crate::services::{api_tokens, app_url, password_rules};
+use crate::services::mcp_connect::container;
+use crate::services::{api_tokens, app_url, mail_health, password_rules};
 
 pub const LINK_SENT: &str = "We have emailed your password reset link.";
 
 pub const RESET_DONE: &str = "Your password has been reset.";
+
+/// The command that makes a reset link with no email.
+fn reset_command() -> String {
+    format!("docker exec {} mothtrap user:password you@example.com", container())
+}
 
 const WAIT: &str = "Please wait before retrying.";
 
@@ -50,17 +58,25 @@ pub struct ResetQuery {
     pub email: Option<String>,
 }
 
-/// `GET /forgot-password`.
+/// `GET /forgot-password`. `command` is null when the server sends email.
 pub async fn create(session: Session) -> Page {
     inertia::render(
         "auth/ForgotPassword",
-        props! { status => session.get::<String>("status") },
+        props! {
+            status => session.get::<String>("status"),
+            command => (!mail_health::sends()).then(reset_command),
+        },
     )
 }
 
 /// `POST /forgot-password`. A second request for one email within 60 seconds gets an error on
 /// `email`, for an unknown email too, so the answer does not show who has an account.
 pub async fn store(passwords: Passwords<User>, Valid(form): Valid<ForgotPassword>) -> laravel::Result<Redirect> {
+    // The page then shows the command, and not a message about an email that nobody gets.
+    if !mail_health::sends() {
+        return Ok(Redirect::back());
+    }
+
     let throttle = format!("mothtrap:password-reset-request:{}", form.email);
 
     if !cache::add(&throttle, true, RESEND_SECONDS.seconds()).await? {

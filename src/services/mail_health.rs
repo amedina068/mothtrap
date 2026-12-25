@@ -18,6 +18,11 @@ pub fn message() -> Option<String> {
     Some(format!("{set_to} Email alerts are written to the log, not sent. {FIX}"))
 }
 
+/// Whether the mail leaves this server.
+pub fn sends() -> bool {
+    local_transport().is_none()
+}
+
 /// The mailer that keeps the mail on this server (`log`), or `None`. A failover mailer uses its
 /// next mailer only when a mailer fails, and the log mailer never fails, so the first mailer of a
 /// failover decides.

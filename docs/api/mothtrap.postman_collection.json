@@ -208,7 +208,7 @@
                                         "projects"
                                     ]
                                 },
-                                "description": "Creates a project in the organization of the token user, with a Mothtrap\nserver key, a Mothtrap browser key and a \"New issues\" alert rule. The answer\nhas the full server key in `connection.mothtrap.server_key` one time. The\ndatabase holds only its digest. `connection.rustybar` has the same fields\nas `connection.mothtrap`. It stays until v1.0.0. Only an admin or an owner can create a\nproject.\n\n`POST /api/v1/projects` (v1.projects.store).",
+                                "description": "Creates a project in the organization of the token user, with a Mothtrap\nserver key, a Mothtrap browser key and the alert rules \"New issues\" and\n\"Regressions\". The rules send to the channels that these rules use in each\nother project. If the other projects have no common channel, the rules have\nnone. If no other project has a channel that works, the rules send to all\nthe channels of the organization that work. The answer\nhas the full server key in `connection.mothtrap.server_key` one time. The\ndatabase holds only its digest. `connection.rustybar` has the same fields\nas `connection.mothtrap`. It stays until v1.0.0. Only an admin or an owner can create a\nproject.\n\n`POST /api/v1/projects` (v1.projects.store).",
                                 "body": {
                                     "mode": "raw",
                                     "raw": "{\n    \"name\": \"Checkout API\",\n    \"platform\": \"laravel\"\n}",

@@ -11,9 +11,10 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { OneTimeSecretBanner } from '@/components/common/OneTimeSecretBanner';
 import { Button } from '@/components/ui/button';
 import { useConfirmRemoval } from '@/hooks/use-confirm-removal';
+import { useMutation } from '@/hooks/use-mutation';
 import AppLayout from '@/layouts/AppLayout';
 import { CHANNEL_BUTTON_CLASS } from '@/lib/channels';
-import { destroy as destroyChannel } from '@/routes/channels';
+import { addToRules, destroy as destroyChannel } from '@/routes/channels';
 import type { Channel, ChannelField } from '@/types/channels';
 
 type IndexProps = {
@@ -37,6 +38,10 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
     // A new signing secret from the flash. It is not in the props.
     const [newSecret, setNewSecret] = useState<string | null>(null);
 
+    // The channel that this visit of the page added.
+    const [newChannel, setNewChannel] = useState<number | null>(null);
+    const { run, processing } = useMutation();
+
     const openForm = (channel: Channel | null) =>
         setForm((current) => ({ open: true, key: current.key + 1, channel }));
 
@@ -46,6 +51,12 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
             Add a channel
         </Button>
     );
+
+    // A channel with some rules is a choice of the team, so only a new channel
+    // and a channel with no rule get the action.
+    const canJoinRules = (channel: Channel) =>
+        channel.other_rules_count > 0 &&
+        (channel.rules_count === 0 || channel.id === newChannel);
 
     return (
         <AppLayout>
@@ -90,7 +101,36 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
                         channels={channels}
                         canManage={can.manage}
                         actions={(channel) => (
-                            <TestChannelButton channel={channel} />
+                            <>
+                                {canJoinRules(channel) && (
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className={CHANNEL_BUTTON_CLASS}
+                                        loading={processing(
+                                            `rules-${channel.id}`,
+                                        )}
+                                        onClick={() =>
+                                            run(
+                                                `rules-${channel.id}`,
+                                                addToRules(channel.id),
+                                                {
+                                                    preserveState: true,
+                                                    // The button goes away.
+                                                    onSuccess: () =>
+                                                        heading.current?.focus(),
+                                                },
+                                            )
+                                        }
+                                    >
+                                        Add to all alert rules{' '}
+                                        <span className="sr-only">
+                                            for {channel.name}
+                                        </span>
+                                    </Button>
+                                )}
+                                <TestChannelButton channel={channel} />
+                            </>
                         )}
                         onEdit={openForm}
                         onDelete={removal.ask}
@@ -122,6 +162,7 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
                         types={types}
                         fields={fields}
                         onNewSecret={setNewSecret}
+                        onCreated={setNewChannel}
                     />
                     <DeleteChannelDialog
                         channel={removal.target}
