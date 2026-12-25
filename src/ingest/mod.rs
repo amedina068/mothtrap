@@ -5,7 +5,8 @@
 //! - `GET /healthz`: the health of the database, the spool and the worker (`http::health`).
 //!
 //! A handler checks the key, decodes the body, applies the rate limits, writes the event to the
-//! disk spool, and answers. The handler never writes to the database. The `ingest-worker` tick
+//! disk spool, and answers. The handler never writes to the database. It reads
+//! the database only for a key that the cache does not have (`key_lookups`). The `ingest-worker` tick
 //! (`pipeline::worker`) reads the spool and writes the events to the database in batches. The
 //! `ingest-keys` tick reloads the key cache and writes `project_keys.last_used_at`. The
 //! `ingest-counts` tick puts the repeats of the loops into the spool (`http::issue_limit`), and the
@@ -20,6 +21,7 @@ pub mod config;
 pub mod dead_letter;
 pub mod decode;
 pub mod http;
+pub mod key_lookups;
 pub mod keys;
 pub mod losses;
 pub mod metrics;
