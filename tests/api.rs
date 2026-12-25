@@ -714,6 +714,10 @@ async fn the_events(app: Application) -> laravel::Result<()> {
         .await
         .assert_ok()
         .assert_json_path("data.event.event_id", ids[0].clone())
+        .assert_json_path(
+            "data.event.client",
+            json!({ "browser": null, "os": null, "device": null }),
+        )
         .assert_json_path("data.issue.id", issue);
 
     // An id with no hyphens also finds the event, as the old Sentry SDKs logged it.

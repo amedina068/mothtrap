@@ -64,12 +64,13 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::Request;
-use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, AUTHORIZATION, ORIGIN, VARY};
+use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, AUTHORIZATION, ORIGIN, USER_AGENT, VARY};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use bytes::{Bytes, BytesMut};
 use chrono::{DateTime, Utc};
+use ingest_core::client::MAX_USER_AGENT_BYTES;
 use ingest_core::deploy;
 use ingest_core::limits::{MAX_EVENT_BYTES, http};
 use ingest_core::model::{Endpoint, Protocol};
@@ -599,6 +600,16 @@ fn limits<'a>(state: &AppState, snapshot: &Snapshot, key: &KeyRow, client_ip: Op
     }
 }
 
+/// The user agent of the visitor: the header of the HTTP call of a browser key. The call of a server
+/// key comes from the SDK, so its header tells nothing about the visitor.
+fn visitor_agent(key: &KeyRow, headers: &HeaderMap) -> Option<String> {
+    let value = headers
+        .get(USER_AGENT)
+        .filter(|_| key.scope.as_deref() == Some("browser"))?;
+    let text = value.to_str().ok()?;
+    (text.len() <= MAX_USER_AGENT_BYTES).then(|| text.to_owned())
+}
+
 /// The 429 of a full spool, or of a project with its full share of the spool.
 fn full_spool(problem: &SpoolError) -> Option<Response> {
     let scope = match problem {
@@ -1087,6 +1098,7 @@ struct Signer {
     address_limit: Option<i64>,
     browser: bool,
     client_ip: Option<String>,
+    user_agent: Option<String>,
 }
 
 impl Signer {
@@ -1128,6 +1140,7 @@ impl Signer {
                     event_id: id.clone(),
                     received_at: now,
                     client_ip: self.client_ip.clone(),
+                    user_agent: self.user_agent.clone(),
                     endpoint: Endpoint::Batch,
                 };
                 signature::sign(data, batch, &received, &self.project.scrubber)
@@ -1181,6 +1194,7 @@ fn mark_repeats(
     project_id: i64,
     items: &mut [ItemResult],
     batch_bytes: usize,
+    user_agent: Option<&str>,
     limit: Option<i64>,
     now: DateTime<Utc>,
 ) -> (usize, Option<IssueLimit>) {
@@ -1194,7 +1208,7 @@ fn mark_repeats(
                 ..
             } => Some(Signed {
                 signature: *signature,
-                size: held_size(data, batch_bytes),
+                size: held_size(data, batch_bytes, user_agent),
             }),
             _ => None,
         })
@@ -1212,10 +1226,11 @@ fn mark_repeats(
     (repeats, Some(IssueLimit { limit, plan }))
 }
 
-/// The bytes of a held record: the event, the fields of the batch and the other fields of the meta.
-fn held_size(data: &Bytes, batch_bytes: usize) -> usize {
+/// The bytes of a held record: the event, the fields of the batch, the user agent of the visitor and
+/// the other fields of the meta.
+fn held_size(data: &Bytes, batch_bytes: usize, user_agent: Option<&str>) -> usize {
     const META_BYTES: usize = 512;
-    data.len() + batch_bytes + META_BYTES
+    data.len() + batch_bytes + user_agent.map_or(0, str::len) + META_BYTES
 }
 
 /// Counts the rejected events of the batch as lost.
@@ -1272,6 +1287,7 @@ pub async fn batch(state: &AppState, request: Request, client_ip: Option<String>
             address_limit: limits.address.map(|(_, limit)| limit),
             browser: key.scope.as_deref() == Some("browser"),
             client_ip: client_ip.clone(),
+            user_agent: visitor_agent(&key, &parts.headers),
         })
     });
     let response = after_key_check(state, &parts, body, &key, &limits, signer, client_ip.as_deref()).await;
@@ -1382,7 +1398,9 @@ async fn after_key_check(
         return with_rate_limits(response, &unsupported);
     }
 
-    let (repeats, issue) = mark_repeats(state, key.project_id, &mut items, batch_bytes, issue_limit, now);
+    let user_agent = visitor_agent(key, &parts.headers);
+    let agent = user_agent.as_deref();
+    let (repeats, issue) = mark_repeats(state, key.project_id, &mut items, batch_bytes, agent, issue_limit, now);
     // The partial take: the first events that fit are accepted, the others are refused. A repeat
     // takes no token of the key and of the project.
     let tokens = |count: usize| u32::try_from(count).unwrap_or(u32::MAX);
@@ -1417,7 +1435,10 @@ async fn after_key_check(
         key_id: key.id,
         browser,
     };
-    let meta = |id: String| Meta::new(&source, id, &now, client_ip.map(str::to_owned));
+    let meta = |id: String| Meta {
+        user_agent: user_agent.clone(),
+        ..Meta::new(&source, id, &now, client_ip.map(str::to_owned))
+    };
     let mut held = Vec::new();
     let mut counted = Vec::new();
     let mut accepted_events = 0;
@@ -1471,7 +1492,7 @@ async fn after_key_check(
             for (signature, id, data) in held {
                 limiter.hold(signature, &id, &received_at, || {
                     // A copy: a slice keeps the whole body of the request in memory.
-                    let size = held_size(&data, batch_bytes);
+                    let size = held_size(&data, batch_bytes, agent);
                     (meta(id.clone()).with_batch(batch.clone()), data.to_vec(), size)
                 });
             }
@@ -1496,6 +1517,16 @@ async fn after_key_check(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The memory limit of the held events counts this size.
+    #[test]
+    fn the_size_of_a_held_event_has_its_user_agent() {
+        let data = Bytes::from_static(b"{}");
+        let agent = "a".repeat(MAX_USER_AGENT_BYTES);
+        let without = held_size(&data, 100, None);
+
+        assert_eq!(held_size(&data, 100, Some(&agent)), without + MAX_USER_AGENT_BYTES);
+    }
 
     #[test]
     fn the_key_form() {

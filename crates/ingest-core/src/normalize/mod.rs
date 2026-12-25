@@ -30,6 +30,9 @@ pub struct Received {
     pub received_at: Time,
     /// The IP address of the HTTP client.
     pub client_ip: Option<String>,
+    /// The `User-Agent` header of the HTTP call, for an event of a browser key. The call of a server
+    /// key has the user agent of the SDK, so the handler sets `None`.
+    pub user_agent: Option<String>,
     /// The route that received the event.
     pub endpoint: Endpoint,
 }

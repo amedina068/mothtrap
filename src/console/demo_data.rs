@@ -838,6 +838,7 @@ fn normalized(template: &Value, event_id: &Uuid, time: i64) -> laravel::Result<V
         event_id: event_id.to_string(),
         received_at: chrono::DateTime::from_timestamp(time, 0).unwrap_or_default(),
         client_ip: None,
+        user_agent: None,
         endpoint: Endpoint::Batch,
     };
     let event = mothtrap::normalize(&template["data"], &batch, &received)

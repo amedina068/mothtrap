@@ -1213,3 +1213,19 @@ async fn an_event_with_150_tags_stores_each_tag(laravel: Application) {
         1
     );
 }
+
+/// The HTTP call of a server key comes from the SDK, so its user agent is not the visitor.
+#[laravel::test]
+async fn a_server_event_does_not_get_the_user_agent_of_the_sdk(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    let event = error_event(&new_id(), "E", "f", 1);
+    let mut request = batch_request(INGEST_KEY, std::slice::from_ref(&event));
+    request
+        .headers_mut()
+        .insert("user-agent", "curl/8.5.0".parse().unwrap());
+    assert_eq!(app.send(request).await.status, StatusCode::ACCEPTED);
+    assert_eq!(app.process().await, 1);
+
+    let id = event["event_id"].as_str().unwrap();
+    assert!(app.payload(id).await.get("request").is_none());
+}

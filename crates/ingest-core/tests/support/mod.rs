@@ -45,6 +45,7 @@ pub fn received() -> Received {
         event_id: "0198c6b2-3f7a-7e2b-9b57-0c8e4a1d2f35".into(),
         received_at: time::parse_text("2026-12-24T12:00:00Z").expect("a time"),
         client_ip: None,
+        user_agent: None,
         endpoint: Endpoint::Batch,
     }
 }
@@ -85,7 +86,11 @@ impl Maps for OfRelease<'_> {
 
 /// The event as the worker has it before the PII rules, with the source maps when `builds` has them.
 pub fn event(data: &Value, sdk: &Value, builds: Option<&Builds>) -> Option<Event> {
-    let mut event = mothtrap::normalize(data, &batch(sdk), &received()).ok()?;
+    event_from(data, sdk, builds, &received())
+}
+
+pub fn event_from(data: &Value, sdk: &Value, builds: Option<&Builds>, received: &Received) -> Option<Event> {
+    let mut event = mothtrap::normalize(data, &batch(sdk), received).ok()?;
     match builds {
         Some(builds) => {
             let release = event.release.clone().unwrap_or_default();

@@ -67,6 +67,42 @@ async fn the_page_with_the_latest_and_a_selected_event(app: Application) -> lara
     Ok(())
 }
 
+/// The client comes from the header at the read, so an event from before the tags has it too.
+#[laravel::test]
+async fn the_event_has_the_browser_the_system_and_the_device(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let nothing = json!({ "browser": null, "os": null, "device": null });
+    let pixel = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36";
+    let cases = [
+        (
+            json!({ "headers": { "user-agent": pixel } }),
+            json!({ "browser": "Chrome 143", "os": "Android 15", "device": "Pixel 9" }),
+        ),
+        (
+            json!({ "headers": { "User-Agent": "curl/8.5.0" } }),
+            json!({ "browser": "curl 8", "os": null, "device": null }),
+        ),
+        (json!({ "headers": { "User-Agent": "[Filtered]" } }), nothing.clone()),
+        (json!({ "headers": { "User-Agent": 7 } }), nothing.clone()),
+        (json!({ "headers": [] }), nothing.clone()),
+        (json!(null), nothing),
+    ];
+
+    for (request, client) in cases {
+        let mut event = fixture("message-only");
+        event["request"] = request;
+        let (_, id) = create_event(issue, event).await?;
+        app.get(format!("{}?event={id}", page_url(project.id, issue)))
+            .acting_as(&user)
+            .await
+            .assert_inertia()
+            .equals("detail.event.client", client);
+    }
+
+    Ok(())
+}
+
 /// The retention deletes old events, and an old alert still links to its event.
 #[laravel::test]
 async fn a_link_to_a_deleted_event_opens_the_newest_event_with_a_notice(app: Application) -> laravel::Result<()> {

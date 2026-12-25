@@ -22,6 +22,7 @@
     )
 )]
 
+pub mod client;
 pub mod deploy;
 pub mod finish;
 pub mod grouping;

@@ -115,8 +115,9 @@ export type IssueCounts = Pick<
 >;
 
 /**
- * The browser, the system and the device of the user, for example
- * "Chrome 143" and "macOS". The server reads them from the user agent.
+ * The browser, the system and the device of the visitor, for example
+ * "Chrome 143", "iOS 18.2" and "iPhone". The server reads them from the user
+ * agent. A value that the user agent does not tell is null.
  */
 export type EventClient = {
     browser: string | null;
@@ -147,8 +148,7 @@ export type EventSummary = {
     modules: Record<string, string> | null;
     sdk: { name?: string; version?: string } | null;
     source: { protocol?: string; endpoint?: string } | null;
-    /** Absent when the server did not read the user agent. */
-    client?: EventClient | null;
+    client: EventClient;
 };
 
 export type RequestInfo = {

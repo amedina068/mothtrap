@@ -1710,6 +1710,38 @@
                                                                 "null"
                                                             ],
                                                             "additionalProperties": {}
+                                                        },
+                                                        "client": {
+                                                            "type": "object",
+                                                            "description": "The browser, the system and the device of the visitor, from the User-Agent header of the request of the event. A value is null when the header does not tell it. There is no version when the browser hides it, for example on Windows 11.",
+                                                            "properties": {
+                                                                "browser": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ],
+                                                                    "description": "The browser with its major version, for example Chrome 143. It can also be a bot or an HTTP library."
+                                                                },
+                                                                "os": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ],
+                                                                    "description": "The system, for example iOS 18.2 or Windows."
+                                                                },
+                                                                "device": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ],
+                                                                    "description": "The device, for example iPhone or Pixel 9. Null for a computer."
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "browser",
+                                                                "os",
+                                                                "device"
+                                                            ]
                                                         }
                                                     },
                                                     "required": [
@@ -1734,7 +1766,8 @@
                                                         "extra",
                                                         "modules",
                                                         "sdk",
-                                                        "source"
+                                                        "source",
+                                                        "client"
                                                     ]
                                                 },
                                                 "navigation": {
@@ -3436,6 +3469,38 @@
                                                                 "null"
                                                             ],
                                                             "additionalProperties": {}
+                                                        },
+                                                        "client": {
+                                                            "type": "object",
+                                                            "description": "The browser, the system and the device of the visitor, from the User-Agent header of the request of the event. A value is null when the header does not tell it. There is no version when the browser hides it, for example on Windows 11.",
+                                                            "properties": {
+                                                                "browser": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ],
+                                                                    "description": "The browser with its major version, for example Chrome 143. It can also be a bot or an HTTP library."
+                                                                },
+                                                                "os": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ],
+                                                                    "description": "The system, for example iOS 18.2 or Windows."
+                                                                },
+                                                                "device": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ],
+                                                                    "description": "The device, for example iPhone or Pixel 9. Null for a computer."
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "browser",
+                                                                "os",
+                                                                "device"
+                                                            ]
                                                         }
                                                     },
                                                     "required": [
@@ -3460,7 +3525,8 @@
                                                         "extra",
                                                         "modules",
                                                         "sdk",
-                                                        "source"
+                                                        "source",
+                                                        "client"
                                                     ]
                                                 },
                                                 "navigation": {

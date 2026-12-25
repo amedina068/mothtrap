@@ -1357,6 +1357,56 @@ fn browser_post(address: &str, body: &Value) -> Request<Body> {
     )
 }
 
+/// The server fills the user agent of the visitor. It fills the address only when the SDK asks for it
+/// with `infer_ip`, because an SDK with no permission for the address sends no flag.
+#[laravel::test]
+async fn a_browser_event_gets_the_user_agent_of_the_call_and_no_address(laravel: Application) {
+    const FIREFOX: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0";
+    let mut app = with_keys(&laravel).await;
+    let mut events = IDS.map(|id| event(id, "x"));
+    events[1]["data"]["request"] = json!({ "headers": { "user-agent": "curl/8.5.0" } });
+    events[2]["data"]["user"] = json!({ "id": "7" });
+    events[3]["data"]["user"] = json!({ "infer_ip": true });
+    let mut request = browser_post("203.0.113.9", &batch_of(&events));
+    request.headers_mut().insert("user-agent", FIREFOX.parse().unwrap());
+
+    let answer = app.send(request).await;
+    assert_eq!(answer.json["accepted"], 4, "{}", answer.text);
+    assert_eq!(app.process().await, 4);
+
+    let bare = app.payload(IDS[0]).await;
+    assert_eq!(bare["request"], json!({ "headers": { "User-Agent": FIREFOX } }));
+    assert!(bare.get("user").is_none());
+    let sent = app.payload(IDS[1]).await;
+    assert_eq!(sent["request"], json!({ "headers": { "user-agent": "curl/8.5.0" } }));
+    assert_eq!(app.payload(IDS[2]).await["user"], json!({ "id": "7" }));
+    assert_eq!(
+        app.payload(IDS[3]).await["user"],
+        json!({ "ip_address": "203.0.113.9" })
+    );
+
+    // The user agent is not a part of the grouping.
+    assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+}
+
+#[laravel::test]
+async fn a_pii_rule_filters_the_user_agent_of_the_call(laravel: Application) {
+    let mut app = with_keys(&laravel).await;
+    app.exec("UPDATE projects SET scrub_rules = '[{\"type\":\"key\",\"value\":\"user-agent\"}]', updated_at = '2026-12-11 09:30:00' WHERE id = 1")
+        .await;
+    app.reload().await;
+    let mut request = browser_post("203.0.113.9", &batch_of(&[event(IDS[0], "x")]));
+    request
+        .headers_mut()
+        .insert("user-agent", "curl/8.5.0".parse().unwrap());
+    let answer = app.send(request).await;
+    assert_eq!(answer.json["accepted"], 1, "{}", answer.text);
+    assert_eq!(app.process().await, 1);
+
+    let headers = app.payload(IDS[0]).await["request"]["headers"].clone();
+    assert_eq!(headers, json!({ "User-Agent": "[Filtered]" }));
+}
+
 #[laravel::test]
 async fn a_browser_key_has_a_limit_for_each_client_address(laravel: Application) {
     let app = with_keys(&laravel)

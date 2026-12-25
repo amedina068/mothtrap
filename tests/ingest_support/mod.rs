@@ -349,6 +349,7 @@ pub fn old_hashes(event: &Value) -> (String, Option<String>) {
         event_id: new_id(),
         received_at: time(T0),
         client_ip: None,
+        user_agent: None,
         endpoint: Endpoint::Batch,
     };
     let batch = Batch {
