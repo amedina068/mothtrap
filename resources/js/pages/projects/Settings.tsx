@@ -142,7 +142,7 @@ function SettingsForm({
             <Section
                 id="pii-heading"
                 title="Personal data (PII)"
-                description="The ingest removes passwords, tokens and card numbers before it stores an event."
+                description="This data can identify a person or open an account. The ingest removes passwords, tokens and card numbers before it stores an event."
             >
                 <PiiRules
                     useDefaults={form.data.scrub_defaults}

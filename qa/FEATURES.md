@@ -444,8 +444,8 @@ QA steps:
 2. In project settings, add the key word `iban`. Save. Send an event with an extra field `customer_iban`. Expected: "[Filtered]".
 3. Add a key word with a space, for example `my key`. Expected: "A PII key word can have letters, numbers, "_", "-" and "." only."
 4. Turn off "Use the default rules". Save. Send step 1 again. Report what the issue page shows.
-5. Turn on "Use the default rules". Send an event with the extra fields `token_type: refresh` and `token: abc`. Expected: "[Filtered]" for the two values.
-6. In "Allowed keys", add `token_type`. Save. Send step 5 again. Expected: `token_type` shows "refresh", and `token` shows "[Filtered]".
+5. Turn on "Use the default rules". Send an event with the extra fields `session_kind: refresh` and `token: abc`. Expected: "[Filtered]" for the two values.
+6. In "Allowed keys", add `session_kind`. Save. Send step 5 again. Expected: `session_kind` shows "refresh", and `token` shows "[Filtered]".
 
 ---
 
