@@ -76,9 +76,7 @@ pub async fn index(
             filters_options => inertia::defer(async move || issue_list::filter_options(project_id, &options_filters).await)
                 .group("options")
                 .rescue(),
-            alerts_reach_nobody => inertia::lazy(async move || {
-                Ok::<_, laravel::Error>(channels::of_project(project_id).await?.reach_nobody())
-            }),
+            silent_alerts => inertia::lazy(async move || channels::silent_alerts(&project).await),
             members => inertia::defer(async move || issue_list::members(organization_id).await)
                 .group("options")
                 .rescue(),

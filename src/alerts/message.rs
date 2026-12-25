@@ -148,8 +148,9 @@ impl AlertMessage {
     }
 
     /// The one message for the alerts that a rule held in a window: their count, some of their issues,
-    /// and a link to the issue list of the project. The list has the environment of the rule, and it
-    /// starts with the newest issue for a rule for new issues.
+    /// and a link to the issue list of the project. The list has the environment of the rule. For a rule
+    /// for new issues, it starts with the newest issue. Else it starts with the issue of the last event,
+    /// so an issue that came back is near the top.
     pub fn held(project: &Project, rule: &AlertRule, held: &HeldAlerts<'_>) -> Self {
         let mut query = form_urlencoded::Serializer::new(String::new());
         if rule.trigger == SignalKind::NewIssue {

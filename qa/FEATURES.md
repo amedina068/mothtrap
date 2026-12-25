@@ -292,7 +292,7 @@ QA steps:
 2. Submit with no name. Expected: an error on "Name".
 3. Enter "QA Shop API", select "Node.js" and click "Create the project". Expected: "Project QA Shop API created." and the first-event page of the new project.
 4. Open the keys page of the new project. Expected: one Mothtrap server key, shown as a hint, and one Mothtrap browser key. No Sentry key and no Rollbar token.
-5. Open the alerts page of the new project. Expected: the rules "New issues" and "Regressions", with the channels that these rules use in the other projects.
+5. Open the alerts page of the new project. Expected: the rules "New issues" and "Regressions", with the channels that these rules use in each other project.
 6. As the member, open `<url>/projects/create`. Expected: 403.
 
 ### F-14 Setup guide (first-event page)
@@ -309,7 +309,7 @@ QA steps:
 4. Open each tab of "Mothtrap SDKs" (Laravel, PHP, Vue with Inertia, Browser). Expected: each snippet uses the real URL of this project. The browser snippets use the real browser key. The server snippets show `mts_...`.
 5. Copy the command of "Send a test event". Replace `mts_...` with the server key of step 1. Run it in a terminal. Expected: within about 5 seconds, the page shows "First event received", the title "Mothtrap test event" and "Open the issue". You do not reload the page.
 6. Click "Open the issue". Expected: the issue page of the test event.
-7. Read "Where do alerts go?". Expected: the channels of the project, each with "Send a test". In an organization with no channel, one field for a Slack or Discord webhook URL and one line with the variables that turn email on.
+7. Read "Where do alerts go?". Expected: the channels of the project, each with "Send a test". In an organization with no channel, one field for a Slack, Discord or other webhook URL and one line with the variables that turn email on.
 8. In an organization with no channel, enter a webhook URL and click "Add the channel". Expected: "Channel added. It gets the alerts of all projects." and the channel with "Send a test".
 
 ### F-15 Members and roles
@@ -621,7 +621,7 @@ QA steps:
 5. Create a rule "QA threshold" with 3 events in 10 minutes for "On-call email". Expected: "Alert rule created."
 6. Click "Pause". Expected: the badge "Paused". Click "Resume". Expected: "Active".
 7. Click "Delete". Expected: the dialog "Delete <name>?". Confirm. Expected: "Alert rule deleted."
-8. Uncheck all channels and save. Expected: the card shows "No channel. This rule sends nothing."
+8. Uncheck all channels and save. Expected: the card shows "No channel. This rule sends nothing." The top of the page shows "No one gets the alerts of the rule <name> in Storefront." and the channels of the organization, each with "Use <channel>". Click one. Expected: the rule has the channel.
 
 ### F-33 Notification channels
 
@@ -632,7 +632,7 @@ QA steps:
 QA steps:
 
 1. Open "Channels". Expected: "Notification channels" with "Add a channel", the 3 demo channels, and a warning that mail goes to the log.
-2. Click "Add a channel" and select "Email". Enter `alerts@example.com`. Click "Add the channel". Expected: a warning that the channel gets no alerts, because this server does not send email. The card has "Add to all alert rules".
+2. Click "Add a channel". Expected: the type is "Slack", because this server does not send email. Select "Email". Enter `alerts@example.com`. Click "Add the channel". Expected: a warning that the channel gets no alerts, because this server does not send email. The card has "Add to all alert rules".
 3. Click "Send a test" on the email channel. Expected: "Test email logged, not sent. Set MAIL_MAILER to a mailer that sends email." The email is in the container log.
 4. Click "+ Slack". Enter `https://example.com/hook`. Expected: "The URL must start with https://hooks.slack.com/."
 5. Click "+ Discord". Enter a Slack URL. Expected: "The URL must start with https://discord.com/api/webhooks/."
@@ -811,7 +811,7 @@ QA steps:
 
 - Role: the persons who get the alerts.
 - Location: the channels of an alert rule.
-- Must do: send the first 10 alerts of a rule in 5 minutes one by one, then one message for the others. The events of the browser keys and of the server keys have separate counts. The alert of a regression always goes out on its own.
+- Must do: send the first 10 alerts of a rule in 5 minutes one by one, then one message for the others. The events of the browser keys and of the server keys have separate counts. The alerts of issues that come back have the same limit.
 
 QA steps:
 
@@ -819,6 +819,7 @@ QA steps:
 2. Wait for 6 minutes. Expected: one message "40 more alerts in <project>" with the name of the rule, at most 5 issues with their level and link, and "Open the issue list".
 3. Open the link to the issue list. Expected: the newest issues are first, with the environment of the rule.
 4. Send 50 different errors with a browser key, then one new error with a server key. Expected: the error of the server key sends its own alert.
+5. Resolve 15 issues and send their errors again. Expected: 10 alerts of the rule "Regressions". After 6 minutes, one message "5 more alerts in <project>" with a link to the issue list.
 
 ---
 

@@ -235,7 +235,7 @@ export default function FirstEvent({
                     description="Mothtrap sends a message when a new error starts, and when a resolved error comes back."
                 >
                     <AlertsStep
-                        projectId={project.id}
+                        project={project}
                         alerts={alerts}
                         // The channels and the keys need the same role.
                         canManage={can.manageKeys}

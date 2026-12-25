@@ -1,5 +1,5 @@
 //! The data of the first-run page of a project: the Mothtrap URL, the browser key, the SDK
-//! snippets, the channels of the alerts and the first event. The page never holds the Mothtrap server key, not even masked. The server snippets show a
+//! snippets and the first event. The page never holds the Mothtrap server key, not even masked. The server snippets show a
 //! placeholder, and the Keys page shows a new server key one time.
 
 use std::collections::BTreeMap;
@@ -8,9 +8,7 @@ use laravel::db;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::alerts::senders::ChannelType;
 use crate::models::{Issue, IssueId, KeyKind, KeyScope, ProjectId, ProjectKey};
-use crate::queries::channels;
 use crate::services::project_urls;
 use crate::services::sdk_snippets::{self, Rendered};
 use crate::support::utc;
@@ -40,46 +38,6 @@ pub struct FirstEvent {
     pub issue_url: String,
     pub title: Option<String>,
     pub received_at: Option<String>,
-}
-
-/// Where the alerts of the project go. The target of a channel has no secret part.
-#[derive(Debug, Clone, Serialize)]
-pub struct Alerts {
-    pub has_active_rule: bool,
-    pub channels: Vec<AlertChannel>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct AlertChannel {
-    pub id: i64,
-    pub name: String,
-    #[serde(rename = "type")]
-    pub channel_type: String,
-    pub target: String,
-    pub is_active: bool,
-    pub last_error: Option<String>,
-}
-
-pub async fn alerts(project_id: ProjectId) -> laravel::Result<Alerts> {
-    let alerts = channels::of_project(project_id).await?;
-
-    Ok(Alerts {
-        has_active_rule: alerts.has_active_rule,
-        channels: alerts
-            .channels
-            .into_iter()
-            .map(|channel| AlertChannel {
-                id: channel.id,
-                target: ChannelType::parse(&channel.channel_type)
-                    .map(|kind| kind.target(&channel.config))
-                    .unwrap_or_default(),
-                name: channel.name,
-                channel_type: channel.channel_type,
-                is_active: channel.is_active,
-                last_error: channel.last_error,
-            })
-            .collect(),
-    })
 }
 
 #[derive(db::FromRow)]

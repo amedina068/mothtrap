@@ -1,11 +1,12 @@
 //! The reads of the notification channels of an organization.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use laravel::db;
+use serde::Serialize;
 
 use crate::alerts::senders::ChannelType;
-use crate::models::{AlertRule, NotificationChannel, OrganizationId, ProjectId};
+use crate::models::{NotificationChannel, OrganizationId, Project, ProjectId};
 use crate::services::mail_health;
 
 /// The channels of the organization, by name.
@@ -69,79 +70,234 @@ pub async fn rule_counts(channel_ids: Vec<i64>) -> laravel::Result<HashMap<i64, 
         .collect())
 }
 
-/// The channels for the rules of a new project: the channels of the "New issues" and "Regressions"
-/// rules of the other projects. A rule with an environment or a minimum level does not count, and a
-/// threshold rule does not count. A team made such a rule for a special channel, for example a
-/// pager. When no such rule has a channel, the new project gets each channel of the organization,
-/// because too many messages are better than no message.
-pub async fn for_new_project(organization_id: OrganizationId) -> laravel::Result<Vec<i64>> {
-    let used = db::query!(
-        "SELECT DISTINCT l.notification_channel_id FROM alert_rule_channel l \
-         JOIN alert_rules r ON r.id = l.alert_rule_id JOIN projects p ON p.id = r.project_id \
-         WHERE p.organization_id = {organization_id} AND p.deleted_at IS NULL \
-         AND r.\"trigger\" IN ('new_issue', 'regression') AND r.environment IS NULL AND r.min_level IS NULL \
-         ORDER BY l.notification_channel_id"
-    )
-    .select_as::<i64>()
-    .await?;
+/// The one definition of a channel that can deliver: it is active, and it is not an email channel
+/// on a server that sends no email. Each question "who gets this alert?" uses it: the rules that a
+/// new channel joins, the channels of a new project, the pages and the messages.
+fn can_deliver() -> db::Condition {
+    let is_active = NotificationChannel::is_active.eq(true);
 
-    if !used.is_empty() {
-        return Ok(used);
+    if mail_health::sends() {
+        is_active
+    } else {
+        is_active & !NotificationChannel::channel_type.eq(ChannelType::Email.as_str())
     }
+}
 
+/// The ids of the channels of the organization that can deliver.
+pub async fn delivering_ids(organization_id: OrganizationId) -> laravel::Result<Vec<i64>> {
     NotificationChannel::query()
-        .filter(NotificationChannel::organization_id.eq(organization_id))
+        .filter(NotificationChannel::organization_id.eq(organization_id) & can_deliver())
         .pluck(NotificationChannel::id)
         .await
 }
 
-/// Where the alerts of one project go.
-#[derive(Debug)]
-pub struct ProjectAlerts {
-    pub has_active_rule: bool,
-    /// The channels of the active rules, by name. An email channel is not in the list while the
-    /// server sends no email. A paused channel is in the list, because a person paused it.
-    pub channels: Vec<NotificationChannel>,
+#[derive(db::FromRow)]
+struct ProjectChannel {
+    project_id: ProjectId,
+    notification_channel_id: i64,
 }
 
-impl ProjectAlerts {
-    /// Whether the project has alerts that no channel gets.
-    pub fn reach_nobody(&self) -> bool {
-        self.has_active_rule && self.channels.is_empty()
+/// The channels for the rules of a new project: the channels that each other project uses. An
+/// agency can have one channel for each client, so a channel of only some projects can be the
+/// channel of a client. If the projects have no common channel, the new project gets none, and its
+/// setup guide asks for one.
+///
+/// Only the active "New issues" and "Regressions" rules count. A rule with an environment or a
+/// minimum level and a threshold rule do not count: a team made such a rule for a special channel,
+/// for example a pager. A project counts only when one of its channels can deliver.
+///
+/// When no other project has a channel that can deliver, the new project gets each channel of the
+/// organization that can. It also gets the common email channel, for the day that the server sends
+/// email.
+pub async fn for_new_project(organization_id: OrganizationId) -> laravel::Result<BTreeSet<i64>> {
+    let active = true;
+    let rows = db::query!(
+        "SELECT DISTINCT r.project_id, l.notification_channel_id FROM alert_rule_channel l \
+         JOIN alert_rules r ON r.id = l.alert_rule_id JOIN projects p ON p.id = r.project_id \
+         JOIN notification_channels c ON c.id = l.notification_channel_id \
+         WHERE p.organization_id = {organization_id} AND p.deleted_at IS NULL \
+         AND r.is_active = {active} AND c.is_active = {active} \
+         AND r.\"trigger\" IN ('new_issue', 'regression') AND r.environment IS NULL AND r.min_level IS NULL"
+    )
+    .select_as::<ProjectChannel>()
+    .await?;
+    let mut projects: HashMap<ProjectId, BTreeSet<i64>> = HashMap::new();
+
+    for row in rows {
+        projects
+            .entry(row.project_id)
+            .or_default()
+            .insert(row.notification_channel_id);
+    }
+
+    let delivering: BTreeSet<i64> = delivering_ids(organization_id).await?.into_iter().collect();
+    let common = |projects: Vec<&BTreeSet<i64>>| {
+        projects
+            .into_iter()
+            .cloned()
+            .reduce(|common, channels| &common & &channels)
+            .unwrap_or_default()
+    };
+    let working: Vec<&BTreeSet<i64>> = projects
+        .values()
+        .filter(|channels| !channels.is_disjoint(&delivering))
+        .collect();
+
+    Ok(if working.is_empty() {
+        &delivering | &common(projects.values().collect())
+    } else {
+        common(working)
+    })
+}
+
+/// The active rules of a project that no channel delivers for, so their alerts reach nobody.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SilentAlerts {
+    /// The names of these rules.
+    pub rules: Vec<String>,
+    /// Whether these are all the active rules of the project.
+    pub every: bool,
+    /// Whether the organization has a channel that can deliver, so a person can choose it.
+    pub has_channel: bool,
+}
+
+/// Where the alerts of one project go, for the setup guide and the page of the alert rules.
+#[derive(Debug, Clone, Serialize)]
+pub struct ProjectAlerts {
+    pub has_active_rule: bool,
+    /// The channels of the active rules that can deliver, by name.
+    pub channels: Vec<AlertChannel>,
+    pub silent: Option<SilentAlerts>,
+    /// The channels that a person can choose for the silent rules, by name. Empty when no rule is
+    /// silent.
+    pub choices: Vec<AlertChannel>,
+}
+
+/// A channel with no secret part.
+#[derive(Debug, Clone, Serialize)]
+pub struct AlertChannel {
+    pub id: i64,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub channel_type: String,
+    pub target: String,
+    pub last_error: Option<String>,
+}
+
+impl From<NotificationChannel> for AlertChannel {
+    fn from(channel: NotificationChannel) -> Self {
+        Self {
+            id: channel.id,
+            target: ChannelType::parse(&channel.channel_type)
+                .map(|kind| kind.target(&channel.config))
+                .unwrap_or_default(),
+            name: channel.name,
+            channel_type: channel.channel_type,
+            last_error: channel.last_error,
+        }
     }
 }
 
-pub async fn of_project(project_id: ProjectId) -> laravel::Result<ProjectAlerts> {
+#[derive(db::FromRow)]
+struct RuleLink {
+    id: i64,
+    name: String,
+    notification_channel_id: Option<i64>,
+}
+
+/// The active rules of a project.
+struct ActiveRules {
+    /// The number of rules.
+    count: usize,
+    /// The names of the rules with no channel that can deliver.
+    silent: Vec<String>,
+    /// The ids of the channels that can deliver.
+    channel_ids: Vec<i64>,
+}
+
+/// Two queries, each on an index, so the issue list can ask it on each visit.
+async fn active_rules(project_id: ProjectId) -> laravel::Result<ActiveRules> {
     let active = true;
-    let channel_ids = db::query!(
-        "SELECT DISTINCT l.notification_channel_id FROM alert_rule_channel l \
-         JOIN alert_rules r ON r.id = l.alert_rule_id \
-         WHERE r.project_id = {project_id} AND r.is_active = {active}"
+    let links = db::query!(
+        "SELECT r.id, r.name, l.notification_channel_id FROM alert_rules r \
+         LEFT JOIN alert_rule_channel l ON l.alert_rule_id = r.id \
+         WHERE r.project_id = {project_id} AND r.is_active = {active} ORDER BY r.name, r.id"
     )
-    .select_as::<i64>()
+    .select_as::<RuleLink>()
     .await?;
-    let mut channels = if channel_ids.is_empty() {
+    let linked: Vec<i64> = links.iter().filter_map(|link| link.notification_channel_id).collect();
+    let channel_ids = if linked.is_empty() {
         Vec::new()
     } else {
         NotificationChannel::query()
-            .filter(NotificationChannel::id.is_in(channel_ids))
-            .order_by(NotificationChannel::name.asc())
-            .get()
+            .filter(NotificationChannel::id.is_in(linked) & can_deliver())
+            .pluck(NotificationChannel::id)
             .await?
     };
+    let rules: Vec<&[RuleLink]> = links.chunk_by(|a, b| a.id == b.id).collect();
 
-    if !mail_health::sends() {
-        channels.retain(|channel| channel.channel_type != ChannelType::Email.as_str());
+    Ok(ActiveRules {
+        count: rules.len(),
+        silent: rules
+            .into_iter()
+            .filter(|links| {
+                !links
+                    .iter()
+                    .any(|link| link.notification_channel_id.is_some_and(|id| channel_ids.contains(&id)))
+            })
+            .map(|links| links[0].name.clone())
+            .collect(),
+        channel_ids,
+    })
+}
+
+/// The rules of the project whose alerts reach nobody, or `None` when each active rule has a
+/// channel that can deliver.
+pub async fn silent_alerts(project: &Project) -> laravel::Result<Option<SilentAlerts>> {
+    silent(active_rules(project.id).await?, project.organization_id).await
+}
+
+async fn silent(rules: ActiveRules, organization_id: OrganizationId) -> laravel::Result<Option<SilentAlerts>> {
+    if rules.silent.is_empty() {
+        return Ok(None);
     }
 
-    let has_active_rule = !channels.is_empty()
-        || AlertRule::query()
-            .filter(AlertRule::project_id.eq(project_id) & AlertRule::is_active.eq(true))
+    Ok(Some(SilentAlerts {
+        every: rules.silent.len() == rules.count,
+        rules: rules.silent,
+        has_channel: NotificationChannel::query()
+            .filter(NotificationChannel::organization_id.eq(organization_id) & can_deliver())
             .exists()
-            .await?;
+            .await?,
+    }))
+}
+
+pub async fn of_project(project: &Project) -> laravel::Result<ProjectAlerts> {
+    let rules = active_rules(project.id).await?;
+    let has_active_rule = rules.count > 0;
+    let channels = by_name(NotificationChannel::id.is_in(rules.channel_ids.clone())).await?;
+    let silent = silent(rules, project.organization_id).await?;
+    let choices = if silent.is_some() {
+        by_name(NotificationChannel::organization_id.eq(project.organization_id) & can_deliver()).await?
+    } else {
+        Vec::new()
+    };
 
     Ok(ProjectAlerts {
         has_active_rule,
         channels,
+        silent,
+        choices,
     })
+}
+
+async fn by_name(channels: db::Condition) -> laravel::Result<Vec<AlertChannel>> {
+    Ok(NotificationChannel::query()
+        .filter(channels)
+        .order_by(NotificationChannel::name.asc())
+        .get()
+        .await?
+        .into_iter()
+        .map(AlertChannel::from)
+        .collect())
 }

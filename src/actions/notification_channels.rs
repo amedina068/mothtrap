@@ -32,19 +32,18 @@ pub struct ChannelRules {
     pub kept: usize,
     /// The number of other rules, which do not send to the channel.
     pub others: usize,
+    /// Whether the channel can deliver. If not, its rules send it nothing.
+    pub delivers: bool,
 }
 
-/// Creates a channel and adds it to each rule that has no channel, so the alerts go out with no
-/// other step. A rule that has a channel does not change, because a team selected that channel.
-///
-/// `project` is the project of the setup guide. The person said there where the alerts of this
-/// project go, so each rule of the project gets the channel.
+/// Creates a channel and adds it to each rule that reaches nobody, so the alerts go out with no
+/// other step. A rule with a channel that can deliver does not change, because a team selected that
+/// channel. A rule keeps its paused channel and its email channel on a server with no email.
 pub async fn create_channel(
     organization_id: OrganizationId,
     channel_type: ChannelType,
     name: &str,
     input: &ConfigInput,
-    project: Option<ProjectId>,
 ) -> laravel::Result<NewChannel> {
     let config = channel_type.config(input, None)?;
     let new_secret = new_secret(&config, None);
@@ -63,7 +62,7 @@ pub async fn create_channel(
             is_active: true,
         })
         .await?;
-        let rules = join_rules(&channel, |rule| rule.channels == 0 || Some(rule.project_id) == project).await?;
+        let rules = join_rules(&channel, |rule| rule.delivered == 0).await?;
 
         Ok(NewChannel {
             saved: SavedChannel { channel, new_secret },
@@ -78,12 +77,18 @@ pub async fn add_to_all_rules(channel: &NotificationChannel) -> laravel::Result<
     join_rules(channel, |_| true).await
 }
 
+/// Adds the channel to the rules of the project that reach nobody.
+pub async fn use_channel(channel: &NotificationChannel, project: ProjectId) -> laravel::Result<ChannelRules> {
+    join_rules(channel, |rule| rule.project_id == project && rule.delivered == 0).await
+}
+
 /// Adds the channel to the rules that `joins` accepts and that do not have the channel.
 async fn join_rules(
     channel: &NotificationChannel,
     joins: impl Fn(&OrganizationRule) -> bool,
 ) -> laravel::Result<ChannelRules> {
-    let rules = queries::alert_rules::for_channel(channel.organization_id, channel.id).await?;
+    let delivering = queries::channels::delivering_ids(channel.organization_id).await?;
+    let rules = queries::alert_rules::for_channel(channel.organization_id, channel.id, &delivering).await?;
     let (kept, rules): (Vec<_>, Vec<_>) = rules.into_iter().partition(|rule| rule.linked > 0);
     let (added, others): (Vec<_>, Vec<_>) = rules.into_iter().partition(joins);
     alert_rules::add_channel(channel.id, &added).await?;
@@ -92,6 +97,7 @@ async fn join_rules(
         added,
         kept: kept.len(),
         others: others.len(),
+        delivers: delivering.contains(&channel.id),
     })
 }
 

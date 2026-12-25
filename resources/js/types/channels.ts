@@ -17,13 +17,28 @@ export type Channel = {
     other_rules_count: number;
 };
 
-/** Where the alerts of one project go, for the setup guide. */
+/** The active rules of a project whose alerts reach nobody. */
+export type SilentAlerts = {
+    rules: string[];
+    /** These are all the active rules of the project. */
+    every: boolean;
+    /** The organization has a channel that can deliver. */
+    has_channel: boolean;
+};
+
+export type ProjectChannel = Pick<
+    Channel,
+    'id' | 'name' | 'type' | 'target' | 'last_error'
+>;
+
+/** Where the alerts of one project go. */
 export type ProjectAlerts = {
     has_active_rule: boolean;
-    channels: Pick<
-        Channel,
-        'id' | 'name' | 'type' | 'target' | 'is_active' | 'last_error'
-    >[];
+    /** The channels of the active rules that can deliver. */
+    channels: ProjectChannel[];
+    silent: SilentAlerts | null;
+    /** The channels of the organization that a silent rule can use. */
+    choices: ProjectChannel[];
 };
 
 /** One input of a channel type, from `fields()` of its sender. */

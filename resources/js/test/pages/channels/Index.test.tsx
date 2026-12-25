@@ -207,6 +207,30 @@ describe('channels page', () => {
         expect(banner).toHaveTextContent(LOGGING);
     });
 
+    it('starts with a type that works when the server sends no email', () => {
+        setPageProps({ mail_health: LOGGING });
+        renderPage([webhook]);
+        fireEvent.click(screen.getByRole('button', { name: 'Add a channel' }));
+
+        const type = screen.getByRole('combobox', { name: 'Type' });
+        expect(type).toHaveValue('webhook');
+        expect(type).not.toHaveAccessibleDescription();
+
+        fireEvent.change(type, { target: { value: 'email' } });
+        expect(type).toHaveAccessibleDescription(
+            'This server does not send email. Set MAIL_MAILER to a mailer that sends email.',
+        );
+    });
+
+    it('starts with email when the server sends email', () => {
+        renderPage([webhook]);
+        fireEvent.click(screen.getByRole('button', { name: 'Add a channel' }));
+
+        const type = screen.getByRole('combobox', { name: 'Type' });
+        expect(type).toHaveValue('email');
+        expect(type).not.toHaveAccessibleDescription();
+    });
+
     it('shows no mail banner without an email channel or when mail leaves the server', () => {
         setPageProps({ mail_health: LOGGING });
         const { unmount } = render(

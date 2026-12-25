@@ -2,7 +2,7 @@
 //! Mothtrap SDK can send events at once.
 //!
 //! A new project also gets the alert rules "New issues" and "Regressions", with the channels that
-//! these rules use in the other projects. The project, the keys and the rules are one transaction,
+//! these rules use in each other project. The project, the keys and the rules are one transaction,
 //! so a failed insert leaves no project.
 //!
 //! A browser key is public by design, so a new project accepts at most 1,000 events each minute.

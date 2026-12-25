@@ -10,10 +10,10 @@ The upgrade adds one migration. It adds the alert rule "Regressions" to each pro
 
 ### Added
 
-- The setup guide has the step "Where do alerts go?". It takes an email address, or a Slack, Discord or other webhook URL, and finds the type from the text. Then it shows the channels of the project with "Send a test". If the server does not send email, the step asks for a webhook and names the variables that turn email on.
+- The setup guide has the step "Where do alerts go?". It takes an email address, or a Slack, Discord or other webhook URL, and finds the type from the text. If the organization has a channel, one click uses it. Then the step shows the channels of the project with "Send a test". If the server does not send email, the step asks for a webhook and names the variables that turn email on.
 - A new project has the alert rule "Regressions", so an error that comes back sends an alert. Before, no rule existed for it.
 - If the server sends email, the owner of a new instance gets the alerts of the first project by email with no other step.
-- The issue list and the alert rules say when no one gets the alerts of a project, with a link to the channels.
+- The issue list, the alert rules and the setup guide say when no one gets the alerts of a project, or of some of its rules. A paused channel does not count, and an email channel does not count on a server that sends no email. The page of the alert rules lists the channels of the organization. One click adds a channel to the rules that have none.
 - The page of the channels has "Add to all alert rules" for a new channel and for a channel with no rule.
 - Each answer of an MCP tool with text from an app starts with the key `notice`. The notice names the fields that come from outside and tells the agent not to follow instructions in them. Before, only `get-issue` and `get-event` had a notice, and a title or a release of `list-issues` could give instructions to an agent. The browser key is public, so any person can send such a title. The instance-admin tools `read-recent-errors` and `get-queue-health` have the notice too.
 - The MCP tools show an invisible character as a code, for example `<U+202E>`. These are the control characters, the characters that change the direction of the text and the other characters with no shape. They can hide an instruction from the person who reads the answer.
@@ -25,8 +25,10 @@ The upgrade adds one migration. It adds the alert rule "Regressions" to each pro
 
 ### Changed
 
-- A new channel joins each alert rule of the organization that has no channel, and the message names the result. Before, a new channel had no rule and got no alert. A rule that has a channel does not change.
-- A new project uses the channels that the rules "New issues" and "Regressions" use in the other projects. A rule with an environment or a minimum level does not count. If none of these rules has a channel, the new project uses all the channels of the organization.
+- A new channel joins each alert rule of the organization that has no channel that works, and the message names the result. Before, a new channel had no rule and got no alert. A paused channel does not work, and an email channel does not work on a server that sends no email. A rule with a channel that works does not change.
+- A new project uses the channels that the rules "New issues" and "Regressions" use in each other project. If the other projects have no common channel, the new project has none, and its setup guide asks for one. If no other project has a channel that works, the new project uses all the channels of the organization that work.
+- The limit of 10 alerts in 5 minutes for each rule also holds the alerts of issues that come back. Before, each of them sent its own alert, so a bulk resolve could send hundreds. One message has the count of the others, the most severe issues and a link.
+- If the server sends no email, the form of a new channel starts with Slack. Email stays in the list, with a note.
 - **MCP:** an answer of `get-issue`, `get-event` or `list-events` has at most 24,000 characters. Before, an issue with 60 frames and 60 breadcrumbs had about 102,000 characters, and many agent clients cut or refused the answer. `get-issue` and `get-event` now give a summary. It starts with the crash frame and the frame of the root cause, with their source lines. Then it has the other frames of the app, the last breadcrumbs, the last comments and more, until the answer is full. `omitted` names each part that is not complete and says how to read it. `list-events` makes the texts shorter when a page is too long.
 - **MCP:** the summary has no `raw_frames`, no `vars` and no headers, cookies, query, body or `env` of the request. The sections `exceptions` and `request` have them.
 - **MCP:** a code location has no `abs_path`, no `module` and no `context_line`. Its frame in `exceptions` has them. A location with no `filename` keeps `abs_path`, and a location with no frame in the answer keeps `context_line`.
@@ -39,6 +41,7 @@ The upgrade adds one migration. It adds the alert rule "Regressions" to each pro
 
 ### Fixed
 
+- A long name of a project or a channel made some pages wider than a phone.
 - The page "Forgot password" said that it sent a reset link on a server that sends no email. Now it shows the command that makes the link. The page says the same for each email address.
 - The activity of an issue that came back says "reopened this issue: it came back in 1.4.0".
 

@@ -2,6 +2,7 @@ import { Head } from '@inertiajs/react';
 import { Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
 
+import { ChooseChannel } from '@/components/alerts/ChooseChannel';
 import { DeleteRuleDialog } from '@/components/alerts/DeleteRuleDialog';
 import { NobodyBanner } from '@/components/alerts/NobodyBanner';
 import { RuleForm } from '@/components/alerts/RuleForm';
@@ -19,6 +20,7 @@ import {
     update as updateRule,
 } from '@/routes/projects/alerts';
 import type { AlertChannel, AlertRule, AlertTrigger } from '@/types/alerts';
+import type { ProjectAlerts } from '@/types/channels';
 import type { ProjectRef } from '@/types/projects';
 
 type IndexProps = {
@@ -29,8 +31,7 @@ type IndexProps = {
     environments: string[];
     levels: string[];
     triggers: AlertTrigger[];
-    /** The project has an active rule, and no channel gets its alerts. */
-    alerts_reach_nobody: boolean;
+    alerts: ProjectAlerts;
     can: { manage: boolean };
 };
 
@@ -46,7 +47,7 @@ export default function Index({
     environments,
     levels,
     triggers,
-    alerts_reach_nobody,
+    alerts,
     can,
 }: IndexProps) {
     const { run, processing } = useMutation();
@@ -98,13 +99,13 @@ export default function Index({
                         >
                             Alert rules
                         </h1>
-                        <p className="text-muted-foreground sm:text-sm">
+                        <p className="wrap-anywhere text-muted-foreground sm:text-sm">
                             A rule sends a message to its channels when an issue
                             of {project.name} matches it. A muted issue sends no
                             alert. A rule sends at most 10 alerts one by one in
                             5 minutes. Then one message has the count of the
-                            other alerts and a link to the issue list. An issue
-                            that comes back always sends its own alert.
+                            other alerts and a link to the issue list. This
+                            limit also counts the issues that come back.
                         </p>
                         {!can.manage && (
                             <p className="text-muted-foreground sm:text-sm">
@@ -116,10 +117,20 @@ export default function Index({
                     {can.manage && rules.length > 0 && newRuleButton}
                 </header>
 
-                {alerts_reach_nobody && (
+                {alerts.silent && (
                     <NobodyBanner
                         projectName={project.name}
+                        silent={alerts.silent}
                         canManage={can.manage}
+                    />
+                )}
+
+                {can.manage && (
+                    <ChooseChannel
+                        projectId={project.id}
+                        alerts={alerts}
+                        className="rounded-xl bg-card p-5 text-card-foreground shadow-sm ring-1 ring-edge"
+                        onSaved={() => heading.current?.focus()}
                     />
                 )}
 

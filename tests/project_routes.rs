@@ -76,6 +76,7 @@ async fn each_project_route_answers_404_to_another_organization(app: Application
             .replace("{key}", &key.id.to_string())
             .replace("{environment}", &environment.id.to_string())
             .replace("{rule}", &rule.id.to_string())
+            .replace("{channel}", "1")
             .replace("{ticket}", &ticket.id.to_string())
             .replace("{release}", &release.id.to_string());
         assert!(

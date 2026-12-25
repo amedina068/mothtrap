@@ -7,14 +7,15 @@
 use laravel::inertia::{self, Page, props};
 use serde_json::json;
 
-use crate::queries::first_event;
+use crate::queries::{channels, first_event};
 use crate::services::project_access::{self, ProjectMember};
 
 /// `GET /projects/{project}/first-event`.
 pub async fn show(member: ProjectMember) -> laravel::Result<Page> {
     let manage_keys = member.role >= project_access::MANAGE;
     let id = member.project.id;
-    let name = member.project.name;
+    let name = member.project.name.clone();
+    let project = member.project;
 
     Ok(inertia::render(
         "projects/FirstEvent",
@@ -22,7 +23,7 @@ pub async fn show(member: ProjectMember) -> laravel::Result<Page> {
             project => inertia::lazy(async move || json!({ "id": id, "name": name })),
             connection => inertia::lazy(async move || first_event::connection(id).await),
             can => inertia::lazy(async move || json!({ "manageKeys": manage_keys })),
-            alerts => inertia::lazy(async move || first_event::alerts(id).await),
+            alerts => inertia::lazy(async move || channels::of_project(&project).await),
             snippets => inertia::lazy(async move || first_event::snippets(id).await),
             firstEvent => inertia::lazy(async move || first_event::first_event(id).await),
         },

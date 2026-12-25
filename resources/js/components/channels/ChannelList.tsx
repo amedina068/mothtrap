@@ -60,7 +60,7 @@ export function ChannelList({
                                 </span>
                                 <div className="flex min-w-0 flex-col gap-1">
                                     <div className="flex flex-wrap items-center gap-2">
-                                        <h2 className="text-base font-semibold break-words">
+                                        <h2 className="text-base font-semibold wrap-anywhere">
                                             {channel.name}
                                         </h2>
                                         <Badge variant="secondary">

@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AlertsStep } from '@/components/setup/AlertsStep';
 import {
+    finishLastVisit,
     resetInertiaMock,
     setFlash,
     setFormState,
@@ -10,14 +11,37 @@ import {
     submitted,
     visits,
 } from '@/test/inertia-mock';
-import type { ProjectAlerts } from '@/types/channels';
+import type { ProjectAlerts, ProjectChannel } from '@/types/channels';
 
 vi.mock('@inertiajs/react', () => import('@/test/inertia-mock'));
 
-const NOBODY: ProjectAlerts = { has_active_rule: true, channels: [] };
+const SLACK: ProjectChannel = {
+    id: 9,
+    name: 'Shop Slack',
+    type: 'slack',
+    target: 'https://hooks.slack.com/services/T/B/…',
+    last_error: null,
+};
+
+const NOBODY: ProjectAlerts = {
+    has_active_rule: true,
+    channels: [],
+    silent: {
+        rules: ['New issues', 'Regressions'],
+        every: true,
+        has_channel: false,
+    },
+    choices: [],
+};
 
 function renderStep(alerts: ProjectAlerts = NOBODY, canManage = true): void {
-    render(<AlertsStep projectId={3} alerts={alerts} canManage={canManage} />);
+    render(
+        <AlertsStep
+            project={{ id: 3, name: 'Shop' }}
+            alerts={alerts}
+            canManage={canManage}
+        />,
+    );
 }
 
 function add(text: string): void {
@@ -77,7 +101,7 @@ describe('AlertsStep', () => {
         renderStep();
 
         expect(
-            screen.getByLabelText('Slack or Discord webhook URL'),
+            screen.getByLabelText('Slack, Discord or other webhook URL'),
         ).toBeVisible();
         expect(screen.getByText('MAIL_MAILER=smtp')).toBeVisible();
 
@@ -129,16 +153,9 @@ describe('AlertsStep', () => {
     it('shows the channels with a test button and the last failure', () => {
         renderStep({
             has_active_rule: true,
-            channels: [
-                {
-                    id: 9,
-                    name: 'Slack',
-                    type: 'slack',
-                    target: 'https://hooks.slack.com/services/T/B/…',
-                    is_active: true,
-                    last_error: 'Slack returned HTTP 404.',
-                },
-            ],
+            channels: [{ ...SLACK, last_error: 'Slack returned HTTP 404.' }],
+            silent: null,
+            choices: [],
         });
 
         expect(screen.queryByRole('textbox')).toBeNull();
@@ -147,27 +164,65 @@ describe('AlertsStep', () => {
         ).toBeVisible();
 
         fireEvent.click(
-            screen.getByRole('button', { name: 'Send a test to Slack' }),
+            screen.getByRole('button', { name: 'Send a test to Shop Slack' }),
         );
 
         expect(visits.map(({ url, method }) => [method, url])).toEqual([
-            ['post', '/channels/9/test'],
+            ['post', '/projects/3/channels/9/test'],
         ]);
     });
 
-    it('sends a member to an admin', () => {
-        renderStep(NOBODY, false);
+    it('offers each channel of the organization with one action', () => {
+        const pager = { ...SLACK, id: 4, name: 'Pager' };
+        renderStep({
+            ...NOBODY,
+            channels: [pager],
+            silent: { rules: ['New issues'], every: false, has_channel: true },
+            choices: [pager, SLACK],
+        });
 
-        expect(screen.queryByRole('textbox')).toBeNull();
+        expect(screen.getByRole('status')).toHaveTextContent(
+            'No one gets the alerts of the rule New issues in Shop.',
+        );
+        const choices = screen.getByRole('list', {
+            name: 'The channels of the organization',
+        });
+        fireEvent.click(
+            within(choices).getByRole('button', { name: 'Use Shop Slack' }),
+        );
+
+        expect(visits.map(({ url, method }) => [method, url])).toEqual([
+            ['post', '/projects/3/channels/9'],
+        ]);
+        finishLastVisit();
         expect(
-            screen.getByText(
-                'No one gets the alerts of this project. Ask an admin to add a channel.',
+            screen.getByRole('list', { name: 'The channels of the alerts' }),
+        ).toHaveFocus();
+        // A new channel is possible too.
+        expect(
+            screen.getByLabelText(
+                'Email address, or Slack, Discord or other webhook URL',
             ),
         ).toBeVisible();
     });
 
+    it('sends a member to an admin', () => {
+        renderStep({ ...NOBODY, choices: [SLACK] }, false);
+
+        expect(screen.queryByRole('textbox')).toBeNull();
+        expect(screen.queryByRole('button')).toBeNull();
+        expect(screen.getByRole('status')).toHaveTextContent(
+            'No one gets the alerts of Shop.Ask an admin to add a channel.',
+        );
+    });
+
     it('says when the project has no active rule', () => {
-        renderStep({ has_active_rule: false, channels: [] });
+        renderStep({
+            has_active_rule: false,
+            channels: [],
+            silent: null,
+            choices: [],
+        });
 
         expect(screen.queryByRole('textbox')).toBeNull();
         expect(

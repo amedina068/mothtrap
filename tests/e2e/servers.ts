@@ -98,7 +98,17 @@ function server(port: number, suffix: '' | '_first_run') {
     };
 }
 
+/** Its journey sends an alert to a webhook on a private address. */
+function firstRunServer() {
+    const { env, ...rest } = server(mainPort + 1, '_first_run');
+
+    return {
+        ...rest,
+        env: { ...env, MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS: 'true' },
+    };
+}
+
 export const servers = {
     main: server(mainPort, ''),
-    firstRun: server(mainPort + 1, '_first_run'),
+    firstRun: firstRunServer(),
 };

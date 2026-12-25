@@ -1,4 +1,4 @@
-import { useForm } from '@inertiajs/react';
+import { useForm, usePage } from '@inertiajs/react';
 import { useRef } from 'react';
 
 import { CheckboxRow } from '@/components/common/CheckboxRow';
@@ -51,8 +51,10 @@ export function ChannelForm({
     onNewSecret,
     onCreated,
 }: ChannelFormProps) {
+    const mailWorks = !usePage().props.mail_health;
+    const works = (type: string) => type !== 'email' || mailWorks;
     const form = useForm({
-        type: channel?.type ?? types[0] ?? 'email',
+        type: channel?.type ?? types.find(works) ?? 'email',
         name: channel?.name ?? '',
         values: Object.fromEntries(
             Object.entries(channel?.editable ?? {}).map(([name, value]) => [
@@ -143,6 +145,11 @@ export function ChannelForm({
                             name="type"
                             id="channel-type"
                             label="Type"
+                            hint={
+                                works(form.data.type)
+                                    ? undefined
+                                    : 'This server does not send email. Set MAIL_MAILER to a mailer that sends email.'
+                            }
                             value={form.data.type}
                             error={errors.type}
                             onChange={(event) =>

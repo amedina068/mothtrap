@@ -19,7 +19,10 @@ const DEFAULT_RULES: [(&str, SignalKind); 2] = [
 /// Creates the rules of a new project, with the channels of `queries::channels::for_new_project`.
 /// Call it in the transaction that creates the project.
 pub async fn create_default_rules(organization_id: OrganizationId, project_id: ProjectId) -> laravel::Result<()> {
-    let channel_ids = queries::channels::for_new_project(organization_id).await?;
+    let channel_ids: Vec<i64> = queries::channels::for_new_project(organization_id)
+        .await?
+        .into_iter()
+        .collect();
 
     for (name, trigger) in DEFAULT_RULES {
         let rule = create!(AlertRule {

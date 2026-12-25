@@ -216,19 +216,69 @@ async fn an_email_channel_on_a_server_with_no_mail_says_so(app: Application) -> 
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("alerts_reach_nobody", true);
+        .equals("silent_alerts.every", true)
+        .equals("silent_alerts.has_channel", false);
 
-    // The setup guide does not list the email channel. Its form adds a channel that works, also to
-    // the rules that have only the email channel.
-    fake_http(&app);
+    // "Add to all alert rules" does not say that it works.
+    let email = NotificationChannel::query().first().await?.expect("the email channel");
+    let response = app.post(format!("/channels/{}/rules", email.id)).acting_as(&user).await;
+    assert_eq!(
+        flash(&response)["toast"],
+        json!({
+            "type": "warning",
+            "message": "Channel On call saved, but it gets no alerts: this server does not send email. Set MAIL_MAILER to a mailer that sends email.",
+        })
+    );
+
+    // The setup guide does not list the email channel.
     app.get(format!("/projects/{}/first-event", project.id))
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("alerts", json!({ "has_active_rule": true, "channels": [] }));
-    let (_, toast) = add_slack(&app, &user, "Slack", Some(project.id)).await;
+        .equals("alerts.channels", json!([]))
+        .equals("alerts.choices", json!([]));
+
+    // A webhook of the channels page joins the rules that have only the email channel. The email
+    // channel keeps its links, for the day that the server sends email.
+    fake_http(&app);
+    let queue = queue::fake();
+    let (slack, toast) = add_slack(&app, &user, "Slack", None).await;
     assert_eq!(toast["message"], "Channel added. It gets the alerts of all projects.");
-    assert_eq!(rules(project.id).await?[0].2.len(), 2);
+    assert_eq!(rules(project.id).await?, defaults(&[email.id, slack]));
+    assert_eq!(silent(&app, &user, &project).await, Value::Null);
+    let boom = issue(&project, "Boom", Level::Error, IssueStatus::Unresolved).await?;
+    signal(&boom, SignalKind::NewIssue, None, None, None).await?;
+    app.command("alerts:dispatch").await.assert_successful();
+    assert!(
+        queue
+            .pushed::<SendAlertNotification>()
+            .iter()
+            .any(|job| job.channel_id == slack)
+    );
+
+    Ok(())
+}
+
+/// A paused channel is no channel: a new one takes its rules.
+#[laravel::test]
+async fn a_new_channel_joins_the_rules_that_have_only_a_paused_channel(app: Application) -> laravel::Result<()> {
+    fake_http(&app);
+    let (user, project, organization) = workspace(Role::Owner).await?;
+    let (old, _) = add_slack(&app, &user, "Old", None).await;
+    let mut channel = NotificationChannel::find_or_fail(old).await?;
+    update!(channel { is_active: false }).await?;
+
+    let (new, toast) = add_slack(&app, &user, "New", None).await;
+    assert_eq!(toast["message"], "Channel added. It gets the alerts of all projects.");
+    assert_eq!(rules(project.id).await?, defaults(&[old, new]));
+    let shop = create_project(&organization, "Shop", None).await?;
+    assert_eq!(rules(shop.id).await?, defaults(&[new]));
+
+    let response = app.post(format!("/channels/{old}/rules")).acting_as(&user).await;
+    assert_eq!(
+        flash(&response)["toast"],
+        json!({ "type": "warning", "message": "Channel Old saved, but it gets no alerts while it is paused." })
+    );
 
     Ok(())
 }
@@ -257,24 +307,135 @@ async fn an_email_channel_gets_the_alerts_when_the_server_sends_mail(app: Applic
     Ok(())
 }
 
+/// The first organization of the user is the current one. The project decides the organization of
+/// its channel, and the person needs the admin role there.
 #[laravel::test]
-async fn the_setup_guide_adds_the_channel_to_each_rule_of_its_project_only(app: Application) -> laravel::Result<()> {
+async fn the_setup_guide_adds_the_channel_to_the_organization_of_its_project(app: Application) -> laravel::Result<()> {
     fake_http(&app);
-    let (user, project, organization) = workspace(Role::Owner).await?;
-    let (first, _) = add_slack(&app, &user, "First", None).await;
-    let shop = create_project(&organization, "Shop", None).await?;
-    let foreign = create_project(&other_organization().await?, "Foreign", None).await?;
+    let (user, project, organization) = workspace(Role::Member).await?;
+    let agency = other_organization().await?;
+    let client = create_project(&agency, "Client", None).await?;
+    let mut role = create!(OrganizationUser {
+        organization_id: agency.id,
+        user_id: user.id,
+        role: Role::Admin
+    })
+    .await?;
 
-    let (second, toast) = add_slack(&app, &user, "Second", Some(shop.id)).await;
+    let (id, toast) = add_slack(&app, &user, "Client Slack", Some(client.id)).await;
+
+    assert_eq!(toast["message"], "Channel added. It gets the alerts of all projects.");
+    assert_eq!(NotificationChannel::find_or_fail(id).await?.organization_id, agency.id);
+    assert_eq!(rules(client.id).await?, defaults(&[id]));
+    assert_eq!(rules(project.id).await?, defaults(&[]));
+
+    // The test button of the setup guide finds the channel too.
+    let test = format!("/projects/{}/channels/{id}/test", client.id);
+    let response = app.post(&test).acting_as(&user).await;
     assert_eq!(
-        toast["message"],
-        "Channel added. It gets the alerts of these rules: New issues (Shop), Regressions (Shop)."
+        flash(&response)["toast"]["message"],
+        "Test notification delivered to Client Slack."
     );
-    assert_eq!(rules(shop.id).await?, defaults(&[first, second]));
-    assert_eq!(rules(project.id).await?, defaults(&[first]));
+    app.post(format!("/projects/{}/channels/{id}/test", project.id))
+        .acting_as(&user)
+        .await
+        .assert_forbidden();
 
-    add_slack(&app, &user, "Third", Some(foreign.id)).await;
-    assert_eq!(rules(foreign.id).await?, defaults(&[]));
+    // A role below admin, a deleted project, a project of another organization and no project.
+    let refused = async |project: i64| {
+        app.post("/channels")
+            .acting_as(&user)
+            .json(json!({ "type": "slack", "name": "No", "url": SLACK_URL, "project_id": project }))
+            .await
+            .assert_not_found();
+    };
+    refused(project.id.get()).await;
+    let mut deleted = create_project(&agency, "Deleted", None).await?;
+    update!(deleted {
+        deleted_at: Some(laravel::now().timestamp())
+    })
+    .await?;
+    refused(deleted.id.get()).await;
+    refused(999_999).await;
+    update!(role { role: Role::Member }).await?;
+    refused(client.id.get()).await;
+    app.post(&test).acting_as(&user).await.assert_forbidden();
+    role.delete().await?;
+    refused(client.id.get()).await;
+    assert_eq!(NotificationChannel::query().count().await?, 1);
+    let _: Organization = organization;
+
+    Ok(())
+}
+
+/// One click on "Use" in a project that no channel works for.
+#[laravel::test]
+async fn a_project_can_use_a_channel_of_its_organization(app: Application) -> laravel::Result<()> {
+    fake_http(&app);
+    let (user, project, organization) = workspace(Role::Member).await?;
+    let agency = other_organization().await?;
+    create!(OrganizationUser {
+        organization_id: agency.id,
+        user_id: user.id,
+        role: Role::Admin
+    })
+    .await?;
+    let config = json!({ "url": SLACK_URL });
+    let slack = channel(&agency, "slack", "Shop Slack", config.clone()).await?;
+    let pager = channel(&agency, "slack", "Pager", config.clone()).await?;
+    let mut paused = channel(&agency, "slack", "Paused", config.clone()).await?;
+    update!(paused { is_active: false }).await?;
+    let foreign = channel(&organization, "slack", "Foreign", config).await?;
+    let shop = create!(Project::factory() { organization_id: agency.id }).await?;
+    let other = create!(Project::factory() { organization_id: agency.id }).await?;
+    for name in ["New issues", "Regressions"] {
+        rule(&shop, name, SignalKind::NewIssue, &[]).await?;
+    }
+    rule(&shop, "Spikes", SignalKind::Threshold, &[&pager]).await?;
+    rule(&other, "Quiet", SignalKind::NewIssue, &[]).await?;
+
+    // The page offers each channel that can deliver, with no secret.
+    let page = app.get(format!("/projects/{}/alerts", shop.id)).acting_as(&user).await;
+    assert!(!page.text().contains("slack-token-123"));
+    page.assert_inertia()
+        .equals(
+            "alerts.silent",
+            json!({ "rules": ["New issues", "Regressions"], "every": false, "has_channel": true }),
+        )
+        .equals("alerts.choices.0.name", "Pager")
+        .equals("alerts.choices.1.name", "Shop Slack")
+        .has_count("alerts.choices", 2);
+
+    let use_channel = async |project: &Project, id: i64| {
+        app.post(format!("/projects/{}/channels/{id}", project.id))
+            .acting_as(&user)
+            .await
+    };
+    let response = use_channel(&shop, slack.id).await;
+    response.assert_redirect();
+    assert_eq!(
+        flash(&response)["toast"]["message"],
+        format!(
+            "Channel Shop Slack saved. It gets the alerts of these rules: New issues ({name}), Regressions ({name}).",
+            name = shop.name
+        )
+    );
+    // Only the rules of this project that reached nobody.
+    let channels: Vec<Vec<i64>> = rules(shop.id).await?.into_iter().map(|rule| rule.2).collect();
+    assert_eq!(channels, [vec![slack.id], vec![slack.id], vec![pager.id]]);
+    assert_eq!(rules(other.id).await?[0].2, Vec::<i64>::new());
+
+    // A second click changes nothing, and the message stays true.
+    let response = use_channel(&shop, slack.id).await;
+    assert_eq!(
+        flash(&response)["toast"]["message"],
+        "Channel Shop Slack saved. It gets the alerts of 2 alert rules."
+    );
+
+    // A channel of another organization, and a project where the user is a member only.
+    use_channel(&shop, foreign.id).await.assert_not_found();
+    use_channel(&project, foreign.id).await.assert_forbidden();
+    assert_eq!(rules(project.id).await?, defaults(&[]));
 
     Ok(())
 }
@@ -314,41 +475,179 @@ async fn a_new_project_uses_the_channels_of_the_default_rules(_app: Application)
     Ok(())
 }
 
-async fn nobody(app: &Application, user: &User, project: &Project) -> bool {
+/// The channels of a new project in an organization with other projects, each with its channels.
+struct Agency {
+    organization: Organization,
+}
+
+impl Agency {
+    async fn new() -> laravel::Result<Self> {
+        Ok(Self {
+            organization: other_organization().await?,
+        })
+    }
+
+    async fn channel(&self, kind: &str, name: &str) -> laravel::Result<NotificationChannel> {
+        let config = json!({ "url": SLACK_URL, "address": "oncall@example.com" });
+        channel(&self.organization, kind, name, config).await
+    }
+
+    /// A project whose rule "New issues" has the channels.
+    async fn project(&self, channels: &[&NotificationChannel]) -> laravel::Result<AlertRule> {
+        let project = create!(Project::factory() { organization_id: self.organization.id }).await?;
+
+        rule(&project, "New issues", SignalKind::NewIssue, channels).await
+    }
+
+    /// The channels that a new project gets.
+    async fn new_project(&self) -> laravel::Result<Vec<i64>> {
+        let project = create_project(&self.organization, &laravel::str::random(8), None).await?;
+        let created = rules(project.id).await?;
+        assert_eq!(created[0].2, created[1].2);
+        AlertRule::query()
+            .filter(AlertRule::project_id.eq(project.id))
+            .delete()
+            .await?;
+
+        Ok(created[0].2.clone())
+    }
+}
+
+/// An agency has one channel for each client. The errors of a new project do not go to the clients.
+#[laravel::test]
+async fn a_new_project_gets_only_the_channels_that_each_other_project_uses(_app: Application) -> laravel::Result<()> {
+    let agency = Agency::new().await?;
+    let team = agency.channel("slack", "Team").await?;
+    let first = agency.channel("slack", "First client").await?;
+    let second = agency.channel("slack", "Second client").await?;
+
+    // No other project has a rule.
+    assert_eq!(agency.new_project().await?, [team.id, first.id, second.id]);
+    // One other project: its channels. A project with no channel does not count.
+    agency.project(&[]).await?;
+    let mut one = agency.project(&[&team, &first]).await?;
+    assert_eq!(agency.new_project().await?, [team.id, first.id]);
+    // Two projects with one common channel.
+    let mut two = agency.project(&[&team, &second]).await?;
+    assert_eq!(agency.new_project().await?, [team.id]);
+    // Two projects with different channels.
+    let three = agency.project(&[&second]).await?;
+    assert_eq!(agency.new_project().await?, Vec::<i64>::new());
+    three.delete().await?;
+    // A paused rule does not count.
+    update!(two { is_active: false }).await?;
+    assert_eq!(agency.new_project().await?, [team.id, first.id]);
+    update!(two { is_active: true }).await?;
+    update!(one { is_active: false }).await?;
+    assert_eq!(agency.new_project().await?, [team.id, second.id]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_new_project_does_not_get_a_paused_channel(_app: Application) -> laravel::Result<()> {
+    let agency = Agency::new().await?;
+    let mut old = agency.channel("slack", "Old").await?;
+    let new = agency.channel("slack", "New").await?;
+    agency.project(&[&old]).await?;
+    update!(old { is_active: false }).await?;
+    // The only channel of the other project is paused, so no other project has a channel.
+    assert_eq!(agency.new_project().await?, [new.id]);
+
+    agency.project(&[&new]).await?;
+    assert_eq!(agency.new_project().await?, [new.id]);
+
+    Ok(())
+}
+
+/// The test server sends no email.
+#[laravel::test]
+async fn a_new_project_does_not_depend_on_an_email_channel_that_cannot_send(_app: Application) -> laravel::Result<()> {
+    let agency = Agency::new().await?;
+    let email = agency.channel("email", "On call").await?;
+    let other_email = agency.channel("email", "Client").await?;
+    let first = agency.project(&[&email]).await?;
+    agency.project(&[&email, &other_email]).await?;
+    // Only email: the common email channel, so it works when the operator turns the mail on.
+    assert_eq!(agency.new_project().await?, [email.id]);
+
+    // And each channel that can deliver.
+    let slack = agency.channel("slack", "Slack").await?;
+    assert_eq!(agency.new_project().await?, [email.id, slack.id]);
+
+    // A project whose channel works decides alone.
+    agency.project(&[&slack]).await?;
+    assert_eq!(agency.new_project().await?, [slack.id]);
+    first.delete().await?;
+
+    Ok(())
+}
+
+#[laravel::test(app = smtp_app)]
+async fn an_email_channel_counts_when_the_server_sends_mail(_app: Application) -> laravel::Result<()> {
+    let agency = Agency::new().await?;
+    let email = agency.channel("email", "On call").await?;
+    let slack = agency.channel("slack", "Slack").await?;
+    agency.project(&[&email]).await?;
+    assert_eq!(agency.new_project().await?, [email.id]);
+    agency.project(&[&slack]).await?;
+    assert_eq!(agency.new_project().await?, Vec::<i64>::new());
+
+    Ok(())
+}
+
+/// The rules of the project that reach nobody, from the issue list, the alert rules and the setup
+/// guide. The three pages give one answer.
+async fn silent(app: &Application, user: &User, project: &Project) -> Value {
     let mut answers = Vec::new();
-    for page in ["issues", "alerts"] {
+    for (page, prop) in [
+        ("issues", "silent_alerts"),
+        ("alerts", "alerts.silent"),
+        ("first-event", "alerts.silent"),
+    ] {
         let response = app
             .get(format!("/projects/{}/{page}", project.id))
             .acting_as(user)
             .await;
-        answers.push(response.assert_inertia().prop("alerts_reach_nobody") == Some(&json!(true)));
+        answers.push(response.assert_inertia().prop(prop).cloned().expect("the prop"));
     }
     assert_eq!(answers[0], answers[1]);
+    assert_eq!(answers[1], answers[2]);
 
-    answers[0]
+    answers.remove(0)
 }
 
 #[laravel::test]
 async fn the_pages_say_when_nobody_gets_the_alerts(app: Application) -> laravel::Result<()> {
     fake_http(&app);
     let (user, project, organization) = workspace(Role::Owner).await?;
-    assert!(nobody(&app, &user, &project).await);
+    let all = |has_channel: bool| json!({ "rules": ["New issues", "Regressions"], "every": true, "has_channel": has_channel });
+    assert_eq!(silent(&app, &user, &project).await, all(false));
 
     let (id, _) = add_slack(&app, &user, "Slack", None).await;
-    assert!(!nobody(&app, &user, &project).await);
+    assert_eq!(silent(&app, &user, &project).await, Value::Null);
 
-    // A person paused the channel or the rules. The page does not repeat it.
+    // A paused channel is no channel.
     let mut slack = NotificationChannel::find_or_fail(id).await?;
     update!(slack { is_active: false }).await?;
-    assert!(!nobody(&app, &user, &project).await);
-    slack.delete().await?;
-    assert!(nobody(&app, &user, &project).await);
+    assert_eq!(silent(&app, &user, &project).await, all(false));
+
+    // A channel of a rule for spikes does not get a new error.
+    let pager = channel(&organization, "slack", "Pager", json!({ "url": SLACK_URL })).await?;
+    let mut spikes = rule(&project, "Spikes", SignalKind::Threshold, &[&pager]).await?;
+    assert_eq!(
+        silent(&app, &user, &project).await,
+        json!({ "rules": ["New issues", "Regressions"], "every": false, "has_channel": true })
+    );
+    update!(spikes { is_active: false }).await?;
+    assert_eq!(silent(&app, &user, &project).await, all(true));
+
+    // A paused rule sends nothing, and a person paused it.
     for mut rule in AlertRule::query().get().await? {
         update!(rule { is_active: false }).await?;
     }
-    assert!(!nobody(&app, &user, &project).await);
+    assert_eq!(silent(&app, &user, &project).await, Value::Null);
 
-    let _: Organization = organization;
     Ok(())
 }
 
@@ -382,9 +681,10 @@ async fn the_setup_guide_never_shows_the_url_of_a_channel(app: Application) -> l
                 "name": "Slack",
                 "type": "slack",
                 "target": "https://hooks.slack.com/services/T0/B0/…",
-                "is_active": true,
                 "last_error": message,
             }],
+            "silent": null,
+            "choices": [],
         }),
     );
 
@@ -431,10 +731,9 @@ async fn one_event_sends_one_message_to_a_channel_of_two_rules(app: Application)
     Ok(())
 }
 
-/// The new rule changes no limit: the regressions of a storm do not use the window of the new
-/// issues, and the new issues do not hold a regression.
+/// Each rule has its own window: a storm of new issues does not hide a regression.
 #[laravel::test]
-async fn a_storm_keeps_its_limit_with_the_two_default_rules(app: Application) -> laravel::Result<()> {
+async fn a_storm_of_new_issues_does_not_hold_a_regression(app: Application) -> laravel::Result<()> {
     fake_http(&app);
     let queue = queue::fake();
     let (user, project, _) = workspace(Role::Owner).await?;
