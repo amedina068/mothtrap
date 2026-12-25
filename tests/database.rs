@@ -4,7 +4,7 @@ use laravel::testing::prelude::*;
 
 /// The ingest waits until the `migrations` table has a row for this migration
 /// (`EXPECTED_MIGRATION` in src/ingest/store/schema.rs).
-const EXPECTED_MIGRATION: &str = "2026_12_24_000400_add_hide_emails";
+const EXPECTED_MIGRATION: &str = "2026_12_25_000100_add_event_clients";
 
 #[laravel::test]
 async fn the_migrations_create_the_tables_of_the_ingest(_app: Application) -> laravel::Result<()> {
@@ -34,6 +34,7 @@ async fn the_migrations_create_the_tables_of_the_ingest(_app: Application) -> la
         "notification_channels",
         "issue_environments",
         "issue_releases",
+        "issue_clients",
         "personal_access_tokens",
         "organization_invitations",
     ] {

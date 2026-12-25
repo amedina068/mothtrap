@@ -107,6 +107,42 @@ async fn it_deletes_the_old_events_of_each_project_and_keeps_the_issues(app: App
     Ok(())
 }
 
+/// A pair of an issue stays for the retention of the project after its newest event.
+#[laravel::test]
+async fn it_deletes_the_browsers_that_no_event_has_now(app: Application) -> laravel::Result<()> {
+    let (_, short, organization) = workspace(Role::Owner).await?;
+    let short = retention(&short, 7).await?;
+    let long = app::actions::create_project::create_project(&organization, "Long", None).await?;
+    let ago = |days: i64| -> civil::DateTime {
+        let time = Timestamp::from_second(laravel::now().timestamp().as_second() - days * 86_400).unwrap();
+        tz::Offset::UTC
+            .to_datetime(time)
+            .date()
+            .to_datetime(civil::Time::midnight())
+    };
+    for project in [&short, &long] {
+        let project_id = project.id;
+        let issue_id = issue(project, "Boom", Level::Error, IssueStatus::Unresolved).await?.id;
+        for (value, day) in [("Old", ago(8)), ("Edge", ago(7)), ("New", ago(0))] {
+            db::query!(
+                "INSERT INTO issue_clients (project_id, issue_id, key, value, last_seen_day) \
+                 VALUES ({project_id}, {issue_id}, 'browser', {value}, {day})"
+            )
+            .insert()
+            .await?;
+        }
+    }
+
+    prune_json(&app).await;
+
+    let left: Vec<String> = db::query!("SELECT value FROM issue_clients ORDER BY project_id, value")
+        .select_as::<String>()
+        .await?;
+    assert_eq!(left, ["Edge", "New", "Edge", "New", "Old"]);
+
+    Ok(())
+}
+
 /// One delete has at most 1,000 events, so the ingest does not wait long for the write lock of
 /// SQLite. On SQLite, a pause of 100 ms follows each delete, so a writer that waits gets the lock.
 #[laravel::test]

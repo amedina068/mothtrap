@@ -221,6 +221,31 @@ pub async fn add_tag(event_id: i64, key: &str, value: &str) -> laravel::Result<(
     Ok(())
 }
 
+/// The browser, the system or the device of an event, as the ingest writes it: the column of the
+/// event and the pair of the issue. `key` is the name of the column.
+pub async fn add_client(event_id: i64, key: &str, value: &str) -> laravel::Result<()> {
+    let (project_id, issue_id): (ProjectId, IssueId) = db::table("events")
+        .select(["project_id", "issue_id"])
+        .filter(col("id").eq(event_id))
+        .first()
+        .await?
+        .expect("the event exists");
+
+    db::table("events")
+        .filter(col("id").eq(event_id))
+        .update(db::Values::new().set(key.to_owned(), value))
+        .await?;
+    db::query!(
+        "INSERT INTO issue_clients (project_id, issue_id, key, value, last_seen_day) \
+         VALUES ({project_id}, {issue_id}, {key}, {value}, '2026-12-11 00:00:00') \
+         ON CONFLICT (issue_id, key, value) DO NOTHING"
+    )
+    .insert()
+    .await?;
+
+    Ok(())
+}
+
 pub async fn add_environment(project_id: ProjectId, name: &str, hidden: bool) -> laravel::Result<()> {
     let now = app_utc::now();
 

@@ -570,6 +570,45 @@ async fn the_tag_summary_has_the_top_values_and_their_share(app: Application) ->
     Ok(())
 }
 
+/// The names from the user agent and the tags that an app sent are one entry for each value.
+#[laravel::test]
+async fn the_tag_summary_has_the_browser_the_system_and_the_device(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    for (key, browser) in [
+        ("column", "Safari"),
+        ("column", "Chrome"),
+        ("tag", "Safari"),
+        ("tag", "kiosk"),
+    ] {
+        let (event, _) = create_event_in(issue, fixture("message-only"), None, None).await?;
+        if key == "column" {
+            add_client(event, "browser", browser).await?;
+            add_client(event, "os", "iOS").await?;
+        } else {
+            add_tag(event, "browser", browser).await?;
+        }
+    }
+
+    app.get(page_url(project.id, issue))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals(
+            "detail.tags",
+            json!([
+                { "key": "browser", "total": 4, "values": [
+                    { "value": "Safari", "count": 2, "share": 0.5 },
+                    { "value": "Chrome", "count": 1, "share": 0.25 },
+                    { "value": "kiosk", "count": 1, "share": 0.25 },
+                ] },
+                { "key": "os", "total": 2, "values": [{ "value": "iOS", "count": 2, "share": 1.0 }] },
+            ]),
+        );
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn the_assignee_and_a_broken_payload(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Owner).await?;
