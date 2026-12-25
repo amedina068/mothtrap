@@ -30,9 +30,10 @@ import { cn } from '@/lib/utils';
 import { show as issueShow } from '@/routes/projects/issues';
 import type { IssueRow } from '@/types/issues';
 
-// Below 1280 px only the issue and the last seen columns show. The other
-// values move under the title.
+// Below 1280 px these values move under the title. The title has no chart
+// under it, so the chart keeps its column from 1024 px.
 const WIDE = 'hidden xl:table-cell';
+const CHART = 'hidden lg:table-cell';
 
 const MIXED =
     "grid place-content-center data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary data-[state=indeterminate]:text-primary-foreground data-[state=indeterminate]:after:h-0.5 data-[state=indeterminate]:after:w-2 data-[state=indeterminate]:after:rounded-full data-[state=indeterminate]:after:bg-current data-[state=indeterminate]:after:content-[''] data-[state=indeterminate]:[&_svg]:hidden";
@@ -149,7 +150,9 @@ export function IssueTable({
                         />
                     )}
                     <TableHead>Issue</TableHead>
-                    <TableHead className={cn(WIDE, 'w-32')}>24 hours</TableHead>
+                    <TableHead className={cn(CHART, 'w-32')}>
+                        24 hours
+                    </TableHead>
                     <TableHead
                         aria-sort={sortState(filters, 'events')}
                         className={cn(WIDE, 'w-20 text-right')}
@@ -271,7 +274,7 @@ function IssueTableRow({
                     )}
                 </p>
             </TableCell>
-            <TableCell className={WIDE}>
+            <TableCell className={CHART}>
                 <Sparkline values={issue.sparkline} width={104} height={24} />
             </TableCell>
             <TableCell

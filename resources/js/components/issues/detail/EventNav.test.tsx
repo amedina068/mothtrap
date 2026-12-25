@@ -10,12 +10,16 @@ beforeAll(() => {
     vi.stubEnv('TZ', 'America/Mexico_City');
 });
 
-function nav(event_id: string, received_at: string) {
+function nav(
+    event_id: string,
+    occurred_at: string | null,
+    received_at = '2026-12-25T09:15:00Z',
+) {
     return (
         <EventNav
             projectId={2}
             issueId={7}
-            event={{ event_id, received_at } as EventSummary}
+            event={{ event_id, occurred_at, received_at } as EventSummary}
             navigation={{ older: 'x', newer: null, oldest: 'y', latest: 'z' }}
         />
     );
@@ -40,5 +44,11 @@ describe('EventNav', () => {
         const time = position.querySelector('time');
         rerender(nav('c', '2026-12-25T09:14:41Z'));
         expect(position.querySelector('time')).not.toBe(time);
+    });
+
+    it('shows when the event arrived if it has no time of its own', () => {
+        render(nav('a', null));
+
+        expect(screen.getByText('2026-12-25 03:15:00')).toBeVisible();
     });
 });

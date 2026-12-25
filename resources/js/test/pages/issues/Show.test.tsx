@@ -244,7 +244,7 @@ describe('issues/Show', () => {
         );
     });
 
-    it('shows the numbers at the top on a narrow screen, one time for a screen reader', () => {
+    it('has the numbers at the top, for a screen reader at each width', () => {
         vi.useFakeTimers({ now: Date.parse('2026-12-03T10:00:00Z') });
         const data = detail();
         renderPage(data, {
@@ -255,8 +255,9 @@ describe('issues/Show', () => {
         expect(line).toHaveTextContent(
             '1 event · at least 3 users · first seen 2d ago',
         );
-        expect(line).toHaveAttribute('aria-hidden', 'true');
-        // An element that a screen reader cannot see takes no focus.
+        expect(line).not.toHaveAttribute('aria-hidden');
+        expect(line).toHaveClass('xl:sr-only');
+        // An element that a person cannot see takes no focus.
         expect(line.querySelector('[tabindex]')).toBeNull();
         vi.useRealTimers();
     });

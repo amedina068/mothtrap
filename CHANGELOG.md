@@ -69,8 +69,8 @@ The answers of the MCP servers also change. Read [docs/UPGRADING.md](docs/UPGRAD
 - "Create ticket" and "Link a ticket" are now one menu "Ticket" next to "Assign". Each member can link a ticket, also with no integration. Then the menu of an admin has a link to the Integrations page too.
 - The dialogs of the "Ticket" menu keep the text and show the error when the server refuses a ticket.
 - If the first frame of an error is minified code, the page shows the command of the client CLI that uploads the source maps, with the release of the event. A value with a character that can run code in a shell does not go into the command: the command shows `YOUR_RELEASE`. For an event with no release, the page says that source maps need a release.
-- The event navigation shows the local time with the seconds, so the events of a burst are different. The error line of a stack trace wraps, so all of it shows.
-- On a phone, line 2 of the issue list has two rows and always shows the function. The table with all columns starts at a width of 1280 px, because the column of the title was too narrow at 1024 px.
+- The event navigation shows the local time when the event occurred, with the seconds, so the events of a burst are different. The error line of a stack trace wraps, so all of it shows.
+- On a phone, line 2 of the issue list has two rows and always shows the function. The table with all columns starts at a width of 1280 px, because the column of the title was too narrow at 1024 px. From 1024 px, the 24-hour chart shows.
 - The demo events pass the default PII rules. Before, the demo showed `[Filtered]` for an email address that the rules keep. The newest demo event is from the time of the command, so the 24-hour chart has no empty hours at its end.
 - A release that is a commit of 40 characters shows 7 characters. The copy button gives the full value.
 - "Copy the event JSON" gives the protocol name `mothtrap`. Before, it gave `rustybar`. The REST API and the MCP servers still give the stored value.

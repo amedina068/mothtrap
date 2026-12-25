@@ -491,7 +491,7 @@ test.describe('issues list', () => {
         }
     });
 
-    test('keeps the page at 360 px when the counts are large, and the tab strip scrolls with a cue', async ({
+    test('keeps the page at 768 and 360 px when the counts are large, and the tab strip scrolls with a cue', async ({
         browser,
     }) => {
         const context = await browser.newContext({
@@ -540,8 +540,12 @@ test.describe('issues list', () => {
                     'nav[aria-label="Issue status"] a { letter-spacing: 0.15em; }',
             });
 
-            // QA-mobile-3: the page never scrolls sideways.
-            await expectNoSidewaysScroll(page, 360);
+            // QA-mobile-3: the page never scrolls sideways. At 768 px the
+            // menu takes a part of the width, so the toolbar has less space.
+            for (const width of [768, 360]) {
+                await page.setViewportSize({ width, height: 740 });
+                await expectNoSidewaysScroll(page, width);
+            }
 
             // The strip scrolls on its own and shows a cue at the end.
             const strip = statusNav(page).getByRole('list');

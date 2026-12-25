@@ -147,7 +147,7 @@ export default function Show({
                     }
                 />
 
-                <div className="flex flex-col gap-2 empty:hidden">
+                <div className="relative flex flex-col gap-2 empty:hidden">
                     {event && (
                         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                             <EventFacts detail={detail} context={context} />

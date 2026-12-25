@@ -268,13 +268,27 @@ test.describe('issue page on a phone', () => {
     }) => {
         await openIssue(page);
 
-        const boxes = [];
-        for (const label of ['Events', 'Users', 'First seen', 'Last seen']) {
-            boxes.push(await fact(page, label).boundingBox());
-        }
-        expect(new Set(boxes.map((box) => box?.x)).size).toBe(2);
-        expect(boxes[0]?.y).toBe(boxes[1]?.y);
-        expect(boxes[2]?.y).toBe(boxes[3]?.y);
+        // One call reads the four places. A deferred part above can load
+        // between two calls and move the numbers.
+        const boxes = await page
+            .getByRole('main')
+            .locator('dt + dd')
+            .evaluateAll((values) =>
+                ['Events', 'Users', 'First seen', 'Last seen'].map((label) =>
+                    values
+                        .find(
+                            (value) =>
+                                value.previousElementSibling?.textContent ===
+                                label,
+                        )
+                        ?.getBoundingClientRect()
+                        .toJSON(),
+                ),
+            );
+        expect(boxes.every(Boolean)).toBe(true);
+        expect(new Set(boxes.map((box) => box.x)).size).toBe(2);
+        expect(boxes[0].y).toBe(boxes[1].y);
+        expect(boxes[2].y).toBe(boxes[3].y);
 
         // QA-mobile-2: the event steps are 44 px on a touch screen.
         const nav = page.getByRole('navigation', {

@@ -28,10 +28,11 @@ const STEP_CLASS =
 
 /**
  * The time of the event on the page, and the links to the oldest, older,
- * newer and latest event. The time has the seconds, because the events of a
- * burst have the same age. A screen reader hears the new time after each
- * step. A step with no event is a button with `aria-disabled`, so it keeps
- * the focus.
+ * newer and latest event. The time is when the event occurred, because the
+ * events of one batch arrive at the same time. It has the seconds, because
+ * the events of a burst have the same age. A screen reader hears the new
+ * time after each step. A step with no event is a button with
+ * `aria-disabled`, so it keeps the focus.
  */
 export function EventNav({
     projectId,
@@ -94,7 +95,7 @@ export function EventNav({
                 second, so a screen reader speaks each time. */}
                 <Time
                     key={event.event_id}
-                    value={event.received_at}
+                    value={event.occurred_at ?? event.received_at}
                     format="exact"
                     className="text-foreground"
                 />
