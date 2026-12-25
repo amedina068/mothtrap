@@ -294,6 +294,9 @@ pub fn json(event: &Value) -> String {
     serde_json::to_string(event).expect("a JSON value always serializes")
 }
 
+/// The columns of `events` with the names of the client. They are also the keys of `issue_clients`.
+pub const CLIENT_KEYS: [&str; 3] = ["browser", "os", "device"];
+
 /// The browser, the system and the device in the `User-Agent` header of the request of the event.
 pub fn client(payload: &Map<String, Value>) -> Client {
     let headers = payload.get("request").and_then(|request| request.get("headers"));

@@ -148,12 +148,13 @@ The rules that put events into issues are new. There is nothing to configure, an
 
 ## From v0.10 to the next version
 
-Back up the `/data` volume first, as for each upgrade. The upgrade adds two migrations, and they run in this order:
+Back up the `/data` volume first, as for each upgrade. The upgrade adds three migrations, and they run in this order:
 
 1. `2026_12_24_000300_add_regressions_rules` adds the alert rule "Regressions" to the projects. It adds rows only.
-2. `2026_12_24_000400_add_hide_emails` adds the column `projects.hide_emails` with the default false. It changes no old row. The ingest waits for this migration and keeps the new events in the spool.
+2. `2026_12_24_000400_add_hide_emails` adds the column `projects.hide_emails` with the default false. It changes no old row.
+3. `2026_12_25_000100_add_event_clients` adds the columns `browser`, `os` and `device` to `events`, and the table `issue_clients`. It changes no old row. On SQLite, it also builds a new index of `events` and removes the old one. For 3,000,000 events, 4.7 GB, this took 18 seconds on a laptop, and the file grew by 0.1 GB. On Postgres, it builds no index of `events`, so it is fast on a large table. The ingest waits for this migration and keeps the new events in the spool.
 
-A downgrade to v0.10 is not tested. The new alert rules stay and continue to work. v0.10 does not read the new column, and the column has a default.
+A downgrade to v0.10 is not tested. The new alert rules stay and continue to work. v0.10 does not read the new columns and the new table.
 
 ### The PII rules
 
@@ -168,6 +169,8 @@ A downgrade to v0.10 is not tested. The new alert rules stay and continue to wor
 
 - **`client` in the answers.** The event in `GET /api/v1/issues/{issue}` and in `GET /api/v1/projects/{project}/events/{event}` has the new key `client` with `browser`, `os` and `device`. The event of the MCP tools `get-issue` and `get-event` has it too. A list of events does not have it. An old event also has the key.
 - **The user agent of a browser event.** If an event of a browser key has no `User-Agent` header, the server now stores the header of the HTTP call. To store no user agent, add the key word `user-agent` to the PII rules of the project. Then the value is `[Filtered]`.
+
+- **The filters `browser:Chrome`, `os:iOS` and `device:iPhone`.** They find the new events. An old event has no value in the filter or in the tag summary, but `client` on its page shows the values.
 
 ### Alerts
 

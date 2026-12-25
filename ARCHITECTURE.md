@@ -175,6 +175,9 @@ issue_environments            issue_releases
 └── project_id, issue_id,     └── project_id, issue_id, release
     environment                   (primary key: issue_id, release)
     (primary key: issue_id, environment)
+
+issue_clients                 (primary key: issue_id, key, value)
+└── project_id, issue_id (FK), key (browser, os or device), value, last_seen_day
 ```
 
 ### Alerts and collaboration

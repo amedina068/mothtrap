@@ -84,6 +84,19 @@ async fn seed() -> laravel::Result<ProjectId> {
             })
             .collect();
         db::table("issue_environments").insert(pairs).await?;
+
+        let clients: Vec<Values> = chunk
+            .iter()
+            .map(|id| {
+                Values::new()
+                    .set("project_id", project.id)
+                    .set("issue_id", *id)
+                    .set("key", "browser")
+                    .set("value", if id % 2 == 0 { "Chrome" } else { "Safari" })
+                    .set("last_seen_day", utc::now())
+            })
+            .collect();
+        db::table("issue_clients").insert(clients).await?;
     }
 
     if is_postgres()? {
@@ -295,6 +308,37 @@ async fn three_tag_filters_and_an_environment_read_each_table_by_index(_app: App
     Ok(())
 }
 
+/// The names from the user agent are in their own table, so the filter reads the two tables.
+#[laravel::test]
+async fn a_browser_filter_reads_the_tags_and_the_clients_by_index(_app: Application) -> laravel::Result<()> {
+    let project_id = seed().await?;
+    let postgres = is_postgres()?;
+
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+
+        for query in ["tag=browser:Chrome", "tag=browser:Unknown"] {
+            let plan = plan(first_page(project_id, query)).await?;
+
+            if postgres {
+                assert!(!plan.contains("Seq Scan on"), "{plan}");
+                // The name of an index: a plain, an index-only or a bitmap read.
+                assert!(plan.contains(" issue_clients_"), "{plan}");
+            } else {
+                assert_reads_tags_by_index(&plan, 1, false);
+                // One probe for each issue, not a read of all the issues with the value.
+                assert!(
+                    plan.lines()
+                        .any(|line| line.contains("SEARCH issue_clients") && line.contains("issue_id=?")),
+                    "{plan}"
+                );
+            }
+        }
+    }
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn the_fresh_count_reads_one_range_of_the_status_index_for_each_status(_app: Application) -> laravel::Result<()> {
     let project_id = seed().await?;
@@ -364,7 +408,7 @@ async fn the_latest_event_reads_the_issue_received_at_index(_app: Application) -
         set_statistics(analyzed).await?;
         let plan = plan(issue_detail::latest_event_query(issue_id).limit(1)).await?;
 
-        assert!(plan.contains("events_issue_id_received_at_index"), "{plan}");
+        assert!(plan.contains(" events_issue_id_received_at_"), "{plan}");
         assert!(
             !plan.contains("Seq Scan on events") && !plan.contains("SCAN events\n") && !plan.ends_with("SCAN events"),
             "{plan}"

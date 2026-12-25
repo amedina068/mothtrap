@@ -339,6 +339,43 @@ async fn the_environment_release_and_tag_filters(app: Application) -> laravel::R
     Ok(())
 }
 
+/// The filter finds the names from the user agent and the tags that an app sent. An issue with the
+/// two is in the list one time.
+#[laravel::test]
+async fn the_tag_filter_finds_the_browser_the_system_and_the_device(app: Application) -> laravel::Result<()> {
+    let (user, organization, project) = workspace(Role::Owner).await?;
+    let safari = create_issue(project.id, NewIssue::titled("Checkout failed")).await?;
+    let (event, _) = create_event(safari, fixture("message-only")).await?;
+    for (key, value) in [("browser", "Safari"), ("os", "iOS"), ("device", "iPhone")] {
+        add_client(event, key, value).await?;
+    }
+    let tagged = create_issue(project.id, NewIssue::titled("Import failed")).await?;
+    let (event, _) = create_event(tagged, fixture("message-only")).await?;
+    add_tag(event, "browser", "Chrome").await?;
+    let (event, _) = create_event(tagged, fixture("message-only")).await?;
+    add_client(event, "browser", "Chrome").await?;
+    add_tag(event, "tenant", "Safari").await?;
+    let other = app::actions::create_project::create_project(&organization, "Other", None).await?;
+    let foreign = create_issue(other.id, NewIssue::default()).await?;
+    let (event, _) = create_event(foreign, fixture("message-only")).await?;
+    add_client(event, "browser", "Safari").await?;
+
+    for (query, expected) in [
+        ("tag=browser:Safari", vec![safari]),
+        ("tag=os:iOS", vec![safari]),
+        ("tag=device:iPhone", vec![safari]),
+        ("tag=browser:Chrome", vec![tagged]),
+        ("tag[]=browser:Safari&tag[]=os:iOS", vec![safari]),
+        ("tag[]=browser:Safari&tag[]=os:Windows", vec![]),
+        ("tag=browser:iOS", vec![]),
+        ("tag=browser:safari", vec![]),
+    ] {
+        assert_eq!(ids(&app, &user, &list(project.id, query)).await, expected, "{query}");
+    }
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn the_tags_of_another_project_do_not_match(app: Application) -> laravel::Result<()> {
     let (user, organization, project) = workspace(Role::Owner).await?;

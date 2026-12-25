@@ -8,8 +8,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::ingest::store::schema::{self, EXPECTED_MIGRATION, SchemaError};
-use crate::ingest::store::{self, BatchResult, NewDeploy, NewEvent, StoredCounts, ThresholdRule, WriteError};
+use crate::ingest::store::{
+    self, BatchResult, ClientNames, NewDeploy, NewEvent, StoredCounts, ThresholdRule, WriteError,
+};
 use chrono::{DateTime, Utc};
+use ingest_core::client;
 use ingest_core::finish::{self, FinishError};
 use ingest_core::grouping::{Grouping, Old};
 use ingest_core::model::{Endpoint, Event, Level, Protocol};
@@ -252,6 +255,10 @@ fn level_name(level: Level) -> &'static str {
 
 /// One record after the CPU work of the worker.
 #[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "nearly each record is an event, so a box of the event costs one allocation for each event"
+)]
 pub enum Prepared {
     Event(NewEvent),
     Deploy(NewDeploy),
@@ -396,6 +403,7 @@ fn new_event(
         platform: Some(event.platform.clone()),
         project_platform: platforms::of_event(event.sdk.as_ref().map(|sdk| sdk.name.as_str()), &event.platform),
         user_id: event.user.as_ref().and_then(|user| user.id.clone()),
+        client: client_names(event),
         payload,
         payload_size: i64::try_from(json_size).unwrap_or(i64::MAX),
         tags: event
@@ -415,6 +423,15 @@ fn new_event(
         known: false,
         known_others: 0,
         issue_limit: None,
+    })
+}
+
+/// The names come from the header after the PII rules, as `event.client` of the issue page.
+fn client_names(event: &Event) -> ClientNames {
+    let headers = event.request.as_ref().and_then(|request| request.headers.as_ref());
+    let is_tag = |key: &str| event.tags.as_ref().is_some_and(|tags| tags.contains_key(key));
+    client::user_agent(headers).map_or_else(ClientNames::default, |text| {
+        ClientNames::new(client::parse(text), is_tag)
     })
 }
 

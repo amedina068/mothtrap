@@ -107,6 +107,42 @@ async fn it_deletes_the_old_events_of_each_project_and_keeps_the_issues(app: App
     Ok(())
 }
 
+/// A pair of an issue stays for the retention of the project after its newest event.
+#[laravel::test]
+async fn it_deletes_the_browsers_that_no_event_has_now(app: Application) -> laravel::Result<()> {
+    let (_, short, organization) = workspace(Role::Owner).await?;
+    let short = retention(&short, 7).await?;
+    let long = app::actions::create_project::create_project(&organization, "Long", None).await?;
+    let ago = |days: i64| -> civil::DateTime {
+        let time = Timestamp::from_second(laravel::now().timestamp().as_second() - days * 86_400).unwrap();
+        tz::Offset::UTC
+            .to_datetime(time)
+            .date()
+            .to_datetime(civil::Time::midnight())
+    };
+    for project in [&short, &long] {
+        let project_id = project.id;
+        let issue_id = issue(project, "Boom", Level::Error, IssueStatus::Unresolved).await?.id;
+        for (value, day) in [("Old", ago(8)), ("Edge", ago(7)), ("New", ago(0))] {
+            db::query!(
+                "INSERT INTO issue_clients (project_id, issue_id, key, value, last_seen_day) \
+                 VALUES ({project_id}, {issue_id}, 'browser', {value}, {day})"
+            )
+            .insert()
+            .await?;
+        }
+    }
+
+    prune_json(&app).await;
+
+    let left: Vec<String> = db::query!("SELECT value FROM issue_clients ORDER BY project_id, value")
+        .select_as::<String>()
+        .await?;
+    assert_eq!(left, ["Edge", "New", "Edge", "New", "Old"]);
+
+    Ok(())
+}
+
 /// One delete has at most 1,000 events, so the ingest does not wait long for the write lock of
 /// SQLite. On SQLite, a pause of 100 ms follows each delete, so a writer that waits gets the lock.
 #[laravel::test]
@@ -146,6 +182,69 @@ async fn it_deletes_in_batches_of_1000_with_a_pause(app: Application) -> laravel
     if db::default_connection()?.driver() == Driver::Sqlite {
         assert!(took >= Duration::from_millis(300), "three deletes took {took:?}");
     }
+
+    Ok(())
+}
+
+/// A shorter retention can remove most rows of `issue_clients`. The prune deletes them in batches too,
+/// and a run with no old row writes nothing.
+#[laravel::test]
+async fn it_deletes_the_old_browsers_in_batches(app: Application) -> laravel::Result<()> {
+    let (_, project, _) = workspace(Role::Owner).await?;
+    let project = retention(&project, 1).await?;
+    let project_id = project.id;
+    let issue_id = issue(&project, "Boom", Level::Error, IssueStatus::Unresolved).await?.id;
+    let old = civil::date(2020, 1, 1).to_datetime(civil::Time::midnight());
+    let new = utc::now();
+    let total = 2 * BATCH + 500;
+
+    db::transaction(async |_| {
+        for n in 0..total {
+            let (key, value) = (["os", "browser", "device"][n as usize % 3], format!("v{n}"));
+            db::query!(
+                "INSERT INTO issue_clients (project_id, issue_id, key, value, last_seen_day) \
+                 VALUES ({project_id}, {issue_id}, {key}, {value}, {old})"
+            )
+            .insert()
+            .await?;
+        }
+        db::query!(
+            "INSERT INTO issue_clients (project_id, issue_id, key, value, last_seen_day) \
+             VALUES ({project_id}, {issue_id}, 'browser', 'v1x', {new})"
+        )
+        .insert()
+        .await?;
+
+        Ok(())
+    })
+    .await?;
+
+    // The reads of a batch, and the deletes.
+    let sent = Arc::new(Mutex::new((0, 0)));
+    let sink = Arc::clone(&sent);
+    db::listen(move |query| {
+        let sql = query.sql.to_lowercase();
+        let mut sent = sink.lock().expect("the log");
+        if sql.starts_with("delete from issue_clients") {
+            sent.1 += 1;
+        } else if sql.contains("from issue_clients") && sql.contains("limit") {
+            sent.0 += 1;
+        }
+    });
+    let started = Instant::now();
+
+    prune_json(&app).await;
+
+    let took = started.elapsed();
+    assert_eq!(count("issue_clients").await, 1);
+    assert_eq!(sent.lock().expect("the log").0, 3, "2,500 rows in batches of 1,000");
+    if db::default_connection()?.driver() == Driver::Sqlite {
+        assert!(took >= Duration::from_millis(300), "three batches took {took:?}");
+    }
+
+    *sent.lock().expect("the log") = (0, 0);
+    prune_json(&app).await;
+    assert_eq!(*sent.lock().expect("the log"), (1, 0));
 
     Ok(())
 }

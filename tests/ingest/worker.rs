@@ -9,6 +9,8 @@
 )]
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::ingest_support::*;
 use app::alerts::dispatcher;
@@ -1117,6 +1119,7 @@ fn plain_event() -> app::ingest::store::NewEvent {
         project_platform: None,
         platform: None,
         user_id: None,
+        client: app::ingest::store::ClientNames::default(),
         payload: Vec::new(),
         payload_size: 0,
         tags: Vec::new(),
@@ -1284,4 +1287,157 @@ async fn a_server_event_does_not_get_the_user_agent_of_the_sdk(laravel: Applicat
 
     let id = event["event_id"].as_str().unwrap();
     assert!(app.payload(id).await.get("request").is_none());
+}
+
+const IPHONE: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1";
+
+/// An event of the visitor with this user agent.
+fn visitor_event(user_agent: &str) -> Value {
+    let mut event = error_event(&new_id(), "E", "f", 1);
+    event["request"] = json!({ "headers": { "User-Agent": user_agent } });
+    event
+}
+
+/// Chrome on an Android phone of this model.
+fn phone(model: &str) -> Value {
+    visitor_event(&format!(
+        "Mozilla/5.0 (Linux; Android 15; {model}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36"
+    ))
+}
+
+/// The rows of a query with one text column.
+async fn texts(sql: &str) -> Vec<String> {
+    let rows = laravel::db::default_connection()
+        .expect("a connection")
+        .query(laravel::db::AssertSqlSafe(sql.to_owned()))
+        .select_as::<(String,)>()
+        .await;
+    rows.expect("the rows").into_iter().map(|row| row.0).collect()
+}
+
+const EVENT_CLIENTS: &str =
+    "SELECT COALESCE(browser, '-') || ' ' || COALESCE(os, '-') || ' ' || COALESCE(device, '-') FROM events ORDER BY id";
+const CLIENT_PAIRS: &str =
+    "SELECT \"key\" || '=' || \"value\" || ' ' || CAST(last_seen_day AS TEXT) FROM issue_clients ORDER BY 1";
+const DEVICES: &str = "SELECT COUNT(*) FROM issue_clients WHERE \"key\" = 'device'";
+const TAG_ROWS: &str = "SELECT \"key\" || '=' || \"value\" FROM event_tags ORDER BY 1";
+
+#[laravel::test]
+async fn the_browser_the_system_and_the_device_go_to_the_event_and_to_the_pairs(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    let day = "2026-12-11 00:00:00";
+    let (first, second) = (visitor_event(IPHONE), visitor_event(IPHONE));
+    for event in [&first, &second, &visitor_event("something else")] {
+        send_event(&app, event).await;
+    }
+    assert_eq!(app.process().await, 3);
+
+    assert_eq!(
+        texts(EVENT_CLIENTS).await,
+        ["Safari iOS iPhone", "Safari iOS iPhone", "- - -"]
+    );
+    let pairs = [
+        format!("browser=Safari {day}"),
+        format!("device=iPhone {day}"),
+        format!("os=iOS {day}"),
+    ];
+    assert_eq!(texts(CLIENT_PAIRS).await, pairs);
+    assert_eq!(texts(TAG_ROWS).await, ["tenant=acme"; 3]);
+    // The payload has only the tags of the app.
+    let id = first["event_id"].as_str().unwrap();
+    assert_eq!(app.payload(id).await["tags"], json!({ "tenant": "acme" }));
+}
+
+#[laravel::test]
+async fn a_tag_of_the_app_wins_over_the_name_from_the_user_agent(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    let mut event = visitor_event(IPHONE);
+    event["tags"] = json!({ "browser": "kiosk", "os": "" });
+    send_event(&app, &event).await;
+    assert_eq!(app.process().await, 1);
+
+    assert_eq!(texts(EVENT_CLIENTS).await, ["- - iPhone"]);
+    assert_eq!(texts(TAG_ROWS).await, ["browser=kiosk", "os="]);
+    assert_eq!(app.count("SELECT COUNT(*) FROM issue_clients").await, 1);
+}
+
+/// Anyone with the public browser key can invent a model, so an issue keeps at most 100 of them.
+#[laravel::test]
+async fn an_issue_keeps_at_most_100_devices(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    app.exec("UPDATE projects SET issue_limit_per_minute = NULL, updated_at = '2026-12-11 09:30:00' WHERE id = 1")
+        .await;
+    app.reload().await;
+
+    for models in [0..60, 40..130, 130..150] {
+        let events: Vec<Value> = models.map(|n| phone(&format!("Model {n}"))).collect();
+        for part in events.chunks(100) {
+            assert_eq!(
+                app.send(batch_request(INGEST_KEY, part)).await.status,
+                StatusCode::ACCEPTED
+            );
+        }
+        assert_eq!(app.process().await, events.len());
+    }
+    assert_eq!(app.count(DEVICES).await, 100);
+    assert_eq!(
+        app.count("SELECT COUNT(*) FROM issue_clients WHERE \"key\" = 'browser'")
+            .await,
+        1
+    );
+    // The event keeps its device.
+    assert_eq!(
+        app.count("SELECT COUNT(*) FROM events WHERE device IS NOT NULL").await,
+        170
+    );
+
+    // Another issue has its own limit.
+    let mut other = phone("Pixel 9");
+    other["fingerprint"] = json!(["other"]);
+    send_event(&app, &other).await;
+    assert_eq!(app.process().await, 1);
+    assert_eq!(app.count(DEVICES).await, 101);
+}
+
+/// The worker remembers the names of the day, so a batch with known names adds no query.
+#[laravel::test]
+async fn a_known_name_costs_no_query(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    let queries = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&queries);
+    laravel::db::listen(move |query| {
+        if query.sql.contains("issue_clients") {
+            count.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+
+    for (event, expected) in [
+        // The lookup, the count and the insert.
+        (visitor_event("curl/8.5.0"), 3),
+        (visitor_event("curl/8.5.0"), 0),
+        (visitor_event("Wget/1.21.4"), 3),
+        (visitor_event("curl/8.5.0"), 0),
+    ] {
+        queries.store(0, Ordering::Relaxed);
+        send_event(&app, &event).await;
+        assert_eq!(app.process().await, 1);
+        assert_eq!(queries.load(Ordering::Relaxed), expected);
+    }
+    assert_eq!(app.count("SELECT COUNT(*) FROM issue_clients").await, 2);
+}
+
+/// The retention reads the last day of a pair.
+#[laravel::test]
+async fn a_pair_keeps_the_day_of_its_newest_event(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    for (now, day) in [
+        ("2026-12-11T10:00:00Z", "2026-12-11 00:00:00"),
+        ("2026-12-13T10:00:00Z", "2026-12-13 00:00:00"),
+        ("2026-12-12T10:00:00Z", "2026-12-13 00:00:00"),
+    ] {
+        app.set_time(now);
+        send_event(&app, &visitor_event("curl/8.5.0")).await;
+        assert_eq!(app.process().await, 1);
+        assert_eq!(texts(CLIENT_PAIRS).await, [format!("browser=curl {day}")]);
+    }
 }

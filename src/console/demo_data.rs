@@ -9,7 +9,7 @@
 //! turns it into the stored payload, and the default PII rules filter it. So a demo event is an event
 //! of the ingest.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ingest_core::grouping::Version;
 use ingest_core::model::Endpoint;
@@ -27,6 +27,7 @@ use sha2::{Digest, Sha256};
 
 use crate::actions::alert_rules::{RuleValues, create_alert_rule};
 use crate::actions::project_keys::create_mothtrap_keys;
+use crate::ingest::store::ClientNames;
 use crate::models::{
     Environment, IssueActivity, IssueComment, IssueId, Level, NotificationChannel, Organization, OrganizationId,
     OrganizationInvitation, OrganizationUser, Project, ProjectId, Release, Role, SignalKind, User, UserId,
@@ -731,6 +732,7 @@ async fn events(project: &Project, spec: &IssueSpec, times: &IssueTimes<'_>, now
     let stored = times_seen.min(12);
     let span = ((times.last_seen - times.first_seen) / MINUTE).max(1);
     let mut environments: Vec<&str> = Vec::new();
+    let mut clients: BTreeSet<(&str, String)> = BTreeSet::new();
     let mut releases: Vec<String> = vec![times.first_release.to_owned(), times.last_release.to_owned()];
 
     for n in 0..stored {
@@ -747,6 +749,9 @@ async fn events(project: &Project, spec: &IssueSpec, times: &IssueTimes<'_>, now
         let user_id = payload["user"]["id"].as_str().map(str::to_owned);
         let platform = payload["platform"].as_str().map(str::to_owned);
         let size = event_payload::json(&payload).len() as i32;
+        let is_tag = |key: &str| payload["tags"].get(key).is_some();
+        let client = payload.as_object().map(event_payload::client).unwrap_or_default();
+        let client = ClientNames::new(client, is_tag);
         let event_row = db::table("events")
             .insert_get_id(
                 values! {
@@ -762,6 +767,9 @@ async fn events(project: &Project, spec: &IssueSpec, times: &IssueTimes<'_>, now
                     user_id: user_id,
                     payload: event_payload::encode(&payload),
                     payload_size: size,
+                    browser: client.browser.clone(),
+                    os: client.os.clone(),
+                    device: client.device.clone(),
                 },
                 "id",
             )
@@ -800,6 +808,8 @@ async fn events(project: &Project, spec: &IssueSpec, times: &IssueTimes<'_>, now
                 .await?;
         }
 
+        clients.extend(client.values().map(|(key, value)| (key, value.to_owned())));
+
         if !environments.contains(&environment) {
             environments.push(environment);
         }
@@ -820,6 +830,20 @@ async fn events(project: &Project, spec: &IssueSpec, times: &IssueTimes<'_>, now
     for release in releases {
         db::table("issue_releases")
             .insert(values! { project_id: project.id, issue_id: times.id, release: release })
+            .await?;
+    }
+
+    let last_seen_day = at(times.last_seen - times.last_seen.rem_euclid(DAY));
+
+    for (key, value) in clients {
+        db::table("issue_clients")
+            .insert(values! {
+                project_id: project.id,
+                issue_id: times.id,
+                key: key,
+                value: value,
+                last_seen_day: last_seen_day,
+            })
             .await?;
     }
 

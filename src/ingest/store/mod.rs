@@ -10,6 +10,7 @@
 //! (normalize, scrub, group, gzip) runs before, on a blocking thread.
 
 pub mod error;
+mod issue_clients;
 mod load;
 mod losses;
 pub mod old_issues;
@@ -27,6 +28,8 @@ use ingest_core::grouping::{Old, Version};
 use laravel::db::{self, Connection, Driver, Row, Transaction};
 
 pub use crate::ingest::store::error::{Backend, RefusedReason, WriteError};
+pub use crate::ingest::store::issue_clients::ClientNames;
+use crate::ingest::store::issue_clients::{IssueClients, KnownNames};
 pub use crate::ingest::store::load::{
     KeyRow, ProjectRow, Stamp, ThresholdRule, has_key, load_keys, load_projects, load_stamp, load_threshold_rules,
     ping, project_name, touch_key,
@@ -59,6 +62,7 @@ pub struct NewEvent {
     /// The platform for a project that has none (`services::platforms::of_event`).
     pub project_platform: Option<Platform>,
     pub user_id: Option<String>,
+    pub client: ClientNames,
     pub payload: Vec<u8>,
     pub payload_size: i64,
     pub tags: Vec<(String, String)>,
@@ -85,6 +89,11 @@ pub struct NewEvent {
 }
 
 impl NewEvent {
+    /// The start of the day of `received_at`, in the database format.
+    fn received_day(&self) -> String {
+        format!("{} 00:00:00", self.received_at.get(..10).unwrap_or(&self.received_at))
+    }
+
     /// The start of the minute of `received_at`, in the database format.
     fn received_minute(&self) -> String {
         format!("{}:00", self.received_at.get(..16).unwrap_or(&self.received_at))
@@ -111,6 +120,8 @@ impl NewEvent {
 pub struct StoredCounts {
     /// The counts by issue id and key id.
     issues: BTreeMap<(i64, i64), Minutes>,
+    /// The names of the clients that `issue_clients` has.
+    names: KnownNames,
 }
 
 /// True when the clock of the server went back: `minute` is more than `LATE_MINUTES` older than
@@ -192,6 +203,7 @@ impl StoredCounts {
 
     /// Takes the counts of a batch that committed.
     pub fn add(&mut self, batch: StoredCounts) {
+        self.names.add(batch.names);
         for ((issue_id, key_id), minutes) in batch.issues {
             for (minute, count) in minutes.before.into_iter().chain([minutes.newest]) {
                 self.set(issue_id, key_id, minute, count);
@@ -569,6 +581,7 @@ struct BatchState<'a> {
     touched: Touched<'a>,
     hourly: BTreeMap<(i64, i64, String), i64>,
     pairs: Pairs<'a>,
+    clients: IssueClients<'a>,
     /// The stored events of each issue before the batch.
     before: &'a StoredCounts,
     sampled: BTreeMap<SampledKey<'a>, i64>,
@@ -607,6 +620,7 @@ async fn write_in_transaction(
         touched: Touched::new(),
         hourly: BTreeMap::new(),
         pairs: Pairs::default(),
+        clients: IssueClients::default(),
         before: stored,
         sampled: BTreeMap::new(),
         platforms: BTreeMap::new(),
@@ -622,6 +636,8 @@ async fn write_in_transaction(
     }
 
     write_counts(tx, pg, &state).await?;
+    let names = &mut state.result.stored.names;
+    state.clients.write(tx, pg, &stored.names, names).await?;
     for (project_id, platform) in &state.platforms {
         set_platform(tx, pg, *project_id, *platform).await?;
     }
@@ -859,6 +875,7 @@ async fn write_event<'a>(
             stored: stored || in_database,
         });
     state.pairs.add(event.project_id, issue_id, event);
+    state.clients.add(event.project_id, issue_id, event);
     Ok(())
 }
 
@@ -868,8 +885,8 @@ async fn insert_event(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, issu
         tx,
         pg,
         "INSERT INTO events (project_id, issue_id, event_id, received_at, occurred_at, \
-         environment, \"release\", level, platform, user_id, payload, payload_size) \
-         VALUES (?, ?, ?uuid, ?ts, ?ts, ?, ?, ?, ?, ?, ?, ?) \
+         environment, \"release\", level, platform, user_id, payload, payload_size, browser, os, device) \
+         VALUES (?, ?, ?uuid, ?ts, ?ts, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
          ON CONFLICT (project_id, event_id) DO NOTHING RETURNING id",
     )
     .bind(event.project_id)
@@ -884,6 +901,9 @@ async fn insert_event(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, issu
     .bind(event.user_id.as_deref())
     .bind(event.payload.as_slice())
     .bind(event.payload_size)
+    .bind(event.client.browser.as_deref())
+    .bind(event.client.os.as_deref())
+    .bind(event.client.device.as_deref())
     .insert_returning()
     .await?
     // On Postgres, another writer stored the same event after the duplicate check. The issue
@@ -1370,6 +1390,7 @@ pub(crate) mod tests {
             platform: None,
             project_platform: None,
             user_id: None,
+            client: ClientNames::default(),
             payload: Vec::new(),
             payload_size: 0,
             tags: Vec::new(),
