@@ -353,6 +353,8 @@ describe('issues/Show', () => {
         expect(screen.getByRole('note')).toHaveTextContent(
             'The page does not show 390,000 of its values.',
         );
+        // The server does not store all the values of a new event.
+        expect(screen.getByRole('note')).not.toHaveTextContent('database');
     });
 
     it('says that a number is the ID of the user', () => {

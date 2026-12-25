@@ -2,14 +2,15 @@
 //! computes the grouping, and writes the events to the database in batches.
 //! One batch is one transaction.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io;
+use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::ingest::store::schema::{self, EXPECTED_MIGRATION, SchemaError};
 use crate::ingest::store::{
-    self, BatchResult, ClientNames, NewDeploy, NewEvent, StoredCounts, ThresholdRule, WriteError,
+    self, BatchResult, ClientNames, NewDeploy, NewEvent, StoredCounts, ThresholdRule, WaitLimits, WriteError,
 };
 use chrono::{DateTime, Utc};
 use ingest_core::client;
@@ -68,8 +69,16 @@ const MAX_UNKNOWN_ATTEMPTS: u32 = 5;
 /// record to the dead-letter folder.
 const MAX_CRASHES: u32 = 2;
 /// The time limit of one database write. A connection that hangs must not stop the worker: after
-/// the limit, the write is `Unavailable`, and the worker tries again after the backoff.
+/// the limit, the write is `Unavailable`, and the worker tries again after the backoff. A batch
+/// that reaches the limit is also too large for this database now, so the next batch is smaller
+/// (`Worker::too_slow`). A wait for a lock ends at one half of the limit, so a locked database
+/// does not reach the limit.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
+/// The time limits that one event can reach alone. Then the worker moves it to the dead-letter
+/// folder. Each try has two times the time of the try before it: 60, 120, 240 and 480 seconds.
+const MAX_SLOW_WRITES: u32 = 4;
+/// The bytes of the records that the worker parses at the same time (`prepare_groups`).
+const PREPARE_BYTES: usize = 1024 * 1024;
 
 /// The facts that the HTTP handler writes in front of each spooled event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -287,6 +296,24 @@ pub struct Normalized {
     pub others: Vec<u64>,
 }
 
+/// The groups of the records that the worker prepares together, in the order of the records. The
+/// records of a group have at most `PREPARE_BYTES` together. A larger record is a group of its own.
+fn prepare_groups(records: &[Record]) -> Vec<Range<usize>> {
+    let mut groups = Vec::new();
+    let (mut start, mut bytes) = (0, 0);
+    for (index, record) in records.iter().enumerate() {
+        if index > start && bytes + record.bytes.len() > PREPARE_BYTES {
+            groups.push(start..index);
+            (start, bytes) = (index, 0);
+        }
+        bytes += record.bytes.len();
+    }
+    if start < records.len() {
+        groups.push(start..records.len());
+    }
+    groups
+}
+
 /// Normalizes, scrubs and groups one event record with no source map, or reads one deploy record.
 /// This is the CPU work of the worker. It does no I/O.
 pub fn prepare(bytes: &[u8], snapshot: &Snapshot) -> Result<Prepared, DropReason> {
@@ -475,25 +502,51 @@ pub enum WorkerError {
     KeysNotLoaded,
 }
 
-/// Writes a batch with the time limit `WRITE_TIMEOUT`.
+/// Writes a batch with a time limit. None when the write does not end before `limit`: the time
+/// limit drops the write, and the database rolls its transaction back. A wait for a lock ends at
+/// `lock_limit`, with an `Unavailable` error.
 async fn write_in_time(
+    limit: Duration,
+    lock_limit: Duration,
     events: &[NewEvent],
     rules: &[ThresholdRule],
     stored: &StoredCounts,
     now: &DateTime<Utc>,
-) -> Result<BatchResult, WriteError> {
-    within(WRITE_TIMEOUT, store::write_batch(events, rules, stored, now)).await
+) -> Option<Result<BatchResult, WriteError>> {
+    // The server ends a statement after the worker dropped it: one quarter later, so the worker
+    // always sees its own time limit first.
+    let waits = WaitLimits {
+        lock: lock_limit,
+        statement: limit + limit / 4,
+    };
+    let write = store::write_batch(events, rules, stored, waits, now);
+    tokio::time::timeout(limit, write).await.ok()
 }
 
 /// The result of `write`, or `Unavailable` when it does not end before `limit`. The time limit
 /// drops the write, and the database rolls its transaction back.
 async fn within<T>(limit: Duration, write: impl Future<Output = Result<T, WriteError>>) -> Result<T, WriteError> {
-    tokio::time::timeout(limit, write).await.unwrap_or_else(|_| {
-        Err(WriteError::Unavailable(laravel::Error::msg(format!(
-            "the database write did not end in {} seconds",
-            limit.as_secs()
-        ))))
-    })
+    tokio::time::timeout(limit, write)
+        .await
+        .unwrap_or_else(|_| Err(over_time(limit)))
+}
+
+/// The error of a write that reaches its time limit.
+fn over_time(limit: Duration) -> WriteError {
+    WriteError::Unavailable(laravel::Error::msg(format!(
+        "the database write did not end in {} seconds",
+        limit.as_secs()
+    )))
+}
+
+/// The time limit of a write of one event that did not end in time `times` times before.
+fn more_time(limit: Duration, times: u32) -> Duration {
+    limit * (1 << times.min(MAX_SLOW_WRITES - 1))
+}
+
+/// The batch limit after a batch that the worker finished: one quarter more, and at most `most`.
+fn next_limit(limit: usize, most: usize) -> usize {
+    limit.saturating_add(limit.div_ceil(4)).min(most)
 }
 
 /// The message of an error and of each error in its source chain, joined with ": ".
@@ -543,12 +596,29 @@ impl Progress {
     }
 }
 
+/// A write that reached its time limit: the limit, the events of the write, and the records of
+/// its batch.
+#[derive(Clone, Copy)]
+struct SlowWrite {
+    limit: Duration,
+    events: usize,
+    records: usize,
+}
+
 pub struct Worker {
     state: AppState,
     /// The reader reads and deletes files, so it runs on the blocking threads (`on_reader`). The
     /// mutex keeps the reader in the worker when a step is cancelled during a blocking call.
     reader: Arc<Mutex<Reader>>,
     batch_size: usize,
+    /// The time limit of one database write (`WRITE_TIMEOUT`).
+    write_time_limit: Duration,
+    /// The most records of the next batch, at most `batch_size`. A write that reaches the time
+    /// limit makes it smaller, and each batch that the worker finishes makes it larger again.
+    batch_limit: usize,
+    /// The record that reached the time limit alone (the end of the record) and the number of
+    /// times.
+    slow: Option<(Position, u32)>,
     dead_letter: DeadLetter,
     /// The record with an `Unknown` error (the end of the record) and its
     /// failed attempts.
@@ -580,6 +650,9 @@ impl Worker {
             state,
             reader: Arc::new(Mutex::new(reader)),
             batch_size: batch_size.max(1),
+            write_time_limit: WRITE_TIMEOUT,
+            batch_limit: batch_size.max(1),
+            slow: None,
             dead_letter,
             unknown: None,
             unfinished: false,
@@ -587,6 +660,10 @@ impl Worker {
             recent: RecentIds::default(),
             old_issues: BTreeMap::new(),
         }
+    }
+
+    pub fn set_write_time_limit(&mut self, limit: Duration) {
+        self.write_time_limit = limit;
     }
 
     /// Processes the records until the spool has no committed record. The
@@ -617,7 +694,7 @@ impl Worker {
         // The flag goes on before the read: a step that is cancelled while it waits for the
         // read leaves the read to end on its blocking thread, and the reader moves on.
         self.unfinished = true;
-        let batch_size = if self.crashed.is_some() { 1 } else { self.batch_size };
+        let batch_size = if self.crashed.is_some() { 1 } else { self.batch_limit };
         let records = self.on_reader(move |reader| reader.read(batch_size)).await??;
         if records.is_empty() {
             self.unfinished = false;
@@ -641,6 +718,7 @@ impl Worker {
             None => {
                 let end = ends[count - 1];
                 self.on_reader(move |reader| reader.ack(end, count as u64)).await??;
+                self.batch_limit = next_limit(self.batch_limit, self.batch_size);
                 let now = self.state.now();
                 self.state.metrics().set_worker(|w| {
                     w.batches += 1;
@@ -694,69 +772,80 @@ impl Worker {
         };
         let bound = self.crashed.replace(attempt).map(|crashed| crashed.last);
         let snapshot = self.state.keys().snapshot();
-        let parsed = {
-            let snapshot = Arc::clone(&snapshot);
-            let dir = self.state.spool().dir().to_owned();
-            tokio::task::spawn_blocking(move || {
-                let parsed = attempt.during(&dir, || {
-                    records
-                        .iter()
-                        .map(|record| parse(&record.bytes, &snapshot))
-                        .collect::<Vec<_>>()
-                });
-                (records, parsed)
-            })
-            .await
-        };
-        let (records, parsed) = match parsed {
-            Ok(result) => result,
-            Err(error) => return Progress::stopped(0, error),
-        };
-
-        // --- No mark is on the disk from here to the next CPU step. Put each call to the database
-        // here: a stop of the server during a wait must not count against an event.
-        //
-        // The rows of the source maps come from the database before the CPU step, so the CPU step
-        // reads only the files of the maps.
-        let needs: Vec<Need> = parsed
-            .iter()
-            .filter_map(|result| match result {
-                Ok(Parsed::Event(normalized)) => Need::of(normalized.project_id, &normalized.event),
-                _ => None,
-            })
-            .collect();
-        if !needs.is_empty() {
-            self.maps.prefetch(&needs).await;
-        }
-        let old_issues = self.projects_with_old_issues(&parsed).await;
-        // --- The mark is on the disk again in this CPU step.
-        let finished = {
-            let maps = Arc::clone(&self.maps);
-            let dir = self.state.spool().dir().to_owned();
-            tokio::task::spawn_blocking(move || {
-                attempt.during(&dir, || {
-                    let mut batch = maps.batch();
-                    let prepared = parsed
-                        .into_iter()
-                        .map(|result| match result? {
-                            Parsed::Event(normalized) => {
-                                let release = normalized.event.release.clone();
-                                let old = old_issues.contains(&normalized.project_id);
-                                let mut resolver = batch.resolver(normalized.project_id, release.as_deref());
-                                finish(normalized, &snapshot, &mut resolver, old).map(Prepared::Event)
-                            }
-                            Parsed::Deploy(deploy) => Ok(Prepared::Deploy(deploy)),
-                        })
-                        .collect::<Vec<_>>();
-                    (prepared, batch.into_used())
+        // A parsed event can be 40 times larger than its record, so the worker prepares the records
+        // in groups (`prepare_groups`), and only the prepared events of a group stay.
+        let records = Arc::new(records);
+        let mut prepared = Vec::with_capacity(records.len());
+        let mut maps = self.maps.batch();
+        // The projects of the batch, each with true when it has issues with a hash of the old rules.
+        let mut old_issues = BTreeMap::new();
+        for group in prepare_groups(&records) {
+            let parsed = {
+                let (records, snapshot) = (Arc::clone(&records), Arc::clone(&snapshot));
+                let dir = self.state.spool().dir().to_owned();
+                tokio::task::spawn_blocking(move || {
+                    attempt.during(&dir, || {
+                        records[group]
+                            .iter()
+                            .map(|record| parse(&record.bytes, &snapshot))
+                            .collect::<Vec<_>>()
+                    })
                 })
-            })
-            .await
-        };
-        let (prepared, used) = match finished {
-            Ok(result) => result,
-            Err(error) => return Progress::stopped(0, error),
-        };
+                .await
+            };
+            let parsed = match parsed {
+                Ok(parsed) => parsed,
+                Err(error) => return Progress::stopped(0, error),
+            };
+
+            // --- No mark is on the disk from here to the next CPU step. Put each call to the
+            // database here: a stop of the server during a wait must not count against an event.
+            //
+            // The rows of the source maps come from the database before the CPU step, so the CPU
+            // step reads only the files of the maps.
+            let needs: Vec<Need> = parsed
+                .iter()
+                .filter_map(|result| match result {
+                    Ok(Parsed::Event(normalized)) => Need::of(normalized.project_id, &normalized.event),
+                    _ => None,
+                })
+                .collect();
+            if !needs.is_empty() {
+                self.maps.prefetch(&needs).await;
+            }
+            self.find_old_issues(&parsed, &mut old_issues).await;
+            // --- The mark is on the disk again in this CPU step.
+            let finished = {
+                let (snapshot, old_issues) = (Arc::clone(&snapshot), old_issues.clone());
+                let dir = self.state.spool().dir().to_owned();
+                tokio::task::spawn_blocking(move || {
+                    attempt.during(&dir, || {
+                        let finished = parsed
+                            .into_iter()
+                            .map(|result| match result? {
+                                Parsed::Event(normalized) => {
+                                    let release = normalized.event.release.clone();
+                                    let old = old_issues.get(&normalized.project_id) == Some(&true);
+                                    let mut resolver = maps.resolver(normalized.project_id, release.as_deref());
+                                    finish(normalized, &snapshot, &mut resolver, old).map(Prepared::Event)
+                                }
+                                Parsed::Deploy(deploy) => Ok(Prepared::Deploy(deploy)),
+                            })
+                            .collect::<Vec<_>>();
+                        (finished, maps)
+                    })
+                })
+                .await
+            };
+            match finished {
+                Ok((finished, batch)) => {
+                    prepared.extend(finished);
+                    maps = batch;
+                }
+                Err(error) => return Progress::stopped(0, error),
+            }
+        }
+        let used = maps.into_used();
         // The work ended. The records of the old mark after these ones still go one by one.
         self.crashed = bound.filter(|bound| *bound > last).map(|bound| Attempt {
             first,
@@ -821,20 +910,20 @@ impl Worker {
         done
     }
 
-    /// The projects of the events that have issues with a hash of the old rules. When the database
-    /// does not answer, a project counts as one of them, and the next batch asks again.
-    async fn projects_with_old_issues(&mut self, parsed: &[Result<Parsed, DropReason>]) -> BTreeSet<i64> {
-        let mut found = BTreeSet::new();
+    /// Adds the projects of the events to `asked`, each with true when the project has issues with a
+    /// hash of the old rules. The batch asks one time for each project. When the database does not
+    /// answer, a project counts as one of them, and the next batch asks again.
+    async fn find_old_issues(&mut self, parsed: &[Result<Parsed, DropReason>], asked: &mut BTreeMap<i64, bool>) {
         for result in parsed {
             let Ok(Parsed::Event(Normalized { project_id, .. })) = result else {
                 continue;
             };
-            if found.contains(project_id) {
+            if asked.contains_key(project_id) {
                 continue;
             }
             let old = match self.old_issues.get(project_id) {
                 Some(old) => *old,
-                None => match within(WRITE_TIMEOUT, store::has_old_issues(*project_id)).await {
+                None => match within(self.write_time_limit, store::has_old_issues(*project_id)).await {
                     Ok(old) => {
                         self.old_issues.insert(*project_id, old);
                         old
@@ -842,11 +931,8 @@ impl Worker {
                     Err(_) => true,
                 },
             };
-            if old {
-                found.insert(*project_id);
-            }
+            asked.insert(*project_id, old);
         }
-        found
     }
 
     /// Moves a record that stopped the process `MAX_CRASHES` times to the dead-letter folder and
@@ -914,15 +1000,34 @@ impl Worker {
         let snapshot = self.state.keys().snapshot();
         let rules = &snapshot.rules;
         self.recent.mark(events);
-        let batch_error = match write_in_time(events, rules, &self.stored, now).await {
-            Ok(result) => {
+        let lock_limit = self.write_time_limit / 2;
+        // Only an event that is alone in the write gets more time after a time limit.
+        let limit = match indexes {
+            [index] => self.time_for(records[*index].end),
+            _ => self.write_time_limit,
+        };
+        let batch_error = match write_in_time(limit, lock_limit, events, rules, &self.stored, now).await {
+            Some(Ok(result)) => {
                 self.count_written(events, result, now);
                 return all;
             }
-            Err(error @ WriteError::Unavailable(_)) => {
+            Some(Err(error @ WriteError::Unavailable(_))) => {
                 return Progress::stopped(indexes[0], error);
             }
-            Err(error) => error,
+            Some(Err(error)) => error,
+            None => {
+                let index = indexes[0];
+                let target = Target::of_event(&events[0]);
+                let slow = SlowWrite {
+                    limit,
+                    events: events.len(),
+                    records: records.len(),
+                };
+                return match self.too_slow(slow, &records[index], &target, now).await {
+                    None => all,
+                    Some(error) => Progress::stopped(index, error),
+                };
+            }
         };
 
         // The error of a batch of one event is the error of that event.
@@ -942,17 +1047,127 @@ impl Worker {
         for (event, &index) in events.chunks_mut(1).zip(indexes) {
             // The events before this one can have its id, or the database refused them.
             self.recent.mark(event);
-            match write_in_time(event, rules, &self.stored, now).await {
-                Ok(result) => self.count_written(event, result, now),
-                Err(error) => {
-                    let target = Target::of_event(&event[0]);
-                    if let Some(error) = self.handle_write_error(error, &records[index], &target, now).await {
-                        return Progress::stopped(index, error);
-                    }
+            let limit = self.time_for(records[index].end);
+            let error = match write_in_time(limit, lock_limit, event, rules, &self.stored, now).await {
+                Some(Ok(result)) => {
+                    self.count_written(event, result, now);
+                    continue;
                 }
+                Some(Err(error)) => {
+                    let target = Target::of_event(&event[0]);
+                    self.handle_write_error(error, &records[index], &target, now).await
+                }
+                None => {
+                    let target = Target::of_event(&event[0]);
+                    // The next batch starts at this event and has no other record.
+                    self.batch_limit = 1;
+                    let slow = SlowWrite {
+                        limit,
+                        events: 1,
+                        records: 1,
+                    };
+                    self.too_slow(slow, &records[index], &target, now).await
+                }
+            };
+            if let Some(error) = error {
+                return Progress::stopped(index, error);
             }
         }
         all
+    }
+
+    /// The time limit of a write of the event of this record alone.
+    fn time_for(&self, record: Position) -> Duration {
+        match self.slow {
+            Some((end, times)) if end == record => more_time(self.write_time_limit, times),
+            _ => self.write_time_limit,
+        }
+    }
+
+    /// Decides what to do after a write that reached its time limit. Returns the error when the
+    /// event of `record`, the first event of the write, must stay in the spool. Returns None when
+    /// the worker moved that event to the dead-letter folder.
+    ///
+    /// A batch of more events becomes smaller, down to one record. An event that is alone gets two
+    /// times more time for each next try, and goes to the dead-letter folder after
+    /// `MAX_SLOW_WRITES` tries. A database that does not answer a ping is not slow but down, so
+    /// that try does not count.
+    async fn too_slow(
+        &mut self,
+        write: SlowWrite,
+        record: &Record,
+        event: &Target<'_>,
+        now: &DateTime<Utc>,
+    ) -> Option<WriteError> {
+        let error = over_time(write.limit);
+        if !self.database_answers().await {
+            return Some(error);
+        }
+        let log = log_context(&error, event);
+        if write.events > 1 {
+            self.batch_limit = (write.records / 2).max(1);
+            log.in_scope(|| {
+                tracing::warn!(
+                    events = write.events,
+                    next_records = self.batch_limit,
+                    "A batch did not end in time. The worker tries a smaller batch."
+                );
+            });
+            return Some(error);
+        }
+        self.batch_limit = (write.records / 2).max(1);
+        let times = match self.slow {
+            Some((end, times)) if end == record.end => times + 1,
+            _ => 1,
+        };
+        self.slow = Some((record.end, times));
+        if times < MAX_SLOW_WRITES {
+            log.in_scope(|| {
+                tracing::warn!(
+                    times,
+                    "The write of an event did not end in time. The worker tries it again with more time."
+                );
+            });
+            return Some(error);
+        }
+        match self.move_to_dead_letter(record, event, now).await {
+            Ok(()) => {
+                self.slow = None;
+                log.in_scope(|| {
+                    tracing::warn!(
+                        times,
+                        "The write of an event did not end in time many times. The worker moved the event to the dead-letter folder."
+                    );
+                });
+                None
+            }
+            Err(io_error) => {
+                log.in_scope(|| {
+                    tracing::error!(
+                        error = %io_error,
+                        "The worker cannot write to the dead-letter folder. The event stays in the spool."
+                    );
+                });
+                Some(error)
+            }
+        }
+    }
+
+    /// Writes the record to the dead-letter folder, and counts its event as dropped and lost.
+    async fn move_to_dead_letter(
+        &mut self,
+        record: &Record,
+        event: &Target<'_>,
+        now: &DateTime<Utc>,
+    ) -> io::Result<()> {
+        let dead_letter = self.dead_letter.clone();
+        let (at, event_id, bytes) = (*now, event.id.to_owned(), record.bytes.clone());
+        tokio::task::spawn_blocking(move || dead_letter.write(&at, &event_id, &bytes))
+            .await
+            .unwrap_or_else(|error| Err(io::Error::other(error)))?;
+        self.state.metrics().drop_events(Dropped::DbUnknown, 1, now);
+        self.lose(record, event, now);
+        Ok(())
     }
 
     /// Writes each deploy of a batch. `deploys[i].0` is the record of the deploy. Returns the
@@ -965,7 +1180,7 @@ impl Worker {
         now: &DateTime<Utc>,
     ) -> Option<Progress> {
         for (index, deploy) in deploys {
-            match within(WRITE_TIMEOUT, store::write_deploy(deploy, now)).await {
+            match within(self.write_time_limit, store::write_deploy(deploy, now)).await {
                 Ok(true) => warn_on_other_repository(deploy).await,
                 Ok(false) => {
                     self.state.metrics().drop_events(Dropped::Duplicate, 1, now);
@@ -1051,13 +1266,8 @@ impl Worker {
             });
             return Some(error);
         }
-        let dead_letter = self.dead_letter.clone();
-        let (at, event_id, bytes) = (*now, event.id.to_owned(), record.bytes.clone());
-        let written = tokio::task::spawn_blocking(move || dead_letter.write(&at, &event_id, &bytes))
-            .await
-            .unwrap_or_else(|error| Err(io::Error::other(error)));
-        match written {
-            Ok(_) => {
+        match self.move_to_dead_letter(record, event, now).await {
+            Ok(()) => {
                 self.unknown = None;
                 log.in_scope(|| {
                     tracing::warn!(
@@ -1065,8 +1275,6 @@ impl Worker {
                         "The database returned an unknown error for an event many times. The worker moved the event to the dead-letter folder."
                     );
                 });
-                self.state.metrics().drop_events(Dropped::DbUnknown, 1, now);
-                self.lose(record, event, now);
                 None
             }
             Err(io_error) => {
@@ -1309,6 +1517,48 @@ mod tests {
         let result = within(Duration::from_millis(50), hung).await;
         assert_matches!(result, Err(WriteError::Unavailable(_)));
         assert!(within(Duration::from_millis(50), async { Ok(()) }).await.is_ok());
+    }
+
+    #[test]
+    fn each_next_try_of_a_slow_event_has_two_times_more_time() {
+        let times: Vec<u64> = (0..6).map(|times| more_time(WRITE_TIMEOUT, times).as_secs()).collect();
+
+        assert_eq!(times, [60, 120, 240, 480, 480, 480]);
+    }
+
+    #[test]
+    fn the_batch_limit_grows_back_in_steps() {
+        let steps: Vec<usize> =
+            std::iter::successors(Some(1), |&limit| (limit < 500).then(|| next_limit(limit, 500))).collect();
+
+        assert_eq!(steps[..8], [1, 2, 3, 4, 5, 7, 9, 12]);
+        assert_eq!(steps.last(), Some(&500));
+        assert!(steps.len() < 30, "{steps:?}");
+    }
+
+    #[test]
+    fn the_prepare_groups_keep_the_order_and_the_size_limit() {
+        let record = |size: usize| Record {
+            end: Position { segment: 0, offset: 0 },
+            bytes: vec![0; size],
+        };
+        let records = |sizes: &[usize]| sizes.iter().map(|size| record(*size)).collect::<Vec<_>>();
+        // The start and the end of each group.
+        let groups = |sizes: &[usize]| {
+            let groups = prepare_groups(&records(sizes));
+            groups
+                .into_iter()
+                .map(|group| (group.start, group.end))
+                .collect::<Vec<_>>()
+        };
+        let half = PREPARE_BYTES / 2;
+
+        assert_eq!(groups(&[]), []);
+        assert_eq!(groups(&[1, 1, 1]), [(0, 3)]);
+        assert_eq!(groups(&[half, half, 1]), [(0, 2), (2, 3)]);
+        // A record that is larger than the limit is a group of its own.
+        assert_eq!(groups(&[PREPARE_BYTES * 3]), [(0, 1)]);
+        assert_eq!(groups(&[1, PREPARE_BYTES + 1, 1, 1]), [(0, 1), (1, 2), (2, 4)]);
     }
 
     #[test]

@@ -36,3 +36,4 @@ pub mod surrogates;
 pub mod symbolicate;
 pub mod time;
 pub mod trim;
+pub mod values;

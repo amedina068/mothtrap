@@ -276,7 +276,7 @@ These rules apply now:
 - `user.id` is always a string. When `user.infer_ip` is true and `user.ip_address` is missing, `ip_address` is the client address of the HTTP request. The model does not keep `infer_ip`. Other keys of `user` are dropped. `user.data` keeps the free-form data.
 - `request.body` maps to `request.data`. `request.query` maps to `request.query_string`. An object gives form-encoded `key=value` pairs joined with `&`, and a list value gives one pair for each value (`items=12&items=15`). A string loses one leading `?`. A query string in `request.url` moves to `query_string` when `query` is missing.
 - `contexts.os`, `runtime`, `browser` and `device` get their typed fields. Each other context that is an object is a free context. The server drops the `mothtrap`, the `rustybar` and the `trace` contexts of the SDK. The top-level `trace` object becomes `contexts.trace`, with only `trace_id`, `span_id` and `parent_span_id`.
-- `contexts.mothtrap` holds the facts of the server: `clock_skew_seconds`, `request_body_omitted` (the `request.body_omitted` of the SDK) and `tags_omitted` (see "`tags`"). The events that the server stored before v0.5.0 have these facts in `contexts.rustybar`. The dashboard, the API and the MCP servers show each context as it is stored, so both names show.
+- `contexts.mothtrap` holds the facts of the server: `clock_skew_seconds`, `request_body_omitted` (the `request.body_omitted` of the SDK), `tags_omitted` (see "`tags`") and `values_omitted` (see "The values of a very large event"). The events that the server stored before v0.5.0 have these facts in `contexts.rustybar`. The dashboard, the API and the MCP servers show each context as it is stored, so both names show.
 - The clock correction: when `sent_at` of the batch and `received_at` differ by more than 60 seconds, the worker moves `timestamp` and each breadcrumb `timestamp` by the difference. `clock_skew_seconds` is an integer: `received_at` minus `sent_at`, in whole seconds, with the fraction dropped. A positive value means that the clock of the client is behind. If a moved time is outside the years 0001 to 9999, the event gets `received_at`.
 - The module rule of JavaScript frames: in an event with `platform = javascript`, a frame with no `module` gets the path of its `abs_path` (else `filename`) with no origin, no query and no content hash. The content hash follows a `-` or a `.` at the end of the file name. It is 8 to 32 lowercase hex characters with a digit (webpack), or 8 characters of `A-Za-z0-9_-` with a digit or an uppercase letter (Rollup, Vite, esbuild). `https://shop.example.com/build/assets/app-3f9c2a1b.js` becomes `build/assets/app.js`.
 - The normalizer drops each field that the protocol does not define.
@@ -601,20 +601,30 @@ The rules apply to `tags`, because a tag can have a secret. A tag such as `api_k
 | `transaction` | 200 characters | Cut. |
 | `platform` | 32 characters | Cut. |
 | `user.id` | 128 characters | Cut. |
+| The free data of the event | 50,000 values | The worker keeps the first items of each list and object. See "The values of a very large event". |
 | The depth of a free-form value | 5 levels | A deeper value becomes the string `[Truncated]`. |
 | A string in a free-form value | 1,024 characters | Cut. |
 
 A cut string ends with `...`. Its full length is the limit. The other string limits are in the JSON Schema (`maxLength`).
 
-### A read of a very large event
+### The values of a very large event
 
-The stored event can have hundreds of thousands of values in 1 MiB, for example a list of 500,000 numbers. One value costs much more memory than its bytes. So a read of an event builds at most 50,000 values of its free data (`event_payload::MAX_VALUES`). The free data is the data under these keys: `extra`, `contexts`, `user`, `request`, `tags`, `modules`, `vars`, `data`, `params`, `fingerprint`, `sdk` and `debug_meta`. The exceptions, the frames with their source lines and the breadcrumbs do not count, because the limits above apply to them.
+An event of 1 MiB can have hundreds of thousands of values, for example a list of 500,000 numbers. One value costs much more memory and time than its bytes. So an event has at most 50,000 values of free data (`ingest_core::values::MAX_VALUES`). The free data is the data under these keys: `extra`, `contexts`, `user`, `request`, `tags`, `modules`, `vars`, `data`, `params`, `fingerprint`, `sdk` and `debug_meta`. The exceptions, the frames with their source lines and the breadcrumbs do not count, because the limits above apply to them.
 
-If the free data has more values, a read keeps the first items of each list and object. It uses the first of these numbers that makes the free data fit: 10,000, 1,000, 250, 100, 30, 10, 3 and 1. A list that does not show each item ends with the text `<count> more items are not shown`. An object has that text in the key `[not shown]`. The event then has `omitted_values`, the number of values that the read does not show. The issue page shows a note.
+If the free data has more values, each list and object keeps its first items. The first of these numbers that makes the free data fit applies to all of them: 10,000, 1,000, 250, 100, 30, 10, 3, 1 and 0. A list that lost items ends with the text `<count> more items are not shown`. An object has that text in the key `[not shown]`. In `contexts`, the note is a context with that name.
+
+The worker applies the limit after the other limits of this section and before the PII rules:
+
+- `contexts.mothtrap.values_omitted` has the number of values that the event lost.
+- The `fingerprint`, the messages, the exceptions and the frames do not change, so the event stays in its issue. The variables of a frame are free data.
+- An event keeps 100 contexts or more, because the server reads some of them.
+- An object keeps the keys that the PII rules or the server need to read the other keys: `state`, `grant_type`, `redirect_uri`, `code_verifier` and `User-Agent`. With the number 0, it keeps none of them, because it has no other key.
+- The headers of the request always keep `Content-Type`, also with the number 0. The PII rules read it to know the format of a body that is a string.
+- Some PII rules must look at the items of a list or an object to know that it is a secret, for example under the key `password_error`. If such a list or object lost items, it becomes `[Filtered]`. This also applies when a value in the object lost items.
+
+An event from before this limit has all its values in the database. A read of it applies the same limit and does not change the stored event. A read is the issue page, the REST API, the MCP servers and the tickets. `omitted_values` in the REST API and the MCP servers has the number of values that the event lost in the worker and in the read. The issue page shows a note with that number.
 
 An event from before the limit of 200 tags can have thousands of tags. A read shows the first 200 of them, with the same text for the others.
-
-The limit is for the reads: the issue page, the REST API, the MCP servers and the tickets. The stored event does not change.
 
 ### Event too large
 

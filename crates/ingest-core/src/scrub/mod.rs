@@ -48,6 +48,7 @@ use crate::limits::{
 };
 use crate::model::{Event, FILTERED, FrameNotes};
 use crate::normalize::cut;
+use crate::values::{NOTE_KEY, note_count};
 
 mod cards;
 mod fields;
@@ -371,7 +372,12 @@ impl Scrubber {
         if self.defaults
             && let Some(Value::Object(cookies)) = request.get_mut("cookies")
         {
-            cookies.values_mut().for_each(filter_text);
+            for (name, value) in cookies.iter_mut() {
+                let is_note = name == NOTE_KEY && value.as_str().and_then(note_count).is_some();
+                if !is_note {
+                    filter_text(value);
+                }
+            }
             input.hide_names(cookies);
         }
         let form = request
