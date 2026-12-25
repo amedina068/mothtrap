@@ -136,6 +136,8 @@ export type EventSummary = {
     platform: string | null;
     user_id: string | null;
     payload_size: number;
+    /** The values of a very large event that the server does not send. Absent when it sends all. */
+    omitted_values?: number;
     message: string | null;
     message_template: string | null;
     transaction: string | null;

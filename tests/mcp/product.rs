@@ -1494,3 +1494,20 @@ async fn get_issue_reads_one_event_by_the_project_and_the_event_id(app: Applicat
 
     Ok(())
 }
+
+/// The MCP servers read a very large event in part too, and say how many values they do not have.
+#[laravel::test]
+async fn get_event_says_how_many_values_of_a_large_event_it_does_not_have(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+    let mut payload = fixture("message-only");
+    payload["extra"] = json!({ "numbers": vec![1; 400_000] });
+    let (_, event_id) = create_event(shop.issue, payload).await?;
+
+    let answer = data(&app, &full, "get-event", json!({ "event_id": event_id })).await;
+
+    let omitted = &answer["untrusted_event_data"]["event"]["omitted_values"];
+    assert_eq!(omitted, 390_000, "{answer:#}");
+
+    Ok(())
+}

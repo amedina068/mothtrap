@@ -578,6 +578,14 @@ The rules apply to `tags`, because a tag can have a secret. A tag such as `api_k
 
 A cut string ends with `...`. Its full length is the limit. The other string limits are in the JSON Schema (`maxLength`).
 
+### A read of a very large event
+
+The stored event can have hundreds of thousands of values in 1 MiB, for example a list of 500,000 numbers. One value costs much more memory than its bytes. So a read of an event builds at most 50,000 values of its free data (`event_payload::MAX_VALUES`). The free data is the data under these keys: `extra`, `contexts`, `user`, `request`, `tags`, `modules`, `vars`, `data`, `params`, `fingerprint`, `sdk` and `debug_meta`. The exceptions, the frames with their source lines and the breadcrumbs do not count, because the limits above apply to them.
+
+If the free data has more values, a read keeps the first items of each list and object. It uses the first of these numbers that makes the free data fit: 10,000, 1,000, 250, 100, 30, 10, 3 and 1. A list that does not show each item ends with the text `<count> more items are not shown`. An object has that text in the key `[not shown]`. The event then has `omitted_values`, the number of values that the read does not show. The issue page shows a note.
+
+The limit is for the reads: the issue page, the REST API, the MCP servers and the tickets. The stored event does not change.
+
 ### Event too large
 
 The HTTP handler refuses a raw event of more than 1 MiB. After normalization, the event JSON can still be larger than 1 MiB. In that case, the worker removes these items in this order. It stops when the JSON is 1 MiB or smaller.

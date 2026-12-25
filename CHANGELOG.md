@@ -91,6 +91,7 @@ The answers of the MCP servers also change. Read [docs/UPGRADING.md](docs/UPGRAD
 
 ### Fixed
 
+- A stored event with very many values does not use all the memory of the server. An event of 1 MiB with 500,000 numbers used about 200 MB for each read. 5 reads at the same time used more than 800 MB. A person with the browser key of a project can send such an event. Now a read builds at most 50,000 values of the free data of an event, for example `extra` and the local variables. A larger event has `omitted_values` in the REST API and the MCP servers, and the issue page says so. The stored event does not change. A large real event, with 120 frames and 100 breadcrumbs, has about 7,000 of these values.
 - The setup guide does not go back to "Waiting for the first event" when the retention deletes the events of a project. It shows the oldest issue.
 - A new key works at once. Before, the ingest answered `403 invalid_key` for up to 5 seconds, and the SDK of a new app then stopped. For a key that it does not know, the ingest now looks in the database one time. Each server process does at most 20 of these reads each second, and 5 for each client address, so wrong keys do not load the database.
 - The event chart had another color in the dark theme. Now it has the gray of the charts in the issue list.

@@ -1244,6 +1244,9 @@ paths:
                               - 'null'
                           payload_size:
                             type: integer
+                          omitted_values:
+                            type: integer
+                            description: 'The number of values of a very large event that this answer does not have. Absent when the answer has each value. A list or an object with more items says how many.'
                           message:
                             type:
                               - string
@@ -2516,6 +2519,9 @@ paths:
                               - 'null'
                           payload_size:
                             type: integer
+                          omitted_values:
+                            type: integer
+                            description: 'The number of values of a very large event that this answer does not have. Absent when the answer has each value. A list or an object with more items says how many.'
                           message:
                             type:
                               - string
