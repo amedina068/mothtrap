@@ -28,8 +28,8 @@ use laravel::db::{self, Connection, Driver, Row, Transaction};
 
 pub use crate::ingest::store::error::{Backend, RefusedReason, WriteError};
 pub use crate::ingest::store::load::{
-    KeyRow, ProjectRow, Stamp, ThresholdRule, load_keys, load_projects, load_stamp, load_threshold_rules, ping,
-    project_name, touch_key,
+    KeyRow, ProjectRow, Stamp, ThresholdRule, has_key, load_keys, load_projects, load_stamp, load_threshold_rules,
+    ping, project_name, touch_key,
 };
 pub use crate::ingest::store::losses::write_losses;
 pub use crate::ingest::store::old_issues::has_old_issues;

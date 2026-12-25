@@ -108,6 +108,18 @@ pub async fn load_keys() -> laravel::Result<Vec<KeyRow>> {
         .collect()
 }
 
+/// True when a row has the stored value. The unique index on `public_key` finds it.
+pub async fn has_key(stored: &str) -> laravel::Result<bool> {
+    let (connection, pg) = connection()?;
+    let row = connection
+        .query(sql::query("SELECT 1 FROM project_keys WHERE public_key = ?", pg))
+        .bind(stored)
+        .select_one()
+        .await?;
+
+    Ok(row.is_some())
+}
+
 pub async fn load_projects() -> laravel::Result<Vec<ProjectRow>> {
     let (connection, pg) = connection()?;
     let rows = connection
