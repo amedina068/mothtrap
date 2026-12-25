@@ -449,7 +449,7 @@ pub async fn write_batch(
     events: &[NewEvent],
     rules: &[ThresholdRule],
     stored: &StoredCounts,
-    lock_limit: Duration,
+    waits: WaitLimits,
     now: &DateTime<Utc>,
 ) -> Result<BatchResult, WriteError> {
     let result = async {
@@ -457,7 +457,7 @@ pub async fn write_batch(
         connection
             .transaction(async |tx| {
                 if pg {
-                    limit_lock_waits(tx, lock_limit).await?;
+                    limit_waits(tx, waits).await?;
                 }
                 write_in_transaction(tx, pg, events, rules, stored, now).await
             })
@@ -467,14 +467,30 @@ pub async fn write_batch(
     result.map_err(|error| WriteError::classify(backend(), error))
 }
 
-/// Makes each wait for a lock in this transaction of Postgres end after `limit`, with SQLSTATE
-/// 55P03. So a lock of another session is an error of the database, and the batch does not reach
-/// its time limit. SQLite has its busy timeout for this.
-async fn limit_lock_waits(tx: &mut Transaction<'_>, limit: Duration) -> laravel::Result<()> {
-    q(tx, true, "SELECT set_config('lock_timeout', ?, TRUE)")
-        .bind(format!("{}ms", limit.as_millis().max(1)))
-        .select_one()
-        .await?;
+/// The most time that the server of the database lets a batch write wait. SQLite has no such
+/// limits: it has its busy timeout.
+#[derive(Clone, Copy, Debug)]
+pub struct WaitLimits {
+    /// One wait for a lock. It ends with SQLSTATE 55P03, so a lock of another session is an error
+    /// of the database, and the batch does not reach its time limit.
+    pub lock: Duration,
+    /// One statement. The worker drops a write that reaches its time limit, but Postgres continues
+    /// the statement and keeps its locks. This limit ends it.
+    pub statement: Duration,
+}
+
+/// Sets the limits for this transaction of Postgres.
+async fn limit_waits(tx: &mut Transaction<'_>, waits: WaitLimits) -> laravel::Result<()> {
+    let ms = |limit: Duration| format!("{}ms", limit.as_millis().max(1));
+    q(
+        tx,
+        true,
+        "SELECT set_config('lock_timeout', ?, TRUE), set_config('statement_timeout', ?, TRUE)",
+    )
+    .bind(ms(waits.lock))
+    .bind(ms(waits.statement))
+    .select_one()
+    .await?;
     Ok(())
 }
 

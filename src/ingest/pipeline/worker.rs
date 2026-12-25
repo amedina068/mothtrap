@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use crate::ingest::store::schema::{self, EXPECTED_MIGRATION, SchemaError};
 use crate::ingest::store::{
-    self, BatchResult, ClientNames, NewDeploy, NewEvent, StoredCounts, ThresholdRule, WriteError,
+    self, BatchResult, ClientNames, NewDeploy, NewEvent, StoredCounts, ThresholdRule, WaitLimits, WriteError,
 };
 use chrono::{DateTime, Utc};
 use ingest_core::client;
@@ -513,7 +513,13 @@ async fn write_in_time(
     stored: &StoredCounts,
     now: &DateTime<Utc>,
 ) -> Option<Result<BatchResult, WriteError>> {
-    let write = store::write_batch(events, rules, stored, lock_limit, now);
+    // The server ends a statement after the worker dropped it: one quarter later, so the worker
+    // always sees its own time limit first.
+    let waits = WaitLimits {
+        lock: lock_limit,
+        statement: limit + limit / 4,
+    };
+    let write = store::write_batch(events, rules, stored, waits, now);
     tokio::time::timeout(limit, write).await.ok()
 }
 

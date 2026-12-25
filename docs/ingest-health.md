@@ -133,6 +133,8 @@ One event that does not end in time stays in the spool. Each next try has two ti
 
 A try does not count if the database does not answer a ping within 2 seconds. A wait for a lock is not a slow write. It ends after 30 seconds on Postgres (`lock_timeout`) and after the busy timeout on SQLite, with an Unavailable error. Thus a locked database does not make a batch smaller, and no event goes to the dead-letter folder.
 
+On Postgres, a statement can continue on the server after the worker stops the write. The server ends it after the time limit and one quarter (`statement_timeout`), so it does not keep its locks.
+
 The log lines are `A batch did not end in time. The worker tries a smaller batch.` and `The write of an event did not end in time. The worker tries it again with more time.`
 
 ### An event that stops the process
