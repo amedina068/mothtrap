@@ -22,6 +22,8 @@ type SettingsProps = {
     project: ProjectSettings;
     platforms: PlatformOption[];
     environments: ProjectEnvironment[];
+    /** The number of environments that `environments` does not have. */
+    omitted_environments: number;
     /** Deferred: undefined until the second request loads it. */
     repository?: RepositorySettings;
     /** Deferred in its own group: the repositories of the GitHub App. */
@@ -186,6 +188,7 @@ export default function Settings({
     project,
     platforms,
     environments,
+    omitted_environments,
     repository,
     github,
     can,
@@ -238,6 +241,7 @@ export default function Settings({
                     <EnvironmentList
                         projectId={project.id}
                         environments={environments}
+                        omitted={omitted_environments}
                         canUpdate={can.update}
                     />
                 </Section>

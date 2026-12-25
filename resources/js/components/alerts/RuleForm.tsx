@@ -19,6 +19,7 @@ import {
 import { NativeSelectOption } from '@/components/ui/native-select';
 import { useBackCloses } from '@/hooks/use-back-closes';
 import { useSaveFailure } from '@/hooks/use-request-failure';
+import { moreEnvironments } from '@/lib/environments';
 import { store, update } from '@/routes/projects/alerts';
 import type { AlertChannel, AlertRule, AlertTrigger } from '@/types/alerts';
 import type { ProjectRef } from '@/types/projects';
@@ -50,6 +51,8 @@ type RuleFormProps = {
     channels: AlertChannel[];
     /** The environments that are not hidden. */
     environments: string[];
+    /** The number of environments that the server does not send. */
+    omittedEnvironments?: number;
     levels: string[];
     triggers: AlertTrigger[];
     /** Gets the focus when the button that opened the form is gone. */
@@ -68,6 +71,7 @@ export function RuleForm({
     rule,
     channels,
     environments,
+    omittedEnvironments = 0,
     levels,
     triggers,
     fallbackFocus,
@@ -258,10 +262,14 @@ export function RuleForm({
                             hint={
                                 hiddenEnvironment !== null &&
                                 form.data.environment === hiddenEnvironment
-                                    ? 'This environment is hidden. The rule still uses it.'
+                                    ? omittedEnvironments > 0
+                                        ? 'This environment is hidden or is not in the list. The rule still uses it.'
+                                        : 'This environment is hidden. The rule still uses it.'
                                     : form.data.environment !== ''
                                       ? ENVIRONMENT_HINTS[form.data.trigger]
-                                      : undefined
+                                      : omittedEnvironments > 0
+                                        ? moreEnvironments(omittedEnvironments)
+                                        : undefined
                             }
                             onChange={(event) =>
                                 form.setData('environment', event.target.value)

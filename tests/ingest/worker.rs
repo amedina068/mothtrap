@@ -1450,6 +1450,32 @@ async fn an_issue_keeps_at_most_100_devices(laravel: Application) {
     assert_eq!(app.count(DEVICES).await, 101);
 }
 
+/// Each tag is a row, and the public browser key can send any number of them.
+#[laravel::test]
+async fn an_event_writes_at_most_200_tags(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    let mut event = error_event(&new_id(), "E", "f", 1);
+    let mut plain = error_event(&new_id(), "E", "f", 1);
+    plain["tags"] = json!({ "t1": "v" });
+    event["tags"] = (0..5_000)
+        .map(|n| (format!("t{n}"), json!("v")))
+        .chain([("release".to_owned(), json!("tag"))])
+        .collect::<serde_json::Map<_, _>>()
+        .into();
+
+    send_event(&app, &event).await;
+    send_event(&app, &plain).await;
+    assert_eq!(app.process().await, 2);
+
+    assert_eq!(app.count("SELECT COUNT(*) FROM event_tags").await, 201);
+    assert_eq!(
+        app.count("SELECT COUNT(*) FROM event_tags WHERE key = 'release'").await,
+        1
+    );
+    // The tags do not change the group.
+    assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+}
+
 /// The worker remembers the names of the day, so a batch with known names adds no query.
 #[laravel::test]
 async fn a_known_name_costs_no_query(laravel: Application) {

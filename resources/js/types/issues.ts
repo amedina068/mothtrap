@@ -188,6 +188,8 @@ export type IssueDetail = {
     exceptions: ExceptionValue[];
     breadcrumbs: Breadcrumb[];
     tags: TagSummary[];
+    /** The number of tag keys that `tags` does not have. Absent when it has each key. */
+    omitted_tags?: number;
     user: Record<string, unknown> | null;
     request: RequestInfo | null;
     contexts: Record<string, Record<string, unknown>>;

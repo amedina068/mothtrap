@@ -72,7 +72,9 @@ pub async fn index(ProjectMember { project, role }: ProjectMember) -> laravel::R
         })
         .collect();
 
-    let environments = queries::environments::visible_names(project.id).await?;
+    let environments = queries::environments::visible(project.id).await?;
+    let omitted_environments = environments.omitted;
+    let environments: Vec<String> = environments.rows.into_iter().map(|row| row.name).collect();
     let can_manage = role >= project_access::MANAGE;
     let alerts = queries::channels::of_project(&project, can_manage).await?;
 
@@ -83,6 +85,7 @@ pub async fn index(ProjectMember { project, role }: ProjectMember) -> laravel::R
             rules => rows,
             channels => channels,
             environments => environments,
+            omitted_environments => omitted_environments,
             alerts => alerts,
             levels => Level::ALL,
             triggers => SignalKind::ALL,

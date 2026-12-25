@@ -198,6 +198,10 @@ The worker drops a context that is not an object. The worker writes `trace_id`, 
 
 A tag value that is not a string becomes a string. If a key has more than 64 characters, the worker drops the tag.
 
+An event keeps at most 200 tags. The worker keeps the first ones, in the order that the SDK sends them. It always keeps the tags that the server reads: `environment`, `release`, `browser`, `os` and `device`. If the worker drops tags for this limit, `contexts.mothtrap.tags_omitted` has the number of them. A key that comes two times counts one time.
+
+The limit exists because each tag is a row in `event_tags`, and the browser key of a project is public. A tag is for a value that a person searches. For other data, use `extra`.
+
 ### The client of the visitor
 
 `ingest_core::client` reads the browser, the system and the device from the `User-Agent` header of `request`. It uses the header after the PII rules, so a filtered header gives nothing.
@@ -272,7 +276,7 @@ These rules apply now:
 - `user.id` is always a string. When `user.infer_ip` is true and `user.ip_address` is missing, `ip_address` is the client address of the HTTP request. The model does not keep `infer_ip`. Other keys of `user` are dropped. `user.data` keeps the free-form data.
 - `request.body` maps to `request.data`. `request.query` maps to `request.query_string`. An object gives form-encoded `key=value` pairs joined with `&`, and a list value gives one pair for each value (`items=12&items=15`). A string loses one leading `?`. A query string in `request.url` moves to `query_string` when `query` is missing.
 - `contexts.os`, `runtime`, `browser` and `device` get their typed fields. Each other context that is an object is a free context. The server drops the `mothtrap`, the `rustybar` and the `trace` contexts of the SDK. The top-level `trace` object becomes `contexts.trace`, with only `trace_id`, `span_id` and `parent_span_id`.
-- `contexts.mothtrap` holds the facts of the server: `clock_skew_seconds` and `request_body_omitted` (the `request.body_omitted` of the SDK). The events that the server stored before v0.5.0 have these facts in `contexts.rustybar`. The dashboard, the API and the MCP servers show each context as it is stored, so both names show.
+- `contexts.mothtrap` holds the facts of the server: `clock_skew_seconds`, `request_body_omitted` (the `request.body_omitted` of the SDK) and `tags_omitted` (see "`tags`"). The events that the server stored before v0.5.0 have these facts in `contexts.rustybar`. The dashboard, the API and the MCP servers show each context as it is stored, so both names show.
 - The clock correction: when `sent_at` of the batch and `received_at` differ by more than 60 seconds, the worker moves `timestamp` and each breadcrumb `timestamp` by the difference. `clock_skew_seconds` is an integer: `received_at` minus `sent_at`, in whole seconds, with the fraction dropped. A positive value means that the clock of the client is behind. If a moved time is outside the years 0001 to 9999, the event gets `received_at`.
 - The module rule of JavaScript frames: in an event with `platform = javascript`, a frame with no `module` gets the path of its `abs_path` (else `filename`) with no origin, no query and no content hash. The content hash follows a `-` or a `.` at the end of the file name. It is 8 to 32 lowercase hex characters with a digit (webpack), or 8 characters of `A-Za-z0-9_-` with a digit or an uppercase letter (Rollup, Vite, esbuild). `https://shop.example.com/build/assets/app-3f9c2a1b.js` becomes `build/assets/app.js`.
 - The normalizer drops each field that the protocol does not define.
@@ -580,6 +584,7 @@ The rules apply to `tags`, because a tag can have a secret. A tag such as `api_k
 | `pre_context`, `post_context` | 5 lines each | The worker keeps the 5 lines nearest to `context_line`. |
 | A source line | 1,024 characters | Cut. |
 | `message.formatted`, `message.message`, `exception.values[].value` | 8,192 characters | Cut. |
+| `tags` | 200 tags | The worker keeps the first 200 and the tags that the server reads. `contexts.mothtrap.tags_omitted` has the number of the others. |
 | A tag key | 64 characters | The worker drops the tag. |
 | A tag value | 200 characters | Cut. |
 | `release` | 200 characters | Cut. |
@@ -598,6 +603,8 @@ The stored event can have hundreds of thousands of values in 1 MiB, for example 
 
 If the free data has more values, a read keeps the first items of each list and object. It uses the first of these numbers that makes the free data fit: 10,000, 1,000, 250, 100, 30, 10, 3 and 1. A list that does not show each item ends with the text `<count> more items are not shown`. An object has that text in the key `[not shown]`. The event then has `omitted_values`, the number of values that the read does not show. The issue page shows a note.
 
+An event from before the limit of 200 tags can have thousands of tags. A read shows the first 200 of them, with the same text for the others.
+
 The limit is for the reads: the issue page, the REST API, the MCP servers and the tickets. The stored event does not change.
 
 ### Event too large
@@ -610,7 +617,7 @@ The HTTP handler refuses a raw event of more than 1 MiB. After normalization, th
 4. `extra`.
 5. All breadcrumbs except the newest 10.
 6. `pre_context` and `post_context` of all frames.
-7. All contexts except `os`, `runtime`, `browser`, `device`, and `trace`.
+7. All contexts except `os`, `runtime`, `browser`, `device`, `trace`, and `mothtrap`.
 
 If the JSON is still larger than 1 MiB, the worker drops the event and logs a warning.
 

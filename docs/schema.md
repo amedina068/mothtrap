@@ -183,7 +183,7 @@ The order of the events of an issue is `received_at`, then `id`. The spool can g
 | `os` | `varchar` | `character varying(64)` | yes | Rust | The system from the user agent, for example `iOS`. |
 | `device` | `varchar` | `character varying(64)` | yes | Rust | The device from the user agent, for example `iPhone`. |
 
-`browser`, `os` and `device` are null in these cases: the user agent does not tell the value, the app sent a tag with the same key, or the event is from before the migration `2026_12_25_000100_add_event_clients`. The tag summary of the issue page adds the counts of these columns to the counts of the tags. The columns come after `payload`, so SQLite reads each page of a large payload to find them. For 5,000 events with a payload of 30 KB, the summary takes about 60 ms.
+`browser`, `os` and `device` are null in these cases: the user agent does not tell the value, the app sent a tag with the same key, or the event is from before the migration `2026_12_25_000100_add_event_clients`. The tag summary of the issue page adds the counts of these columns to the counts of the tags. The columns come after `payload`, so SQLite reads each page of a large payload to find them in the row. The index `events_issue_id_received_at_client_index` has the columns too, so the summary does not read the row.
 
 ### `event_tags`
 
@@ -197,6 +197,10 @@ One row for each tag of an event. `project_id` and `issue_id` are copies of the 
 | `issue_id` | `integer` | `bigint` | no | Rust | |
 | `key` | `varchar` | `character varying(64)` | no | Rust | |
 | `value` | `varchar` | `character varying(200)` | no | Rust | |
+
+An event has at most 200 rows (`ingest_core::limits::MAX_TAGS`). An event from before this limit can have more.
+
+The tag summary of the issue page counts in the database. It starts at the newest event of the issue, and stops after 5,000 events or 50,000 tags. It reads at most 200 tags of each event. It gives at most 100 keys with 5 values each, and `omitted_tags` has the number of the other keys. The keys `environment`, `release`, `browser`, `os` and `device` come first, then the keys of the most events. If an issue has more than 10 tags for each event, the summary can count fewer than 5,000 events. The page then says "Newest events, at most 5,000". The counts of `environment`, `release`, `browser`, `os` and `device` from the columns of `events` always have the 5,000 events.
 
 The tag filter of the issue list (`tag=key:value`) reads this table. The filter trims the key and the value. The ingest stores a tag value as sent. It cuts the value to 200 characters, but it does not trim it. So a value with a space at the start or at the end cannot be a filter. For the keys `browser`, `os` and `device`, the filter also reads `issue_clients`.
 
