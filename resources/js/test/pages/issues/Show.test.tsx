@@ -235,6 +235,16 @@ describe('issues/Show', () => {
         );
     });
 
+    it('says that a number is the ID of the user', () => {
+        renderPage(detail({ user: { id: 44, ip_address: '203.0.113.7' } }));
+
+        expect(
+            within(
+                screen.getByRole('list', { name: 'Facts of the event' }),
+            ).getByText('ID 44'),
+        ).toBeInTheDocument();
+    });
+
     it('shows the browser and the system only when the server knows them', () => {
         const data = detail();
         const { rerender } = renderPage(data);

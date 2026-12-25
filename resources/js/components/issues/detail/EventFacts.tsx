@@ -30,6 +30,7 @@ type Fact = { label: string; icon: LucideIcon; full?: string; text: ReactNode };
 function eventFacts(detail: IssueDetail, context: EventContextData): Fact[] {
     const { event, user, request } = detail;
     const facts: Fact[] = [];
+    const id = asText(user?.id);
     const add = (label: string, icon: LucideIcon, full: string | null) =>
         full && facts.push({ label, icon, full, text: full });
 
@@ -39,7 +40,8 @@ function eventFacts(detail: IssueDetail, context: EventContextData): Fact[] {
         asText(user?.email) ??
             asText(user?.username) ??
             asText(user?.name) ??
-            asText(user?.id) ??
+            // A number with no name says nothing, so it gets its label.
+            (id && `ID ${id}`) ??
             asText(user?.ip_address),
     );
     add(
