@@ -173,6 +173,8 @@ The worker applies these rules to a request:
 - A list of `[name, value]` pairs becomes a map. The worker joins two values of the same name with `, `.
 - A `cookies` string (`a=1; b=2`) becomes a map.
 - The worker keeps the header names as the SDK sent them.
+- If an event of a browser key has no `User-Agent` header, the worker adds the `User-Agent` of the HTTP call. The call comes from the browser of the visitor. The worker does not add a text of more than 1,024 bytes.
+- The worker never adds the `User-Agent` of the HTTP call to an event of a server key, because that text names the SDK.
 
 ### `contexts`
 
@@ -190,11 +192,41 @@ Each other key is a free context, for example `app`, `client`, `server`, or a co
 
 The worker drops a context that is not an object. The worker writes `trace_id`, `span_id`, and `parent_span_id` in lowercase. It drops an id that is not hex of the correct length.
 
-The worker does not parse the `User-Agent` header. `contexts.browser` exists only when the SDK sends it.
+`contexts.browser` exists only when the SDK sends it. The worker does not write the client of the `User-Agent` header into `contexts`. See "The client of the visitor".
 
 ### `tags`
 
 A tag value that is not a string becomes a string. If a key has more than 64 characters, the worker drops the tag.
+
+### The client of the visitor
+
+`ingest_core::client` reads the browser, the system and the device from the `User-Agent` header of `request`. It uses the header after the PII rules, so a filtered header gives nothing.
+
+The issue page, the REST API and the MCP answers have the values in `event.client`:
+
+| Value | Example |
+|---|---|
+| `browser` | `Chrome 143` |
+| `os` | `iOS 18.2` |
+| `device` | `iPhone` |
+
+- **When.** The server reads the header each time that it shows an event. The payload does not have the values. Thus an old event has the values too. A value that is not known is `null`.
+- **The grouping.** The hash of an issue does not use these values.
+- **Bots and libraries.** `browser` can also be a bot, for example `Googlebot`, or an HTTP library, for example `curl 8`. A bot has no system and no device, because it copies them from a phone.
+- **Browsers in apps.** `browser` is the name of the app, for example `Instagram 345`. For an app that is not known, it is `Android WebView` or `WKWebView`.
+
+A browser hides some facts. Then the value has no version, or it is `null`:
+
+| Header | Value |
+|---|---|
+| Windows 10 and Windows 11 give the same text | `Windows` |
+| macOS 11 and later give `10.15.7` | `macOS` |
+| Chrome on Android gives `Android 10; K` | `Android`, no device |
+| Safari 26 and later on iOS give `18_7` or a near version | `iOS` |
+| An iPad gives the text of a Mac, the default of iPadOS | `Safari` and `macOS`, no device |
+| "Desktop site" on Android gives the text of a computer | `Linux`, no device |
+
+A header that is not known gives `null` for the three values. The parser does not read a header of more than 1,024 bytes.
 
 ### `sdk`
 

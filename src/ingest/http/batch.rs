@@ -64,12 +64,13 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::Request;
-use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, AUTHORIZATION, ORIGIN, VARY};
+use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, AUTHORIZATION, ORIGIN, USER_AGENT, VARY};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use bytes::{Bytes, BytesMut};
 use chrono::{DateTime, Utc};
+use ingest_core::client::MAX_USER_AGENT_BYTES;
 use ingest_core::deploy;
 use ingest_core::limits::{MAX_EVENT_BYTES, http};
 use ingest_core::model::{Endpoint, Protocol};
@@ -599,6 +600,16 @@ fn limits<'a>(state: &AppState, snapshot: &Snapshot, key: &KeyRow, client_ip: Op
     }
 }
 
+/// The user agent of the visitor: the header of the HTTP call of a browser key. The call of a server
+/// key comes from the SDK, so its header tells nothing about the visitor.
+fn visitor_agent(key: &KeyRow, headers: &HeaderMap) -> Option<String> {
+    let value = headers
+        .get(USER_AGENT)
+        .filter(|_| key.scope.as_deref() == Some("browser"))?;
+    let text = value.to_str().ok()?;
+    (text.len() <= MAX_USER_AGENT_BYTES).then(|| text.to_owned())
+}
+
 /// The 429 of a full spool, or of a project with its full share of the spool.
 fn full_spool(problem: &SpoolError) -> Option<Response> {
     let scope = match problem {
@@ -1087,6 +1098,7 @@ struct Signer {
     address_limit: Option<i64>,
     browser: bool,
     client_ip: Option<String>,
+    user_agent: Option<String>,
 }
 
 impl Signer {
@@ -1128,6 +1140,7 @@ impl Signer {
                     event_id: id.clone(),
                     received_at: now,
                     client_ip: self.client_ip.clone(),
+                    user_agent: self.user_agent.clone(),
                     endpoint: Endpoint::Batch,
                 };
                 signature::sign(data, batch, &received, &self.project.scrubber)
@@ -1272,6 +1285,7 @@ pub async fn batch(state: &AppState, request: Request, client_ip: Option<String>
             address_limit: limits.address.map(|(_, limit)| limit),
             browser: key.scope.as_deref() == Some("browser"),
             client_ip: client_ip.clone(),
+            user_agent: visitor_agent(&key, &parts.headers),
         })
     });
     let response = after_key_check(state, &parts, body, &key, &limits, signer, client_ip.as_deref()).await;
@@ -1417,7 +1431,11 @@ async fn after_key_check(
         key_id: key.id,
         browser,
     };
-    let meta = |id: String| Meta::new(&source, id, &now, client_ip.map(str::to_owned));
+    let user_agent = visitor_agent(key, &parts.headers);
+    let meta = |id: String| Meta {
+        user_agent: user_agent.clone(),
+        ..Meta::new(&source, id, &now, client_ip.map(str::to_owned))
+    };
     let mut held = Vec::new();
     let mut counted = Vec::new();
     let mut accepted_events = 0;

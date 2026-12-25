@@ -318,6 +318,19 @@ fn event_fields(event: &Event, payload: &Map<String, Value>) -> Value {
         "modules": object(payload.get("modules")),
         "sdk": object(payload.get("sdk")),
         "source": object(payload.get("source")),
+        "client": client(payload),
+    })
+}
+
+/// The browser, the system and the device of the visitor, each a text such as `Chrome 143` or null.
+/// They come from the `User-Agent` header at each read, so an old event has them too.
+fn client(payload: &Map<String, Value>) -> Value {
+    let client = event_payload::client(payload);
+
+    json!({
+        "browser": client.browser.map(|browser| browser.to_string()),
+        "os": client.os.map(|os| os.to_string()),
+        "device": client.device,
     })
 }
 

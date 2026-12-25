@@ -31,6 +31,7 @@ use super::{
     form_encode, free_object, free_value, hex_id, level, map_newest, method, pairs_map, platform, post_context,
     pre_context, request_body, scalar_string, sdk, split_url, string_map, tags, text, unsigned,
 };
+use crate::client::{self, MAX_USER_AGENT_BYTES};
 use crate::limits::{
     KEEP_OLDEST_FRAMES, MAX_BREADCRUMB_CATEGORY_CHARS, MAX_BREADCRUMB_MESSAGE_CHARS, MAX_BREADCRUMB_TYPE_CHARS,
     MAX_BREADCRUMBS, MAX_CONTEXT_VALUE_CHARS, MAX_DIST_CHARS, MAX_ENVIRONMENT_CHARS, MAX_EXCEPTION_TYPE_CHARS,
@@ -122,7 +123,7 @@ pub fn normalize(data: &Value, batch: &Batch, received: &Received) -> Result<Eve
         raw_stacktrace: None,
         breadcrumbs: get("breadcrumbs").and_then(|value| breadcrumbs(value, &timestamp, skew)),
         user: get("user").and_then(|value| user(value, received.client_ip.as_deref())),
-        request: request_input.and_then(request),
+        request: with_user_agent(request_input.and_then(request), received.user_agent.as_deref()),
         contexts: contexts(get("contexts"), get("trace"), server_facts),
         tags: get("tags").and_then(tags),
         extra: free_object(get("extra")),
@@ -396,6 +397,28 @@ fn request(value: &Value) -> Option<Request> {
     (!empty).then_some(request)
 }
 
+/// Adds the `User-Agent` header of the visitor when the event has none. A text over the limit of the
+/// parser is not the text of a browser, so the event does not get it.
+fn with_user_agent(request: Option<Request>, visitor: Option<&str>) -> Option<Request> {
+    let visitor = visitor.filter(|text| !text.is_empty() && text.len() <= MAX_USER_AGENT_BYTES);
+    let headers = request.as_ref().and_then(|request| request.headers.as_ref());
+    let Some(visitor) = visitor.filter(|_| client::user_agent(headers).is_none()) else {
+        return request;
+    };
+    let mut request = request.unwrap_or(Request {
+        method: None,
+        url: None,
+        query_string: None,
+        headers: None,
+        cookies: None,
+        env: None,
+        data: None,
+    });
+    let headers = request.headers.get_or_insert_default();
+    headers.insert("User-Agent".into(), visitor.into());
+    Some(request)
+}
+
 /// `request.query`. An object gives `key=value` pairs, form-encoded and
 /// joined with `&`. A list value gives one pair for each value, for
 /// example `items=12&items=15`. A string loses one leading `?`.
@@ -554,6 +577,7 @@ mod tests {
             event_id: "0f8a3c1e-6b2d-4f7a-9c1e-2d3b4a5c6d7e".into(),
             received_at: time::parse_text("2026-12-16T10:00:01Z").unwrap(),
             client_ip: Some("203.0.113.9".into()),
+            user_agent: None,
             endpoint: Endpoint::Batch,
         }
     }
@@ -779,6 +803,7 @@ mod tests {
     fn received_from(client_ip: Option<&str>) -> Received {
         Received {
             client_ip: client_ip.map(str::to_owned),
+            user_agent: None,
             ..received()
         }
     }
@@ -928,6 +953,34 @@ mod tests {
                 .user
                 .is_none()
         );
+    }
+
+    #[test]
+    fn the_user_agent_of_the_visitor_fills_only_a_missing_header() {
+        let visitor = |data: Value, user_agent: &str| {
+            let received = Received {
+                user_agent: Some(user_agent.into()),
+                ..received()
+            };
+            normalize(&data, &batch(), &received).unwrap()
+        };
+        let headers = |event: Event| serde_json::to_value(event.request.and_then(|request| request.headers)).unwrap();
+
+        let none = visitor(json!({}), "curl/8.5.0");
+        assert_eq!(headers(none), json!({"User-Agent": "curl/8.5.0"}));
+        let other = json!({"request": {"url": "https://a.test/", "headers": {"Accept": "*/*"}}});
+        let other = visitor(other, "curl/8.5.0");
+        assert_eq!(other.request.as_ref().unwrap().url.as_deref(), Some("https://a.test/"));
+        assert_eq!(headers(other), json!({"Accept": "*/*", "User-Agent": "curl/8.5.0"}));
+        let sent = json!({"request": {"headers": {"user-agent": "sent"}}});
+        assert_eq!(headers(visitor(sent, "curl/8.5.0")), json!({"user-agent": "sent"}));
+
+        // The user agent never adds an address, and a text over the limit adds nothing.
+        assert!(visitor(json!({}), "curl/8.5.0").user.is_none());
+        for bad in [String::new(), "a".repeat(MAX_USER_AGENT_BYTES + 1)] {
+            assert!(visitor(json!({}), &bad).request.is_none());
+        }
+        assert!(normalize(&json!({}), &batch(), &received()).unwrap().request.is_none());
     }
 
     #[test]

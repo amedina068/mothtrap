@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
+use ingest_core::client::{self, Client};
 use serde_json::{Map, Value};
 
 #[derive(Debug, thiserror::Error)]
@@ -73,6 +74,17 @@ pub fn encode(event: &Value) -> Vec<u8> {
 /// The JSON text of the event, before compression. `events.payload_size` is its length in bytes.
 pub fn json(event: &Value) -> String {
     serde_json::to_string(event).expect("a JSON value always serializes")
+}
+
+/// The browser, the system and the device in the `User-Agent` header of the request of the event.
+pub fn client(payload: &Map<String, Value>) -> Client {
+    let headers = payload.get("request").and_then(|request| request.get("headers"));
+    headers
+        .and_then(Value::as_object)
+        .and_then(|headers| headers.iter().find(|(name, _)| name.eq_ignore_ascii_case("user-agent")))
+        .and_then(|(_, value)| value.as_str())
+        .map(client::parse)
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

@@ -81,6 +81,10 @@ pub struct Meta {
     pub received_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_ip: Option<String>,
+    /// The `User-Agent` header of the HTTP call of a browser key. An older binary does not know the
+    /// field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_agent: Option<String>,
     /// Version 2: the `sdk` object of the v1 batch of the event.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sdk: Option<serde_json::Value>,
@@ -170,6 +174,7 @@ impl Meta {
             event_id,
             received_at: time::to_model(received_at),
             client_ip,
+            user_agent: None,
             sdk: None,
             sent_at: None,
             item: RecordItem::Event,
@@ -297,6 +302,7 @@ pub fn parse(bytes: &[u8], snapshot: &Snapshot) -> Result<Parsed, DropReason> {
         event_id: meta.event_id.clone(),
         received_at,
         client_ip: meta.client_ip.clone(),
+        user_agent: meta.user_agent.clone(),
         endpoint: meta.endpoint,
     };
     if matches!(meta.protocol, Protocol::Sentry | Protocol::Rollbar) {

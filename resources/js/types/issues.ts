@@ -137,6 +137,12 @@ export type EventSummary = {
     modules: Record<string, string> | null;
     sdk: { name?: string; version?: string } | null;
     source: { protocol?: string; endpoint?: string } | null;
+    /** The client of the visitor, for example `Chrome 143`, `iOS 18.2` and `iPhone`. */
+    client: {
+        browser: string | null;
+        os: string | null;
+        device: string | null;
+    };
 };
 
 export type RequestInfo = {
