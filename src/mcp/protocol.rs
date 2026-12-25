@@ -7,7 +7,8 @@
 //! - A request with `_meta` protocol keys uses the 2026-07-28 protocol: the meta must be
 //!   complete, the version must be `2026-07-28`, and `initialize` and `ping` do not exist.
 //!   Its results start with `resultType` and end with the server info in `_meta`.
-//! - An unknown method is -32601. An unknown or hidden tool is -32602.
+//! - An unknown method is -32601. An unknown tool is -32602. A tool that the abilities of the token
+//!   do not allow is a tool error (`missing_ability`), not a protocol error.
 //! - `subscriptions/listen` answers with two messages: a notification, then the result.
 //!
 //! The JSON text escapes `/` as `\/`, as `json_encode` without `JSON_UNESCAPED_SLASHES`.
@@ -488,7 +489,7 @@ async fn tools_call(server: ServerKind, caller: &Caller, request: &Request<'_>) 
         Some(_) => return Err(request.error(INVALID_PARAMS, "The name field must be a string.")),
     };
 
-    let Some(tool) = visible_tools(server, caller).find(|tool| tool["name"] == name) else {
+    let Some(tool) = server.definitions().iter().find(|tool| tool["name"] == name) else {
         return Err(request.error(INVALID_PARAMS, format!("Tool [{name}] not found.")));
     };
 
@@ -502,7 +503,11 @@ async fn tools_call(server: ServerKind, caller: &Caller, request: &Request<'_>) 
         })?,
     };
 
-    if let Some(message) = unknown_arguments(name, tool, &arguments) {
+    // The tool exists, but the token cannot use it. `product::call` answers `missing_ability`, which
+    // names the ability. An error for the arguments first would hide the cause.
+    let refused = server == ServerKind::Product && !product::is_visible(caller, name);
+
+    if !refused && let Some(message) = unknown_arguments(name, tool, &arguments) {
         return Ok(args::invalid_arguments(&message).into_result());
     }
 

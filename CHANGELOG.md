@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+This version has no migration. The changes are in the MCP servers. The REST API does not change. Read [docs/UPGRADING.md](docs/UPGRADING.md) if a script or an agent uses the MCP tools.
+
+### Added
+
+- Each answer of an MCP tool with text from an app starts with the key `notice`. The notice names the fields that come from outside and tells the agent not to follow instructions in them. Before, only `get-issue` and `get-event` had a notice, and a title or a release of `list-issues` could give instructions to an agent. The browser key is public, so any person can send such a title. The instance-admin tools `read-recent-errors` and `get-queue-health` have the notice too.
+- The MCP tools show an invisible character as a code, for example `<U+202E>`. These are the control characters, the characters that change the direction of the text and the other characters with no shape. They can hide an instruction from the person who reads the answer.
+- **MCP:** `get-issue` and `get-event` take `section` and `offset`. A section reads one part of an event in full: `exceptions`, `breadcrumbs`, `request`, `contexts`, `tags` or `activity`. `next_offset` gives the next call.
+- **MCP:** `get-issue` and `get-event` show the last comments and the last activity of the issue, and `issue.times_sampled`. An agent can now read the comments of the team and its own comments.
+- **MCP:** each code location has `repository_path`, the path to open in the repository. A path or a URL has one of three levels, in its location and in its frame. With no mark, it is one name in bash, zsh and PowerShell. `path_note` tells the agent to put a path in single quotes, for example `app/(shop)/[slug]/page.tsx`. `path_warning` tells the agent not to use a path that can leave the repository or run a command.
+- **MCP:** `code_locations` has the in-app frames of the full exception chain. Before, it had only the frames of the first exception, so a failed queue job with a wrapper gave an empty list. `exception` and `index` name the frame in `exceptions`.
+- Each MCP tool with an `issue_id` takes the short id of the issue, for example `MOTH-48213`. Before, only `get-issue` took it.
+
+### Changed
+
+- **MCP:** an answer of `get-issue`, `get-event` or `list-events` has at most 24,000 characters. Before, an issue with 60 frames and 60 breadcrumbs had about 102,000 characters, and many agent clients cut or refused the answer. `get-issue` and `get-event` now give a summary. It starts with the crash frame and the frame of the root cause, with their source lines. Then it has the other frames of the app, the last breadcrumbs, the last comments and more, until the answer is full. `omitted` names each part that is not complete and says how to read it. `list-events` makes the texts shorter when a page is too long.
+- **MCP:** the summary has no `raw_frames`, no `vars` and no headers, cookies, query, body or `env` of the request. The sections `exceptions` and `request` have them.
+- **MCP:** a code location has no `abs_path`, no `module` and no `context_line`. Its frame in `exceptions` has them. A location with no `filename` keeps `abs_path`, and a location with no frame in the answer keeps `context_line`.
+- **MCP:** `mcp:connect --token=new` makes a token that can read the errors and change the issues: `issues:read`, `issues:write`, `projects:read` and `releases:read`. Before, the token also had `projects:write` and `releases:write`. `install --with-token` still makes a token with all the abilities.
+- **MCP:** `assign-issue` with no assignee is an error and changes nothing. To remove the assignee, send `assignee_id` with the value `null`. Before, a call that forgot the assignee, or a null `assignee_email`, removed it.
+- **MCP:** a project slug that is in more than one of your organizations gives the error `ambiguous_project` with the choices, for example `acme/shop`. Before, the tools read the project of the first organization, and the instance-admin tool `set-setting` changed the oldest project. The REST API already worked this way.
+- **MCP:** a call to a tool that the token cannot use gives the tool error `missing_ability`, which names the ability. Before, the answer was "Tool not found". The fix names all the abilities for the new token.
+- **MCP:** a title, a culprit or a message in a list has at most 300 characters. A longer text ends in `…`, and the key `truncated` says how to read it. The answers of the tools that change an issue do the same.
+- **MCP:** an error for a wrong value names the correct values. An internal error has a code and a fix.
+
 ## [0.10.0] - 2026-12-24
 
 The upgrade adds database migrations. They create empty tables, add the columns `projects.issue_limit_per_minute` and `issues.times_sampled` with a constant default, and add the empty column `projects.scrub_allow`. They change no old row. One migration changes indexes of `events` and `event_tags`, and builds two indexes from the stored events. The time of the upgrade grows with the database. With 500,000 events, the new indexes used 10 to 18 seconds of processor time on SQLite on a fast computer. If the container stops during a migration, the next start runs it again. Back up the `/data` volume first.

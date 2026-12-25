@@ -110,11 +110,38 @@ async fn mcp_connect_with_a_new_token_puts_the_token_in_the_output(app: Applicat
         format!("Bearer {value}")
     );
     assert_eq!(json["data"]["env"], format!("export MOTHTRAP_TOKEN='{value}'"));
-    assert_eq!(api_tokens::authenticate(value).await?.unwrap().user.id, owner.id);
+    assert_eq!(
+        json["data"]["token"]["abilities"],
+        serde_json::json!(["issues:read", "issues:write", "projects:read", "releases:read"])
+    );
+    let token = api_tokens::authenticate(value).await?.unwrap();
+    assert_eq!(token.user.id, owner.id);
+    assert!(!token.allows("projects:write") && !token.allows("releases:write"));
 
     let (code, json, _) = run_json(&app, &["mcp:connect", "--token=old"]).await;
     assert_eq!(code, 2);
     assert_eq!(json["errors"][0]["code"], "invalid_token_option");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_agent_token_of_mcp_connect_cannot_change_a_project(app: Application) -> laravel::Result<()> {
+    owner().await?;
+    let project = Project::query().first().await?.expect("a project");
+    let (_, json, _) = run_json(&app, &["mcp:connect", "--client=json", "--token=new"]).await;
+    let value = json["data"]["token"]["value"].as_str().unwrap().to_owned();
+    let path = format!("/api/v1/projects/{}", project.id);
+
+    app.get(&path).token(&value).await.assert_ok();
+    app.patch(&path)
+        .token(&value)
+        .json(serde_json::json!({ "name": "Taken" }))
+        .await
+        .assert_status(403);
+
+    let unchanged = Project::find(project.id).await?.expect("the project");
+    assert_eq!(unchanged.name, project.name);
 
     Ok(())
 }

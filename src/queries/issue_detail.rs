@@ -199,7 +199,7 @@ pub async fn activity(issue_id: IssueId) -> laravel::Result<Vec<Value>> {
 }
 
 /// Sets `event_id` to null in each `level_raised` row whose event is not in the database.
-async fn hide_deleted_events(issue_id: IssueId, rows: &mut [IssueActivity]) -> laravel::Result<()> {
+pub(crate) async fn hide_deleted_events(issue_id: IssueId, rows: &mut [IssueActivity]) -> laravel::Result<()> {
     let event_id = |row: &IssueActivity| -> Option<Uuid> {
         let data = row.data.as_ref().filter(|_| row.activity_type == "level_raised")?;
         data.get("event_id")?.as_str()?.parse().ok()
