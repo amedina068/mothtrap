@@ -37,9 +37,15 @@ fn is_postgres() -> laravel::Result<bool> {
     Ok(db::default_connection()?.driver() == Driver::Postgres)
 }
 
-/// An issue with 2,000 events, 200 small issues, two tags for each event and 3 releases. One user
-/// has each tenth event of the project.
+/// An issue with 2,000 events, 200 small issues with 1,000 events, two tags for each event and 3
+/// releases. One user has each tenth event of the project.
 async fn seed() -> laravel::Result<Seeded> {
+    seed_events(3_000).await
+}
+
+/// The seed with `total` events. The first issue has 2,000 of them. The events after the first 3,000
+/// have an older release, which is not on the release page.
+async fn seed_events(total: usize) -> laravel::Result<Seeded> {
     let (_, _, project) = workspace(Role::Owner).await?;
     let issue_id = create_issue(project.id, NewIssue::default()).await?;
     let mut issues = vec![issue_id];
@@ -54,7 +60,7 @@ async fn seed() -> laravel::Result<Seeded> {
 
     let now = laravel::now().timestamp();
 
-    for chunk in (0..3_000_usize).collect::<Vec<_>>().chunks(500) {
+    for chunk in (0..total).collect::<Vec<_>>().chunks(500) {
         let rows: Vec<Values> = chunk
             .iter()
             .map(|&n| {
@@ -65,7 +71,14 @@ async fn seed() -> laravel::Result<Seeded> {
                     .set("event_id", laravel::str::uuid())
                     .set("received_at", utc::civil(now - (n as i64 * 60).seconds()))
                     .set("environment", "production")
-                    .set("release", format!("1.{}.0", n % 3))
+                    .set(
+                        "release",
+                        if n < 3_000 {
+                            format!("1.{}.0", n % 3)
+                        } else {
+                            "0.9.0".to_owned()
+                        },
+                    )
                     .set("level", "error")
                     .set(
                         "user_id",
@@ -194,7 +207,10 @@ const BY_TIME: &str = "events_issue_id_received_at_index";
 
 #[laravel::test]
 async fn the_issue_page_reads_the_neighbours_and_the_tags_by_index(_app: Application) -> laravel::Result<()> {
-    let seeded = seed().await?;
+    // The other issues need many events here. With 3,000 events, the issue has two thirds of each
+    // index, so all of another index costs almost the same. The rows that the other tests rolled back
+    // stay in the index files, and they then changed the choice of Postgres.
+    let seeded = seed_events(8_000).await?;
     let postgres = is_postgres()?;
     let middle: laravel::str::Uuid = db::table("events")
         .filter(col("issue_id").eq(seeded.issue.id))
@@ -212,6 +228,7 @@ async fn the_issue_page_reads_the_neighbours_and_the_tags_by_index(_app: Applica
     let newer = find(&sent, &["received_at", ">="]);
     let tags = find(&sent, &["CROSS JOIN event_tags"]);
     let release = find(&sent, &["SELECT \"release\" FROM events"]);
+    let clients = find(&sent, &["SELECT browser, os, device FROM events"]);
 
     for analyzed in [false, true] {
         if analyzed {
@@ -236,7 +253,9 @@ async fn the_issue_page_reads_the_neighbours_and_the_tags_by_index(_app: Applica
             assert!(plan_of_tags.contains("event_tags_event_id_index"), "{plan_of_tags}");
         }
 
-        assert_uses(&plan(&release, &[issue, Int(5_000)]).await?, BY_TIME, postgres);
+        for sql in [&release, &clients] {
+            assert_uses(&plan(sql, &[issue, Int(5_000)]).await?, BY_TIME, postgres);
+        }
     }
 
     Ok(())
@@ -318,7 +337,9 @@ async fn an_event_of_an_issue_reads_the_unique_event_id_index(_app: Application)
 
 #[laravel::test]
 async fn the_release_page_and_the_prune_read_the_index_only(_app: Application) -> laravel::Result<()> {
-    let seeded = seed().await?;
+    // The project needs events of other releases. If the page reads all the events of the project,
+    // each index that starts with the project costs almost the same on Postgres.
+    let seeded = seed_events(8_000).await?;
     let postgres = is_postgres()?;
     let releases = release_summary::releases_page(seeded.project_id).await?.into_items();
     assert_eq!(releases.len(), 3);

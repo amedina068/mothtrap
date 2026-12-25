@@ -322,7 +322,8 @@ async fn a_browser_filter_reads_the_tags_and_the_clients_by_index(_app: Applicat
 
             if postgres {
                 assert!(!plan.contains("Seq Scan on"), "{plan}");
-                assert!(plan.contains("using issue_clients_"), "{plan}");
+                // The name of an index: a plain, an index-only or a bitmap read.
+                assert!(plan.contains(" issue_clients_"), "{plan}");
             } else {
                 assert_reads_tags_by_index(&plan, 1, false);
                 // One probe for each issue, not a read of all the issues with the value.
