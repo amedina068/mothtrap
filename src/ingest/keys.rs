@@ -9,18 +9,27 @@
 //! stamp, the next check loads the tables one more time. That load sees the
 //! change. A change in a later second makes a new stamp.
 //!
+//! When a request has a key that the cache does not have, the ingest looks for the key in the
+//! database one time (`snapshot_with`). When the database has the key, the cache loads the tables
+//! at once. `key_lookups` limits these reads.
+//!
 //! The cache also keeps the time when each key was last used. It writes
 //! `project_keys.last_used_at` at most one time each minute for each key.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::time::Duration as StdDuration;
 
+use crate::ingest::key_lookups::KeyLookups;
 use crate::ingest::store::{self, KeyRow, Stamp, ThresholdRule};
 use chrono::{DateTime, Duration, Utc};
 use ingest_core::scrub::Scrubber;
 
 /// The minimum time between two writes of `last_used_at` for one key.
 const LAST_USED_INTERVAL: Duration = Duration::seconds(60);
+
+/// The longest time that a request waits for the read of an unknown key.
+const LOOKUP_WAIT: StdDuration = StdDuration::from_secs(1);
 
 /// The settings of a project that the ingest uses.
 #[derive(Debug, Clone)]
@@ -39,7 +48,10 @@ pub struct Snapshot {
     pub projects: HashMap<i64, Arc<Project>>,
     pub rules: Vec<ThresholdRule>,
     stamp: Stamp,
-    /// True when the load before this one had the same stamp. Then a change in the second of
+    /// The stamp of the last load by `refresh`. The checks are 5 seconds apart, but a `reload` can
+    /// come in the same second as a check, so it does not count.
+    checked: Stamp,
+    /// True when the check before this one had the same stamp. Then a change in the second of
     /// the stamp came before this load. False after a load with a new stamp: the next check
     /// loads again, because a change in the same second can follow the load.
     settled: bool,
@@ -66,6 +78,12 @@ struct KeyUse {
 
 pub struct KeyCache {
     snapshot: RwLock<Arc<Snapshot>>,
+    /// One load at a time. Else a slow load could put an older state over a newer one, and a key
+    /// that is turned off could work until the next check.
+    loading: tokio::sync::Mutex<()>,
+    lookups: KeyLookups,
+    /// One read of an unknown key at a time. The other requests with a new key wait for its load.
+    looking: tokio::sync::Mutex<()>,
     used: Mutex<HashMap<i64, KeyUse>>,
 }
 
@@ -80,6 +98,9 @@ impl KeyCache {
     pub fn new() -> Self {
         Self {
             snapshot: RwLock::new(Arc::new(Snapshot::default())),
+            loading: tokio::sync::Mutex::new(()),
+            lookups: KeyLookups::default(),
+            looking: tokio::sync::Mutex::new(()),
             used: Mutex::new(HashMap::new()),
         }
     }
@@ -88,26 +109,62 @@ impl KeyCache {
         self.snapshot.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
+    /// The snapshot for a request with the key `stored`. When the cache does not have the key, it
+    /// looks for the key in the database one time, inside the limits of `key_lookups`.
+    pub async fn snapshot_with(&self, stored: &str, address: &str, now: DateTime<Utc>) -> Arc<Snapshot> {
+        let current = self.snapshot();
+        if current.keys.contains_key(stored) || !self.lookups.allows(stored, address, now) {
+            return current;
+        }
+        let problem = match tokio::time::timeout(LOOKUP_WAIT, self.look_up(stored, address, now)).await {
+            Ok(Ok(())) => None,
+            Ok(Err(error)) => Some(error.to_string()),
+            Err(_) => Some("the database did not answer in time".to_owned()),
+        };
+        if let Some(error) = problem
+            && self.lookups.stop(now)
+        {
+            tracing::warn!(%error, "The ingest cannot look for a new key. A new key works after the next check of the keys.");
+        }
+        self.snapshot()
+    }
+
+    async fn look_up(&self, stored: &str, address: &str, now: DateTime<Utc>) -> laravel::Result<()> {
+        let _one = self.looking.lock().await;
+        if self.snapshot().keys.contains_key(stored) || !self.lookups.take(stored, address, now) {
+            return Ok(());
+        }
+        if store::has_key(stored).await? {
+            return self.reload().await;
+        }
+        self.lookups.remember_wrong(stored, now);
+        Ok(())
+    }
+
     /// Loads the tables again when the stamp changed, or one more time after
     /// a load with a new stamp. Returns true when it loaded them.
     pub async fn refresh(&self) -> laravel::Result<bool> {
+        let _one = self.loading.lock().await;
         let stamp = store::load_stamp().await?;
         let current = self.snapshot();
         if stamp == current.stamp && current.settled {
             return Ok(false);
         }
-        self.load_with(stamp).await?;
+        let settled = stamp == current.checked;
+        self.load_with(stamp.clone(), stamp, settled).await?;
         Ok(true)
     }
 
-    /// Loads the tables now.
+    /// Loads the tables now. The next check loads them again, because a change in the same second
+    /// can follow this load.
     pub async fn reload(&self) -> laravel::Result<()> {
+        let _one = self.loading.lock().await;
         let stamp = store::load_stamp().await?;
-        self.load_with(stamp).await
+        let checked = self.snapshot().checked.clone();
+        self.load_with(stamp, checked, false).await
     }
 
-    async fn load_with(&self, stamp: Stamp) -> laravel::Result<()> {
-        let settled = stamp == self.snapshot().stamp;
+    async fn load_with(&self, stamp: Stamp, checked: Stamp, settled: bool) -> laravel::Result<()> {
         let keys = store::load_keys().await?;
         let projects = store::load_projects().await?;
         let rules = store::load_threshold_rules().await?;
@@ -133,6 +190,7 @@ impl KeyCache {
             projects,
             rules,
             stamp,
+            checked,
             settled,
             loaded: true,
         };

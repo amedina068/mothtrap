@@ -465,15 +465,17 @@ fn query_key(uri: &axum::http::Uri) -> Option<String> {
         .filter(|key| !key.is_empty())
 }
 
-/// The key checks of section 3, steps 3 to 5. A key that is not valid is a `BadKey` refusal. A
-/// valid key with the wrong scope is not, because the key itself is correct. A server key from a
-/// browser page goes into the memory of the ingest, for the Keys page.
-fn check_key(
-    state: &AppState,
-    snapshot: &Snapshot,
-    headers: &HeaderMap,
-    uri: &axum::http::Uri,
-) -> Result<KeyRow, Refusal> {
+/// The key of a request, with the correct form.
+struct PresentedKey {
+    /// The value of the key in the database. The database keeps only the digest of a server key. A
+    /// browser key is public and stays in clear text.
+    stored: String,
+    server: bool,
+    in_query: bool,
+}
+
+/// The key of the header or of the query (section 3, steps 3 and 4).
+fn presented_key(headers: &HeaderMap, uri: &axum::http::Uri) -> Result<PresentedKey, Refusal> {
     let header = header_key(headers)?;
     let query = query_key(uri);
     let presented = match (&header, &query) {
@@ -487,37 +489,53 @@ fn check_key(
         return Err(bad_key(Code::MalformedKey));
     }
     let server = server_prefix(presented).is_some();
-    // The database keeps only the digest of a server key. A browser key is public and stays in
-    // clear text.
     let stored = if server {
         digest(presented).map(|value| value.as_str().to_owned())
     } else {
         Some(presented.clone())
     };
-    let scope = if server { "server" } else { "browser" };
+
+    Ok(PresentedKey {
+        stored: stored.ok_or_else(|| bad_key(Code::InvalidKey))?,
+        server,
+        in_query: query.is_some(),
+    })
+}
+
+/// The checks of the key (section 3, step 5). A key that is not valid is a `BadKey` refusal. A
+/// valid key with the wrong scope is not, because the key itself is correct. A server key from a
+/// browser page goes into the memory of the ingest, for the Keys page.
+fn check_key(
+    state: &AppState,
+    snapshot: &Snapshot,
+    headers: &HeaderMap,
+    presented: &PresentedKey,
+) -> Result<KeyRow, Refusal> {
+    let PresentedKey {
+        stored,
+        server,
+        in_query,
+    } = presented;
+    let scope = if *server { "server" } else { "browser" };
     // One answer for an unknown key, a rotated key and a key of another kind or scope. Thus the
     // answer does not tell which keys exist.
-    let key = stored
-        .as_deref()
-        .and_then(|stored| {
-            snapshot
-                .keys
-                .get(stored)
-                .filter(|key| constant_time_eq(key.public_key.as_bytes(), stored.as_bytes()))
-        })
+    let key = snapshot
+        .keys
+        .get(stored)
+        .filter(|key| constant_time_eq(key.public_key.as_bytes(), stored.as_bytes()))
         .filter(|key| key.kind == "rustybar" && key.scope.as_deref() == Some(scope))
         .ok_or_else(|| bad_key(Code::InvalidKey))?;
     if !key.is_active {
         return Err(bad_key(Code::KeyDisabled));
     }
-    if server && query.is_some() {
+    if *server && *in_query {
         return Err(Refusal::Other(error(Code::KeyInQuery)));
     }
-    if server && headers.contains_key(ORIGIN) {
+    if *server && headers.contains_key(ORIGIN) {
         state.server_key_use().record(key.id, &key.public_key, state.now());
         return Err(Refusal::Other(error(Code::ServerKeyInBrowser)));
     }
-    if !server && allowed_origin(key, headers).is_err() {
+    if !*server && allowed_origin(key, headers).is_err() {
         return Err(Refusal::Other(error(Code::OriginNotAllowed)));
     }
     Ok(key.clone())
@@ -1270,8 +1288,15 @@ pub async fn batch(state: &AppState, request: Request, client_ip: Option<String>
         Err(response) => return response,
     };
     // Steps 3 to 5: the key.
-    let snapshot: Arc<Snapshot> = state.keys().snapshot();
-    let key = match check_key(state, &snapshot, &parts.headers, &parts.uri) {
+    let presented = match presented_key(&parts.headers, &parts.uri) {
+        Ok(presented) => presented,
+        Err(refusal) => return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await,
+    };
+    let snapshot: Arc<Snapshot> = state
+        .keys()
+        .snapshot_with(&presented.stored, address, state.now())
+        .await;
+    let key = match check_key(state, &snapshot, &parts.headers, &presented) {
         Ok(key) => key,
         Err(refusal) => return refuse_unread(state, &ANSWERS, address, body, limit, refusal).await,
     };

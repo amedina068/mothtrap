@@ -275,7 +275,7 @@ curl -sS -X POST 'https://errors.example.com/api/ingest/v1/batch' \
 ```
 
 - The answer is `202` with a JSON object that has `"accepted":1` and `project_id`.
-- If the answer is `401` or `403`, the key is not correct. Use the server key of step 4. A new key works after about 10 seconds, because the ingest reads the keys again every 5 seconds.
+- If the answer is `401` or `403`, the key is not correct. Use the server key of step 4.
 - If `server_key` is `null` (the instance had an owner), rotate the server key on the **Keys** page of the project.
 - If the answer is `429`, wait for the seconds in the `Retry-After` header. Then send again.
 - After 5 seconds, the event shows on the first-run page of the project: `<app_url>/projects/<project_id>/first-event`.

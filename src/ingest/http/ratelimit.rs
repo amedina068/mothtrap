@@ -310,7 +310,7 @@ const EVICT_PART: usize = 10;
 /// The limiter key of a client address: an IPv6 address becomes its /64
 /// network, and an IPv4 address in IPv6 form becomes the IPv4 address.
 /// Text that is not an address stays the same.
-fn address_key(address: &str) -> Cow<'_, str> {
+pub(crate) fn address_key(address: &str) -> Cow<'_, str> {
     match address.parse::<IpAddr>() {
         Ok(IpAddr::V6(ip)) => match ip.to_ipv4_mapped() {
             Some(ipv4) => Cow::Owned(ipv4.to_string()),
