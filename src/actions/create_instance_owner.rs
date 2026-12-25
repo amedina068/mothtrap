@@ -13,7 +13,7 @@ use crate::actions::project_keys::CreatedKey;
 use crate::alerts::senders::{ChannelType, ConfigInput};
 use crate::models::{Organization, OrganizationUser, Role, User};
 use crate::services::{instance_setup, mail_health};
-use crate::support::transaction;
+use crate::support::{names, transaction};
 
 pub const DEFAULT_ORGANIZATION: &str = "My organization";
 
@@ -66,10 +66,8 @@ pub async fn create_first_owner(owner: NewOwner) -> laravel::Result<Option<First
 }
 
 async fn create_owner(owner: &NewOwner, password: &PasswordHash) -> laravel::Result<FirstOwner> {
-    let organization_name = filled(owner.organization.as_deref())
-        .unwrap_or(DEFAULT_ORGANIZATION)
-        .to_owned();
-    let project_name = filled(owner.project.as_deref()).unwrap_or(DEFAULT_PROJECT).to_owned();
+    let organization_name = name_or(owner.organization.as_deref(), DEFAULT_ORGANIZATION);
+    let project_name = name_or(owner.project.as_deref(), DEFAULT_PROJECT);
 
     let user = create!(User {
         name: &owner.name,
@@ -109,8 +107,11 @@ async fn create_owner(owner: &NewOwner, password: &PasswordHash) -> laravel::Res
     })
 }
 
-fn filled(value: Option<&str>) -> Option<&str> {
-    value.map(str::trim).filter(|value| !value.is_empty())
+/// The name on one line, or the default when it has no visible character.
+fn name_or(name: Option<&str>, default: &str) -> String {
+    name.map(names::clean)
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| default.to_owned())
 }
 
 /// A slug from the name that no other organization uses.

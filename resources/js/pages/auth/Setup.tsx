@@ -3,6 +3,7 @@ import { Form, Head } from '@inertiajs/react';
 import { Banner } from '@/components/common/Banner';
 import { CopyButton } from '@/components/common/CopyButton';
 import { Field } from '@/components/common/Field';
+import { PasswordField } from '@/components/common/PasswordField';
 import { Button } from '@/components/ui/button';
 import AuthLayout from '@/layouts/AuthLayout';
 import { show, store } from '@/routes/setup';
@@ -12,7 +13,10 @@ type SetupProps = {
     tokenIsValid: boolean;
     tokenWasWrong: boolean;
     setupUrlCommands: { label: string; command: string }[];
-    defaults: { organization: string; project: string };
+    /** The rules of a new password for a password manager. */
+    passwordRules: string;
+    /** The same rules in words. Null when each password is good. */
+    passwordHint: string | null;
 };
 
 function FindSetupUrl({
@@ -103,7 +107,8 @@ export default function Setup({
     tokenIsValid,
     tokenWasWrong,
     setupUrlCommands,
-    defaults,
+    passwordRules,
+    passwordHint,
 }: SetupProps) {
     if (!tokenIsValid) {
         return (
@@ -118,17 +123,14 @@ export default function Setup({
     }
 
     return (
-        <AuthLayout
-            title="Set up Mothtrap"
-            description="Create the owner account, the organization and the first project of this instance."
-        >
+        <AuthLayout title="Set up Mothtrap" description="Create your account.">
             <Head title="Set up" />
 
             {/* The server reads the setup token from the session. */}
             <Form
                 {...store.form()}
-                resetOnSuccess={['password', 'password_confirmation']}
-                className="flex flex-col gap-8"
+                resetOnSuccess={['password']}
+                className="flex flex-col gap-6"
             >
                 {({ errors, processing }) => (
                     <>
@@ -141,81 +143,40 @@ export default function Setup({
                             </Banner>
                         )}
 
-                        <fieldset className="flex flex-col gap-6">
-                            <legend className="mb-4 text-sm font-medium text-muted-foreground">
-                                Owner account
-                            </legend>
-                            <Field
-                                name="name"
-                                label="Name"
-                                type="text"
-                                required
-                                autoComplete="name"
-                                error={errors.name}
-                            />
-                            <Field
-                                name="email"
-                                label="Email address"
-                                type="email"
-                                required
-                                autoComplete="email"
-                                placeholder="email@example.com"
-                                error={errors.email}
-                            />
-                            <Field
-                                name="password"
-                                label="Password"
-                                type="password"
-                                required
-                                autoComplete="new-password"
-                                error={errors.password}
-                            />
-                            <Field
-                                name="password_confirmation"
-                                label="Confirm password"
-                                type="password"
-                                required
-                                autoComplete="new-password"
-                                error={errors.password_confirmation}
-                            />
-                        </fieldset>
+                        <Field
+                            name="name"
+                            label="Name"
+                            type="text"
+                            required
+                            autoComplete="name"
+                            error={errors.name}
+                        />
+                        <Field
+                            name="email"
+                            label="Email address"
+                            type="email"
+                            required
+                            autoComplete="email"
+                            placeholder="email@example.com"
+                            error={errors.email}
+                        />
+                        <PasswordField
+                            name="password"
+                            label="Password"
+                            required
+                            autoComplete="new-password"
+                            hint={passwordHint}
+                            error={errors.password}
+                            {...{ passwordrules: passwordRules }}
+                        />
 
-                        <fieldset className="flex flex-col gap-6">
-                            <legend className="mb-4 text-sm font-medium text-muted-foreground">
-                                Workspace
-                            </legend>
-                            <Field
-                                name="organization"
-                                label="Organization"
-                                type="text"
-                                required
-                                defaultValue={defaults.organization}
-                                error={errors.organization}
-                            />
-                            <Field
-                                name="project"
-                                label="First project"
-                                type="text"
-                                required
-                                defaultValue={defaults.project}
-                                hint="A project receives the errors of one app. You can add more projects later."
-                                error={errors.project}
-                            />
-                        </fieldset>
-
-                        <div className="flex flex-col gap-3">
-                            <Button
-                                type="submit"
-                                className="w-full"
-                                loading={processing}
-                            >
-                                Create the instance
-                            </Button>
-                            <p className="text-center text-sm text-muted-foreground">
-                                Next, Mothtrap shows the keys of the project and
-                                the SDK snippets.
-                            </p>
-                        </div>
+                        <Button
+                            type="submit"
+                            className="w-full"
+                            loading={processing}
+                        >
+                            Create your account
+                        </Button>
                     </>
                 )}
             </Form>

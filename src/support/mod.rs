@@ -9,5 +9,6 @@ pub mod html;
 pub mod json_text;
 pub mod laravel_context;
 pub mod like;
+pub mod names;
 pub mod transaction;
 pub mod utc;

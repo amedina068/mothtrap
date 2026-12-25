@@ -34,6 +34,7 @@ pub use crate::ingest::store::load::{
 pub use crate::ingest::store::losses::write_losses;
 pub use crate::ingest::store::old_issues::has_old_issues;
 use crate::models::Level;
+use crate::services::platforms::Platform;
 use crate::support::transaction;
 
 /// The format of a time column (`docs/schema.md`, "Value formats").
@@ -55,6 +56,8 @@ pub struct NewEvent {
     pub release: Option<String>,
     pub level: String,
     pub platform: Option<String>,
+    /// The platform for a project that has none (`services::platforms::of_event`).
+    pub project_platform: Option<Platform>,
     pub user_id: Option<String>,
     pub payload: Vec<u8>,
     pub payload_size: i64,
@@ -569,6 +572,9 @@ struct BatchState<'a> {
     /// The stored events of each issue before the batch.
     before: &'a StoredCounts,
     sampled: BTreeMap<SampledKey<'a>, i64>,
+    /// The platform of the first new issue of each project. The batch writes them at the end, in the
+    /// order of the project, so two batches do not lock each other.
+    platforms: BTreeMap<i64, Platform>,
 }
 
 impl BatchState<'_> {
@@ -603,6 +609,7 @@ async fn write_in_transaction(
         pairs: Pairs::default(),
         before: stored,
         sampled: BTreeMap::new(),
+        platforms: BTreeMap::new(),
     };
 
     // The releases and the environments first, so the regression rule can compare the release
@@ -615,6 +622,9 @@ async fn write_in_transaction(
     }
 
     write_counts(tx, pg, &state).await?;
+    for (project_id, platform) in &state.platforms {
+        set_platform(tx, pg, *project_id, *platform).await?;
+    }
 
     let mut result = state.result;
     if !rules.is_empty() {
@@ -749,6 +759,9 @@ async fn write_event<'a>(
     let minute = event.received_minute();
     let (issue_id, stored) = match issue {
         IssueOf::New(id) => {
+            if let Some(platform) = event.project_platform {
+                state.platforms.entry(event.project_id).or_insert(platform);
+            }
             let signal = Signal {
                 data: Some(level_data(event, None)),
                 ..Signal::new(event.project_id, id, "new_issue", &event.event_id)
@@ -1111,6 +1124,22 @@ async fn insert_issue(
     row.map(|row| row.try_get(0)).transpose()
 }
 
+/// Gives the project the platform of its first event. It keeps a platform that is there, so a choice
+/// of a person stays. `updated_at` does not change, because the key cache has no platform.
+async fn set_platform(tx: &mut Transaction<'_>, pg: bool, project_id: i64, platform: Platform) -> laravel::Result<()> {
+    q(
+        tx,
+        pg,
+        "UPDATE projects SET platform = ? WHERE id = ? AND platform IS NULL",
+    )
+    .bind(platform.as_str())
+    .bind(project_id)
+    .update()
+    .await?;
+
+    Ok(())
+}
+
 /// What an event changes on its issue.
 #[derive(Debug, Clone, Copy)]
 struct IssueChange {
@@ -1339,6 +1368,7 @@ pub(crate) mod tests {
             release: release.map(str::to_owned),
             level: "error".to_owned(),
             platform: None,
+            project_platform: None,
             user_id: None,
             payload: Vec::new(),
             payload_size: 0,

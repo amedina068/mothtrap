@@ -50,7 +50,7 @@ pub async fn show(ApiProject { member, .. }: ApiProject) -> laravel::Result<Resp
 #[laravel::input]
 #[validate(anyone)]
 pub struct NewProject {
-    #[validate(required, max_length(255))]
+    #[validate(required, max_length(255), regex(r"[^\p{C}\s]").message("Enter a name."))]
     pub name: String,
     pub platform: Option<Platform>,
 }
@@ -75,7 +75,7 @@ pub async fn store(
 #[laravel::input]
 #[validate(anyone)]
 pub struct ProjectChanges {
-    #[validate(required, max_length(255))]
+    #[validate(required, max_length(255), regex(r"[^\p{C}\s]").message("Enter a name."))]
     pub name: Sometimes<String>,
     pub platform: Sometimes<Option<Platform>>,
     #[validate(required, min_value(1), max_value(3650))]

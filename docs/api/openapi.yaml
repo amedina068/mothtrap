@@ -559,6 +559,8 @@ paths:
                     - react
                     - node
                     - python
+                    - django
+                    - fastapi
                     - other
                     - null
               required:
@@ -703,6 +705,8 @@ paths:
                     - react
                     - node
                     - python
+                    - django
+                    - fastapi
                     - other
                     - null
                 event_retention_days:

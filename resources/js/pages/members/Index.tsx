@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import { InvitationList } from '@/components/members/InvitationList';
 import { InviteForm } from '@/components/members/InviteForm';
 import { MemberList } from '@/components/members/MemberList';
+import { OrganizationNameForm } from '@/components/members/OrganizationNameForm';
 import { RemoveMemberDialog } from '@/components/members/RemoveMemberDialog';
 import { RevokeInvitationDialog } from '@/components/members/RevokeInvitationDialog';
 import { useConfirmRemoval } from '@/hooks/use-confirm-removal';
@@ -36,7 +37,8 @@ export default function Index({
     roles,
     can,
 }: IndexProps) {
-    const currentUserId = usePage().props.auth.user.id;
+    const { auth, workspace } = usePage().props;
+    const currentUserId = auth.user.id;
     const { run } = useMutation();
     const heading = useRef<HTMLHeadingElement>(null);
     const removal = useConfirmRemoval((member: MemberRow) =>
@@ -109,6 +111,10 @@ export default function Index({
                         invitations={invitations}
                         onRevoke={revocation.ask}
                     />
+                )}
+
+                {can.manageOwners && workspace && (
+                    <OrganizationNameForm name={workspace.organization.name} />
                 )}
             </div>
 

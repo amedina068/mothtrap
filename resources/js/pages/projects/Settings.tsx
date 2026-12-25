@@ -42,7 +42,7 @@ function SettingsForm({
     // server.
     const form = useForm({
         name: project.name,
-        platform: project.platform ?? 'other',
+        platform: project.platform,
         event_retention_days: String(project.event_retention_days),
         rate_limit_per_minute: String(project.rate_limit_per_minute ?? ''),
         issue_limit_per_minute: String(project.issue_limit_per_minute ?? ''),

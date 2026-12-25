@@ -212,6 +212,33 @@ pub async fn create_mothtrap_keys(project_id: ProjectId) -> laravel::Result<Crea
     Ok(server)
 }
 
+/// Gives a project one more server key, with the name "Server key 2", "Server key 3" and so on. Its
+/// full value shows one time.
+pub async fn add_server_key(project_id: ProjectId) -> laravel::Result<CreatedKey> {
+    let server_keys = ProjectKey::query()
+        .filter(
+            ProjectKey::project_id.eq(project_id)
+                & ProjectKey::kind.eq(KeyKind::Rustybar)
+                & ProjectKey::scope.eq(KeyScope::Server),
+        )
+        .count()
+        .await?;
+    let name = match server_keys {
+        0 => DEFAULT_SERVER_KEY.to_owned(),
+        count => format!("{DEFAULT_SERVER_KEY} {}", count + 1),
+    };
+
+    create_key(
+        project_id,
+        NewKey {
+            name,
+            scope: KeyScope::Server,
+            rate_limit_per_minute: None,
+        },
+    )
+    .await
+}
+
 /// Changes the name, the rate limit or the allowed origins, or turns the key on or off (revoke).
 /// A list of allowed origins that `check_allowed_origins` refuses is an error.
 pub async fn update_key(key: &mut ProjectKey, changes: KeyChanges) -> laravel::Result<()> {

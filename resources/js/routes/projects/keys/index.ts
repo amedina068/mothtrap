@@ -91,6 +91,41 @@ indexForm.head = (args: { project: number | { id: number } } | [project: number 
 index.form = indexForm
 
 /**
+* @route '/projects/{project}/keys'
+*/
+export const store = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteDefinition<'post'> => ({
+    url: store.url(args, options),
+    method: 'post',
+})
+
+store.definition = {
+    methods: ["post"],
+    url: '/projects/{project}/keys',
+} satisfies RouteDefinition<["post"]>
+
+/**
+* @route '/projects/{project}/keys'
+*/
+store.url = index.url
+
+/**
+* @route '/projects/{project}/keys'
+*/
+store.post = store
+
+/**
+* @route '/projects/{project}/keys'
+*/
+const storeForm = (args: { project: number | { id: number } } | [project: number | { id: number } ] | number | { id: number }, options?: RouteQueryOptions): RouteFormDefinition<'post'> => ({
+    action: store.url(args, options),
+    method: 'post',
+})
+
+storeForm.post = storeForm
+
+store.form = storeForm
+
+/**
 * @route '/projects/{project}/keys/{key}'
 */
 export const update = (args: { project: number | { id: number }, key: number | { id: number } } | [project: number | { id: number }, key: number | { id: number } ], options?: RouteQueryOptions): RouteDefinition<'patch'> => ({
@@ -236,6 +271,7 @@ rotate.form = rotateForm
 
 const keys = {
     index: Object.assign(index, index),
+    store: Object.assign(store, store),
     update: Object.assign(update, update),
     rotate: Object.assign(rotate, rotate),
 }

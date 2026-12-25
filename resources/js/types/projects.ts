@@ -2,15 +2,27 @@ export type ProjectRef = { id: number; name: string };
 
 export type Workspace = {
     organization: { id: number; name: string; role: string | null };
-    projects: { id: number; name: string; platform: string | null }[];
-    project: { id: number; name: string; platform: string | null } | null;
+    projects: WorkspaceProject[];
+    project: WorkspaceProject | null;
+};
+
+export type WorkspaceProject = {
+    id: number;
+    name: string;
+    platform: string | null;
+    /** False until the first event of the project. */
+    has_issues: boolean;
 };
 
 /** One choice of the platform field. */
 export type PlatformOption = { value: string; label: string };
 
 /** The fields that the new project page and the settings page share. */
-export type GeneralValues = { name: string; platform: string };
+export type GeneralValues = {
+    name: string;
+    /** Null until a person or the first event sets it. */
+    platform: string | null;
+};
 
 /** The `project` prop of the project settings page. */
 export type ProjectSettings = {
@@ -89,7 +101,12 @@ export type ProjectKey = {
  * The `server_token` flash of a new project or of a rotate of a server key.
  * It shows one time.
  */
-export type ServerToken = { id: number; name: string; value: string };
+export type ServerToken = {
+    id: number;
+    project_id: number;
+    name: string;
+    value: string;
+};
 
 /** A row action of a project key that sends a request. */
 export type KeyAction = 'toggle';

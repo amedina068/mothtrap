@@ -1,4 +1,4 @@
-import { Head } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import { useRef, useState } from 'react';
 
 import { EmptyState } from '@/components/common/EmptyState';
@@ -10,6 +10,8 @@ import { SecretField } from '@/components/setup/SecretField';
 import type { MutationOptions } from '@/hooks/use-mutation';
 import { useMutation } from '@/hooks/use-mutation';
 import AppLayout from '@/layouts/AppLayout';
+import { flashedServerKey } from '@/lib/server-key';
+import { firstEvent } from '@/routes/projects';
 import { update } from '@/routes/projects/keys';
 import type {
     KeyAction,
@@ -60,8 +62,7 @@ export default function Keys({ project, keys, mothtrap, can }: KeysProps) {
     const [serverToken, setServerToken] = useState<ServerToken | null>(null);
 
     const readServerToken: MutationOptions['onFlash'] = (flash) => {
-        const token = (flash as Record<string, unknown>).server_token as
-            ServerToken | undefined;
+        const token = flashedServerKey(flash, project.id);
 
         if (token) {
             setServerToken(token);
@@ -132,7 +133,14 @@ export default function Keys({ project, keys, mothtrap, can }: KeysProps) {
                         <p className="text-muted-foreground sm:text-sm">
                             A Mothtrap SDK needs the URL and a key. The server
                             key is a secret for the back end. The browser key is
-                            public and goes into the front end.
+                            public and goes into the front end. The{' '}
+                            <Link
+                                href={firstEvent(project.id)}
+                                className="rounded-sm font-medium text-primary underline underline-offset-4 focus-ring"
+                            >
+                                setup guide
+                            </Link>{' '}
+                            has the steps for each SDK.
                         </p>
                     </div>
                     <SecretField
