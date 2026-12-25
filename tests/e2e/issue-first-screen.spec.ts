@@ -56,9 +56,13 @@ test.describe('first screen of an issue', () => {
         const ticket = page.getByRole('button', { name: 'Ticket' });
         await ticket.focus();
         await page.keyboard.press('Enter');
-        await expect(
-            page.getByRole('menuitem', { name: /^Create a GitHub issue/ }),
-        ).toBeFocused();
+        // The connected trackers load after the page.
+        const create = page.getByRole('menuitem', {
+            name: /^Create a GitHub issue/,
+        });
+        await expect(create).toBeVisible();
+        await page.keyboard.press('Home');
+        await expect(create).toBeFocused();
         await page.keyboard.press('End');
         await page.keyboard.press('Enter');
 
@@ -67,6 +71,50 @@ test.describe('first screen of an issue', () => {
         await page.keyboard.press('Escape');
         await expect(dialog).toHaveCount(0);
         await expect(ticket).toBeFocused();
+    });
+
+    test('keeps the ticket URL and shows the error when the server refuses it', async ({
+        page,
+    }) => {
+        await openDeclinedCard(page);
+        await page.getByRole('radio', { name: '14 days' }).click();
+
+        const ticket = page.getByRole('button', { name: 'Ticket' });
+        await ticket.click();
+        await page.getByRole('menuitem', { name: /^Link a ticket/ }).click();
+
+        const dialog = page.getByRole('dialog');
+        const url = dialog.getByLabel('Ticket URL');
+        const submit = dialog.getByRole('button', { name: 'Link the ticket' });
+        const refused = 'https://example.com/not-a-ticket/1';
+        await url.fill(refused);
+        // The server loads the page again, and then its deferred props.
+        const reloaded = page.waitForResponse((response) =>
+            (
+                response.request().headers()['x-inertia-partial-data'] ?? ''
+            ).includes('ticketProviders'),
+        );
+        await submit.click();
+        await reloaded;
+
+        await expect(url).toHaveAttribute('aria-invalid', 'true');
+        await expect(url).toHaveAccessibleDescription(/GitHub issue/);
+        await expect(url).toHaveValue(refused);
+
+        await url.fill('https://github.com/acme/shop/issues/4711');
+        await url.press('Enter');
+        await expect(dialog).toHaveCount(0);
+        await expect(ticket).toBeFocused();
+        await expect(
+            page.getByRole('radio', { name: '14 days' }),
+        ).toBeChecked();
+
+        await page
+            .getByRole('button', { name: 'Unlink acme/shop#4711' })
+            .click();
+        await expect(
+            page.getByRole('link', { name: 'acme/shop#4711' }),
+        ).toHaveCount(0);
     });
 });
 
@@ -89,5 +137,29 @@ test.describe('first screen of an issue on a phone', () => {
             trace(page).getByRole('button', { name: /CheckoutController/ }),
         ).toBeInViewport({ ratio: 1 });
         expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    });
+
+    test('shows the function of each issue in the list', async ({ page }) => {
+        await page.setViewportSize({ width: 360, height: 740 });
+        await openDeclinedCard(page);
+        await page.goto(
+            new URL(page.url()).pathname.replace(/\/\d+$/, '?status=all'),
+        );
+        await expect(page.getByRole('table')).toBeVisible();
+
+        // Line 2 has at most two rows, and no text after them.
+        const cut = await page
+            .locator('td a + p')
+            .evaluateAll((lines) =>
+                lines
+                    .filter((line) => line.scrollHeight > line.clientHeight + 1)
+                    .map((line) => line.textContent),
+            );
+        expect(cut).toEqual([]);
+        await expect(
+            page
+                .getByText(/^Payment.* · CheckoutController::pay$/)
+                .filter({ visible: true }),
+        ).toHaveCount(1);
     });
 });

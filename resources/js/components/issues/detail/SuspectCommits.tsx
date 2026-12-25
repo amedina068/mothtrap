@@ -5,6 +5,7 @@ import { useEffect, useId, useRef } from 'react';
 import { ErrorState } from '@/components/common/ErrorState';
 import { Time } from '@/components/common/Time';
 import { Button } from '@/components/ui/button';
+import { useDeferredProp } from '@/hooks/use-deferred-prop';
 import { useMutation } from '@/hooks/use-mutation';
 import { refresh as refreshSuspects } from '@/routes/projects/issues/suspects';
 import type {
@@ -144,7 +145,7 @@ export function SuspectCommitsCard({
                                     project: projectId,
                                     issue: issueId,
                                 }),
-                                { only: SUSPECT_PROPS },
+                                { only: SUSPECT_PROPS, preserveState: true },
                             )
                         }
                     >
@@ -182,13 +183,26 @@ type SectionProps = {
 /**
  * The card of the deferred prop `suspectCommits`. It shows nothing while
  * the prop loads and nothing when the server sends null (no repository
- * link, or a member with no GitHub installation).
+ * link, or a member with no GitHub installation). While the page loads
+ * again, the card stays.
  */
 export function SuspectCommitsSection({
     suspects,
     projectId,
     issueId,
 }: SectionProps) {
+    const { value, failed } = useDeferredProp(SUSPECT_PROPS[0], suspects);
+
+    if (value !== undefined && !failed) {
+        return value ? (
+            <SuspectCommitsCard
+                suspects={value}
+                projectId={projectId}
+                issueId={issueId}
+            />
+        ) : null;
+    }
+
     return (
         <Deferred
             data={SUSPECT_PROPS}
@@ -203,15 +217,7 @@ export function SuspectCommitsSection({
                 />
             )}
         >
-            {() =>
-                suspects ? (
-                    <SuspectCommitsCard
-                        suspects={suspects}
-                        projectId={projectId}
-                        issueId={issueId}
-                    />
-                ) : null
-            }
+            {() => null}
         </Deferred>
     );
 }

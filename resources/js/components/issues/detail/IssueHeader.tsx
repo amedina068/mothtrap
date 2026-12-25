@@ -12,6 +12,8 @@ import type { IssueSummary } from '@/types/issues';
 
 type IssueHeaderProps = {
     issue: IssueSummary;
+    /** False when the event has no exception. Then the title is a message. */
+    exception?: boolean;
     /** The full URL of the issue at the event on the page. */
     link: string;
     /** The tickets of the issue. */
@@ -29,6 +31,7 @@ type IssueHeaderProps = {
  */
 export function IssueHeader({
     issue,
+    exception = true,
     link,
     tickets,
     actions,
@@ -36,8 +39,8 @@ export function IssueHeader({
     const id = useId();
     const [open, setOpen] = useState(false);
     const mutedUntil = issue.status === 'muted' ? issue.muted_until : null;
-    const message = issueMessage(issue.title);
-    const origin = issueOrigin(issue);
+    const message = issueMessage(issue.title, exception);
+    const origin = issueOrigin(issue, exception);
     const heading = useRef<HTMLHeadingElement>(null);
     const cut = useIsCut(heading, message, open);
 
@@ -92,7 +95,7 @@ export function IssueHeader({
                 )}
                 {origin && (
                     <p
-                        title={issueOriginTitle(issue)}
+                        title={issueOriginTitle(issue, exception)}
                         className="max-w-full font-mono text-[0.8125rem] break-words text-muted-foreground"
                     >
                         {origin}

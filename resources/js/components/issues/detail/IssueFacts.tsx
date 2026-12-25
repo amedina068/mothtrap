@@ -48,6 +48,30 @@ function Release({ value }: { value: string | null }) {
     ) : null;
 }
 
+/**
+ * The numbers of the issue in one line, for a screen with no right column:
+ * there the full facts come after the event. A screen reader gets the full
+ * facts only, so it does not hear the numbers two times.
+ */
+export function IssueNumbers({
+    issue,
+    counts,
+}: Pick<IssueFactsProps, 'issue' | 'counts'>) {
+    const { times_seen: events, users_seen: users } = counts;
+
+    return (
+        <p
+            aria-hidden
+            className="text-sm text-muted-foreground tabular-nums xl:hidden"
+        >
+            {formatNumber(events)} {events === 1 ? 'event' : 'events'} ·{' '}
+            {counts.times_sampled > 0 && 'at least '}
+            {formatNumber(users)} {users === 1 ? 'user' : 'users'} · first seen{' '}
+            <Time plain value={issue.first_seen} />
+        </p>
+    );
+}
+
 /** Says that some events only count, how many, and where the limit is. */
 function SampledNote({
     projectId,

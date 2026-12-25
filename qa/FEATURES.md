@@ -500,9 +500,9 @@ QA steps:
 QA steps:
 
 1. Open a Laravel issue of "Storefront". Expected: the short id, the level and status badges, the message as the title, and the short class name with the place of the error. The full class name is in the stack trace. The column on the right has "Events", "Users", "First seen" and "Last seen" with the releases. At 1280 x 800, the error line is visible with no scroll.
-2. Read the line above the stack trace. Expected: the user, the environment, the release and the URL or the job, each one only if the event has it. Then the time of the event and the links "Oldest event", "Older event", "Newer event" and "Latest event".
+2. Read the line above the stack trace. Expected: the user, the environment, the release and the URL or the job, each one only if the event has it. Then the local time of the event with its seconds, and the links "Oldest event", "Older event", "Newer event" and "Latest event".
 3. Click "Older event". Expected: the URL gets `?event=<id>`, and the page shows the older event. At the oldest event, "Older event" is disabled.
-4. Read the stack trace. Expected: "App frames" by default, with "All frames" to show library frames. The newest app frame is open with its source lines and the error line marked.
+4. Read the stack trace. Expected: "App frames" by default, with "All frames" to show library frames. The newest app frame is open with its source lines and the error line marked. A long error line wraps. On a screen below 1280 px, one line above the trace has the events, the users and "first seen", and the column with the counts comes after "Raw event".
 5. Click another frame. Expected: its source context and "Local variables" open.
 6. Open an issue with a chained exception. Expected: "Exception chain (N)" and "The exception above was caused by:".
 7. Read "Breadcrumbs". Expected: the last 12, with "Show all N". Each crumb has a category, a time, an offset and a "Data" toggle.
@@ -510,8 +510,8 @@ QA steps:
 9. Read the chart "Events over time". Expected: the toggles "24 hours" and "14 days", with the total of the selected range next to them.
 10. Read "Tags". Expected: the top values of each tag with a percentage, also for the environment and the release. For an issue with more than 5,000 events, the heading says "Newest 5,000 events".
 11. Open `?event=00000000000000000000000000000000`. Expected: the issue page with its newest event and the notice "The event of this link is deleted. This is the newest event." Open `?event=abc`. Expected: 404.
-12. Open "Ticket" next to "Assign". Expected: one item for each connected tracker and "Link a ticket". With no integration, an admin sees "Connect GitHub or Linear" and "Link a ticket", and a member sees only "Link a ticket".
-13. Open an issue with a minified frame. Expected: "Minified code. Upload source maps to see the file and line." with the command and a copy button. Upload the source maps and send the error again. Expected: the source lines and no such text.
+12. Open "Ticket" next to "Assign". Expected: one item for each connected tracker and "Link a ticket". With no integration, an admin sees "Connect GitHub or Linear" and "Link a ticket", and a member sees only "Link a ticket". Link the URL "https://example.com/1". Expected: the dialog stays open with the URL and an error.
+13. Open an issue with a minified frame. Expected: "Minified code. Upload source maps to see the file and line." with the command, a copy button and a link to the client CLI. If the event has no release, the text says that source maps cannot apply to it. Upload the source maps and send the error again. Expected: the source lines and no such text.
 
 ### F-26 Issue states: resolve, resolve in the next release, mute, unresolve
 

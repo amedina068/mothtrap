@@ -64,15 +64,16 @@ function eventFacts(detail: IssueDetail, context: EventContextData): Fact[] {
     const task = context.task;
     const url = asText(request?.url) ?? asText(detail.laravel?.route?.url);
 
-    if (task) {
-        const name = asText(task.rows[0][1]) ?? '';
+    if (task?.name) {
         facts.push({
             label: task.title,
             icon: task.title === 'Job' ? Cog : Terminal,
-            full: name,
-            text: shortCulprit(name),
+            full: task.name,
+            text: shortCulprit(task.name),
         });
-    } else if (url) {
+    }
+
+    if (url) {
         const method = asText(request?.method);
         facts.push({
             label: 'URL',

@@ -59,30 +59,74 @@ describe('isMinified', () => {
 describe('uploadCommand', () => {
     it('has the release of the event and the folder of the file', () => {
         expect(uploadCommand(frame(), 'shop@2.4.1', 3)).toBe(
-            "mothtrap sourcemaps upload public/build/assets --release 'shop@2.4.1' --url-prefix '~/assets/' --project 3",
+            'mothtrap sourcemaps upload public/build/assets --release "shop@2.4.1" --url-prefix "~/assets/" --project 3',
         );
+        expect(uploadCommand(frame(), '@acme/shop@1.0.0+build~5', 3)).toContain(
+            '--release "@acme/shop@1.0.0+build~5" ',
+        );
+        expect(
+            uploadCommand(frame({ filename: '/app.min.js' }), 'a1', 3),
+        ).toContain('--url-prefix "~/" ');
     });
 
-    it('takes the commit when the event has no release', () => {
+    it('shows a placeholder when the event has no release', () => {
         expect(uploadCommand(frame(), null, 3)).toContain(
-            '--release "$(git rev-parse HEAD)"',
+            '--release "YOUR_RELEASE" ',
         );
     });
 
-    it('quotes the text of an event, because a person pastes the command', () => {
-        const command = uploadCommand(
-            frame({ filename: "https://x.example/a'$(id)/app.min.js" }),
-            "1'; id; '$(id)",
-            3,
+    // A person pastes the command in sh, in PowerShell or in cmd, and the
+    // values come from an event that anyone can send.
+    it.each([
+        "a'; New-Item pwned #",
+        'a\u2019; New-Item pwned #',
+        'a\u2018b',
+        'a"; id; "',
+        'a\u201d; id; \u201c',
+        '$(id)',
+        '${HOME}',
+        '`id`',
+        'a & calc',
+        'a | id',
+        'a; id',
+        'a\nid',
+        'a\rid',
+        'a\u0000',
+        '\u001b[2K',
+        'a\u202eb',
+        'a\u2066b',
+        'a\u200bb',
+        '%PATH%',
+        'a!b',
+        'a\\b',
+        '<release>',
+        'a b',
+        '--url-prefix',
+        '-rf',
+        '../../etc',
+        'a..b',
+        'caf\u00e9',
+        'a'.repeat(201),
+        '',
+    ])('does not put the value %j in the command', (value) => {
+        expect(uploadCommand(frame(), value, 3)).toBe(
+            'mothtrap sourcemaps upload public/build/assets --release "YOUR_RELEASE" --url-prefix "~/assets/" --project 3',
         );
 
-        expect(command).toContain(
-            `--release '1'\\''; id; '\\''$(id)' --url-prefix '~/a'\\''$(id)/'`,
+        // A folder can start with `-`, because the prefix starts with `~/`.
+        if (value === '' || value.startsWith('-')) {
+            return;
+        }
+
+        // `?` and `#` end the path. The part before them is the folder.
+        expect(
+            uploadCommand(
+                frame({ filename: `https://x.example/${value}/app.min.js` }),
+                'a1',
+                3,
+            ),
+        ).toMatch(
+            /^mothtrap sourcemaps upload public\/build\/assets --release "a1" --url-prefix "~\/(YOUR_FOLDER\/)?" --project 3$/,
         );
-        // A line break or an escape code can run or hide a command in a terminal.
-        expect(uploadCommand(frame(), 'a\nid', 3)).toContain(
-            '--release "$(git rev-parse HEAD)"',
-        );
-        expect(uploadCommand(frame(), '\u001b[2K', 3)).not.toContain('\u001b');
     });
 });

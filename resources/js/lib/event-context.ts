@@ -129,7 +129,8 @@ const SAME_AS: Record<string, Record<string, string>> = {
 export type EventContextData = {
     /** The rows of the route, for the "Request" block. */
     route: Row[];
-    task: { title: string; rows: Row[] } | null;
+    /** The job or the command. The name is null when the event has no name. */
+    task: { title: string; name: string | null; rows: Row[] } | null;
     /** For example "Linux 6.8 · PHP 8.4.28 · Laravel 13.17.0". */
     runtime: string | null;
     /** The other facts of the system, the runtime and the framework. */
@@ -149,6 +150,13 @@ export function eventContext(detail: IssueDetail): EventContextData {
     const contexts = detail.contexts ?? {};
     const laravel = detail.laravel;
     const field = (context: string, key: string) => contexts[context]?.[key];
+    // An app can also name its own context `job`. With no key of the SDKs, it
+    // shows with its own name, as each unknown context.
+    const tasks = TASK_CONTEXTS.filter((name) =>
+        Object.keys(SAME_AS[name]).some(
+            (key) => asText(field(name, key)) !== null,
+        ),
+    );
 
     const route = present([
         ['Route', laravel?.route?.uri ?? field('framework', 'route_uri')],
@@ -208,7 +216,7 @@ export function eventContext(detail: IssueDetail): EventContextData {
             })
             .map(([key, value]) => [readableKey(key), value]);
 
-    taskRows.push(...TASK_CONTEXTS.flatMap((name) => others(name)));
+    taskRows.push(...tasks.flatMap((name) => others(name)));
 
     const line: string[] = [];
     const facts: Row[] = [];
@@ -240,16 +248,14 @@ export function eventContext(detail: IssueDetail): EventContextData {
 
     const parts = Object.keys(contexts)
         .filter(
-            (name) =>
-                !TASK_CONTEXTS.includes(name) &&
-                !RUNTIME_CONTEXTS.includes(name),
+            (name) => !tasks.includes(name) && !RUNTIME_CONTEXTS.includes(name),
         )
         .map((name): ContextPart => {
-            const known = TITLES.has(name);
+            const known = TITLES.has(name) && !TASK_CONTEXTS.includes(name);
 
             return {
                 name,
-                title: TITLES.get(name) ?? name,
+                title: (known && TITLES.get(name)) || name,
                 rows: known
                     ? others(name)
                     : Object.entries(contexts[name] ?? {}),
@@ -258,12 +264,19 @@ export function eventContext(detail: IssueDetail): EventContextData {
         })
         .filter((part) => part.rows.length > 0);
 
+    const job = asText(queueJob.job);
+    const name = job ?? asText(command.name);
+
     return {
         route,
         task:
             taskRows.length > 0
                 ? {
-                      title: jobRows.length > 0 ? 'Job' : 'Command',
+                      title:
+                          job || (!name && jobRows.length > 0)
+                              ? 'Job'
+                              : 'Command',
+                      name,
                       rows: taskRows,
                   }
                 : null,

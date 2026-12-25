@@ -19,14 +19,20 @@ import {
 import { formatCount } from '@/lib/format';
 import type { IssueFilters, IssueSort } from '@/lib/issue-filters';
 import { ISSUE_SORT_LABELS, ISSUE_STATUS_LABELS } from '@/lib/issue-filters';
-import { issueMessage, issueOrigin, issueOriginTitle } from '@/lib/issue-title';
+import {
+    breakParts,
+    issueMessage,
+    issueOrigin,
+    issueOriginTitle,
+    shortOrigin,
+} from '@/lib/issue-title';
 import { cn } from '@/lib/utils';
 import { show as issueShow } from '@/routes/projects/issues';
 import type { IssueRow } from '@/types/issues';
 
-// Below 1024 px only the issue and the last seen columns show. The other
+// Below 1280 px only the issue and the last seen columns show. The other
 // values move under the title.
-const WIDE = 'hidden lg:table-cell';
+const WIDE = 'hidden xl:table-cell';
 
 const MIXED =
     "grid place-content-center data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary data-[state=indeterminate]:text-primary-foreground data-[state=indeterminate]:after:h-0.5 data-[state=indeterminate]:after:w-2 data-[state=indeterminate]:after:rounded-full data-[state=indeterminate]:after:bg-current data-[state=indeterminate]:after:content-[''] data-[state=indeterminate]:[&_svg]:hidden";
@@ -37,17 +43,19 @@ function sortState(filters: IssueFilters, sort: IssueSort) {
 
 /**
  * A class name such as `App\Http\Client\ConnectionException` has no space.
- * Without a break point, the line breaks inside a word. So a break point
- * goes after each `\`, `/` and `::`. The title stays text.
+ * Without a break point, the line breaks inside a word. The title stays text.
  */
 function withBreakPoints(text: string) {
-    return text.split(/(?<=\\|\/|::)/).map((part, index) => (
+    return breakParts(text).map((part, index) => (
         <Fragment key={index}>
             {index > 0 && <wbr />}
             {part}
         </Fragment>
     ));
 }
+
+/** The characters in one row of the title column on a phone of 360 px. */
+const PHONE_COLUMNS = 22;
 
 function plural(count: number, word: string): string {
     return `${formatCount(count)} ${word}${count === 1 ? '' : 's'}`;
@@ -192,6 +200,7 @@ function IssueTableRow({
     const regression = issue.status === 'unresolved' && issue.is_regression;
     const selected = selection?.selected.has(issue.id) ?? false;
     const origin = issueOrigin(issue);
+    const short = shortOrigin(issue, PHONE_COLUMNS);
 
     return (
         <TableRow
@@ -221,9 +230,20 @@ function IssueTableRow({
                 {origin && (
                     <p
                         title={issueOriginTitle(issue)}
-                        className="mt-1 truncate font-mono text-xs text-muted-foreground"
+                        className="mt-1 line-clamp-2 font-mono text-xs break-words text-muted-foreground"
                     >
-                        {origin}
+                        {short === null || short === origin ? (
+                            withBreakPoints(origin)
+                        ) : (
+                            <>
+                                <span className="max-sm:hidden">
+                                    {withBreakPoints(origin)}
+                                </span>
+                                <span className="sm:hidden">
+                                    {withBreakPoints(short)}
+                                </span>
+                            </>
+                        )}
                     </p>
                 )}
                 <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -238,7 +258,7 @@ function IssueTableRow({
                         />
                     )}
                 </div>
-                <p className="mt-1.5 flex flex-wrap gap-x-3 font-mono text-xs text-muted-foreground tabular-nums lg:hidden">
+                <p className="mt-1.5 flex flex-wrap gap-x-3 font-mono text-xs text-muted-foreground tabular-nums xl:hidden">
                     <span>{plural(issue.times_seen, 'event')}</span>
                     <span>
                         {issue.times_sampled > 0 && 'at least '}

@@ -1,4 +1,4 @@
-import { Deferred, Link, router } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 import { ChevronDown, Ticket, Unlink } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useRef, useState } from 'react';
@@ -14,6 +14,7 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useDeferredProp } from '@/hooks/use-deferred-prop';
 import { useMutation } from '@/hooks/use-mutation';
 import { TOUCH } from '@/lib/touch';
 import { index as integrationsIndex } from '@/routes/integrations';
@@ -124,8 +125,10 @@ function ItemText({ title, note }: { title: string; note: ReactNode }) {
 }
 
 type TicketMenuProps = IssueRef & {
-    /** Undefined when the server did not send them. */
+    /** Undefined until they load. */
     providers?: TicketProviders;
+    /** True when the server could not load them. */
+    failed?: boolean;
 };
 
 /**
@@ -133,7 +136,12 @@ type TicketMenuProps = IssueRef & {
  * ticket that exists. A link needs no tracker. With no tracker, an admin
  * also gets a link to the Integrations page.
  */
-export function TicketMenu({ projectId, issueId, providers }: TicketMenuProps) {
+export function TicketMenu({
+    projectId,
+    issueId,
+    providers,
+    failed = false,
+}: TicketMenuProps) {
     const trigger = useRef<HTMLButtonElement>(null);
     const [creating, setCreating] = useState<TicketProviderItem | null>(null);
     const [linking, setLinking] = useState(false);
@@ -191,7 +199,15 @@ export function TicketMenu({ projectId, issueId, providers }: TicketMenuProps) {
                             </Link>
                         </DropdownMenuItem>
                     )}
-                    {!providers && (
+                    {!providers && !failed && (
+                        <DropdownMenuItem disabled>
+                            <ItemText
+                                title="Create a ticket"
+                                note="Loading the connected trackers"
+                            />
+                        </DropdownMenuItem>
+                    )}
+                    {!providers && failed && (
                         <DropdownMenuItem
                             onSelect={() =>
                                 router.reload({ only: TICKET_PROPS })
@@ -235,26 +251,13 @@ export function TicketMenu({ projectId, issueId, providers }: TicketMenuProps) {
 
 const TICKET_PROPS = ['ticketProviders'];
 
-/** The menu of the deferred prop `ticketProviders`. */
-export function DeferredTicketMenu(props: TicketMenuProps) {
-    return (
-        <Deferred
-            data={TICKET_PROPS}
-            // The space of the button, so that the actions do not move.
-            fallback={
-                <Button
-                    aria-hidden
-                    tabIndex={-1}
-                    size="sm"
-                    variant="outline"
-                    className={`invisible ${TOUCH}`}
-                >
-                    <Ticket /> Ticket <ChevronDown />
-                </Button>
-            }
-            rescue={() => <TicketMenu {...props} providers={undefined} />}
-        >
-            {() => <TicketMenu {...props} />}
-        </Deferred>
-    );
+/**
+ * The menu of the deferred prop `ticketProviders`. It is not in a
+ * `<Deferred>`: the answer to a refused ticket has no deferred props, and
+ * the open dialog must keep its text and show the error.
+ */
+export function DeferredTicketMenu({ providers, ...issue }: TicketMenuProps) {
+    const { value, failed } = useDeferredProp(TICKET_PROPS[0], providers);
+
+    return <TicketMenu {...issue} providers={value} failed={failed} />;
 }

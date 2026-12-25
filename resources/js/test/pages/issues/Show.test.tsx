@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+    act,
+    cleanup,
+    fireEvent,
+    render,
+    screen,
+    within,
+} from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,17 +18,18 @@ import type {
     TicketProviders,
 } from '@/types/issues';
 
-let rescued = false;
+/** True while the server sends the deferred props. */
+let loading = false;
 
 vi.mock('@inertiajs/react', async () => ({
     ...(await import('@/test/inertia-mock')),
     Deferred: ({
         children,
-        rescue,
+        fallback,
     }: {
         children: () => ReactNode;
-        rescue: (slot: { reloading: boolean }) => ReactNode;
-    }) => (rescued ? rescue({ reloading: false }) : children()),
+        fallback: ReactNode;
+    }) => (loading ? fallback : children()),
 }));
 
 vi.mock('@/layouts/AppLayout', () => ({
@@ -192,7 +200,7 @@ const region = (name: string | RegExp) => screen.getByRole('region', { name });
 describe('issues/Show', () => {
     beforeEach(() => {
         resetInertiaMock();
-        rescued = false;
+        loading = false;
     });
 
     it('starts with the message, the class and the facts, then the stack trace', () => {
@@ -209,9 +217,10 @@ describe('issues/Show', () => {
         expect(before(title, origin)).toBe(true);
         expect(before(origin, facts)).toBe(true);
         expect(before(facts, trace)).toBe(true);
-        // On a phone, the counts come after the stack trace.
-        expect(before(trace, counts)).toBe(true);
-        expect(before(counts, request)).toBe(true);
+        // The event is one block. The numbers of the issue come after it.
+        expect(before(trace, request)).toBe(true);
+        expect(before(request, region('Raw event'))).toBe(true);
+        expect(before(region('Raw event'), counts)).toBe(true);
         expect(
             within(facts)
                 .getAllByRole('listitem')
@@ -233,6 +242,90 @@ describe('issues/Show', () => {
         expect(screen.getAllByText('The bank declined the card.')).toHaveLength(
             1,
         );
+    });
+
+    it('shows the numbers at the top on a narrow screen, one time for a screen reader', () => {
+        vi.useFakeTimers({ now: Date.parse('2026-12-03T10:00:00Z') });
+        const data = detail();
+        renderPage(data, {
+            counts: { ...data.issue, times_seen: 1, times_sampled: 1 },
+        });
+
+        const line = screen.getByText(/^1 event · at least 3 users/);
+        expect(line).toHaveTextContent(
+            '1 event · at least 3 users · first seen 2d ago',
+        );
+        expect(line).toHaveAttribute('aria-hidden', 'true');
+        // An element that a screen reader cannot see takes no focus.
+        expect(line.querySelector('[tabindex]')).toBeNull();
+        vi.useRealTimers();
+    });
+
+    it('shows the URL and the job of an event that has both', () => {
+        const job = (value: Record<string, unknown>) =>
+            detail({ contexts: { job: value }, laravel: null });
+        renderPage(job({ handler: 'ImportHandler', trigger: 'cron' }));
+        const facts = () =>
+            within(screen.getByRole('list', { name: 'Facts of the event' }))
+                .getAllByRole('listitem')
+                .map((item) => item.textContent)
+                .slice(3);
+
+        // A context of the app is not a queue job.
+        expect(facts()).toEqual(['URL POST /checkout/7']);
+        expect(screen.getByRole('heading', { name: 'job' })).toBeVisible();
+
+        cleanup();
+        renderPage(job({ name: 'App\\Jobs\\Import', queue: 'slow' }));
+        expect(facts()).toEqual(['Job Import', 'URL POST /checkout/7']);
+
+        cleanup();
+        renderPage(job({ queue: 'slow' }));
+        expect(facts()).toEqual(['URL POST /checkout/7']);
+    });
+
+    it('does not cut a message event that looks like a class', () => {
+        const data = detail({ exceptions: [] });
+        data.issue.title = 'App\\Orders\\Stuck';
+        data.event!.message = 'App\\Orders\\Stuck';
+        renderPage(data);
+
+        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+            'App\\Orders\\Stuck',
+        );
+    });
+
+    it('keeps the chart range and the suspect commits while the page loads again', () => {
+        const chart = { hours: [], days: [] };
+        const suspectCommits = {
+            status: 'none' as const,
+            message: 'No commit changed this file.',
+            checked_at: null,
+            commits: [],
+            can_refresh: false,
+        };
+        const props = {
+            project: { id: 2, name: 'Shop' },
+            detail: detail(),
+            can: { update: true },
+            members: [],
+            activity: [],
+            tickets: [],
+            ticketProviders: noProvider,
+        };
+        const { rerender } = render(
+            <Show {...props} chart={chart} suspectCommits={suspectCommits} />,
+        );
+        fireEvent.click(screen.getByRole('radio', { name: '14 days' }));
+
+        // The answer to a POST does not have the deferred props.
+        loading = true;
+        rerender(<Show {...props} ticketProviders={undefined} />);
+        expect(screen.getByRole('radio', { name: '14 days' })).toBeChecked();
+        expect(screen.getByText(suspectCommits.message)).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Ticket' }),
+        ).toBeInTheDocument();
     });
 
     it('says that a number is the ID of the user', () => {

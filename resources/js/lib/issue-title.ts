@@ -31,29 +31,43 @@ function isClass(text: string): boolean {
     );
 }
 
-function split(title: string): { type: string | null; message: string } {
+/**
+ * A title with no message is a class only when its name says so. The text
+ * `payment.Failed` can be the message of a log event.
+ */
+function isLoneClass(text: string): boolean {
+    return (
+        CLASS.test(text) &&
+        (SUFFIX.test(shortClass(text)) || /\\|::/.test(text))
+    );
+}
+
+function split(
+    title: string,
+    exception: boolean,
+): { type: string | null; message: string } {
     // `::` and `C:\` are part of a name. The class ends at a colon and a space.
     const colon = title.search(/:(?: |$)/);
     const type = colon < 0 ? title : title.slice(0, colon);
+    const message = colon < 0 ? '' : title.slice(colon + 1).trim();
 
-    if (!isClass(type)) {
-        return { type: null, message: title };
-    }
-
-    return {
-        type,
-        message: colon < 0 ? '' : title.slice(colon + 1).trim(),
-    };
+    return exception && (message ? isClass(type) : isLoneClass(type))
+        ? { type, message }
+        : { type: null, message: title };
 }
 
 /** The full class name of the title, or null for a message event. */
 export function issueClass(title: string): string | null {
-    return split(title).type;
+    return split(title, true).type;
 }
 
-/** Line 1: the message. With no message, the short class name. */
-export function issueMessage(title: string): string {
-    const { type, message } = split(title);
+/**
+ * Line 1: the message. With no message, the short class name. Give
+ * `exception` as false when the event has no exception: then the title is a
+ * message, and it stays as it is.
+ */
+export function issueMessage(title: string, exception = true): string {
+    const { type, message } = split(title, exception);
 
     return message || (type === null ? title : shortClass(type));
 }
@@ -63,30 +77,110 @@ export function shortCulprit(culprit: string): string {
     return culprit.replace(/^\\?(?:\w+\\)+(?=\w)/, '');
 }
 
+const SEPARATOR = ' · ';
+
 type Titled = { title: string; culprit: string | null };
 
-function origin(
-    { title, culprit }: Titled,
-    name: (type: string) => string,
-    place: (culprit: string) => string,
-): string | null {
-    const { type, message } = split(title);
-    const parts = [
-        type !== null && message !== '' && name(type),
-        culprit && place(culprit),
-    ];
+/** The class and the place. Each one is null when line 2 does not have it. */
+function origin({ title, culprit }: Titled, exception: boolean) {
+    const { type, message } = split(title, exception);
 
-    return parts.filter(Boolean).join(' · ') || null;
+    return { type: message ? type : null, place: culprit || null };
+}
+
+function join(...parts: (string | null)[]): string {
+    return parts.filter(Boolean).join(SEPARATOR);
 }
 
 /** Line 2, for example `QueryException · SyncInventory::handle`. */
-export function issueOrigin(issue: Titled): string | null {
-    return origin(issue, shortClass, shortCulprit);
+export function issueOrigin(issue: Titled, exception = true): string | null {
+    const { type, place } = origin(issue, exception);
+
+    return join(type && shortClass(type), place && shortCulprit(place)) || null;
+}
+
+/**
+ * The parts of a name that a line can end with: after `\`, `/`, `::` and a
+ * space, and before a capital letter in a word.
+ */
+export function breakParts(text: string): string[] {
+    return text.split(/(?<=\\|\/|::| )|(?<=\p{Ll})(?=\p{Lu})/u);
+}
+
+/** The rows that a browser needs for the text in a fixed-width font. */
+function rows(text: string, columns: number): number {
+    let count = 1;
+    let used = 0;
+
+    for (const part of breakParts(text)) {
+        // A space at the end of a row takes no width.
+        if (used > 0 && used + part.trimEnd().length > columns) {
+            count += 1;
+            used = 0;
+        }
+
+        used += part.length;
+
+        while (used > columns + 1) {
+            count += 1;
+            used -= columns;
+        }
+    }
+
+    return count;
+}
+
+/**
+ * Line 2 in two rows of `columns` characters, for a narrow screen. The
+ * function is at the end of the place, so the class is cut first, and then
+ * the start of the place.
+ */
+export function shortOrigin(issue: Titled, columns: number): string | null {
+    const full = issueOrigin(issue);
+
+    if (full === null || rows(full, columns) <= 2) {
+        return full;
+    }
+
+    const { type, place } = origin(issue, true);
+    const name = type ? shortClass(type) : '';
+    const end = place ? shortCulprit(place) : '';
+    // An event can have a name of 1,000 characters. Try only what can fit.
+    const most = 2 * columns;
+
+    for (
+        let length = Math.min(name.length - 1, most - end.length);
+        length > 0;
+        length--
+    ) {
+        const text = join(`${name.slice(0, length)}…`, end);
+
+        if (rows(text, columns) <= 2) {
+            return text;
+        }
+    }
+
+    for (
+        let start = Math.max(0, end.length - most);
+        start < end.length;
+        start++
+    ) {
+        const text = `${start > 0 || name ? '…' : ''}${end.slice(start)}`;
+
+        if (rows(text, columns) <= 2) {
+            return text;
+        }
+    }
+
+    return full;
 }
 
 /** Line 2 with the full names, for the tooltip. */
-export function issueOriginTitle(issue: Titled): string | undefined {
-    const same = (text: string) => text;
+export function issueOriginTitle(
+    issue: Titled,
+    exception = true,
+): string | undefined {
+    const { type, place } = origin(issue, exception);
 
-    return origin(issue, same, same) ?? undefined;
+    return join(type, place) || undefined;
 }

@@ -27,8 +27,11 @@ const STEP_CLASS =
     'pointer-coarse:size-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-card';
 
 /**
- * The time of the event on the page, and the links to the oldest, older, newer and latest event. A step with
- * no event is a button with `aria-disabled`, so it keeps the focus.
+ * The time of the event on the page, and the links to the oldest, older,
+ * newer and latest event. The time has the seconds, because the events of a
+ * burst have the same age. A screen reader hears the new time after each
+ * step. A step with no event is a button with `aria-disabled`, so it keeps
+ * the focus.
  */
 export function EventNav({
     projectId,
@@ -79,11 +82,22 @@ export function EventNav({
         <nav
             ref={nav}
             aria-label="Events of the issue"
-            className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground max-sm:w-full max-sm:justify-between"
+            className="flex shrink-0 items-center gap-x-3 gap-y-1 text-sm text-muted-foreground max-sm:w-full max-sm:flex-wrap max-sm:justify-between"
         >
-            <span className="inline-flex items-baseline gap-1.5">
+            <span
+                aria-live="polite"
+                aria-atomic="true"
+                className="inline-flex items-baseline gap-1.5"
+            >
                 Event{' '}
-                <Time value={event.received_at} className="text-foreground" />
+                {/* The key makes a new element also for two events of one
+                second, so a screen reader speaks each time. */}
+                <Time
+                    key={event.event_id}
+                    value={event.received_at}
+                    format="exact"
+                    className="text-foreground"
+                />
             </span>
             <div className="flex shrink-0 gap-1">
                 {steps.map(({ label, icon: Icon, target }) =>

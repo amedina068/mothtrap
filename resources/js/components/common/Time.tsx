@@ -63,8 +63,16 @@ function useNow(enabled: boolean): number {
 type TimeProps = {
     /** An ISO 8601 time from the server, in UTC. */
     value: string | null | undefined;
-    /** "relative" for lists ("4m ago"), "local" for a detail view. */
-    format?: 'relative' | 'local';
+    /**
+     * "relative" for lists ("4m ago"), "local" for a detail view, "exact"
+     * for the local time with no zone. The tooltip has the zone.
+     */
+    format?: 'relative' | 'local' | 'exact';
+    /**
+     * No tooltip and no tab stop, for a time that the page also shows in
+     * full.
+     */
+    plain?: boolean;
     /** The text for a missing time. */
     fallback?: string;
     className?: string;
@@ -77,10 +85,11 @@ type TimeProps = {
 export function Time({
     value,
     format = 'relative',
+    plain = false,
     fallback = 'Never',
     className,
 }: TimeProps) {
-    const current = useNow(format === 'relative' && Boolean(value));
+    const current = useNow(format !== 'local' && Boolean(value));
     const text = formatTime(value, format, current);
 
     if (!value || !text) {
@@ -89,6 +98,10 @@ export function Time({
                 {fallback}
             </span>
         );
+    }
+
+    if (plain) {
+        return <time dateTime={new Date(value).toISOString()}>{text}</time>;
     }
 
     return (
@@ -109,7 +122,10 @@ export function Time({
                     </time>
                 </TooltipTrigger>
                 <TooltipContent className="flex flex-col gap-0.5 font-mono tabular-nums">
-                    {format === 'relative' && (
+                    {format === 'exact' && (
+                        <span>{formatTime(value, 'relative', current)}</span>
+                    )}
+                    {format !== 'local' && (
                         <span>{formatTime(value, 'local')}</span>
                     )}
                     <span>{formatTime(value, 'utc')}</span>

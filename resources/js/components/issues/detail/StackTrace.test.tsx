@@ -120,9 +120,15 @@ describe('StackTrace', () => {
         ).toBeInTheDocument();
         expect(
             screen.getByText(
-                "mothtrap sourcemaps upload public/build/assets --release 'shop@2.4.0' --url-prefix '~/build/assets/' --project 3",
+                'mothtrap sourcemaps upload public/build/assets --release "shop@2.4.0" --url-prefix "~/build/assets/" --project 3',
             ),
         ).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: /^Mothtrap client CLI/ }),
+        ).toHaveAttribute(
+            'href',
+            'https://github.com/amedina068/mothtrap#client-cli-on-your-computer',
+        );
         expect(
             screen.getByRole('button', { name: 'Copy the command' }),
         ).toBeInTheDocument();
@@ -134,6 +140,60 @@ describe('StackTrace', () => {
             screen.getByRole('button', { name: 'Show minified frames' }),
         );
         expect(screen.queryByText(/^Minified code/)).not.toBeInTheDocument();
+    });
+
+    it('says that source maps need a release', () => {
+        const raw = symbolicated();
+        const minified = { ...raw, frames: raw.raw_frames!, raw_frames: null };
+        render(<StackTrace exceptions={[minified]} projectId={3} />);
+
+        expect(
+            screen.getByText(
+                (_, node) =>
+                    node?.tagName === 'P' &&
+                    node.textContent ===
+                        'Minified code. This event has no release, so source maps cannot apply to it. Set release in the SDK, then upload the maps.',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(/--release "YOUR_RELEASE"/),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/git rev-parse/)).not.toBeInTheDocument();
+    });
+
+    it('wraps the error line only, and not a very long line', () => {
+        const long = `$x = '${'a'.repeat(600)}';`;
+        const withCode = (context_line: string) => ({
+            ...twelveSystemFrames(),
+            frames: [
+                frame({
+                    lineno: 42,
+                    pre_context: ['    $order = $this->orders->find($id);'],
+                    context_line,
+                }),
+            ],
+        });
+        const { rerender } = render(
+            <StackTrace
+                exceptions={[
+                    withCode('    return $this->gateway->pay($a, $b);'),
+                ]}
+            />,
+        );
+        const error = () =>
+            screen.getByText('Error line:').parentElement as HTMLElement;
+
+        expect(error()).toHaveClass('whitespace-pre-wrap');
+        // The text stays exact, so a copy of the line has no new space.
+        expect(error().textContent).toBe(
+            'Error line:     return $this->gateway->pay($a, $b);',
+        );
+        expect(
+            screen.getByText('$order = $this->orders->find($id);'),
+        ).toHaveClass('whitespace-pre');
+
+        rerender(<StackTrace exceptions={[withCode(long)]} />);
+        expect(error()).toHaveClass('whitespace-pre');
     });
 
     it('says that an exception has no frames', () => {

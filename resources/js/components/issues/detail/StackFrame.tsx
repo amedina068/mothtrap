@@ -1,6 +1,6 @@
 import { ChevronRight, ExternalLink } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useId } from 'react';
+import { Fragment, useId } from 'react';
 
 import { KeyValueTable } from '@/components/common/KeyValueTable';
 import { Badge } from '@/components/ui/badge';
@@ -83,7 +83,60 @@ function SourceLinkButton({ frame }: { frame: Frame }) {
     );
 }
 
-/** The code lines of the frame. They scroll inside their own box. */
+/** A line of generated code can have 1,024 characters. It does not wrap. */
+const MAX_WRAP_CHARS = 500;
+/** The width of a tab in the style of the app. */
+const TAB = 4;
+const ARROW = /^\??->/;
+
+/**
+ * The error line on more than one row. A row breaks at a space or a sign
+ * first, and inside a word only when there is no other way. The next rows
+ * have a deeper indent than the first one, so they do not look like code
+ * lines. A `<wbr>` adds no character to a copy of the line.
+ */
+function ErrorLine({ text }: { text: string }) {
+    const indent = /^\s*/.exec(text)?.[0] ?? '';
+    // A whole number of tabs keeps the first row in line with its neighbors.
+    const hanging = indent.includes('\t')
+        ? TAB * Math.min(indent.split('\t').length, 4)
+        : Math.min(indent.length, 12) + 2;
+
+    return (
+        <span
+            className="pr-4 [overflow-wrap:anywhere] whitespace-pre-wrap"
+            style={{
+                paddingLeft: `calc(0.75rem + ${hanging}ch)`,
+                textIndent: `-${hanging}ch`,
+            }}
+        >
+            <span className="sr-only">Error line: </span>
+            {text
+                .split(/(?<=[,({[])|(?=::|\?->|(?<!\?)->|\.(?=\w))/)
+                .map((part, index) => {
+                    const arrow = ARROW.exec(part)?.[0];
+
+                    return (
+                        <Fragment key={index}>
+                            {index > 0 && <wbr />}
+                            {/* A browser can break after the hyphen of an arrow. */}
+                            {arrow && (
+                                <span className="whitespace-nowrap">
+                                    {arrow}
+                                </span>
+                            )}
+                            {part.slice(arrow?.length ?? 0)}
+                        </Fragment>
+                    );
+                })}
+        </span>
+    );
+}
+
+/**
+ * The code lines of the frame. The error line wraps, so all of it shows. The
+ * other lines scroll inside their own box, and the error line stays in view.
+ */
 function Source({ lines, label }: { lines: SourceLine[]; label: string }) {
     return (
         // The box scrolls, so it takes the focus for the keyboard
@@ -93,36 +146,52 @@ function Source({ lines, label }: { lines: SourceLine[]; label: string }) {
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabIndex={0}
             aria-label={label}
-            className="relative overflow-x-auto py-2 font-mono text-[0.8125rem] leading-5 focus-ring-inset"
+            className="@container relative overflow-x-auto py-2 font-mono text-[0.8125rem] leading-5 focus-ring-inset"
         >
-            {lines.map((line, index) => (
-                <div
-                    key={index}
-                    className={cn(
-                        'grid w-max min-w-full grid-cols-[3.5rem_1fr] pr-4',
-                        line.current
-                            ? 'bg-destructive/10 text-foreground'
-                            : 'text-muted-foreground',
-                    )}
-                >
-                    <span
-                        className={cn(
-                            'border-r-2 pr-3 text-right select-none',
-                            line.current
-                                ? 'border-destructive font-semibold text-destructive'
-                                : 'border-transparent',
-                        )}
-                    >
-                        {line.number ?? ''}
-                    </span>
-                    <span className="pl-3 whitespace-pre">
-                        {line.current && (
-                            <span className="sr-only">Error line: </span>
-                        )}
-                        {line.text || ' '}
-                    </span>
-                </div>
-            ))}
+            <div className="w-max min-w-full">
+                {lines.map((line, index) => {
+                    const wraps =
+                        line.current && line.text.length <= MAX_WRAP_CHARS;
+
+                    return (
+                        <div
+                            key={index}
+                            className={cn(
+                                'grid',
+                                wraps
+                                    ? 'sticky left-0 w-[100cqw] grid-cols-[3.5rem_minmax(0,1fr)]'
+                                    : 'min-w-full grid-cols-[3.5rem_1fr] pr-4',
+                                line.current
+                                    ? 'bg-destructive/10 text-foreground'
+                                    : 'text-muted-foreground',
+                            )}
+                        >
+                            <span
+                                className={cn(
+                                    'border-r-2 pr-3 text-right select-none',
+                                    line.current
+                                        ? 'border-destructive font-semibold text-destructive'
+                                        : 'border-transparent',
+                                )}
+                            >
+                                {line.number ?? ''}
+                            </span>
+                            {wraps ? (
+                                <ErrorLine text={line.text || ' '} />
+                            ) : (
+                                <span className="pl-3 whitespace-pre">
+                                    {line.current && (
+                                        <span className="sr-only">
+                                            Error line:{' '}
+                                        </span>
+                                    )}
+                                    {line.text || ' '}
+                                </span>
+                            )}
+                        </div>
+                    );
+                })}
+            </div>
         </div>
     );
 }

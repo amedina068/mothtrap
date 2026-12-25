@@ -11,7 +11,10 @@ import { EventFacts } from '@/components/issues/detail/EventFacts';
 import { EventNav } from '@/components/issues/detail/EventNav';
 import { FixedBy } from '@/components/issues/detail/FixedBy';
 import { IssueActions } from '@/components/issues/detail/IssueActions';
-import { IssueFacts } from '@/components/issues/detail/IssueFacts';
+import {
+    IssueFacts,
+    IssueNumbers,
+} from '@/components/issues/detail/IssueFacts';
 import { IssueHeader } from '@/components/issues/detail/IssueHeader';
 import {
     DeferredTicketMenu,
@@ -25,6 +28,7 @@ import {
 import { StackTrace } from '@/components/issues/detail/StackTrace';
 import { SuspectCommitsSection } from '@/components/issues/detail/SuspectCommits';
 import { TagSummary } from '@/components/issues/TagSummary';
+import { useDeferredProp } from '@/hooks/use-deferred-prop';
 import { useLivePoll } from '@/hooks/use-live-poll';
 import AppLayout from '@/layouts/AppLayout';
 import { eventContext } from '@/lib/event-context';
@@ -87,7 +91,10 @@ export default function Show({
 }: ShowProps) {
     const { issue, event } = detail;
     const context = eventContext(detail);
-    const title = issueMessage(issue.title);
+    // With no stored event, only the title can tell.
+    const exception = event === null || detail.exceptions.length > 0;
+    const title = issueMessage(issue.title, exception);
+    const lastChart = useDeferredProp('chart', chart);
     const live = useLivePoll({ only: POLL_PROPS });
 
     const link = new URL(
@@ -111,9 +118,10 @@ export default function Show({
         >
             <Head title={title} />
 
-            <div className="flex flex-col gap-5">
+            <div className="flex flex-col gap-4 sm:gap-5">
                 <IssueHeader
                     issue={issue}
+                    exception={exception}
                     link={link}
                     tickets={
                         <TicketLinks
@@ -139,25 +147,27 @@ export default function Show({
                     }
                 />
 
-                {event && (
-                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                        <EventFacts detail={detail} context={context} />
-                        <EventNav
-                            projectId={project.id}
-                            issueId={issue.id}
-                            event={event}
-                            navigation={detail.navigation}
-                        />
-                    </div>
-                )}
+                <div className="flex flex-col gap-2 empty:hidden">
+                    {event && (
+                        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                            <EventFacts detail={detail} context={context} />
+                            <EventNav
+                                projectId={project.id}
+                                issueId={issue.id}
+                                event={event}
+                                navigation={detail.navigation}
+                            />
+                        </div>
+                    )}
+                    <IssueNumbers issue={issue} counts={counts ?? issue} />
+                </div>
 
-                {/* The DOM order is the order on a phone: the stack trace, the
-                numbers, then the rest of the event. On a wide screen the
-                numbers are the right column. */}
-                <div className="grid grid-cols-1 gap-x-10 gap-y-10 xl:grid-cols-[minmax(0,1fr)_18rem] xl:grid-rows-[auto_1fr]">
-                    <div className="flex min-w-0 flex-col gap-8 empty:hidden">
+                {/* The DOM order is the order on a phone and of the Tab key:
+                the event, then the numbers and the comments of the issue. */}
+                <div className="grid grid-cols-1 gap-10 xl:grid-cols-[minmax(0,1fr)_18rem]">
+                    <div className="flex min-w-0 flex-col gap-10">
                         {event ? (
-                            <>
+                            <div className="flex min-w-0 flex-col gap-8 empty:hidden">
                                 <EventMessage event={event} heading={title} />
                                 {/* A message event with no trace shows no empty trace. */}
                                 {(detail.exceptions.length > 0 ||
@@ -171,42 +181,13 @@ export default function Show({
                                         projectId={project.id}
                                     />
                                 )}
-                            </>
+                            </div>
                         ) : (
                             <EmptyState
                                 title="No stored event."
                                 description="The retention job deleted the old events of this issue. The counts and the chart stay."
                             />
                         )}
-                    </div>
-
-                    <div className="flex min-w-0 flex-col gap-8 xl:col-start-2 xl:row-span-2 xl:row-start-1">
-                        <IssueFacts
-                            issue={issue}
-                            counts={counts ?? issue}
-                            live={live}
-                        />
-                        <DeferredSection
-                            title="Events over time"
-                            errorTitle="The event chart did not load."
-                            data={CHART_PROPS}
-                        >
-                            {() => chart && <EventChart chart={chart} />}
-                        </DeferredSection>
-                        <TagSummary
-                            tags={detail.tags}
-                            events={issue.times_seen}
-                            issuesPath={issuesIndex(project.id).url}
-                        />
-                        <ActivityFeed
-                            activity={activity}
-                            projectId={project.id}
-                            issueId={issue.id}
-                            canComment={can.update}
-                        />
-                    </div>
-
-                    <div className="flex min-w-0 flex-col gap-10 xl:col-start-1">
                         <SuspectCommitsSection
                             suspects={suspectCommits}
                             projectId={project.id}
@@ -231,6 +212,40 @@ export default function Show({
                                 <RawEvent detail={detail} context={context} />
                             </>
                         )}
+                    </div>
+
+                    <div className="flex min-w-0 flex-col gap-8">
+                        <IssueFacts
+                            issue={issue}
+                            counts={counts ?? issue}
+                            live={live}
+                        />
+                        <DeferredSection
+                            title="Events over time"
+                            errorTitle="The event chart did not load."
+                            data={
+                                lastChart.value && !lastChart.failed
+                                    ? undefined
+                                    : CHART_PROPS
+                            }
+                        >
+                            {() =>
+                                lastChart.value && (
+                                    <EventChart chart={lastChart.value} />
+                                )
+                            }
+                        </DeferredSection>
+                        <TagSummary
+                            tags={detail.tags}
+                            events={issue.times_seen}
+                            issuesPath={issuesIndex(project.id).url}
+                        />
+                        <ActivityFeed
+                            activity={activity}
+                            projectId={project.id}
+                            issueId={issue.id}
+                            canComment={can.update}
+                        />
                     </div>
                 </div>
             </div>

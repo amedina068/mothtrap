@@ -5,6 +5,7 @@ import {
     issueMessage,
     issueOrigin,
     shortCulprit,
+    shortOrigin,
 } from '@/lib/issue-title';
 
 describe('issueMessage and issueClass', () => {
@@ -53,6 +54,93 @@ describe('issueMessage and issueClass', () => {
     ])('shows the short class of %s when it has no message', (title, name) => {
         expect(issueMessage(title)).toBe(name);
         expect(issueClass(title)).toBe(title.replace(': ', ''));
+    });
+});
+
+describe('a title with no message', () => {
+    it.each([
+        ['shop.errors.ChargeError', 'ChargeError'],
+        ['java.lang.IllegalStateException', 'IllegalStateException'],
+        ['App\\Exceptions\\EmptyCart', 'EmptyCart'],
+        ['Billing::Declined', 'Declined'],
+    ])('shortens the class %s', (title, name) => {
+        expect(issueMessage(title)).toBe(name);
+    });
+
+    it.each([
+        'payment.Failed',
+        'api.example.com/v1/Orders',
+        'storage/logs/Laravel.Log',
+        'UnhandledRejection',
+        'Checkout.Step.Two',
+    ])('does not cut the message %s', (title) => {
+        expect(issueMessage(title)).toBe(title);
+        expect(issueClass(title)).toBeNull();
+        expect(issueOrigin({ title, culprit: null })).toBeNull();
+    });
+});
+
+describe('an event with no exception', () => {
+    it.each([
+        'PaymentError: retry in 5 seconds',
+        'App\\Exceptions\\EmptyCart',
+        'queue.WorkerError',
+    ])('keeps the title %s', (title) => {
+        expect(issueMessage(title, false)).toBe(title);
+        expect(issueOrigin({ title, culprit: 'health.disk' }, false)).toBe(
+            'health.disk',
+        );
+    });
+});
+
+describe('shortOrigin', () => {
+    const short = (type: string, culprit: string | null, columns = 23) =>
+        shortOrigin({ title: `${type}: No stock`, culprit }, columns);
+
+    it('keeps a text that fits in two rows', () => {
+        expect(short('PaymentDeclined', 'CheckoutController::pay')).toBe(
+            'PaymentDeclined · CheckoutController::pay',
+        );
+        // The names break before a capital letter: "RateLimitException · /
+        // StripeGateway::refund".
+        expect(short('RateLimitException', 'StripeGateway::refund')).toBe(
+            'RateLimitException · StripeGateway::refund',
+        );
+    });
+
+    it('cuts the class first, then the place, and never the function', () => {
+        expect(
+            short(
+                'MaxAttemptsExceededException',
+                'App\\Jobs\\SendInvoiceEmail',
+            ),
+        ).toMatch(/^MaxAttempts\w*… · SendInvoiceEmail$/);
+
+        const place = 'App\\InventoryReservationService::reserveStockForOrder';
+        const text = short('InventoryReservationException', place) ?? '';
+        expect(text).toMatch(/^…\w*Service::reserveStockForOrder$/);
+        expect(text.length).toBeLessThanOrEqual(46);
+
+        expect(short('InventoryReservationException', place, 80)).toBe(
+            'InventoryReservationException · InventoryReservationService::reserveStockForOrder',
+        );
+    });
+
+    it('is fast for a very long name', () => {
+        const long = 'aB'.repeat(500);
+        const start = performance.now();
+
+        for (let row = 0; row < 100; row++) {
+            expect(short(`${long}Error`, `${long}::run`)).toMatch(/^….+::run$/);
+        }
+
+        expect(performance.now() - start).toBeLessThan(1000);
+    });
+
+    it('cuts a class with no place at its end', () => {
+        expect(short(`${'Inventory'.repeat(8)}Exception`, null)).toMatch(
+            /^Inventory\w+…$/,
+        );
     });
 });
 

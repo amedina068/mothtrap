@@ -96,6 +96,7 @@ describe('eventContext', () => {
 
         expect(context.task).toEqual({
             title: 'Job',
+            name: 'App\\Jobs\\SyncInventory',
             rows: [
                 ['Job', 'App\\Jobs\\SyncInventory'],
                 ['Queue', 'inventory'],
@@ -118,6 +119,7 @@ describe('eventContext', () => {
 
         expect(context.task).toEqual({
             title: 'Job',
+            name: 'shop.tasks.charge',
             rows: [
                 ['Job', 'shop.tasks.charge'],
                 ['Job ID', 'b2'],
@@ -151,6 +153,7 @@ describe('eventContext', () => {
 
         expect(context.task).toEqual({
             title: 'Command',
+            name: 'reports:send',
             rows: [
                 ['Command', 'reports:send'],
                 ['Scheduled', 'Yes'],
@@ -189,6 +192,52 @@ describe('eventContext', () => {
                 known: true,
             },
         ]);
+    });
+
+    it('keeps a context of the app with the name job or command', () => {
+        const context = eventContext(
+            detail({
+                contexts: {
+                    job: { handler: 'ImportHandler', trigger: 'cron' },
+                    command: { verb: 'MOVE' },
+                },
+            }),
+        );
+
+        expect(context.task).toBeNull();
+        expect(context.parts).toEqual([
+            {
+                name: 'job',
+                title: 'job',
+                rows: [
+                    ['handler', 'ImportHandler'],
+                    ['trigger', 'cron'],
+                ],
+                known: false,
+            },
+            {
+                name: 'command',
+                title: 'command',
+                rows: [['verb', 'MOVE']],
+                known: false,
+            },
+        ]);
+    });
+
+    it('gives no name to a job with only a queue', () => {
+        const context = eventContext(
+            detail({ contexts: { job: { queue: 'emails', attempts: 2 } } }),
+        );
+
+        expect(context.task).toEqual({
+            title: 'Job',
+            name: null,
+            rows: [
+                ['Queue', 'emails'],
+                ['Attempt', 2],
+            ],
+        });
+        expect(context.parts).toEqual([]);
     });
 
     it('keeps a value that is equal to another fact', () => {
