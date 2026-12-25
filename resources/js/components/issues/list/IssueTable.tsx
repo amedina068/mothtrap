@@ -19,13 +19,21 @@ import {
 import { formatCount } from '@/lib/format';
 import type { IssueFilters, IssueSort } from '@/lib/issue-filters';
 import { ISSUE_SORT_LABELS, ISSUE_STATUS_LABELS } from '@/lib/issue-filters';
+import {
+    breakParts,
+    issueMessage,
+    issueOrigin,
+    issueOriginTitle,
+    shortOrigin,
+} from '@/lib/issue-title';
 import { cn } from '@/lib/utils';
 import { show as issueShow } from '@/routes/projects/issues';
 import type { IssueRow } from '@/types/issues';
 
-// Below 1024 px only the issue and the last seen columns show. The other
-// values move under the title.
-const WIDE = 'hidden lg:table-cell';
+// Below 1280 px these values move under the title. The title has no chart
+// under it, so the chart keeps its column from 1024 px.
+const WIDE = 'hidden xl:table-cell';
+const CHART = 'hidden lg:table-cell';
 
 const MIXED =
     "grid place-content-center data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary data-[state=indeterminate]:text-primary-foreground data-[state=indeterminate]:after:h-0.5 data-[state=indeterminate]:after:w-2 data-[state=indeterminate]:after:rounded-full data-[state=indeterminate]:after:bg-current data-[state=indeterminate]:after:content-[''] data-[state=indeterminate]:[&_svg]:hidden";
@@ -36,17 +44,19 @@ function sortState(filters: IssueFilters, sort: IssueSort) {
 
 /**
  * A class name such as `App\Http\Client\ConnectionException` has no space.
- * Without a break point, the line breaks inside a word. So a break point
- * goes after each `\`, `/` and `::`. The title stays text.
+ * Without a break point, the line breaks inside a word. The title stays text.
  */
 function withBreakPoints(text: string) {
-    return text.split(/(?<=\\|\/|::)/).map((part, index) => (
+    return breakParts(text).map((part, index) => (
         <Fragment key={index}>
             {index > 0 && <wbr />}
             {part}
         </Fragment>
     ));
 }
+
+/** The characters in one row of the title column on a phone of 360 px. */
+const PHONE_COLUMNS = 22;
 
 function plural(count: number, word: string): string {
     return `${formatCount(count)} ${word}${count === 1 ? '' : 's'}`;
@@ -101,7 +111,8 @@ function CheckboxCell({
 }
 
 /**
- * One page of issues. The title links to the issue. The last seen time is a
+ * One page of issues. Line 1 is the message and links to the issue. Line 2
+ * is the class and the place of the error. The last seen time is a
  * tab stop of its own, outside the link, so each row has two tab stops.
  */
 export function IssueTable({
@@ -139,7 +150,9 @@ export function IssueTable({
                         />
                     )}
                     <TableHead>Issue</TableHead>
-                    <TableHead className={cn(WIDE, 'w-32')}>24 hours</TableHead>
+                    <TableHead className={cn(CHART, 'w-32')}>
+                        24 hours
+                    </TableHead>
                     <TableHead
                         aria-sort={sortState(filters, 'events')}
                         className={cn(WIDE, 'w-20 text-right')}
@@ -189,6 +202,8 @@ function IssueTableRow({
 }) {
     const regression = issue.status === 'unresolved' && issue.is_regression;
     const selected = selection?.selected.has(issue.id) ?? false;
+    const origin = issueOrigin(issue);
+    const short = shortOrigin(issue, PHONE_COLUMNS);
 
     return (
         <TableRow
@@ -213,8 +228,27 @@ function IssueTableRow({
                     {...{ [ISSUE_LINK_ATTRIBUTE]: issue.id }}
                     className="line-clamp-2 rounded-sm font-medium break-words text-foreground underline-offset-2 focus-ring hover:underline"
                 >
-                    {withBreakPoints(issue.title)}
+                    {withBreakPoints(issueMessage(issue.title))}
                 </Link>
+                {origin && (
+                    <p
+                        title={issueOriginTitle(issue)}
+                        className="mt-1 line-clamp-2 font-mono text-xs break-words text-muted-foreground"
+                    >
+                        {short === null || short === origin ? (
+                            withBreakPoints(origin)
+                        ) : (
+                            <>
+                                <span className="max-sm:hidden">
+                                    {withBreakPoints(origin)}
+                                </span>
+                                <span className="sm:hidden">
+                                    {withBreakPoints(short)}
+                                </span>
+                            </>
+                        )}
+                    </p>
+                )}
                 <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="shrink-0 font-mono text-xs text-muted-foreground">
                         {issue.short_id}
@@ -226,16 +260,8 @@ function IssueTableRow({
                             regression={issue.is_regression}
                         />
                     )}
-                    {issue.culprit && (
-                        <span
-                            title={issue.culprit}
-                            className="max-w-full min-w-0 truncate font-mono text-xs text-muted-foreground"
-                        >
-                            {issue.culprit}
-                        </span>
-                    )}
                 </div>
-                <p className="mt-1.5 flex flex-wrap gap-x-3 font-mono text-xs text-muted-foreground tabular-nums lg:hidden">
+                <p className="mt-1.5 flex flex-wrap gap-x-3 font-mono text-xs text-muted-foreground tabular-nums xl:hidden">
                     <span>{plural(issue.times_seen, 'event')}</span>
                     <span>
                         {issue.times_sampled > 0 && 'at least '}
@@ -248,7 +274,7 @@ function IssueTableRow({
                     )}
                 </p>
             </TableCell>
-            <TableCell className={WIDE}>
+            <TableCell className={CHART}>
                 <Sparkline values={issue.sparkline} width={104} height={24} />
             </TableCell>
             <TableCell

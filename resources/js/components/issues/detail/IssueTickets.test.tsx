@@ -1,12 +1,19 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-    IssueTickets,
+    DeferredTicketMenu,
     ticketHref,
+    TicketLinks,
+    TicketMenu,
 } from '@/components/issues/detail/IssueTickets';
 import { CreateTicketDialog } from '@/components/issues/detail/TicketDialogs';
+import { resetInertiaMock, setRescuedProps } from '@/test/inertia-mock';
 import type { IssueTicket, TicketProviders } from '@/types/issues';
+
+vi.mock('@inertiajs/react', () => import('@/test/inertia-mock'));
+
+beforeEach(resetInertiaMock);
 
 const ticket: IssueTicket = {
     id: 3,
@@ -35,17 +42,17 @@ function providers(overrides: Partial<TicketProviders> = {}): TicketProviders {
     return { providers: [], draft, can_connect: false, ...overrides };
 }
 
-describe('IssueTickets', () => {
+const ids = { projectId: 2, issueId: 7 };
+
+function openMenu() {
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Ticket' }), {
+        key: 'Enter',
+    });
+}
+
+describe('TicketLinks', () => {
     it('shows a ticket as a link that opens in a new tab', () => {
-        render(
-            <IssueTickets
-                projectId={2}
-                issueId={7}
-                tickets={[ticket]}
-                providers={providers()}
-                canUpdate
-            />,
-        );
+        render(<TicketLinks {...ids} tickets={[ticket]} canUpdate />);
 
         const link = screen.getByRole('link', { name: 'acme/shop#57' });
         expect(link).toHaveAttribute(
@@ -60,9 +67,8 @@ describe('IssueTickets', () => {
 
     it('shows a ticket URL that is not https as text', () => {
         render(
-            <IssueTickets
-                projectId={2}
-                issueId={7}
+            <TicketLinks
+                {...ids}
                 tickets={[
                     {
                         ...ticket,
@@ -81,52 +87,117 @@ describe('IssueTickets', () => {
         expect(ticketHref('http://github.com/a/b/issues/1')).toBeNull();
         expect(ticketHref('not a url')).toBeNull();
     });
+});
 
-    it('hides Create ticket from a member when no provider is connected', () => {
+describe('TicketMenu', () => {
+    it('lets a member link a ticket when no provider is connected', () => {
+        render(<TicketMenu {...ids} providers={providers()} />);
+        openMenu();
+
+        expect(
+            screen.getAllByRole('menuitem').map((item) => item.textContent),
+        ).toEqual(['Link a ticket Paste the URL of a ticket that exists']);
+    });
+
+    it('links an admin to the integrations when no provider is connected', () => {
         render(
-            <IssueTickets
-                projectId={2}
-                issueId={7}
-                tickets={[]}
-                providers={providers()}
-                canUpdate
+            <TicketMenu
+                {...ids}
+                providers={providers({ can_connect: true })}
             />,
         );
+        openMenu();
 
         expect(
-            screen.queryByRole('button', { name: /Create ticket/ }),
-        ).not.toBeInTheDocument();
+            screen.getAllByRole('menuitem').map((item) => item.textContent),
+        ).toEqual([
+            'Connect GitHub or Linear Open the Integrations page',
+            'Link a ticket Paste the URL of a ticket that exists',
+        ]);
         expect(
-            screen.getByRole('button', { name: 'Link a ticket' }),
+            screen.getByRole('menuitem', { name: /^Connect/ }),
+        ).toHaveAttribute('href', '/integrations');
+    });
+
+    it('creates a ticket and links a ticket from one menu', () => {
+        render(
+            <TicketMenu
+                {...ids}
+                providers={providers({ providers: [github] })}
+            />,
+        );
+        openMenu();
+
+        expect(
+            screen.queryByRole('menuitem', { name: /^Connect/ }),
+        ).not.toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('menuitem', { name: /^Create a GitHub issue/ }),
+        );
+        expect(
+            screen.getByRole('heading', { name: 'Create a GitHub issue' }),
         ).toBeInTheDocument();
     });
 
-    it('shows Create ticket to an admin and to a member with a provider', () => {
-        const { rerender } = render(
-            <IssueTickets
-                projectId={2}
-                issueId={7}
-                tickets={[]}
-                providers={providers({ can_connect: true })}
-                canUpdate
-            />,
-        );
-        expect(
-            screen.getByRole('button', { name: /Create ticket/ }),
-        ).toBeInTheDocument();
-
-        rerender(
-            <IssueTickets
-                projectId={2}
-                issueId={7}
-                tickets={[]}
+    it('opens the link dialog', () => {
+        render(
+            <TicketMenu
+                {...ids}
                 providers={providers({ providers: [github] })}
-                canUpdate
             />,
         );
+        openMenu();
+        fireEvent.click(
+            screen.getByRole('menuitem', { name: /^Link a ticket/ }),
+        );
+
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+});
+
+describe('DeferredTicketMenu', () => {
+    const connected = providers({ providers: [github] });
+
+    it('keeps the dialog and its text while the server loads the page again', () => {
+        const { rerender } = render(
+            <DeferredTicketMenu {...ids} providers={connected} />,
+        );
+        openMenu();
+        fireEvent.click(
+            screen.getByRole('menuitem', { name: /^Create a GitHub issue/ }),
+        );
+        fireEvent.change(screen.getByLabelText('Body'), {
+            target: { value: 'My own words' },
+        });
+
+        // The answer to a POST does not have the deferred props.
+        rerender(<DeferredTicketMenu {...ids} providers={undefined} />);
+        expect(screen.getByLabelText('Body')).toHaveValue('My own words');
+
+        rerender(<DeferredTicketMenu {...ids} providers={{ ...connected }} />);
+        expect(screen.getByLabelText('Body')).toHaveValue('My own words');
+    });
+
+    it('links a ticket while the trackers load, and after a failure', () => {
+        const { rerender } = render(
+            <DeferredTicketMenu {...ids} providers={undefined} />,
+        );
+        openMenu();
         expect(
-            screen.getByRole('button', { name: /Create ticket/ }),
-        ).toBeInTheDocument();
+            screen.getAllByRole('menuitem').map((item) => item.textContent),
+        ).toEqual([
+            'Create a ticket Loading the connected trackers',
+            'Link a ticket Paste the URL of a ticket that exists',
+        ]);
+
+        setRescuedProps(['ticketProviders']);
+        rerender(<DeferredTicketMenu {...ids} providers={undefined} />);
+        expect(
+            screen.getAllByRole('menuitem').map((item) => item.textContent),
+        ).toEqual([
+            'Try again The connected trackers did not load.',
+            'Link a ticket Paste the URL of a ticket that exists',
+        ]);
     });
 });
 

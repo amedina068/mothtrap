@@ -165,7 +165,7 @@
             "exceptions": [
                 {
                     "type": "App\\Exceptions\\PaymentDeclined",
-                    "message": "The bank declined card [Filtered].",
+                    "message": "The bank declined card 4111 1111 1111 1111.",
                     "mechanism": {
                         "type": "laravel.exception_handler",
                         "handled": false
@@ -188,7 +188,10 @@
                                     "        return to_route('orders.show', $request->order);"
                                 ]
                             },
-                            "vars": { "api_key": "[Filtered]", "amount": 12990 }
+                            "vars": {
+                                "api_key": "demo-secret-key",
+                                "amount": 12990
+                            }
                         },
                         {
                             "function": "Illuminate\\Routing\\ControllerDispatcher::dispatch",
@@ -220,18 +223,18 @@
             "request": {
                 "method": "POST",
                 "url": "https://shop.example.com/checkout/pay",
-                "query": { "token": "[Filtered]", "page": "2" },
+                "query": { "token": "demo-secret-token", "page": "2" },
                 "headers": {
                     "Accept": "application/json",
-                    "Authorization": "[Filtered]",
-                    "Cookie": "[Filtered]",
-                    "X-Csrf-Token": "[Filtered]"
+                    "Authorization": "Bearer demo-secret-bearer",
+                    "Cookie": "session=demo-secret-session",
+                    "X-Csrf-Token": "demo-secret-csrf"
                 },
                 "body": {
-                    "email": "[Filtered]",
-                    "password": "[Filtered]",
-                    "card_number": "[Filtered]",
-                    "note": "Use card [Filtered] next time"
+                    "email": "ana@example.com",
+                    "password": "demo-secret-password",
+                    "card_number": "4111 1111 1111 1111",
+                    "note": "Use card 4111 1111 1111 1111 next time"
                 }
             },
             "contexts": {
@@ -248,9 +251,12 @@
                     "route_uri": "checkout/pay",
                     "action": "App\\Http\\Controllers\\CheckoutController@pay"
                 },
-                "billing": { "plan": "pro", "stripe_secret": "[Filtered]" }
+                "billing": {
+                    "plan": "pro",
+                    "stripe_secret": "demo-secret-stripe"
+                }
             },
-            "extra": { "client_secret": "[Filtered]", "retry": 1 }
+            "extra": { "client_secret": "demo-secret-client", "retry": 1 }
         }
     },
     "php-message": {

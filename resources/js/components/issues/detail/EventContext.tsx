@@ -1,64 +1,61 @@
-import { CopyButton } from '@/components/common/CopyButton';
 import { KeyValueTable } from '@/components/common/KeyValueTable';
 import { DeferredSection } from '@/components/issues/detail/DeferredSection';
 import { hasEntries, Part } from '@/components/issues/detail/RequestPanel';
+import type { EventContextData } from '@/lib/event-context';
+import { readableRows } from '@/lib/event-context';
 import type { IssueDetail } from '@/types/issues';
-
-/** The event as JSON for "Copy the event JSON": the data the page shows. */
-export function eventJson(detail: IssueDetail): string {
-    return JSON.stringify(
-        {
-            event: detail.event,
-            exceptions: detail.exceptions,
-            breadcrumbs: detail.breadcrumbs,
-            user: detail.user,
-            request: detail.request,
-            contexts: detail.contexts,
-        },
-        null,
-        2,
-    );
-}
 
 /**
  * The user, the additional data, the event tags and the contexts that the
- * SDK sent. Each part has a heading. A part with no data does not show.
+ * SDK sent. Each part has a heading. A part with no data does not show, and
+ * a fact that "Request" or "Job" shows is not here again.
  */
-export function EventContext({ detail }: { detail: IssueDetail }) {
-    const event = detail.event;
+export function EventContext({
+    detail,
+    context,
+}: {
+    detail: IssueDetail;
+    context: EventContextData;
+}) {
+    const { event, user } = detail;
 
     if (event === null) {
         return null;
     }
 
-    const contexts = Object.entries(detail.contexts ?? {}).filter(([, value]) =>
-        hasEntries(value),
-    );
-    const parts = [
-        hasEntries(detail.user),
-        hasEntries(event.tags),
-        hasEntries(event.extra),
-        contexts.length > 0,
-    ];
+    const { runtime, facts, parts } = context;
+    const system = runtime !== null || facts.length > 0;
+    const any =
+        system ||
+        parts.length > 0 ||
+        [user, event.tags, event.extra].some(hasEntries);
 
     return (
         <DeferredSection
             title="Event context"
             errorTitle="The event context did not show."
-            actions={
-                <CopyButton
-                    value={eventJson(detail)}
-                    label="Copy the event JSON"
-                    showLabel
-                />
-            }
         >
             {() =>
-                parts.some(Boolean) ? (
+                any ? (
                     <div className="flex flex-col gap-4">
-                        {hasEntries(detail.user) && (
+                        {hasEntries(user) && (
                             <Part title="User">
-                                <KeyValueTable data={detail.user} />
+                                <KeyValueTable
+                                    plainKeys
+                                    data={readableRows(user)}
+                                />
+                            </Part>
+                        )}
+                        {system && (
+                            <Part title="System">
+                                {runtime && (
+                                    <p className="py-1.5 font-mono text-[0.8125rem] break-words text-foreground">
+                                        {runtime}
+                                    </p>
+                                )}
+                                {facts.length > 0 && (
+                                    <KeyValueTable plainKeys data={facts} />
+                                )}
                             </Part>
                         )}
                         {hasEntries(event.tags) && (
@@ -71,11 +68,9 @@ export function EventContext({ detail }: { detail: IssueDetail }) {
                                 <KeyValueTable data={event.extra} />
                             </Part>
                         )}
-                        {contexts.map(([name, value]) => (
-                            <Part key={name} title={`Context: ${name}`}>
-                                <KeyValueTable
-                                    data={value as Record<string, unknown>}
-                                />
+                        {parts.map(({ name, title, rows, known }) => (
+                            <Part key={name} title={title}>
+                                <KeyValueTable plainKeys={known} data={rows} />
                             </Part>
                         ))}
                     </div>

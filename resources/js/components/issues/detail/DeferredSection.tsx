@@ -75,7 +75,7 @@ export function DeferredSection({
             aria-labelledby={headingId}
             className="flex min-w-0 flex-col gap-4"
         >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2
                     id={headingId}
                     className="text-base font-semibold text-foreground"

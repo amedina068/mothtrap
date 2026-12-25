@@ -3,8 +3,20 @@ import type { ReactNode } from 'react';
 import { KeyValueTable } from '@/components/common/KeyValueTable';
 import { DeferredSection } from '@/components/issues/detail/DeferredSection';
 import { SafeLink } from '@/components/issues/detail/SafeLink';
+import type { EventContextData, Row } from '@/lib/event-context';
 import { asText } from '@/lib/format';
-import type { RequestInfo } from '@/types/issues';
+import type { IssueDetail, RequestInfo } from '@/types/issues';
+
+const NO_REQUEST: RequestInfo = {
+    method: null,
+    url: null,
+    query_string: null,
+    query: [],
+    headers: {},
+    cookies: {},
+    data: null,
+    env: {},
+};
 
 export function hasEntries(value: unknown): value is Record<string, unknown> {
     return (
@@ -47,23 +59,35 @@ function Body({ data }: { data: unknown }) {
 }
 
 /**
- * The HTTP request of the event. Only an `http` or `https` URL is a link.
- * A part with no data does not show, and the section does not show for an
- * event with no request.
+ * The HTTP request of the event, with its route and its action. Only an
+ * `http` or `https` URL is a link. A part with no data does not show, and
+ * the section does not show for an event with no request.
  */
-export function RequestPanel({ request }: { request: RequestInfo | null }) {
-    if (request === null) {
+export function RequestPanel({
+    detail,
+    context,
+}: {
+    detail: IssueDetail;
+    context: EventContextData;
+}) {
+    const request = detail.request ?? NO_REQUEST;
+    const route = detail.laravel?.route;
+    const method = asText(request.method) ?? asText(route?.method);
+    const url = asText(request.url) ?? asText(route?.url);
+    const summary: Row[] = [];
+
+    if (method) {
+        summary.push(['Method', method]);
+    }
+
+    if (url) {
+        summary.push(['URL', <SafeLink key="url" href={url} />]);
+    }
+
+    summary.push(...context.route);
+
+    if (detail.request === null && context.route.length === 0) {
         return null;
-    }
-
-    const summary: [string, unknown][] = [];
-
-    if (asText(request.method)) {
-        summary.push(['Method', asText(request.method)]);
-    }
-
-    if (asText(request.url)) {
-        summary.push(['URL', <SafeLink key="url" href={request.url} />]);
     }
 
     const hasBody =
@@ -107,4 +131,18 @@ export function RequestPanel({ request }: { request: RequestInfo | null }) {
             )}
         </DeferredSection>
     );
+}
+
+/** The queue job or the console command of the event. */
+export function TaskPanel({ context }: { context: EventContextData }) {
+    const task = context.task;
+
+    return task ? (
+        <DeferredSection
+            title={task.title}
+            errorTitle={`The ${task.title.toLowerCase()} did not show.`}
+        >
+            {() => <KeyValueTable plainKeys data={task.rows} />}
+        </DeferredSection>
+    ) : null;
 }

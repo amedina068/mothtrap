@@ -189,6 +189,14 @@ export function traceText(exceptions: ExceptionValue[]): string {
         .join('\n\n');
 }
 
+/** The index of the frame that opens first: the newest app frame, else the newest. */
+export function firstFrame(frames: Frame[]): number {
+    return Math.max(
+        0,
+        frames.findIndex((frame) => frame.in_app),
+    );
+}
+
 /** The key of the open state of a frame. */
 export function frameKey(position: number, index: number): string {
     return `${position}:${index}`;
