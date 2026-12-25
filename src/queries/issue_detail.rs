@@ -71,7 +71,7 @@ pub async fn for_issue(issue: &Issue, event: Option<Event>) -> laravel::Result<V
         Some(event) => Some(event),
         None => latest_event(issue.id).await?,
     };
-    let payload = event.as_ref().map(payload).unwrap_or_default();
+    let (payload, omitted) = event.as_ref().map(payload).unwrap_or_default();
     let navigation = match &event {
         Some(event) => Some(navigation(issue.id, event).await?),
         None => None,
@@ -83,7 +83,7 @@ pub async fn for_issue(issue: &Issue, event: Option<Event>) -> laravel::Result<V
 
     Ok(json!({
         "issue": issue_fields(issue).await?,
-        "event": event.as_ref().map(|event| event_fields(event, &payload)),
+        "event": event.as_ref().map(|event| event_fields(event, &payload, omitted)),
         "navigation": navigation,
         "exceptions": exceptions(&payload, links.as_ref()),
         "breadcrumbs": breadcrumbs(payload.get("breadcrumbs")),
@@ -282,20 +282,22 @@ fn fields_with_assignee(issue: &Issue, assignee: Option<&User>) -> Value {
     fields
 }
 
-/// The payload of the event. A broken payload gives an empty event, so the page still shows the
+/// The payload of the event, and the number of values that it does not show
+/// (`event_payload::MAX_VALUES`). A broken payload gives an empty event, so the page still shows the
 /// issue.
-fn payload(event: &Event) -> Map<String, Value> {
-    event_payload::decode(&event.payload).unwrap_or_else(|error| {
+fn payload(event: &Event) -> (Map<String, Value>, usize) {
+    event_payload::decode_with_omitted(&event.payload).unwrap_or_else(|error| {
         tracing::error!(event = event.id, %error, "The event payload could not be read.");
-        Map::new()
+        (Map::new(), 0)
     })
 }
 
-fn event_fields(event: &Event, payload: &Map<String, Value>) -> Value {
+/// The `event` of `for_issue`. A large event also has `omitted_values`.
+fn event_fields(event: &Event, payload: &Map<String, Value>, omitted: usize) -> Value {
     let message = payload.get("message").and_then(Value::as_object);
     let field = |key: &str| payload.get(key).cloned().unwrap_or(Value::Null);
 
-    json!({
+    let mut fields = json!({
         "id": event.id,
         "event_id": event.event_id.to_string(),
         "received_at": utc::iso(event.received_at),
@@ -319,7 +321,12 @@ fn event_fields(event: &Event, payload: &Map<String, Value>) -> Value {
         "sdk": object(payload.get("sdk")),
         "source": object(payload.get("source")),
         "client": client(payload),
-    })
+    });
+    if omitted > 0 {
+        fields["omitted_values"] = json!(omitted);
+    }
+
+    fields
 }
 
 /// The browser, the system and the device of the visitor, each a text such as `Chrome 143` or null.
