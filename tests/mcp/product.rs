@@ -1511,3 +1511,30 @@ async fn get_event_says_how_many_values_of_a_large_event_it_does_not_have(app: A
 
     Ok(())
 }
+
+/// The tag summary has at most 100 keys, and the answer and its section say how many more there are.
+#[laravel::test]
+async fn get_issue_says_how_many_tag_keys_it_does_not_have(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+    let (event, _) = create_event(shop.issue, fixture("message-only")).await?;
+    let rows: Vec<db::Values> = (0..150)
+        .map(|n| {
+            values! {
+                event_id: event, project_id: shop.project.id, issue_id: shop.issue, key: format!("k{n}"), value: "v",
+            }
+        })
+        .collect();
+    db::table("event_tags").insert(rows).await?;
+    let arguments = json!({ "issue_id": shop.issue });
+
+    let answer = data(&app, &full, "get-issue", arguments.clone()).await;
+    assert_eq!(answer["untrusted_event_data"]["omitted_tags"], 50, "{answer:#}");
+
+    let mut arguments = arguments;
+    arguments["section"] = json!("tags");
+    let answer = data(&app, &full, "get-issue", arguments).await;
+    assert_eq!(answer["untrusted_event_data"]["omitted_tags"], 50, "{answer:#}");
+
+    Ok(())
+}

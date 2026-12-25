@@ -66,7 +66,7 @@ const CAPS: [usize; 5] = [1000, 500, 200, 100, 30];
 const LONG_CAPS: [usize; 8] = [10_000, 4000, 2000, 1000, 500, 200, 100, 30];
 
 /// The order of the keys in `untrusted_event_data`.
-const KEYS: [&str; 15] = [
+const KEYS: [&str; 16] = [
     "code_locations",
     "issue",
     "event",
@@ -74,6 +74,7 @@ const KEYS: [&str; 15] = [
     "exceptions",
     "breadcrumbs",
     "tags",
+    "omitted_tags",
     "user",
     "request",
     "contexts",
@@ -349,6 +350,11 @@ impl<'a> Summary<'a> {
 
         if !self.parts.contains_key("navigation") {
             self.put("navigation", (self.part("navigation").clone(), 0));
+        }
+
+        // The number of the tag keys that no section has.
+        if !self.part("omitted_tags").is_null() {
+            self.put("omitted_tags", (self.part("omitted_tags").clone(), 0));
         }
     }
 

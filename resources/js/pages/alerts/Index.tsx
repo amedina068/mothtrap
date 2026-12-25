@@ -29,6 +29,8 @@ type IndexProps = {
     channels: AlertChannel[];
     /** The environments that are not hidden. The rule editor uses them. */
     environments: string[];
+    /** The number of environments that `environments` does not have. */
+    omitted_environments: number;
     levels: string[];
     triggers: AlertTrigger[];
     alerts: ProjectAlerts;
@@ -45,6 +47,7 @@ export default function Index({
     rules,
     channels,
     environments,
+    omitted_environments,
     levels,
     triggers,
     alerts,
@@ -168,6 +171,7 @@ export default function Index({
                     rule={form.rule}
                     channels={channels}
                     environments={environments}
+                    omittedEnvironments={omitted_environments}
                     levels={levels}
                     triggers={triggers}
                     fallbackFocus={heading}
