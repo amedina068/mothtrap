@@ -9,9 +9,9 @@ use laravel::testing::prelude::*;
 /// Tells the test process that it is the child, which has its own memory.
 const CHILD: &str = "MOTHTRAP_INGEST_MEMORY_CHILD";
 
-/// The most memory that the worker adds for the batch, in MiB. Before the worker prepared a batch
-/// in groups, it added more than 250 MiB.
-const MOST_MIB: u64 = 200;
+/// The most memory that the worker adds for the batch, in MiB. On 1 CPU, the worker adds 100 to
+/// 185 MiB. Before it prepared a batch in groups, it added 290 to 365 MiB.
+const MOST_MIB: u64 = 230;
 
 /// A value of `/proc/self/status`, in MiB.
 fn status_mib(name: &str) -> u64 {

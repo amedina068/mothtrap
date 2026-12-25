@@ -12,6 +12,7 @@ mod memory;
 mod old_issues;
 mod php84_closures;
 mod refused;
+mod slow_write;
 mod source_maps;
 mod startup;
 mod storm;

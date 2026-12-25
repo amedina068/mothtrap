@@ -69,8 +69,14 @@ const MAX_UNKNOWN_ATTEMPTS: u32 = 5;
 /// record to the dead-letter folder.
 const MAX_CRASHES: u32 = 2;
 /// The time limit of one database write. A connection that hangs must not stop the worker: after
-/// the limit, the write is `Unavailable`, and the worker tries again after the backoff.
+/// the limit, the write is `Unavailable`, and the worker tries again after the backoff. A batch
+/// that reaches the limit is also too large for this database now, so the next batch is smaller
+/// (`Worker::too_slow`). A wait for a lock ends at one half of the limit, so a locked database
+/// does not reach the limit.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
+/// The time limits that one event can reach alone. Then the worker moves it to the dead-letter
+/// folder. Each try has two times the time of the try before it: 60, 120, 240 and 480 seconds.
+const MAX_SLOW_WRITES: u32 = 4;
 /// The bytes of the records that the worker parses at the same time (`prepare_groups`).
 const PREPARE_BYTES: usize = 1024 * 1024;
 
@@ -496,25 +502,45 @@ pub enum WorkerError {
     KeysNotLoaded,
 }
 
-/// Writes a batch with the time limit `WRITE_TIMEOUT`.
+/// Writes a batch with a time limit. None when the write does not end before `limit`: the time
+/// limit drops the write, and the database rolls its transaction back. A wait for a lock ends at
+/// `lock_limit`, with an `Unavailable` error.
 async fn write_in_time(
+    limit: Duration,
+    lock_limit: Duration,
     events: &[NewEvent],
     rules: &[ThresholdRule],
     stored: &StoredCounts,
     now: &DateTime<Utc>,
-) -> Result<BatchResult, WriteError> {
-    within(WRITE_TIMEOUT, store::write_batch(events, rules, stored, now)).await
+) -> Option<Result<BatchResult, WriteError>> {
+    let write = store::write_batch(events, rules, stored, lock_limit, now);
+    tokio::time::timeout(limit, write).await.ok()
 }
 
 /// The result of `write`, or `Unavailable` when it does not end before `limit`. The time limit
 /// drops the write, and the database rolls its transaction back.
 async fn within<T>(limit: Duration, write: impl Future<Output = Result<T, WriteError>>) -> Result<T, WriteError> {
-    tokio::time::timeout(limit, write).await.unwrap_or_else(|_| {
-        Err(WriteError::Unavailable(laravel::Error::msg(format!(
-            "the database write did not end in {} seconds",
-            limit.as_secs()
-        ))))
-    })
+    tokio::time::timeout(limit, write)
+        .await
+        .unwrap_or_else(|_| Err(over_time(limit)))
+}
+
+/// The error of a write that reaches its time limit.
+fn over_time(limit: Duration) -> WriteError {
+    WriteError::Unavailable(laravel::Error::msg(format!(
+        "the database write did not end in {} seconds",
+        limit.as_secs()
+    )))
+}
+
+/// The time limit of a write of one event that did not end in time `times` times before.
+fn more_time(limit: Duration, times: u32) -> Duration {
+    limit * (1 << times.min(MAX_SLOW_WRITES - 1))
+}
+
+/// The batch limit after a batch that the worker finished: one quarter more, and at most `most`.
+fn next_limit(limit: usize, most: usize) -> usize {
+    limit.saturating_add(limit.div_ceil(4)).min(most)
 }
 
 /// The message of an error and of each error in its source chain, joined with ": ".
@@ -564,12 +590,29 @@ impl Progress {
     }
 }
 
+/// A write that reached its time limit: the limit, the events of the write, and the records of
+/// its batch.
+#[derive(Clone, Copy)]
+struct SlowWrite {
+    limit: Duration,
+    events: usize,
+    records: usize,
+}
+
 pub struct Worker {
     state: AppState,
     /// The reader reads and deletes files, so it runs on the blocking threads (`on_reader`). The
     /// mutex keeps the reader in the worker when a step is cancelled during a blocking call.
     reader: Arc<Mutex<Reader>>,
     batch_size: usize,
+    /// The time limit of one database write (`WRITE_TIMEOUT`).
+    write_time_limit: Duration,
+    /// The most records of the next batch, at most `batch_size`. A write that reaches the time
+    /// limit makes it smaller, and each batch that the worker finishes makes it larger again.
+    batch_limit: usize,
+    /// The record that reached the time limit alone (the end of the record) and the number of
+    /// times.
+    slow: Option<(Position, u32)>,
     dead_letter: DeadLetter,
     /// The record with an `Unknown` error (the end of the record) and its
     /// failed attempts.
@@ -601,6 +644,9 @@ impl Worker {
             state,
             reader: Arc::new(Mutex::new(reader)),
             batch_size: batch_size.max(1),
+            write_time_limit: WRITE_TIMEOUT,
+            batch_limit: batch_size.max(1),
+            slow: None,
             dead_letter,
             unknown: None,
             unfinished: false,
@@ -608,6 +654,10 @@ impl Worker {
             recent: RecentIds::default(),
             old_issues: BTreeMap::new(),
         }
+    }
+
+    pub fn set_write_time_limit(&mut self, limit: Duration) {
+        self.write_time_limit = limit;
     }
 
     /// Processes the records until the spool has no committed record. The
@@ -638,7 +688,7 @@ impl Worker {
         // The flag goes on before the read: a step that is cancelled while it waits for the
         // read leaves the read to end on its blocking thread, and the reader moves on.
         self.unfinished = true;
-        let batch_size = if self.crashed.is_some() { 1 } else { self.batch_size };
+        let batch_size = if self.crashed.is_some() { 1 } else { self.batch_limit };
         let records = self.on_reader(move |reader| reader.read(batch_size)).await??;
         if records.is_empty() {
             self.unfinished = false;
@@ -662,6 +712,7 @@ impl Worker {
             None => {
                 let end = ends[count - 1];
                 self.on_reader(move |reader| reader.ack(end, count as u64)).await??;
+                self.batch_limit = next_limit(self.batch_limit, self.batch_size);
                 let now = self.state.now();
                 self.state.metrics().set_worker(|w| {
                     w.batches += 1;
@@ -866,7 +917,7 @@ impl Worker {
             }
             let old = match self.old_issues.get(project_id) {
                 Some(old) => *old,
-                None => match within(WRITE_TIMEOUT, store::has_old_issues(*project_id)).await {
+                None => match within(self.write_time_limit, store::has_old_issues(*project_id)).await {
                     Ok(old) => {
                         self.old_issues.insert(*project_id, old);
                         old
@@ -943,15 +994,34 @@ impl Worker {
         let snapshot = self.state.keys().snapshot();
         let rules = &snapshot.rules;
         self.recent.mark(events);
-        let batch_error = match write_in_time(events, rules, &self.stored, now).await {
-            Ok(result) => {
+        let lock_limit = self.write_time_limit / 2;
+        // Only an event that is alone in the write gets more time after a time limit.
+        let limit = match indexes {
+            [index] => self.time_for(records[*index].end),
+            _ => self.write_time_limit,
+        };
+        let batch_error = match write_in_time(limit, lock_limit, events, rules, &self.stored, now).await {
+            Some(Ok(result)) => {
                 self.count_written(events, result, now);
                 return all;
             }
-            Err(error @ WriteError::Unavailable(_)) => {
+            Some(Err(error @ WriteError::Unavailable(_))) => {
                 return Progress::stopped(indexes[0], error);
             }
-            Err(error) => error,
+            Some(Err(error)) => error,
+            None => {
+                let index = indexes[0];
+                let target = Target::of_event(&events[0]);
+                let slow = SlowWrite {
+                    limit,
+                    events: events.len(),
+                    records: records.len(),
+                };
+                return match self.too_slow(slow, &records[index], &target, now).await {
+                    None => all,
+                    Some(error) => Progress::stopped(index, error),
+                };
+            }
         };
 
         // The error of a batch of one event is the error of that event.
@@ -971,17 +1041,127 @@ impl Worker {
         for (event, &index) in events.chunks_mut(1).zip(indexes) {
             // The events before this one can have its id, or the database refused them.
             self.recent.mark(event);
-            match write_in_time(event, rules, &self.stored, now).await {
-                Ok(result) => self.count_written(event, result, now),
-                Err(error) => {
-                    let target = Target::of_event(&event[0]);
-                    if let Some(error) = self.handle_write_error(error, &records[index], &target, now).await {
-                        return Progress::stopped(index, error);
-                    }
+            let limit = self.time_for(records[index].end);
+            let error = match write_in_time(limit, lock_limit, event, rules, &self.stored, now).await {
+                Some(Ok(result)) => {
+                    self.count_written(event, result, now);
+                    continue;
                 }
+                Some(Err(error)) => {
+                    let target = Target::of_event(&event[0]);
+                    self.handle_write_error(error, &records[index], &target, now).await
+                }
+                None => {
+                    let target = Target::of_event(&event[0]);
+                    // The next batch starts at this event and has no other record.
+                    self.batch_limit = 1;
+                    let slow = SlowWrite {
+                        limit,
+                        events: 1,
+                        records: 1,
+                    };
+                    self.too_slow(slow, &records[index], &target, now).await
+                }
+            };
+            if let Some(error) = error {
+                return Progress::stopped(index, error);
             }
         }
         all
+    }
+
+    /// The time limit of a write of the event of this record alone.
+    fn time_for(&self, record: Position) -> Duration {
+        match self.slow {
+            Some((end, times)) if end == record => more_time(self.write_time_limit, times),
+            _ => self.write_time_limit,
+        }
+    }
+
+    /// Decides what to do after a write that reached its time limit. Returns the error when the
+    /// event of `record`, the first event of the write, must stay in the spool. Returns None when
+    /// the worker moved that event to the dead-letter folder.
+    ///
+    /// A batch of more events becomes smaller, down to one record. An event that is alone gets two
+    /// times more time for each next try, and goes to the dead-letter folder after
+    /// `MAX_SLOW_WRITES` tries. A database that does not answer a ping is not slow but down, so
+    /// that try does not count.
+    async fn too_slow(
+        &mut self,
+        write: SlowWrite,
+        record: &Record,
+        event: &Target<'_>,
+        now: &DateTime<Utc>,
+    ) -> Option<WriteError> {
+        let error = over_time(write.limit);
+        if !self.database_answers().await {
+            return Some(error);
+        }
+        let log = log_context(&error, event);
+        if write.events > 1 {
+            self.batch_limit = (write.records / 2).max(1);
+            log.in_scope(|| {
+                tracing::warn!(
+                    events = write.events,
+                    next_records = self.batch_limit,
+                    "A batch did not end in time. The worker tries a smaller batch."
+                );
+            });
+            return Some(error);
+        }
+        self.batch_limit = (write.records / 2).max(1);
+        let times = match self.slow {
+            Some((end, times)) if end == record.end => times + 1,
+            _ => 1,
+        };
+        self.slow = Some((record.end, times));
+        if times < MAX_SLOW_WRITES {
+            log.in_scope(|| {
+                tracing::warn!(
+                    times,
+                    "The write of an event did not end in time. The worker tries it again with more time."
+                );
+            });
+            return Some(error);
+        }
+        match self.move_to_dead_letter(record, event, now).await {
+            Ok(()) => {
+                self.slow = None;
+                log.in_scope(|| {
+                    tracing::warn!(
+                        times,
+                        "The write of an event did not end in time many times. The worker moved the event to the dead-letter folder."
+                    );
+                });
+                None
+            }
+            Err(io_error) => {
+                log.in_scope(|| {
+                    tracing::error!(
+                        error = %io_error,
+                        "The worker cannot write to the dead-letter folder. The event stays in the spool."
+                    );
+                });
+                Some(error)
+            }
+        }
+    }
+
+    /// Writes the record to the dead-letter folder, and counts its event as dropped and lost.
+    async fn move_to_dead_letter(
+        &mut self,
+        record: &Record,
+        event: &Target<'_>,
+        now: &DateTime<Utc>,
+    ) -> io::Result<()> {
+        let dead_letter = self.dead_letter.clone();
+        let (at, event_id, bytes) = (*now, event.id.to_owned(), record.bytes.clone());
+        tokio::task::spawn_blocking(move || dead_letter.write(&at, &event_id, &bytes))
+            .await
+            .unwrap_or_else(|error| Err(io::Error::other(error)))?;
+        self.state.metrics().drop_events(Dropped::DbUnknown, 1, now);
+        self.lose(record, event, now);
+        Ok(())
     }
 
     /// Writes each deploy of a batch. `deploys[i].0` is the record of the deploy. Returns the
@@ -994,7 +1174,7 @@ impl Worker {
         now: &DateTime<Utc>,
     ) -> Option<Progress> {
         for (index, deploy) in deploys {
-            match within(WRITE_TIMEOUT, store::write_deploy(deploy, now)).await {
+            match within(self.write_time_limit, store::write_deploy(deploy, now)).await {
                 Ok(true) => warn_on_other_repository(deploy).await,
                 Ok(false) => {
                     self.state.metrics().drop_events(Dropped::Duplicate, 1, now);
@@ -1080,13 +1260,8 @@ impl Worker {
             });
             return Some(error);
         }
-        let dead_letter = self.dead_letter.clone();
-        let (at, event_id, bytes) = (*now, event.id.to_owned(), record.bytes.clone());
-        let written = tokio::task::spawn_blocking(move || dead_letter.write(&at, &event_id, &bytes))
-            .await
-            .unwrap_or_else(|error| Err(io::Error::other(error)));
-        match written {
-            Ok(_) => {
+        match self.move_to_dead_letter(record, event, now).await {
+            Ok(()) => {
                 self.unknown = None;
                 log.in_scope(|| {
                     tracing::warn!(
@@ -1094,8 +1269,6 @@ impl Worker {
                         "The database returned an unknown error for an event many times. The worker moved the event to the dead-letter folder."
                     );
                 });
-                self.state.metrics().drop_events(Dropped::DbUnknown, 1, now);
-                self.lose(record, event, now);
                 None
             }
             Err(io_error) => {
@@ -1338,6 +1511,23 @@ mod tests {
         let result = within(Duration::from_millis(50), hung).await;
         assert_matches!(result, Err(WriteError::Unavailable(_)));
         assert!(within(Duration::from_millis(50), async { Ok(()) }).await.is_ok());
+    }
+
+    #[test]
+    fn each_next_try_of_a_slow_event_has_two_times_more_time() {
+        let times: Vec<u64> = (0..6).map(|times| more_time(WRITE_TIMEOUT, times).as_secs()).collect();
+
+        assert_eq!(times, [60, 120, 240, 480, 480, 480]);
+    }
+
+    #[test]
+    fn the_batch_limit_grows_back_in_steps() {
+        let steps: Vec<usize> =
+            std::iter::successors(Some(1), |&limit| (limit < 500).then(|| next_limit(limit, 500))).collect();
+
+        assert_eq!(steps[..8], [1, 2, 3, 4, 5, 7, 9, 12]);
+        assert_eq!(steps.last(), Some(&500));
+        assert!(steps.len() < 30, "{steps:?}");
     }
 
     #[test]

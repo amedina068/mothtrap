@@ -107,7 +107,7 @@ Each dropped event counts one time, under one reason. The set of reasons is fixe
 | `invalid` | The event is not valid JSON, it is not a JSON object, the normalization refuses it, or the worker cannot encode it. |
 | `too_large` | The event stays larger than 1 MiB after the trim steps. |
 | `db_refused` | The database refused the event. The cause is a value that a column cannot hold (Postgres SQLSTATE class 22, SQLite `TOOBIG` or `MISMATCH`, or a value that the driver cannot encode), or a constraint (Postgres SQLSTATE class 23, SQLite `CONSTRAINT`). The log line gives the cause in the `reason` field: `Data` or `Constraint`. |
-| `db_unknown` | The database returned an unknown error for the event 5 times. The worker moved the event to the dead-letter folder. |
+| `db_unknown` | The database returned an unknown error for the event 5 times, or the write of the event alone did not end in time 4 times. The worker moved the event to the dead-letter folder. |
 | `crashed` | The process stopped two times while the worker read this event. The worker moved the event to the dead-letter folder. |
 | `duplicate` | The project already has an event with this `event_id`. |
 
@@ -124,6 +124,16 @@ The worker drops an event or moves it to the dead-letter folder only if the data
 The worker writes one log line for each dropped event. The line has the project id, the `event_id`, the class and the error code (SQLSTATE on Postgres). The line never has the event data or the message of the database, because the message can contain a value of the event.
 
 If a write fails in the middle of a batch, the worker acknowledges the records before the failed event. The next read starts with the failed event, so the worker does not write the earlier events again.
+
+### A write that does not end in time
+
+A write to the database has a time limit of 60 seconds. If a batch does not end in time, the worker tries one half of its records, down to one record. Each batch that the worker finishes makes the limit of records one quarter larger again, up to the normal size. The events keep their order, and no event is lost or stored two times.
+
+One event that does not end in time stays in the spool. Each next try has two times more time: 120, 240 and 480 seconds. After 4 tries, which are 15 minutes of writes, the worker moves the event to the dead-letter folder and counts it under `db_unknown`. Then the events behind it continue. You can send the event again after you find the cause.
+
+A try does not count if the database does not answer a ping within 2 seconds. A wait for a lock is not a slow write. It ends after 30 seconds on Postgres (`lock_timeout`) and after the busy timeout on SQLite, with an Unavailable error. Thus a locked database does not make a batch smaller, and no event goes to the dead-letter folder.
+
+The log lines are `A batch did not end in time. The worker tries a smaller batch.` and `The write of an event did not end in time. The worker tries it again with more time.`
 
 ### An event that stops the process
 
@@ -174,7 +184,7 @@ The event keeps its `event_id`, so a second send does not make a second event. T
 - If `last_error` is set, the worker cannot write. The events stay in the spool, and the worker tries again.
 - If `spool.full` is true, the SDKs get `429` and send again later.
 - If `events_dropped_total.db_refused` increases, the database refuses some events. Read the log lines of the worker for the project id, the reason and the SQLSTATE.
-- If `events_dropped_total.db_unknown` increases, read the files in the dead-letter folder. The section "The dead-letter folder" tells how to send an event again.
+- If `events_dropped_total.db_unknown` increases, read the log lines of the worker and the files in the dead-letter folder. The section "The dead-letter folder" tells how to send an event again.
 - If `events_dropped_total.crashed` increases, report a bug of Mothtrap. The file in the dead-letter folder has the event.
 
 ## During an upgrade

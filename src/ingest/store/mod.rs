@@ -22,6 +22,7 @@ mod thresholds;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::LazyLock;
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use ingest_core::grouping::{Old, Version};
@@ -448,16 +449,33 @@ pub async fn write_batch(
     events: &[NewEvent],
     rules: &[ThresholdRule],
     stored: &StoredCounts,
+    lock_limit: Duration,
     now: &DateTime<Utc>,
 ) -> Result<BatchResult, WriteError> {
     let result = async {
         let (connection, pg) = connection()?;
         connection
-            .transaction(async |tx| write_in_transaction(tx, pg, events, rules, stored, now).await)
+            .transaction(async |tx| {
+                if pg {
+                    limit_lock_waits(tx, lock_limit).await?;
+                }
+                write_in_transaction(tx, pg, events, rules, stored, now).await
+            })
             .await
     }
     .await;
     result.map_err(|error| WriteError::classify(backend(), error))
+}
+
+/// Makes each wait for a lock in this transaction of Postgres end after `limit`, with SQLSTATE
+/// 55P03. So a lock of another session is an error of the database, and the batch does not reach
+/// its time limit. SQLite has its busy timeout for this.
+async fn limit_lock_waits(tx: &mut Transaction<'_>, limit: Duration) -> laravel::Result<()> {
+    q(tx, true, "SELECT set_config('lock_timeout', ?, TRUE)")
+        .bind(format!("{}ms", limit.as_millis().max(1)))
+        .select_one()
+        .await?;
+    Ok(())
 }
 
 /// Writes one deploy in one transaction (`docs/ingest-v1.md`, section 12): the release and the
