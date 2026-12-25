@@ -200,7 +200,7 @@ One row for each tag of an event. `project_id` and `issue_id` are copies of the 
 
 An event has at most 200 rows (`ingest_core::limits::MAX_TAGS`). An event from before this limit can have more.
 
-The tag summary of the issue page counts in the database. It reads the newest 5,000 events of the issue, at most 200 tags of each event, and at most 200,000 tags in all. It gives at most 100 keys with 5 values each, and `omitted_tags` has the number of the other keys. The keys `environment`, `release`, `browser`, `os` and `device` come first, then the keys of the most events. If an issue has more than 40 tags for each event, the summary can count fewer than 5,000 events.
+The tag summary of the issue page counts in the database. It starts at the newest event of the issue, and stops after 5,000 events or 50,000 tags. It reads at most 200 tags of each event. It gives at most 100 keys with 5 values each, and `omitted_tags` has the number of the other keys. The keys `environment`, `release`, `browser`, `os` and `device` come first, then the keys of the most events. If an issue has more than 10 tags for each event, the summary can count fewer than 5,000 events. The page then says "Newest events, at most 5,000". The counts of `environment`, `release`, `browser`, `os` and `device` from the columns of `events` always have the 5,000 events.
 
 The tag filter of the issue list (`tag=key:value`) reads this table. The filter trims the key and the value. The ingest stores a tag value as sent. It cuts the value to 200 characters, but it does not trim it. So a value with a space at the start or at the end cannot be a filter. For the keys `browser`, `os` and `device`, the filter also reads `issue_clients`.
 

@@ -298,15 +298,29 @@ describe('TagSummary', () => {
     });
 
     it('names the limit only when the counts can leave out events', () => {
-        const { rerender } = render(
-            <TagSummary tags={tags} issuesPath={issuesPath} events={5000} />,
+        const summary = (events: number, omitted = 0) => (
+            <TagSummary
+                tags={tags}
+                omitted={omitted}
+                issuesPath={issuesPath}
+                events={events}
+            />
         );
-        expect(screen.queryByText(/5,000/)).not.toBeInTheDocument();
+        const text = 'Newest events, at most 5,000';
+        const { rerender } = render(summary(5000));
+        expect(screen.queryByText(text)).not.toBeInTheDocument();
 
-        rerender(
-            <TagSummary tags={tags} issuesPath={issuesPath} events={5001} />,
-        );
-        expect(screen.getByText('Newest 5,000 events')).toBeInTheDocument();
+        rerender(summary(5001));
+        expect(screen.getByText(text)).toBeInTheDocument();
+
+        // The server also stops after 50,000 tags. An event has each key one
+        // time at most, so 500 events with 100 keys cannot have more.
+        const more = 100 - tags.length;
+        rerender(summary(500, more));
+        expect(screen.queryByText(text)).not.toBeInTheDocument();
+
+        rerender(summary(501, more));
+        expect(screen.getByText(text)).toBeInTheDocument();
     });
 
     it('shows no copy button on a tag value', () => {

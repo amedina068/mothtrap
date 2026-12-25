@@ -7,7 +7,8 @@
 //! - `exceptions`: the exception chain, the exception that the app raised last first. Each one has
 //!   its frames, the most recent call first. The stack trace of a message is one entry with no type.
 //! - `breadcrumbs`: the breadcrumbs, oldest first.
-//! - `tags`: the top values of each tag in the newest 5,000 events, for at most 100 keys.
+//! - `tags`: the top values of each tag in the newest events, for at most 100 keys. The summary reads
+//!   at most 5,000 events and 50,000 tags.
 //! - `omitted_tags`: the number of the other keys. Only when there are more than 100 keys.
 //! - `user`, `request`, `contexts`: from the payload.
 //! - `laravel`: the route, the queue job or the Artisan command of a Laravel event, or null.
@@ -36,8 +37,9 @@ pub const TOP_TAG_VALUES: usize = 5;
 /// The most keys of the tag summary. The browser key of a project is public, so a person can send a
 /// new key with each event.
 pub const TAG_KEYS: i64 = 100;
-/// The most tags that the summary reads: 40 for each of 5,000 events.
-pub const MAX_TAG_ROWS: i64 = 200_000;
+/// The most tags that the summary reads: 10 for each of 5,000 events. The database sorts them, and a
+/// tag can have 1 KB, so more tags take seconds.
+pub const MAX_TAG_ROWS: i64 = 50_000;
 
 /// The most rows of the activity list.
 pub const ACTIVITY_LIMIT: u64 = 100;
@@ -567,14 +569,15 @@ fn tag_counts_sql(postgres: bool) -> &'static str {
                     )
                 })
                 .join(" ");
-            // SQLite compares the bytes of a text. Postgres does the same only with this collation.
+            // SQLite compares the bytes of a text. Postgres does the same only with this collation, and
+            // it is faster than the collation of a language.
             let bytes = if postgres { " COLLATE \"C\"" } else { "" };
             let first_keys = CLIENT_KEYS.map(|key| format!("'{key}'")).join(", ");
             sql::convert(
                 &format!(
                     "WITH newest AS (SELECT id, browser, os, device FROM events WHERE issue_id = ? \
                      ORDER BY received_at DESC, id DESC LIMIT {TAG_SAMPLE_EVENTS}), \
-                     read AS (SELECT t.\"key\" AS name, t.\"value\" AS value FROM newest {tags_of_event} \
+                     read AS (SELECT t.\"key\"{bytes} AS name, t.\"value\"{bytes} AS value FROM newest {tags_of_event} \
                      LIMIT {MAX_TAG_ROWS}), \
                      parts AS (SELECT name, value, COUNT(*) AS n FROM read GROUP BY name, value {names}), \
                      counts AS (SELECT name, value, CAST(SUM(n) AS BIGINT) AS n FROM parts GROUP BY name, value), \

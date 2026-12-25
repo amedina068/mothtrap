@@ -5,6 +5,7 @@ mod support;
 
 use app::models::{IssueActivity, IssueId, ProjectId, Role, UserId};
 use app::queries::issue_detail;
+use app::support::utc;
 use laravel::db::{self, col, values};
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -133,6 +134,42 @@ async fn the_page_has_at_most_100_tag_keys_and_says_how_many_more(app: Applicati
     assert_eq!(event_tags.len(), 201);
     assert_eq!(event_tags["[not shown]"], "2800 more items are not shown");
     assert_eq!(detail["event"]["omitted_values"], 2_800);
+
+    Ok(())
+}
+
+/// Long tags cost time in the sort of the database, so the summary stops after 50,000 tags. It reads
+/// the newest events first.
+#[laravel::test]
+async fn the_tag_summary_reads_at_most_50_000_tags_of_the_newest_events(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let start = laravel::now().timestamp().as_second() - 1_000;
+    for n in 0..300 {
+        let (event, _) = create_event(issue, fixture("message-only")).await?;
+        let received = utc::civil(Timestamp::from_second(start + n)?);
+        db::table("events")
+            .filter(col("id").eq(event))
+            .update(values! { received_at: received })
+            .await?;
+        let age = if n < 50 { "old" } else { "new" };
+        add_tags(event, (0..200).map(|key| (format!("k{key}"), age.to_owned()))).await?;
+    }
+
+    let page = app.get(page_url(project.id, issue)).acting_as(&user).await;
+    let page = page.assert_ok().assert_inertia();
+    let detail = page.prop("detail").expect("the detail");
+    let tags = detail["tags"].as_array().expect("the tags");
+    let sent: Vec<&Value> = tags
+        .iter()
+        .filter(|tag| tag["key"].as_str().is_some_and(|key| key.starts_with('k')))
+        .collect();
+
+    assert_eq!(sent.len(), 100);
+    for tag in sent {
+        assert_eq!(tag["total"], 250, "{tag}");
+        assert_eq!(tag["values"][0]["value"], "new", "{tag}");
+    }
 
     Ok(())
 }
@@ -292,7 +329,7 @@ async fn the_latest_event_is_the_one_received_last(app: Application) -> laravel:
     let (_, received_last) = create_event(issue, fixture("message-only")).await?;
     // The worker wrote this event later, but the ingest received it earlier.
     let (late_row, written_last) = create_event(issue, fixture("laravel-queue-job")).await?;
-    let earlier = app::support::utc::civil(laravel::now().timestamp().checked_sub(1.hour())?);
+    let earlier = utc::civil(laravel::now().timestamp().checked_sub(1.hour())?);
     db::table("events")
         .filter(col("id").eq(late_row))
         .update(db::values! { received_at: earlier })

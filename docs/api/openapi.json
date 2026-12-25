@@ -2018,6 +2018,7 @@
                                                 },
                                                 "tags": {
                                                     "type": "array",
+                                                    "description": "The top values of each tag, from the newest events of the issue: at most 5,000 events and 50,000 tags.",
                                                     "items": {
                                                         "type": "object",
                                                         "properties": {
@@ -2059,7 +2060,7 @@
                                                 },
                                                 "omitted_tags": {
                                                     "type": "integer",
-                                                    "description": "The number of tag keys that `tags` does not have. Absent when `tags` has each key. It counts the tags that the summary reads: at most 200 of each event, and at most 200,000 in all."
+                                                    "description": "The number of tag keys that `tags` does not have. Absent when `tags` has each key. It counts the tags that the summary reads: at most 200 of each event, and at most 50,000 in all."
                                                 },
                                                 "user": {
                                                     "type": [
@@ -3785,6 +3786,7 @@
                                                 },
                                                 "tags": {
                                                     "type": "array",
+                                                    "description": "The top values of each tag, from the newest events of the issue: at most 5,000 events and 50,000 tags.",
                                                     "items": {
                                                         "type": "object",
                                                         "properties": {
@@ -3826,7 +3828,7 @@
                                                 },
                                                 "omitted_tags": {
                                                     "type": "integer",
-                                                    "description": "The number of tag keys that `tags` does not have. Absent when `tags` has each key. It counts the tags that the summary reads: at most 200 of each event, and at most 200,000 in all."
+                                                    "description": "The number of tag keys that `tags` does not have. Absent when `tags` has each key. It counts the tags that the summary reads: at most 200 of each event, and at most 50,000 in all."
                                                 },
                                                 "user": {
                                                     "type": [
