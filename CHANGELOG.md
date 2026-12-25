@@ -6,10 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-The upgrade adds one migration. It adds the alert rule "Regressions" to each project whose "New issues" rule has no change and that has no rule for regressions. The rule uses the channels of "New issues", so expect an alert when a resolved issue comes back. The REST API does not change. Read [docs/UPGRADING.md](docs/UPGRADING.md) before the upgrade.
+The upgrade adds two migrations. `add_regressions_rules` adds the alert rule "Regressions" to each project whose "New issues" rule has no change and that has no rule for regressions. The rule uses the channels of "New issues", so expect an alert when a resolved issue comes back. `add_hide_emails` adds the column `projects.hide_emails` with a constant default. The migrations change no old row. Read [From v0.10 to the next version](docs/UPGRADING.md#from-v010-to-the-next-version) before the upgrade.
+
+The PII rules now keep the cause of an error. **Email addresses now stay in new events, in the titles of new issues, and in the alerts and tickets of these issues.** To remove them as before, turn on **Hide email addresses** on the settings page of the project. The issues do not change: each error stays in its issue.
+
+The answers of the MCP servers also change. Read [docs/UPGRADING.md](docs/UPGRADING.md) if a script or an agent uses the MCP tools.
 
 ### Added
 
+- The switch **Hide email addresses** on the settings page of a project. It is off by default, for new and for existing projects. The REST API has the field `hide_emails` in `GET` and `PATCH /api/v1/projects/{project}`. The switch also applies to the names of keys and to the transaction, the logger and the server name. It also applies to the type of an exception and the category of a breadcrumb. The admin MCP tools `get-settings` and `set-setting` have the setting `hide_emails`, and the audit log of the tools records the change.
+- The PII rules filter the path of a webhook of Slack, Discord, Make, Zapier, Telegram and Microsoft Teams, and the token of a Telegram bot. The host stays.
+- The PII rules filter more names: `nip`, `clabe`, `totp`, `mfa_code`, `2fa_code`, `two_factor_code`, `one_time_code`, `login_code`, `sms_code` and `backup_code`.
+- The name of a route parameter is a key name for the PII rules. For the route `/password/reset/{token}`, Mothtrap filters the value in the URL, also when it is short. For a name such as `{hash}` or `{slug}`, a long value stays.
+- `tests/fixtures/scrub/filter-cases.json` has the cases of the PII rules that the server and the SDKs share.
 - The setup guide has the step "Where do alerts go?". It takes an email address, or a Slack, Discord or other webhook URL, and finds the type from the text. If the organization has a channel, one click uses it. Then the step shows the channels of the project with "Send a test". If the server does not send email, the step asks for a webhook and names the variables that turn email on.
 - A new project has the alert rule "Regressions", so an error that comes back sends an alert. Before, no rule existed for it.
 - If the server sends email, the owner of a new instance gets the alerts of the first project by email with no other step.
@@ -25,6 +34,21 @@ The upgrade adds one migration. It adds the alert rule "Regressions" to each pro
 
 ### Changed
 
+- The PII rules keep `true`, `false`, `null` and an empty value under each name, for example `authenticated: true`.
+- The PII rules filter `code` and `key` only in the query, the form, the body, the headers and the URL of a request. They also filter a `code` that looks like a secret in the data of a request that an app logs. In the context, the tags, the breadcrumbs, the variables and the messages, they stay, for example `code: "card_declined"`. A name such as `api.key` or `mfa.code` does not stay.
+- The PII rules keep a name with the end `_type`, `_provider`, `_status`, `_enabled`, `_method`, `_count`, `_at` or `_expires_in`, for example `auth_provider`. The name `oauth_app` also stays.
+- The PII rules keep the value of more names that hold no secret, for example `session_driver`, `auth_guard`, `ssh_key_path`, `token_id` and `account_sid`. A long random value under such a name is filtered, but not under an id.
+- The PII rules keep the numbers of a language model, for example `tokens_used`, `token_usage` and `ratelimit_tokens_remaining`. They also keep `eos_token` with a mark such as `<s>`.
+- The PII rules keep more values of a configuration, for example `session.timeout`, `token_ttl: 3600`, `password_length: 12` and `password_algorithm: argon2id`.
+- The PII rules keep `tokenizer`, `call_sid`, and a name with the end `_mode`, `_source`, `_strength` or `_error`. They also keep `authenticator` when its value is a usual word.
+- After the name of a password, a PIN or a secret, a usual end keeps only a value of its form. For example, `password_attempts` keeps a number and `password_type` keeps a word such as `bcrypt`. `password_check` is a password, so it is filtered.
+- The PII rules keep a number of tokens, for example `max_tokens: 4096`.
+- The PII rules keep the messages and the rules of a validation, for example `errors.password: ["The password is too short."]` or `Too short`.
+- The PII rules look at each field of an object with the name `session`, `auth`, `authStore` or `sessionStore`. A text with this name is still filtered. In such an object, more names are filtered, for example `seed`, `ticket` and `remember_me`.
+- In the URL of a request, the id of a record stays under the route parameters `{session}` and `{key}`, and under `{pin}` in `/pins/{pin}`. A name with words stays under `{key}`.
+- An email address stays, but not in the login of a URL.
+- A card number needs the first digits and the length of a card brand. An order number or an IMEI with a correct check digit stays. The rule also knows Troy, Uzcard, Humo, Napas, mada, BC, Belkart, DinaCard, Elcart, T-Union and the long numbers of UnionPay.
+- If two keys of a JSON body have the same name after the PII rules, the second key gets a number. Before, one of the two values was lost.
 - A new channel joins each alert rule of the organization that has no channel that works, and the message names the result. Before, a new channel had no rule and got no alert. A paused channel does not work, and an email channel does not work on a server that sends no email. A rule with a channel that works does not change. A channel that a person adds in the setup guide or on the alert rules of a project joins only the rules of this project.
 - A new project uses the channels that the rules "New issues" and "Regressions" use in each other project. If the other projects have no common channel, the new project has none, and its setup guide asks for one. If no other project has a channel that works, the new project uses all the channels of the organization that work.
 - The limit of 10 alerts in 5 minutes for each rule also holds the alerts of issues that come back. Before, each of them sent its own alert, so a bulk resolve could send hundreds. One message has the count of the others, the most severe issues and a link.
@@ -44,6 +68,16 @@ The upgrade adds one migration. It adds the alert rule "Regressions" to each pro
 - A long name of a project or a channel made some pages wider than a phone.
 - The page "Forgot password" said that it sent a reset link on a server that sends no email. Now it shows the command that makes the link. The page says the same for each email address.
 - The activity of an issue that came back says "reopened this issue: it came back in 1.4.0".
+
+### Security
+
+- The PII rules now apply to the tags. Before, a tag such as `api_key` kept its value.
+- The PII rules now apply to the fragment of a URL, for example `#access_token=x`.
+- The PII rules filter a card number that has other digits before or after it.
+- The PII rules filter the full password of a URL when the password has an `@` in it, for example in `postgres://app:p@ss@db/app`. The rule also applies to a URL that is percent-encoded one or two times.
+- The PII rules filter the full password after a name such as `passwd:` when the password has a `,`, a `&` or an `@`, for example in `passwd: a,b=c@db.test`. The host stays.
+- The PII rules filter a password with a `/` or a bracket before a host with no scheme, for example in `root:ab/cd@db.example.com`. An address in a path stays.
+- The PII rules filter `access` and `refresh` in an object `auth` or `session` when the value has the form of a token.
 
 ## [0.10.0] - 2026-12-24
 

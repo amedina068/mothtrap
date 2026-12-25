@@ -503,6 +503,7 @@ pub fn finish(event: &mut Event) {
             formatted: UNLABELED.into(),
             message: None,
             params: None,
+            for_hash: None,
         });
     }
 }

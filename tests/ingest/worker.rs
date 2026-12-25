@@ -348,13 +348,43 @@ async fn the_default_and_the_project_pii_rules_apply(laravel: Application) {
         assert_eq!(stored["request"]["headers"]["Accept"], "a");
         assert_eq!(stored["request"]["cookies"]["laravel_session"], "[Filtered]");
         assert_eq!(stored["request"]["data"]["password"], "[Filtered]");
-        // Rule 5: an email in a string of the request data.
-        assert_eq!(stored["request"]["data"]["email"], "[Filtered]");
+        // An email address tells who has the error.
+        assert_eq!(stored["request"]["data"]["email"], "ana@example.com");
         assert_eq!(stored["extra"]["iban"], "[Filtered]");
         assert_eq!(stored["extra"]["phone_number"], "[Filtered]");
         assert_eq!(stored["extra"]["cookie"], "[Filtered]");
         assert_eq!(stored["extra"]["retry"], 1);
         assert_eq!(stored["user"]["email"], "ana@example.com");
+    }
+}
+
+/// The switch changes the text of the events and not their issue.
+#[laravel::test]
+async fn the_switch_hides_the_email_addresses_and_keeps_the_issue(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        let (before, after) = (new_id(), new_id());
+        for (id, email, shown) in [
+            (&before, "ana@example.com", "No account for ana@example.com"),
+            (&after, "eva@example.com", "No account for [Filtered]"),
+        ] {
+            let event = json!({
+                "event_id": id,
+                "message": format!("No account for {email}"),
+                "user": {"id": "42", "email": email},
+            });
+            send_event(&app, &event).await;
+            app.process().await;
+
+            let stored = app.payload(id).await;
+            assert_eq!(stored["message"]["formatted"], shown);
+            assert_eq!(stored["user"]["email"], email);
+
+            app.exec("UPDATE projects SET hide_emails = TRUE WHERE id = 1").await;
+            app.reload().await;
+        }
+        // Each address in a message is the same issue, with the switch and with no switch.
+        assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+        assert_eq!(app.count("SELECT times_seen FROM issues").await, 2);
     }
 }
 

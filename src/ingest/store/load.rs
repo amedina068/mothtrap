@@ -37,6 +37,7 @@ pub struct ProjectRow {
     pub scrub_rules: Option<String>,
     /// The JSON text of `projects.scrub_allow`.
     pub scrub_allow: Option<String>,
+    pub hide_emails: bool,
     pub rate_limit_per_minute: Option<i64>,
     pub issue_limit_per_minute: Option<i64>,
 }
@@ -113,7 +114,8 @@ pub async fn load_projects() -> laravel::Result<Vec<ProjectRow>> {
         .query(sql::query(
             "SELECT id, CAST(scrub_defaults AS INTEGER), \
              CAST(scrub_rules AS TEXT), CAST(rate_limit_per_minute AS BIGINT), \
-             CAST(issue_limit_per_minute AS BIGINT), CAST(scrub_allow AS TEXT) FROM projects",
+             CAST(issue_limit_per_minute AS BIGINT), CAST(scrub_allow AS TEXT), \
+             CAST(hide_emails AS INTEGER) FROM projects",
             pg,
         ))
         .select()
@@ -127,6 +129,7 @@ pub async fn load_projects() -> laravel::Result<Vec<ProjectRow>> {
                 rate_limit_per_minute: row.try_get(3)?,
                 issue_limit_per_minute: row.try_get(4)?,
                 scrub_allow: row.try_get(5)?,
+                hide_emails: row.try_get::<i64>(6)? != 0,
             })
         })
         .collect()

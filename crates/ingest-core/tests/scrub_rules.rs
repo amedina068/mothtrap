@@ -6,6 +6,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use ingest_core::model::{Event, FILTERED};
 use ingest_core::scrub::Scrubber;
@@ -133,9 +134,9 @@ fn the_parent_tells_that_a_code_or_a_key_is_usual() {
     assert_eq!(extra["errors"], json!([{"code": "E1"}, {"code": "E2"}]));
     assert_eq!(extra["sort"]["key"], "price");
     assert_eq!(extra["country[code]"], "MX");
-    assert_eq!(extra["coupon"]["code"], FILTERED);
-    assert_eq!(extra["redis"]["key"], FILTERED);
-    assert_eq!(extra["coupon[code]"], FILTERED);
+    assert_eq!(extra["coupon"]["code"], "SAVE10");
+    assert_eq!(extra["redis"]["key"], "k");
+    assert_eq!(extra["coupon[code]"], "SAVE10");
     assert_eq!(scrubbed["contexts"]["exception"]["code"], 1045);
     assert_eq!(scrubbed["contexts"]["login"]["code"], FILTERED);
 }
@@ -213,7 +214,7 @@ fn a_basic_value_and_an_encoded_email_are_filtered() {
         ("curl basic YW5hOmh1bnRlcjI= failed", "curl basic [Filtered] failed"),
         ("Basic authentication failed", "Basic authentication failed"),
         ("Basic YW5h is no user", "Basic YW5h is no user"),
-        ("GET /u/ana%40example.com 404", "GET /u/[Filtered] 404"),
+        ("GET /u/ana%40example.com 404", "GET /u/ana%40example.com 404"),
         (
             r"dsn postgres:\/\/app:hunter2@db\/app",
             r"dsn postgres:\/\/app:[Filtered]@db\/app",
@@ -454,7 +455,7 @@ fn json_text_gets_the_rules_of_an_object() {
     let parse = |value: &Value| -> Value { serde_json::from_str(value.as_str().unwrap()).unwrap() };
 
     assert_eq!(extra["object"]["errors"], json!({"code": "E1", "password": FILTERED}));
-    assert_eq!(extra["object"]["coupon"]["code"], FILTERED);
+    assert_eq!(extra["object"]["coupon"]["code"], "SAVE10");
     assert_eq!(parse(&extra["text"]), extra["object"]);
     assert_eq!(parse(&parse(&extra["twice"])["body"]), extra["object"]);
     assert_eq!(parse(&parse(&parse(&extra["three"])["a"])["b"]), extra["object"]);
@@ -467,13 +468,14 @@ fn json_text_gets_the_rules_of_an_object() {
         ),
         // A number of three digits is a status, and not a code of one use.
         (r#"{"code":404,"message":"no"}"#, r#"{"code":404,"message":"no"}"#),
-        (r#"{"code":123456}"#, r#"{"code":"[Filtered]"}"#),
+        (r#"{"code":123456}"#, r#"{"code":123456}"#),
+        (r#"{"api":{"key":123456}}"#, r#"{"api":{"key":"[Filtered]"}}"#),
     ]);
 }
 
 #[test]
 fn json_of_a_body_gets_the_text_rules_on_its_keys_and_numbers() {
-    let body = r#"{"ana@example.com":1,"card":4111111111111111,"id":42}"#;
+    let body = r#"{"4111111111111111":1,"card":4111111111111111,"id":42}"#;
     let scrubbed = scrub(json!({"request": {"data": body}}));
 
     assert_eq!(
@@ -514,20 +516,8 @@ fn the_usual_messages_keep_their_meaning() {
         .collect();
     let expected = [
         (
-            r#"[ { "code": "too_small", "path": [ "password" ], "message": "Too short" } ]"#,
-            r#"[ { "code": "[Filtered]", "path": [ "password" ], "message": "Too short" } ]"#,
-        ),
-        (
             r#"{"password":["The password field is required."]}"#,
             r#"{"password":"[Filtered]"}"#,
-        ),
-        (
-            r#"{"errors":{"password":"is too short"}}"#,
-            r#"{"errors":{"password":"[Filtered]"}}"#,
-        ),
-        (
-            r#"E11000 duplicate key error collection: app.users index: email_1 dup key: { email: "a@b.co" }"#,
-            r#"E11000 duplicate key error collection: app.users index: email_1 dup key: { email: "[Filtered]" }"#,
         ),
         (
             r#"E11000 duplicate key error collection: app.sessions index: token_1 dup key: { token: "abc" }"#,
@@ -554,6 +544,33 @@ fn the_usual_messages_keep_their_meaning() {
         assert_eq!(change, expected);
     }
     assert_eq!(changed.len(), expected.len());
+}
+
+/// `{key}` can be the name of a setting, but not after `api`, and not when the project has the word.
+#[test]
+fn a_route_parameter_obeys_the_words_of_the_project() {
+    let url = |rules: Option<Value>, route: &str, url: &str| {
+        let scrubber = Scrubber::new(true, rules.as_ref());
+        let scrubbed = scrub_with(&scrubber, json!({"transaction": route, "request": {"url": url}}));
+        scrubbed["request"]["url"].as_str().unwrap().to_owned()
+    };
+    let word = || Some(json!(["key", "session"]));
+    assert_eq!(
+        url(None, "/s/{key}", "https://a.test/s/site_name"),
+        "https://a.test/s/site_name"
+    );
+    assert_eq!(
+        url(word(), "/s/{key}", "https://a.test/s/site_name"),
+        "https://a.test/s/[Filtered]"
+    );
+    assert_eq!(
+        url(word(), "/s/{session}", "https://a.test/s/88"),
+        "https://a.test/s/[Filtered]"
+    );
+    assert_eq!(
+        url(None, "/api/{key}", "https://a.test/api/4821"),
+        "https://a.test/api/[Filtered]"
+    );
 }
 
 /// The text of a breadcrumb, of a log record and of each exception in the tree gets the rules.
@@ -732,7 +749,8 @@ fn a_json_text_with_a_value_that_is_not_json_is_filtered() {
             "{'grant_type': 'authorization_code', 'code': '[Filtered]'}",
         ),
         ("password='it's x' now", "password='[Filtered]' now"),
-        ("['key': 'X']", "['key': '[Filtered]']"),
+        ("['key': 'X']", "['key': 'X']"),
+        ("['token': 'X']", "['token': '[Filtered]']"),
         (
             r#"["a"] don\"t use password="x y""#,
             r#"["a"] don\"t use password="[Filtered]""#,
@@ -741,7 +759,8 @@ fn a_json_text_with_a_value_that_is_not_json_is_filtered() {
         (r#""token": a {"pin":"X"}"#, r#""token": "[Filtered]"}"#),
         (r#""token": \"\ "user[pin]":"X""#, r#""token": "[Filtered]""#),
         (r#""token": pin=" X"(a"#, r#""token": "[Filtered]""#),
-        (r#"{"n":1} "code": "X""#, r#"{"n":1} "code": "[Filtered]""#),
+        (r#"{"n":1} "code": "X""#, r#"{"n":1} "code": "X""#),
+        (r#"{"n":1} "pin": "X""#, r#"{"n":1} "pin": "[Filtered]""#),
         (r#"{"token": \"{"a":"X"}\"}"#, r#"{"token": "[Filtered]"}"#),
         (
             "{\"country\":{\"code\":\"MX\"}}\n{\"country\":{\"code\":\"US\"}}",
@@ -755,9 +774,9 @@ fn a_symbol_before_a_key_does_not_hide_it() {
     check(&[
         ("$pin = '4821'", "$pin = '[Filtered]'"),
         ("$otp='X'", "$otp='[Filtered]'"),
-        ("$code = 'X'", "$code = '[Filtered]'"),
+        ("$code = 'X'", "$code = 'X'"),
         ("\u{201c}pin=X\u{201d}", "\u{201c}pin=[Filtered]"),
-        ("%code=X", "%code=[Filtered]"),
+        ("%token=X", "%token=[Filtered]"),
         ("-pin=4821", "-pin=[Filtered]"),
     ]);
 }
@@ -776,4 +795,124 @@ fn a_password_with_marks_is_not_a_placeholder() {
         ("password={password}", "password={password}"),
         ("password=%s", "password=%s"),
     ]);
+}
+
+/// The largest time for a hostile event in a debug build on a slow computer. A rule that reads a
+/// long name again for each child needs minutes.
+const MAX_TIME: Duration = Duration::from_secs(20);
+
+fn check_time(name: &str, fields: Value) {
+    let scrubber = Scrubber::defaults().with_hidden_emails(true);
+    let event = event(fields);
+    let start = Instant::now();
+    scrubber.scrub(event).unwrap();
+    let time = start.elapsed();
+    assert!(time < MAX_TIME, "{name}: {time:?}");
+}
+
+#[test]
+fn a_long_name_is_not_read_again_for_each_child() {
+    let child = json!({"a": 1, "code": 1, "access": "x", "0": "4111", "b": [41], "token_name": ["a"], "password": "a b c", "pin": {"id": 1}});
+    for unit in ["!", ".", "aB", "\u{e9}"] {
+        let long = unit.repeat(200_000 / unit.len());
+        let list = json!({long.clone(): vec![&child; 2_000]});
+        let object: Map<String, Value> = (0..2_000).map(|index| (format!("k{index}"), child.clone())).collect();
+        let object = json!({long: object});
+        check_time(
+            unit,
+            json!({"extra": list, "contexts": object, "request": {"data": object.to_string()}}),
+        );
+        check_time(
+            unit,
+            json!({"extra": {"a": list.to_string()}, "request": {"data": list}}),
+        );
+    }
+}
+
+#[test]
+fn a_long_list_of_names_and_a_long_login_take_a_linear_time() {
+    // Each key gets the same new name.
+    let keys: Map<String, Value> = (0..20_000)
+        .map(|index| (format!("a{index}@b.test"), json!(1)))
+        .collect();
+    let data = Value::Object(keys);
+    check_time("keys", json!({"extra": data, "request": {"data": data.to_string()}}));
+    for unit in [
+        "a://",
+        "a://b:c@d",
+        "a://b:c@d/",
+        "a://b:c/",
+        "a://b:c@d,",
+        "://a:b?@",
+        "a:b@c,",
+        "a:b@c.dd,",
+        ":a@b.cc;",
+        "a%3A%2F%2F",
+        "a%3A%2F%2Fb%3Ac%40d%2F",
+        "%25",
+        "%2540",
+        "%3Aa%40",
+        "a%3Ab%40c.dd",
+        "@",
+        "a@",
+        "9400 ",
+    ] {
+        let text = unit.repeat(200_000 / unit.len());
+        check_time(
+            unit,
+            json!({"message": {"formatted": text}, "request": {"query_string": text, "url": text}}),
+        );
+        check_time(unit, json!({"message": {"formatted": format!("a://b:c{text}")}}));
+        check_time(unit, json!({"extra": {text: 1}}));
+    }
+    let route = "/{slug}".repeat(20_000);
+    let path = "/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8".repeat(20_000);
+    check_time(
+        "route",
+        json!({"transaction": format!("GET {route}"), "request": {"url": path}}),
+    );
+}
+
+#[test]
+fn two_names_that_become_equal_keep_their_values() {
+    let scrubber = Scrubber::defaults().with_hidden_emails(true);
+    let data = json!({"a@b.test": 1, "[Filtered] 2": 2, "c@b.test": 3, "n": 4, "d@b.test": 5, "x a@b.test": 6});
+    let expected =
+        json!({"[Filtered]": 1, "[Filtered] 2": 2, "[Filtered] 3": 3, "n": 4, "[Filtered] 4": 5, "x [Filtered]": 6});
+    let scrubbed = scrub_with(&scrubber, json!({"extra": data, "request": {"data": data.to_string()}}));
+    assert_eq!(scrubbed["extra"], expected);
+    assert_eq!(scrubbed["extra"].to_string(), expected.to_string(), "the order stays");
+    assert_eq!(scrubbed["request"]["data"], expected.to_string());
+    // The second time, no name changes.
+    let again = scrub_with(&scrubber, json!({"extra": scrubbed["extra"]}));
+    assert_eq!(again["extra"], expected);
+
+    // A token in the name of a key of a body does not hide another value.
+    let key = |last: char| format!("sk_live_{}{last}", "a1".repeat(12));
+    let body = json!({key('a'): 1, key('b'): 2}).to_string();
+    let scrubbed = scrub(json!({"request": {"data": body}}));
+    assert_eq!(scrubbed["request"]["data"], r#"{"[Filtered]":1,"[Filtered] 2":2}"#);
+}
+
+#[test]
+fn a_filtered_name_keeps_its_maximum_length() {
+    let scrubber = Scrubber::defaults().with_hidden_emails(true);
+    let name = "a@b.cc ".repeat(28);
+    let scrubbed = scrub_with(&scrubber, json!({"transaction": name}));
+    let transaction = scrubbed["transaction"].as_str().unwrap();
+    assert!(transaction.chars().count() <= 200, "{transaction}");
+    assert!(!transaction.contains('@'), "{transaction}");
+}
+
+#[test]
+fn the_tokens_of_an_allowed_object_are_filtered() {
+    let scrubber = Scrubber::defaults().with_allowed(Some(&json!(["tokens"])));
+    let scrubbed = scrub_with(
+        &scrubber,
+        json!({"extra": {"tokens": {"access": "a1b2c3d4e5f6a7b8", "refresh": "daily", "count": 2}}}),
+    );
+    assert_eq!(
+        scrubbed["extra"]["tokens"],
+        json!({"access": FILTERED, "refresh": "daily", "count": 2})
+    );
 }
