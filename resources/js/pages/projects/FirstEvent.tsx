@@ -231,7 +231,7 @@ export default function FirstEvent({
                         {title}
                     </h1>
                     <p className="text-muted-foreground sm:text-sm">
-                        Choose your app and do step 1.
+                        Choose your app, then do its steps.
                     </p>
                 </div>
 
