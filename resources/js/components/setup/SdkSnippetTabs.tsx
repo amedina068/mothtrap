@@ -151,6 +151,17 @@ function StepList({ steps, first }: { steps: SdkStep[]; first: number }) {
     );
 }
 
+/** The check of the step that starts the SDK. Laravel has no such step. */
+function startCheck(snippet: SdkSnippet): string[] {
+    const index = snippet.steps.findIndex((step) => step.starts_sdk);
+
+    return index < 0
+        ? []
+        : [
+              `Your app has the code of step ${index + 1}. This code starts the SDK.`,
+          ];
+}
+
 function SnippetSteps({
     snippet,
     result,
@@ -210,10 +221,16 @@ export function SdkSnippets({
     const chosen = tab !== '';
     const reach = `\`${url}\` opens from the computer of the app.`;
     const cause = (place: string) =>
-        `If the ${place} has a line that starts with \`[mothtrap]\`, the line tells the cause.`;
+        `If the ${place} has a line with \`[mothtrap]\`, the line tells the cause.`;
 
     return (
-        <Tabs value={tab} onValueChange={setTab} className="gap-6">
+        <Tabs
+            value={tab}
+            onValueChange={setTab}
+            // The focus of the keyboard does not choose an app.
+            activationMode={chosen ? 'automatic' : 'manual'}
+            className="gap-6"
+        >
             {!chosen && serverKey && (
                 <p className="text-body sm:text-sm">
                     Your new server key is ready. Choose your app to see it in
@@ -268,7 +285,8 @@ export function SdkSnippets({
                                     uses(snippet, SERVER_KEY)
                                         ? [
                                               'The file `.env` is in the folder where you run the commands.',
-                                              cause('output'),
+                                              ...startCheck(snippet),
+                                              cause('output or the log'),
                                               reach,
                                           ]
                                         : [

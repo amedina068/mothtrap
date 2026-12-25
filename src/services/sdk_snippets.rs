@@ -58,6 +58,9 @@ pub struct Step {
     /// The code for another kind of file, in place of `code`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub other: Option<OtherCode>,
+    /// The app starts the SDK with the code of this step. A person can miss it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub starts_sdk: bool,
     /// The first error arrives with no optional step. These steps are the last ones.
     #[serde(default)]
     pub optional: bool,

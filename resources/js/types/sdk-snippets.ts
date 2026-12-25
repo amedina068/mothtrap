@@ -8,6 +8,8 @@ export type SdkStep = {
     code: string;
     // The code for another kind of file, in place of `code`.
     other?: { title: string; code: string };
+    // The app starts the SDK with the code of this step.
+    starts_sdk?: boolean;
     // The optional steps are the last ones.
     optional: boolean;
 };

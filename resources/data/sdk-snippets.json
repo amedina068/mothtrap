@@ -66,17 +66,18 @@
                         {
                             "title": "Start the SDK as early as possible, for example in `public/index.php`.",
                             "language": "php",
-                            "code": "require __DIR__.'/../vendor/autoload.php';\n\nMothtrap\\Mothtrap::init();"
+                            "code": "require __DIR__.'/../vendor/autoload.php';\n\nMothtrap\\Mothtrap::init();",
+                            "starts_sdk": true
                         },
                         {
-                            "title": "Load the two values in the terminal. If your app does not load `.env`, do this each time before you start the app. For PHP-FPM or Apache, set them in the configuration of the server.",
+                            "title": "PHP does not read `.env`. With PHP-FPM or Apache, set the two values in the configuration of the server. With `php -S`, run this command before you start it.",
                             "language": "bash",
                             "code": "export $(grep '^MOTHTRAP_' .env)"
                         },
                         {
-                            "title": "Send a test error. The command prints `Sent.` A line that starts with `[mothtrap]` tells the cause of a problem.",
-                            "language": "bash",
-                            "code": "php -r \"require 'vendor/autoload.php'; Mothtrap\\Mothtrap::init()->captureException(new Exception('Mothtrap test')); echo (Mothtrap\\Mothtrap::flush()[0] ?? null)?->ok() ? 'Sent.' : 'Not sent.', PHP_EOL;\""
+                            "title": "Add this line after `init()`, open a page of your app one time, then remove the line. The page shows an error or stays empty. This is correct. If no error arrives, a line with `[mothtrap]` in the error log of PHP tells the cause.",
+                            "language": "php",
+                            "code": "throw new Exception('Mothtrap test');"
                         }
                     ]
                 },
@@ -202,7 +203,8 @@
                             "other": {
                                 "title": "If the file uses `import`, add these lines in place of the lines above.",
                                 "code": "import * as Mothtrap from '@mothtrap/node'\n\nMothtrap.init()"
-                            }
+                            },
+                            "starts_sdk": true
                         },
                         {
                             "title": "With Express, add `requestHandler()` before the routes and `errorHandler()` after the routes.",
@@ -210,7 +212,7 @@
                             "code": "app.use(Mothtrap.requestHandler())\n\n// The routes of the app.\n\napp.use(Mothtrap.errorHandler())"
                         },
                         {
-                            "title": "If your app does not load `.env`, start it with this command from now on.",
+                            "title": "If your app does not load `.env`, start it with this command from now on. The app stays open, so do step 6 in another terminal.",
                             "language": "bash",
                             "code": "node --env-file=.env app.js"
                         },
@@ -245,7 +247,8 @@
                         {
                             "title": "Start the SDK at the top of the entry file, for example `app.py`.",
                             "language": "python",
-                            "code": "import mothtrap\n\nmothtrap.init()"
+                            "code": "import mothtrap\n\nmothtrap.init()",
+                            "starts_sdk": true
                         },
                         {
                             "title": "With Flask, add the integration after you make the app.",
@@ -282,7 +285,8 @@
                         {
                             "title": "Add the app and the middleware to `settings.py`. Put the middleware first.",
                             "language": "python",
-                            "code": "INSTALLED_APPS = [\n    \"mothtrap.integrations.django\",\n    # ...\n]\n\nMIDDLEWARE = [\n    \"mothtrap.integrations.django.MothtrapMiddleware\",\n    # ...\n]\n\nMOTHTRAP = {}"
+                            "code": "INSTALLED_APPS = [\n    \"mothtrap.integrations.django\",\n    # ...\n]\n\nMIDDLEWARE = [\n    \"mothtrap.integrations.django.MothtrapMiddleware\",\n    # ...\n]\n\nMOTHTRAP = {}",
+                            "starts_sdk": true
                         },
                         {
                             "title": "Load the two values in the terminal. If your app does not load `.env`, do this each time before you start the app.",
@@ -314,7 +318,8 @@
                         {
                             "title": "In `main.py`, start the SDK before the app. Add the Mothtrap middleware after your other middleware.",
                             "language": "python",
-                            "code": "from fastapi import FastAPI\nimport mothtrap\nfrom mothtrap.integrations.asgi import MothtrapASGIMiddleware\n\nmothtrap.init()\napp = FastAPI()\n# Add your other middleware here.\napp.add_middleware(MothtrapASGIMiddleware)"
+                            "code": "from fastapi import FastAPI\nimport mothtrap\nfrom mothtrap.integrations.asgi import MothtrapASGIMiddleware\n\nmothtrap.init()\napp = FastAPI()\n# Add your other middleware here.\napp.add_middleware(MothtrapASGIMiddleware)",
+                            "starts_sdk": true
                         },
                         {
                             "title": "Load the two values in the terminal. If your app does not load `.env`, do this each time before you start the app.",

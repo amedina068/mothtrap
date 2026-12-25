@@ -242,7 +242,12 @@ test.describe('setup guide', () => {
         await expect(main.getByRole('tab', { selected: true })).toHaveCount(0);
         await checkEveryViewport(page, 'setup-guide-choice');
 
-        await main.getByRole('tab', { name: 'Django' }).click();
+        // The focus of the keyboard does not choose an app. Enter does.
+        await main.getByRole('tab', { name: 'Laravel' }).focus();
+        await page.keyboard.press('ArrowRight');
+        await expect(main.getByRole('tab', { name: 'PHP' })).toBeFocused();
+        await expect(main.getByRole('tab', { selected: true })).toHaveCount(0);
+        await page.keyboard.press('Enter');
         await expect(note).toHaveCount(0);
         await expect(
             main.getByRole('group', { name: 'Code of step 2' }),

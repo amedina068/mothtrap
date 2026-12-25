@@ -203,6 +203,52 @@ describe('SdkSnippets', () => {
         expect(screen.queryByText('[mothtrap]')).not.toBeInTheDocument();
     });
 
+    it('names the step that starts the SDK when no error arrives', () => {
+        const late = { ...WAITING, late: true };
+        const python = snippet('python', 'Python', 'MOTHTRAP_KEY=mts_...');
+        python.steps.splice(1, 0, {
+            title: 'Start the SDK.',
+            language: 'python',
+            code: 'mothtrap.init()',
+            optional: false,
+            starts_sdk: true,
+        });
+        const groups = [
+            {
+                id: 'mothtrap',
+                label: '',
+                summary: '',
+                snippets: [python],
+                groups: [],
+            },
+        ];
+        const check = /Your app has the code of step \d/;
+
+        const { unmount } = renderSnippets({
+            platform: 'python',
+            groups,
+            firstError: late,
+        });
+        expect(screen.getByText(check)).toHaveTextContent(
+            'Your app has the code of step 2. This code starts the SDK.',
+        );
+        unmount();
+
+        renderSnippets({ firstError: late });
+        expect(screen.queryByText(check)).not.toBeInTheDocument();
+    });
+
+    it('does not choose an app with the focus of the keyboard', () => {
+        renderSnippets({ platform: null });
+        const laravel = screen.getByRole('tab', { name: 'Laravel' });
+
+        fireEvent.focus(laravel);
+        expect(selected()).toBeUndefined();
+
+        fireEvent.keyDown(laravel, { key: 'Enter' });
+        expect(selected()).toBe('Laravel');
+    });
+
     it('shows the code for the other kind of file', () => {
         const node = snippet('node', 'Node.js', "require('sdk') // mts_...");
         node.steps[0].other = { title: 'With `import`:', code: 'import sdk' };

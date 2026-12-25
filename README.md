@@ -194,16 +194,16 @@ A back end sends with the server key (mts_). A browser sends with the browser ke
    Mothtrap\Mothtrap::init();
    ```
 
-4. Load the two values in the terminal. If your app does not load `.env`, do this each time before you start the app. For PHP-FPM or Apache, set them in the configuration of the server.
+4. PHP does not read `.env`. With PHP-FPM or Apache, set the two values in the configuration of the server. With `php -S`, run this command before you start it.
 
    ```bash
    export $(grep '^MOTHTRAP_' .env)
    ```
 
-5. Send a test error. The command prints `Sent.` A line that starts with `[mothtrap]` tells the cause of a problem.
+5. Add this line after `init()`, open a page of your app one time, then remove the line. The page shows an error or stays empty. This is correct. If no error arrives, a line with `[mothtrap]` in the error log of PHP tells the cause.
 
-   ```bash
-   php -r "require 'vendor/autoload.php'; Mothtrap\Mothtrap::init()->captureException(new Exception('Mothtrap test')); echo (Mothtrap\Mothtrap::flush()[0] ?? null)?->ok() ? 'Sent.' : 'Not sent.', PHP_EOL;"
+   ```php
+   throw new Exception('Mothtrap test');
    ```
 
 </details>
@@ -419,7 +419,7 @@ A back end sends with the server key (mts_). A browser sends with the browser ke
    app.use(Mothtrap.errorHandler())
    ```
 
-5. If your app does not load `.env`, start it with this command from now on.
+5. If your app does not load `.env`, start it with this command from now on. The app stays open, so do step 6 in another terminal.
 
    ```bash
    node --env-file=.env app.js

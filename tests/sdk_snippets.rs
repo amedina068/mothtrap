@@ -104,7 +104,7 @@ const BACK_END: [(&str, &str, &str, &str); 6] = [
         "php",
         "composer require mothtrap/mothtrap-php",
         "Mothtrap\\Mothtrap::init();",
-        "php -r \"require 'vendor/autoload.php'; Mothtrap\\Mothtrap::init()->captureException(new Exception('Mothtrap test')); echo (Mothtrap\\Mothtrap::flush()[0] ?? null)?->ok() ? 'Sent.' : 'Not sent.', PHP_EOL;\"",
+        "throw new Exception('Mothtrap test');",
     ),
     (
         "node",
@@ -156,7 +156,7 @@ fn the_test_error_comes_after_the_start_of_the_sdk() {
             "{id}"
         );
         assert!(id == "laravel" || steps[2].1.contains(start), "{id}: {}", steps[2].1);
-        assert_eq!(steps.last(), Some(&("bash", test)), "{id}");
+        assert_eq!(steps.last().map(|(_, code)| *code), Some(test), "{id}");
     }
     // The SDK does not see the errors of the routes with no step for the framework.
     for (id, framework) in [
@@ -172,6 +172,55 @@ fn the_test_error_comes_after_the_start_of_the_sdk() {
     for id in FRONT_END {
         assert_eq!(necessary(&data.groups, id).len(), 3, "{id}");
     }
+}
+
+/// The page names this step when no error arrives. The Laravel package starts itself, so a person
+/// cannot miss the step.
+#[test]
+fn the_data_marks_the_step_that_starts_the_sdk() {
+    let data = sdk_snippets::data().expect("the data file is valid");
+
+    for snippet in &group(&data.groups, &["mothtrap"]).snippets {
+        let marked: Vec<&str> = snippet
+            .steps
+            .iter()
+            .filter(|step| step.starts_sdk)
+            .map(|step| step.code.as_str())
+            .collect();
+
+        match BACK_END.iter().find(|(id, ..)| *id == snippet.id) {
+            Some((id, _, start, _)) if !start.is_empty() => {
+                assert_eq!(marked.len(), 1, "{id}");
+                assert!(marked[0].contains(start), "{id}: {}", marked[0]);
+            }
+            _ => assert!(marked.is_empty(), "{}", snippet.id),
+        }
+    }
+}
+
+/// The command that starts the app holds the terminal.
+#[test]
+fn the_node_steps_send_the_test_error_from_another_terminal() {
+    let data = sdk_snippets::data().expect("the data file is valid");
+    let snippets = &group(&data.groups, &["mothtrap"]).snippets;
+    let steps = &snippets
+        .iter()
+        .find(|snippet| snippet.id == "node")
+        .expect("node")
+        .steps;
+    let start = steps
+        .iter()
+        .position(|step| step.code == "node --env-file=.env app.js")
+        .expect("the start");
+
+    assert!(steps[start + 1].code.contains("Mothtrap test"));
+    assert!(
+        steps[start]
+            .title
+            .contains(&format!("do step {} in another terminal", start + 2)),
+        "{}",
+        steps[start].title
+    );
 }
 
 /// `npm init` makes a project with `require`. A project with `import` needs the other form.
