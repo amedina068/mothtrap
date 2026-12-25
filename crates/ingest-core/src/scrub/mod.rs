@@ -21,8 +21,9 @@
 //!
 //! `tests/fixtures/scrub/filter-cases.json` has the cases of the default rules.
 //! The next versions of the Mothtrap SDKs copy these rules and test the same
-//! cases. An older SDK filters more before it sends an event. The key rules are in
-//! the module `keys`, and `route` has the names of the parts of a path. The
+//! cases. An older SDK filters more names and addresses before it sends an event.
+//! It does not filter the path of a webhook or the token of a bot, so these
+//! rules must read each event. The key rules are in the module `keys`, and `route` has the names of the parts of a path. The
 //! rules for a text are in `text`, `fields`, `json`, `logins`, `webhooks` and
 //! `cards`.
 //!
@@ -58,7 +59,7 @@ mod text;
 mod webhooks;
 mod work;
 
-use keys::{Place, Secret, exact_key, normal_key};
+use keys::{Facts, MAX_PARENT, Place, Secret, exact_key, normal_key};
 use route::Part;
 
 /// The headers of default rule 1.
@@ -226,6 +227,7 @@ impl Scrubber {
             place,
             hides_emails: self.hide_emails && self.defaults,
             in_answer: false,
+            in_session: false,
         }
     }
 
@@ -491,6 +493,12 @@ impl Scrubber {
     ///
     /// `transaction` can be the template of the route.
     fn url<'a>(&self, url: &'a str, transaction: &str) -> Cow<'a, str> {
+        let query = url.find('?').map_or(url.len(), |at| at + 1);
+        text::replace(self.long_password(url, query), |url| self.url_parts(url, transaction))
+    }
+
+    /// The parts of a URL before and after its first `#`.
+    fn url_parts<'a>(&self, url: &'a str, transaction: &str) -> Cow<'a, str> {
         let Some((rest, fragment)) = url.split_once('#') else {
             return self.path_and_query(url, transaction);
         };
@@ -528,8 +536,9 @@ impl Scrubber {
     fn path<'a>(&self, url: &'a str, transaction: &str) -> Cow<'a, str> {
         let input = self.rules(Place::Input);
         let (host, path) = url.split_at(text::path_start(url));
-        let is_secret =
-            |name: &str, before: &str, value: &str| keys::is_secret_part(name, before, value, input.rule(name, before));
+        let is_secret = |name: &str, before: &str, value: &str| {
+            input.has_project_word(name) || keys::is_secret_part(name, before, value, input.rule(name, before))
+        };
         let parts = route::parts(transaction, path, is_secret);
         let is_filtered = |(part, value): (&Part, &str)| *part == Part::Secret && !fields::is_plain_text(value);
         let mut url = Cow::Borrowed(url);
@@ -587,9 +596,46 @@ impl Scrubber {
         }
     }
 
+    /// Filters a password that has `&` or `#` and then an `@`: `password=a&b#c@db.test`. The pairs
+    /// start at the index. The password goes to the end of the part with the last `@`.
+    fn long_password<'a>(&self, text: &'a str, start: usize) -> Cow<'a, str> {
+        let Some(last) = text.rfind('@').filter(|_| self.defaults) else {
+            return Cow::Borrowed(text);
+        };
+        let input = self.rules(Place::Input);
+        let mut index = start;
+        for pair in text.get(start..).unwrap_or_default().split('&') {
+            let end = index + pair.len();
+            if let Some((name, value)) = pair.split_once('=')
+                && keys::is_password(name)
+                && !fields::is_plain_text(value)
+            {
+                let name = form_urlencoded::parse(name.as_bytes()).next();
+                if name.is_some_and(|(name, _)| input.is_secret_pair(&name, value)) {
+                    let is_long = last > end || value.contains('#');
+                    let value = end - value.len();
+                    if !is_long || last < value {
+                        break;
+                    }
+                    let rest = text.get(last..).unwrap_or_default();
+                    let rest = rest.find(['&', '#']).and_then(|at| rest.get(at..)).unwrap_or_default();
+                    let before = text.get(..value).unwrap_or_default();
+                    return Cow::Owned(format!("{before}{FILTERED}{rest}"));
+                }
+            }
+            index = end + 1;
+        }
+        Cow::Borrowed(text)
+    }
+
     /// Applies rule 3 to the keys and rule 4 to the values of `k=v` pairs
     /// joined by `&`. A query that does not change is not copied.
     fn query_string<'a>(&self, query: &'a str) -> Cow<'a, str> {
+        text::replace(self.long_password(query, 0), |query| self.pairs(query))
+    }
+
+    /// The pairs of a query, one by one.
+    fn pairs<'a>(&self, query: &'a str) -> Cow<'a, str> {
         let input = self.rules(Place::Input);
         let mut scrubbed = String::with_capacity(query.len());
         let mut changed = false;
@@ -667,6 +713,8 @@ struct Rules<'a> {
     /// The value is in an answer or in an error, for example in `response`. There, `code` is the
     /// cause.
     in_answer: bool,
+    /// The value is in an object such as `session`, at each depth.
+    in_session: bool,
 }
 
 impl Rules<'_> {
@@ -682,6 +730,7 @@ impl Rules<'_> {
     fn under(self, name: &str) -> Self {
         Self {
             in_answer: keys::answers(name).unwrap_or(self.in_answer),
+            in_session: self.in_session || keys::is_holder(name),
             ..self
         }
     }
@@ -734,7 +783,7 @@ impl Rules<'_> {
     /// Applies the rules to a key with its value. `has_state` is true when the object has `STATE`.
     fn entry(self, key: &str, value: &mut Value, parent: &str, has_state: bool) {
         let rule = match self.rule(key, parent) {
-            Secret::Unclear if holds_secret(key, parent, value, has_state) => Secret::Yes,
+            Secret::Unclear if Facts::of(key, parent, has_state).holds_secret(value) => Secret::Yes,
             Secret::Unclear => Secret::No,
             rule => rule,
         };
@@ -742,7 +791,12 @@ impl Rules<'_> {
         if is_walked {
             // A list in PHP can be an object with the keys `0`, `1` and more.
             let is_list = key.bytes().all(|byte| byte.is_ascii_digit());
-            let parent = if is_list { parent } else { key };
+            // Each item gets the name of its parent, so a long name is an empty text.
+            let parent = match key {
+                _ if is_list => parent,
+                key if key.len() > MAX_PARENT => "",
+                key => key,
+            };
             let has_fields = match &*value {
                 Value::Object(_) | Value::Array(_) => true,
                 // JSON text.
@@ -783,7 +837,10 @@ impl Rules<'_> {
         if !self.scrubber.defaults {
             return Secret::No;
         }
-        let rule = keys::rule(key, parent, self.place);
+        let mut rule = keys::rule(key, parent, self.place);
+        if self.in_session && self.place != Place::Hash && keys::is_session_secret(key) {
+            rule = Secret::Yes;
+        }
         if rule == Secret::Unclear && self.in_answer && keys::is_code(key) {
             return Secret::No;
         }
@@ -809,7 +866,7 @@ impl Rules<'_> {
     /// `is_secret` for a key with its value.
     fn is_secret_pair(self, key: &str, value: &str) -> bool {
         match self.rule(key, "") {
-            Secret::Unclear => keys::is_secret_value(key, "", value, false),
+            Secret::Unclear => Facts::of(key, "", false).is_secret_text(value),
             rule => rule != Secret::No,
         }
     }
@@ -867,25 +924,14 @@ impl Rules<'_> {
             && text
                 .split('&')
                 .filter_map(|pair| pair.split_once('='))
-                .any(|(key, value)| keys::is_code(key) && keys::is_secret_value(key, parent, value, false))
-    }
-}
-
-/// Tells if the value of a key with the rule `Unclear` is a secret.
-fn holds_secret(key: &str, parent: &str, value: &Value, has_state: bool) -> bool {
-    match value {
-        Value::Null | Value::Bool(_) => false,
-        Value::Number(number) => keys::is_secret_value(key, parent, &number.to_string(), has_state),
-        Value::String(text) => keys::is_secret_value(key, parent, text, has_state),
-        Value::Array(items) => items.iter().any(|item| holds_secret(key, parent, item, has_state)),
-        Value::Object(_) => keys::is_secret_object(key, parent),
+                .any(|(key, value)| keys::is_code(key) && Facts::of(key, parent, false).is_secret_text(value))
     }
 }
 
 /// True for a message or a rule of a validation, and for a list of them.
 fn is_message(value: &Value) -> bool {
     match value {
-        Value::String(text) => keys::is_message(text),
+        Value::String(text) => keys::is_message(text) || keys::is_short_message(text),
         Value::Array(items) => !items.is_empty() && items.iter().all(is_message),
         _ => false,
     }

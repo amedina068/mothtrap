@@ -18,15 +18,14 @@ static ENCODED_URL_START: LazyLock<Regex> = LazyLock::new(|| compile(r"(?i)(?::|
 
 /// `user:password@host.com` with no scheme. The password goes to the last `@` before a host.
 static HOST_LOGIN: LazyLock<Regex> =
-    LazyLock::new(|| compile(r#"([A-Za-z0-9._%+\-]*):([^\s:/"'<>`){}\[\]]+)@(?:[A-Za-z0-9\-]+\.)+[A-Za-z]{2,}"#));
+    LazyLock::new(|| compile(r"([A-Za-z0-9._%+\-]*):([^\s:]+)@(?:[A-Za-z0-9\-]+\.)+[A-Za-z]{2,}"));
 
-/// `HOST_LOGIN` in percent-encoded text. The password has the characters of
-/// `HOST_LOGIN`, so it has no `%2F` and no `%22`.
+/// `HOST_LOGIN` in percent-encoded text.
 static ENCODED_HOST_LOGIN: LazyLock<Regex> = LazyLock::new(|| {
     compile(concat!(
         r"(?i)([a-z0-9._+\-]*)%(?:25)*3a",
         r"((?:[a-z0-9._~+!*$\-]|%(?:25)*",
-        r"(?:[489a-f][0-9a-f]|2[134-689a-e]|3[0-9bdf]|5[0-9aef]|6[1-9a-f]|7[0-9ace]))+)",
+        r"(?:[489a-f][0-9a-f]|2[1-9a-f]|3[0-9b-f]|5[0-9a-f]|6[0-9a-f]|7[0-9a-e]))+)",
         r"%(?:25)*40(?:[a-z0-9\-]+\.)+[a-z]{2,}",
     ))
 });
@@ -59,6 +58,10 @@ const LABELS: [&str; 17] = [
 /// them.
 const MARKS: [char; 7] = [',', ';', '&', '?', '#', '(', '|'];
 
+/// More marks of a password. In other texts, they are around an address or in a path, for example
+/// `<ana@example.com>` and `localhost:80/users/ana@example.com`.
+const BRACKETS: [char; 12] = [')', '/', '[', ']', '{', '}', '\'', '"', '`', '<', '>', '\\'];
+
 /// More words before an `=` and an address: `log:user=ana@example.com`.
 const NAMES: [&str; 5] = ["user", "username", "login", "owner", "author"];
 
@@ -67,6 +70,17 @@ const MAX_PORT_DIGITS: usize = 5;
 
 /// The longest part of a time after its last `:`, for example `55.123456+00`.
 const MAX_SECONDS: usize = 16;
+
+/// True for a full host: `db.example.com`, `localhost` and `10.0.0.5`.
+pub(super) fn is_host(text: &str) -> bool {
+    let is_number = || {
+        text.split('.').count() == 4
+            && text
+                .split('.')
+                .all(|part| (1..=3).contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_digit()))
+    };
+    text.eq_ignore_ascii_case("localhost") || HOST.is_match(text) || is_number()
+}
 
 /// Filters the login of each URL in a text with `@`. The host stays.
 pub(super) fn of_urls(text: &str) -> Cow<'_, str> {
@@ -273,10 +287,29 @@ fn url_logins(text: &str, encoded: bool) -> Cow<'_, str> {
 fn host_logins(text: &str, encoded: bool) -> Cow<'_, str> {
     let host_login: &Regex = if encoded { &ENCODED_HOST_LOGIN } else { &HOST_LOGIN };
     let mut edits = Edits::new(text);
-    for found in host_login.captures_iter(text) {
+    let mut index = 0;
+    let mut limit = text.len();
+    while let Some(found) = text.get(..limit).and_then(|text| host_login.captures_at(text, index)) {
         let (Some(whole), Some(user), Some(password)) = (found.get(0), found.get(1), found.get(2)) else {
-            continue;
+            break;
         };
+        if limit == text.len()
+            && let Some(end) = string_end(password.as_str())
+        {
+            // The text has a login before the end of the string, or no login.
+            index = whole.start();
+            limit = password.start() + end;
+            if host_login
+                .captures_at(text.get(..limit).unwrap_or_default(), index)
+                .is_none()
+            {
+                index = limit;
+                limit = text.len();
+            }
+            continue;
+        }
+        index = whole.end().max(if limit < text.len() { limit } else { 0 });
+        limit = text.len();
         let mut end = password.end();
         let clear = if encoded {
             Cow::Owned(decoded(password.as_str()))
@@ -294,6 +327,20 @@ fn host_logins(text: &str, encoded: bool) -> Cow<'_, str> {
             end = password.start() + clear.len();
         }
         let before = whole.start().checked_sub(1).and_then(|at| text.as_bytes().get(at));
+        if clear.contains(BRACKETS) {
+            let scheme = text.get(..whole.start()).unwrap_or_default();
+            if !is_password_with_brackets(user.as_str(), clear, scheme, mark) {
+                // A login can start in this text: `smtp://ana@a.test:hunter2@b.test`.
+                let last = if encoded {
+                    password.as_str().rfind('%')
+                } else {
+                    password.as_str().rfind(BRACKETS)
+                };
+                index = password.start() + last.map_or(0, |last| last + 1);
+                continue;
+            }
+            is_server = true;
+        }
         if user.is_empty() && before == Some(&b':') && clear.split(MARKS).all(is_mailbox) {
             // `Mailer::send(ana@example.com)`
             continue;
@@ -303,6 +350,79 @@ fn host_logins(text: &str, encoded: bool) -> Cow<'_, str> {
         }
     }
     edits.finish()
+}
+
+/// The end of the string or of the tag that has the login: the first quote in `ab","c":1`. A quote
+/// before more text is a part of a password.
+fn string_end(password: &str) -> Option<usize> {
+    let bytes = password.as_bytes();
+    let mut quotes = password.char_indices().skip(1);
+    let ends = |&(at, mark): &(usize, char)| {
+        let next = bytes.get(at + 1);
+        match mark {
+            '"' | '\'' | '`' => next.is_none_or(|byte| b",;)]}>\\".contains(byte)),
+            '<' => next == Some(&b'/'),
+            _ => false,
+        }
+    };
+    quotes.find(ends).map(|(at, _)| at)
+}
+
+/// Tells if the text between a colon and an `@` is a password, when it has a mark of `BRACKETS`.
+/// `before` is the text before the user, and `after` is the character after the host.
+fn is_password_with_brackets(user: &str, text: &str, before: &str, after: u8) -> bool {
+    let is_url = before.ends_with('/');
+    // `"email":"ana@example.com"`, `to:<ana@example.com>` and `https://a.test/ana@example.com`
+    if text.starts_with(BRACKETS) && !is_url {
+        return false;
+    }
+    let byte = before.as_bytes().last();
+    let is_start = byte.is_none_or(|byte| byte.is_ascii_whitespace() || b"=,;(@".contains(byte));
+    // A key in quotes and a method of a class: `"id":7,"ana@example.com"` and `A::b{ana@a.test}`
+    if user.is_empty() && !is_start {
+        return false;
+    }
+    let Some((rest, last)) = text.rsplit_once(BRACKETS) else {
+        return true;
+    };
+    // `https://a.test/a:b/c@d.test` and `http://web:80/users/ana@example.com`. The server of a
+    // database has no such path.
+    let is_server = before
+        .strip_suffix("://")
+        .is_some_and(|scheme| !["http", "https", "ws", "wss"].iter().any(|name| scheme.ends_with(name)));
+    if is_url {
+        let name = last
+            .rsplit(['@', '=', ',', ';', '&', '?', '#'])
+            .next()
+            .unwrap_or_default();
+        // `of_urls` already filtered the login of the URL.
+        return !text.contains(FILTERED) && (is_server || !is_mailbox(name));
+    }
+    if !is_mailbox(last) {
+        return true;
+    }
+    // `to:Ana<ana@example.com>` and `x:'ana@example.com'`
+    let open = text
+        .get(rest.len()..)
+        .and_then(|mark| mark.chars().next())
+        .unwrap_or_default();
+    let close = match open {
+        '<' => '>',
+        '>' => '<',
+        '[' => ']',
+        '{' => '}',
+        open => open,
+    };
+    if open != '/' && char::from(after) == close {
+        return false;
+    }
+    let first = text.split(BRACKETS).next().unwrap_or_default();
+    let is_digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    // `localhost:8080/users/ana@example.com`, `app.php:12)ana@example.com` and `10:30]ana@example.com`
+    let is_host = user.contains('.') || is_label(user, &["localhost"]);
+    let is_port = is_host && is_digits(first) && first.len() <= MAX_PORT_DIGITS;
+    let is_time = is_digits(user) && first.starts_with(|c: char| c.is_ascii_digit()) && first.len() <= MAX_SECONDS;
+    !(is_port || is_time || is_label(user, &LABELS))
 }
 
 /// True for `ana@example.com,eva`: a list of addresses with no last host.
@@ -440,6 +560,29 @@ mod tests {
     fn a_login_with_no_scheme_can_have_marks() {
         for (text, expected) in [
             ("root:ab,Zq9xV7pLm3Kd@db.test", "root:[Filtered]@db.test"),
+            ("root:ab/Zq9xV7pLm3Kd@db.test", "root:[Filtered]@db.test"),
+            ("root:a<b>c)d]e{f}g'h\"i`j\\K1k@db.test", "root:[Filtered]@db.test"),
+            ("pg://app:/hunter@db.test/x", "pg://app:[Filtered]@db.test/x"),
+            ("pg://app:55/hunter@db.test/x", "pg://app:[Filtered]@db.test/x"),
+            ("http://web:55/users/ana@b.test", "http://web:55/users/ana@b.test"),
+            (
+                "http://web:55/x@b.test?u=ana@b.test",
+                "http://web:55/x@b.test?u=ana@b.test",
+            ),
+            ("http://web:55/Zq9xV7pLm3Kd@b.test", "http://web:[Filtered]@b.test"),
+            ("https://a.test/a:b/c@d.test", "https://a.test/a:b/c@d.test"),
+            ("localhost:55/users/ana@b.test", "localhost:55/users/ana@b.test"),
+            (
+                "app.php:12)ana@b.test 10:30]ana@b.test",
+                "app.php:12)ana@b.test 10:30]ana@b.test",
+            ),
+            ("npm:@scope/name@1.2.3", "npm:@scope/name@1.2.3"),
+            ("to:Ana<ana@b.test> x:'ana@b.test'", "to:Ana<ana@b.test> x:'ana@b.test'"),
+            (r#"{"a":"b","c":"ana@b.test"}"#, r#"{"a":"b","c":"ana@b.test"}"#),
+            (
+                r#"["root:ab/c1D@b.test","ana@b.test"]"#,
+                r#"["root:[Filtered]@b.test","ana@b.test"]"#,
+            ),
             ("root:a;b=c&d?e#f(g@h@db.test", "root:[Filtered]@db.test"),
             ("to:Zq9xV7pLm3Kd@db.test", "to:[Filtered]@db.test"),
             ("to:ana@mail.b.test redis.cc:55", "to:ana@mail.b.test redis.cc:55"),
@@ -463,6 +606,12 @@ mod tests {
             assert_eq!(logins(text), expected, "{text}");
             assert_eq!(logins(expected), expected, "two times: {text}");
         }
+    }
+
+    #[test]
+    fn a_login_after_an_address_is_filtered() {
+        let text = logins("smtp://ana@a.test:a<Zq9xV7p@b.test:58");
+        assert_eq!(text, "smtp://[Filtered]@a.test:[Filtered]@b.test:58");
     }
 
     #[test]
@@ -491,6 +640,13 @@ mod tests {
             ("app%3AP%40ss%40db.test%3A55", "app%3A[Filtered]%40db.test%3A55"),
             ("app%253AP%2540ss%2540db.test", "app%253A[Filtered]%2540db.test"),
             ("mailto%3Aana%40b.test", "mailto%3Aana%40b.test"),
+            ("app%3Aa%3CZq9x%5BV7%40db.test", "app%3A[Filtered]%40db.test"),
+            ("to%3A%3Cana%40b.test%3E", "to%3A%3Cana%40b.test%3E"),
+            (
+                "%7B%22a%22%3A%22ana%40b.test%22%7D",
+                "%7B%22a%22%3A%22ana%40b.test%22%7D",
+            ),
+            ("localhost%3A55%2Fu%2Fana%40b.test", "localhost%3A55%2Fu%2Fana%40b.test"),
             (
                 "https%3A%2F%2Fa.test%2Fu%2Fana%40b.test",
                 "https%3A%2F%2Fa.test%2Fu%2Fana%40b.test",

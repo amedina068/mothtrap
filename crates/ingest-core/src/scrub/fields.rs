@@ -13,10 +13,10 @@ use std::borrow::Cow;
 use std::cell::Cell;
 
 use super::json;
-use super::keys::{self, Place, Secret};
+use super::keys::{self, Facts, Place, Secret};
 use super::text::{Edits, replace};
 use super::work::{Source, Work};
-use super::{Rules, is_message};
+use super::{Rules, is_message, logins};
 use crate::model::FILTERED;
 
 /// The maximum length of a key in quotes and of a value in parentheses.
@@ -104,6 +104,9 @@ struct Scan<'a, 's> {
     no_equal: usize,
     /// Each header value that starts before this index has `[Filtered]`.
     header_clear: usize,
+    /// The start and the end of the last text with no white space that `last_at` read, and the index
+    /// of its last `@`.
+    last_run: Cell<(usize, usize, Option<usize>)>,
 }
 
 impl<'a, 's> Scan<'a, 's> {
@@ -124,6 +127,7 @@ impl<'a, 's> Scan<'a, 's> {
             no_close: 0,
             no_equal: 0,
             header_clear: 0,
+            last_run: Cell::new((0, 0, None)),
         }
     }
 
@@ -273,8 +277,13 @@ impl<'a, 's> Scan<'a, 's> {
             // `json::keys` knows the parent `errors` of `"password": ["The password is too short."]`.
             let start = at + self.bytes.run(at, |byte| byte.is_ascii_whitespace());
             let value = self.part(start, json::value_end(self.bytes, start));
-            if serde_json::from_str(value).is_ok_and(|value| is_message(&value)) {
-                return false;
+            if let Ok(value) = serde_json::from_str(value) {
+                if is_message(&value) {
+                    return false;
+                }
+                if key.secret == Secret::Unclear {
+                    return Facts::of(&key.name, "", false).holds_secret(&value);
+                }
             }
         }
         if key.secret == Secret::Unclear {
@@ -295,7 +304,9 @@ impl<'a, 's> Scan<'a, 's> {
                 .copied()
                 .take_while(|&byte| !ends(byte))
                 .collect();
-            return keys::is_secret_value(&key.name, "", &String::from_utf8_lossy(&value), false);
+            let value = String::from_utf8_lossy(&value);
+            let value = if quote.is_some() { &value } else { first_value(&value) };
+            return Facts::of(&key.name, "", false).is_secret_text(value);
         }
         true
     }
@@ -442,6 +453,12 @@ impl<'a, 's> Scan<'a, 's> {
                 match key.quote {
                     Some(quote) => self.json_value(key, quote, at + space),
                     None if sign == Sign::Colon => self.prose(key, at + space),
+                    // `print_r` of PHP: `[password] => hunter@db.test`.
+                    None if self.is_new() && keys::is_password(&key.name) => {
+                        let at = at + space;
+                        let end = self.login_end(key, at, self.bare_end(at, false))?;
+                        Some(self.filter(at, end, None))
+                    }
                     None => None,
                 }
             }
@@ -572,6 +589,9 @@ impl<'a, 's> Scan<'a, 's> {
                 self.no_close = last;
             }
             if let Some(end) = end.filter(|&end| end > at + 1) {
+                if let Some(end) = self.cut_end(key, end) {
+                    return Some(self.filter(at, end, None));
+                }
                 return (self.part(at + 1, end) != FILTERED).then(|| self.filter(at + 1, end, None));
             }
         }
@@ -589,10 +609,28 @@ impl<'a, 's> Scan<'a, 's> {
                 end
             }
         };
-        if self.part(at, end) == FILTERED {
+        let value = self.part(at, end);
+        let is_done = value.strip_prefix(FILTERED).is_some_and(|rest| rest.starts_with('@'))
+            && self.rules.place != Place::Hash
+            && self.is_host(at + FILTERED.len() + 1);
+        if is_done {
+            // `password=[Filtered]@db.test`
+            return Some(at + FILTERED.len());
+        }
+        let is_word = value != FILTERED && value.bytes().all(|byte| byte.is_ascii_alphabetic());
+        let has_none = if value.is_empty() {
+            // `password=&user=ana@example.com`
+            matches!(self.byte(at), None | Some(b'&'))
+        } else {
+            is_word && stays(&key.name, value)
+        };
+        if !has_none && let Some(end) = self.cut_end(key, end) {
+            return Some(self.filter(at, end, None));
+        }
+        if value == FILTERED {
             return Some(end);
         }
-        if end == at || stays(&key.name, self.part(at, end)) {
+        if end == at || stays(&key.name, value) {
             return None;
         }
         Some(self.filter(at, end, None))
@@ -618,14 +656,26 @@ impl<'a, 's> Scan<'a, 's> {
             return is_text.then(|| self.filter(at, block_end(self.bytes, at), None));
         }
         if let Some((start, end)) = self.header(&key.name, at) {
+            let end = self.cut_end(key, end).unwrap_or(end);
             return Some(self.filter(start, end, None));
         }
         // The port of a host: `http://my-secret:8200/v1`.
         let host = matches!(key.before, Some(b'/' | b'@'));
-        if host || at < self.clear || !self.rules.is_strong(&key.name) {
+        if host || at < self.clear {
+            return None;
+        }
+        let is_strong = self.rules.is_strong(&key.name);
+        let has_login = || self.is_new() && keys::is_password(&key.name) && self.last_at(at).is_some();
+        if !(is_strong || has_login()) {
             return None;
         }
         let end = self.bare_end(at, false);
+        if let Some(end) = self.login_end(key, at, end) {
+            return Some(self.filter(at, end, None));
+        }
+        if !is_strong {
+            return None;
+        }
         let value = self.part(at, end);
         let shortest = if key.name.to_ascii_lowercase().ends_with("token") {
             16
@@ -646,6 +696,87 @@ impl<'a, 's> Scan<'a, 's> {
             return None;
         }
         (secret && !stays(&key.name, value)).then(|| self.filter(at, end, None))
+    }
+
+    fn is_new(&self) -> bool {
+        self.rules.place != Place::Hash
+    }
+
+    /// The end of the value of a login after `:` or `=>`: `passwd: hunter@db.test`. The value that
+    /// goes to `end` can be a part of it.
+    fn login_end(&self, key: &Key<'_>, at: usize, end: usize) -> Option<usize> {
+        let value = self.part(at, end);
+        let is_word = value.bytes().all(|byte| byte.is_ascii_alphabetic()) && stays(&key.name, value);
+        if !self.is_new() || is_word && value != FILTERED {
+            return None;
+        }
+        self.cut_end(key, end).or_else(|| {
+            let last = self
+                .last_at(at)
+                .filter(|&last| last < end && !value.contains(FILTERED))?;
+            let is_random = value.contains(|c: char| c.is_ascii_digit());
+            Some(if self.is_host(last + 1) && !is_random {
+                last
+            } else {
+                end
+            })
+        })
+    }
+
+    /// The end of a password that has more text after `end`: `passwd: a,b=c@db.test`. A password can
+    /// have a `,` or an `&`, so it goes to the last `@` before white space. The host stays. If no host
+    /// comes after the `@`, the `@` is a part of the password.
+    fn cut_end(&self, key: &Key<'_>, end: usize) -> Option<usize> {
+        // A token has no `&`, and the next parameter can have an `@`: `token=x&email=ana@b.test`.
+        let is_parameter = self.byte(end) == Some(b'&') && !keys::is_password(&key.name);
+        if !self.is_new() || key.secret != Secret::Yes || is_parameter {
+            return None;
+        }
+        let last = self.last_at(end)?;
+        Some(if self.is_host(last + 1) {
+            last
+        } else {
+            self.bare_end(last + 1, false)
+        })
+    }
+
+    /// The index of the last `@` in the text at the index that has no white space.
+    fn last_at(&self, at: usize) -> Option<usize> {
+        let (start, end, last) = self.last_run.get();
+        if (start..end).contains(&at) {
+            return last.filter(|&last| last >= at);
+        }
+        let mut last = None;
+        let mut index = at;
+        while let Some(byte) = self.byte(index) {
+            let next = self.byte(index + 1);
+            match byte {
+                _ if byte.is_ascii_whitespace() => break,
+                // The end of a tag: `<a>password=abc</a><b>ana@b.test</b>`.
+                b'<' if next == Some(b'/') => break,
+                // The end of a string: `"password=abc","ana@b.test"`.
+                b'"' | b'\'' | b'`' if !self.has_more(index) => break,
+                b'@' => last = Some(index),
+                _ => {}
+            }
+            index += 1;
+        }
+        self.bytes.count(index - at);
+        self.last_run.set((at, index, last));
+        last
+    }
+
+    /// True for the name or the number of a host. A capital is a part of a password: `@jUh.RMs`.
+    fn is_host(&self, at: usize) -> bool {
+        /// The longest name of a host.
+        const LONGEST: usize = 253;
+        let is_name = |byte: &&u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b".-".contains(byte);
+        let rest = self.bytes.get(at..).unwrap_or_default();
+        let length = rest.iter().take(LONGEST).take_while(is_name).count();
+        let after = self.byte(at + length);
+        // `@db.test|x` is a part of a password.
+        after.is_none_or(|byte| byte.is_ascii_whitespace() || is_quote(byte) || b":/?#&,;)]}>\\".contains(&byte))
+            && logins::is_host(self.part(at, at + length).trim_end_matches('.'))
     }
 
     /// The secret of a header with a login, a cookie or a key. A value with no
@@ -728,9 +859,7 @@ impl<'a, 's> Scan<'a, 's> {
                 index += FILTERED.len();
                 continue;
             }
-            let more = self.byte(index + 1).is_some_and(|byte| {
-                byte.is_ascii_alphanumeric() || !byte.is_ascii() || b"!$#@%^*_+-/~".contains(&byte)
-            });
+            let more = self.has_more(index);
             match byte {
                 b'<' | b'>' => break,
                 b'&' if parameter => break,
@@ -750,6 +879,12 @@ impl<'a, 's> Scan<'a, 's> {
         }
         self.bytes.count(index - start);
         index
+    }
+
+    /// True when a value can go on after the mark at this index.
+    fn has_more(&self, index: usize) -> bool {
+        self.byte(index + 1)
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || !byte.is_ascii() || b"!$#@%^*_+-/~".contains(&byte))
     }
 
     /// True when a key and `=` start at this index.
@@ -838,6 +973,19 @@ impl<'a, 's> Scan<'a, 's> {
         }
         end
     }
+}
+
+/// The value before the next `key=` and before the marks of a sentence: `bcrypt` in
+/// `password_type=bcrypt,user=ana`.
+fn first_value(text: &str) -> &str {
+    let ends = |&(at, mark): &(usize, char)| {
+        let rest = text.get(at + 1..).unwrap_or_default();
+        let name = rest.bytes().take_while(|&byte| is_name(byte)).count();
+        mark == '&' || (matches!(mark, ',' | ';') && name > 0 && rest.as_bytes().get(name) == Some(&b'='))
+    };
+    let end = text.char_indices().find(ends).map_or(text.len(), |(at, _)| at);
+    let value = text.get(..end).unwrap_or_default();
+    value.trim_end_matches([',', ';', '.', ')', ']', '}'])
 }
 
 fn is_quote(byte: u8) -> bool {

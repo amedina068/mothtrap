@@ -5,10 +5,10 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 use super::fields;
-use super::keys::{self, MAX_PARENT, Place, Secret};
+use super::keys::{self, Facts, MAX_PARENT, Place, Secret};
 use super::text::Edits;
 use super::work::{Source, Work};
-use super::{Rules, STATE, holds_secret};
+use super::{Rules, STATE};
 use crate::model::FILTERED;
 
 /// The maximum number of JSON strings in JSON strings. A deeper one becomes
@@ -102,6 +102,7 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, ru
     let mut block = Block {
         parent: Cow::Borrowed(parent),
         in_answer: rules.in_answer,
+        in_session: rules.in_session,
         start: 0,
     };
     // The last key. It is the parent of the next object or array.
@@ -116,6 +117,7 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, ru
                 if outer.len() < MAX_DEPTH {
                     let inner = Block {
                         in_answer: keys::answers(&last).unwrap_or(block.in_answer),
+                        in_session: block.in_session || keys::is_holder(&last),
                         parent: last.clone(),
                         start: index,
                     };
@@ -146,6 +148,7 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, ru
         let quoted = text.get(index..end).unwrap_or_default();
         let rules = Rules {
             in_answer: block.in_answer,
+            in_session: block.in_session,
             ..rules
         };
         if bytes.get(colon) != Some(&b':') {
@@ -169,21 +172,25 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, ru
         }
         if secret == Secret::Unclear {
             let first = bytes.get(start);
-            let is_secret = if first == Some(&b'{') {
-                keys::is_secret_object(&key, &block.parent)
+            let has_state = keys::is_code(&key)
+                && states
+                    .get_or_insert_with(|| objects_with_state(text, bytes))
+                    .contains(&block.start);
+            let facts = Facts::of(&key, &block.parent, has_state);
+            let of_object = if first == Some(&b'{') {
+                facts.is_secret_object()
             } else {
-                let value = text.get(start..value_end(bytes, start)).unwrap_or_default();
-                let has_state = keys::is_code(&key)
-                    && states
-                        .get_or_insert_with(|| objects_with_state(text, bytes))
-                        .contains(&block.start);
-                match serde_json::from_str(value) {
-                    Ok(value) => holds_secret(&key, &block.parent, &value, has_state),
-                    // A list with no end.
-                    Err(_) if first == Some(&b'[') => true,
-                    Err(_) => keys::is_secret_value(&key, &block.parent, value.trim_matches('"'), has_state),
-                }
+                None
             };
+            let is_secret = of_object.unwrap_or_else(|| {
+                let value = text.get(start..value_end(bytes, start)).unwrap_or_default();
+                match serde_json::from_str(value) {
+                    Ok(value) => facts.holds_secret(&value),
+                    // A list or an object with no end.
+                    Err(_) if matches!(first, Some(b'[' | b'{')) => true,
+                    Err(_) => facts.is_secret_text(value.trim_matches('"')),
+                }
+            });
             if bytes.is_over() {
                 break;
             }
@@ -252,6 +259,8 @@ struct Block<'a> {
     parent: Cow<'a, str>,
     /// `Rules::in_answer` for its keys.
     in_answer: bool,
+    /// `Rules::in_session` for its keys.
+    in_session: bool,
     start: usize,
 }
 

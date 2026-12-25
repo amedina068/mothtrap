@@ -7,7 +7,9 @@ use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use regex::Regex;
+use serde_json::Value;
 
+use super::logins;
 use super::text::compile;
 
 /// The words of the rules. A key that contains one of them is sensitive.
@@ -71,9 +73,24 @@ const STRONG_WORDS: [&str; 15] = [
     "credential",
 ];
 
+/// The words of a password. A password can have each character, and a token cannot.
+const PASSWORD_WORDS: [&str; 8] = [
+    "password",
+    "passwd",
+    "pwd",
+    "passphrase",
+    "passcode",
+    "contrase",
+    "secret",
+    "credential",
+];
+
 /// The maximum length of a parent that the rules read. No usual parent is longer. Each child of an
 /// object reads its parent again, so a longer parent counts as an empty text.
 pub(super) const MAX_PARENT: usize = 64;
+
+/// The longest key that can have a usual name. The value of a longer secret name is a secret.
+const MAX_KEY: usize = 256;
 
 /// The secret words that `default_rule` does not have.
 static MORE_WORDS: LazyLock<Regex> =
@@ -87,7 +104,7 @@ static MORE_HINT: LazyLock<Regex> = LazyLock::new(|| compile("(?i)code|nip|clabe
 
 /// The ends of a name that tells about a secret and holds none, for example
 /// `token_type`. A long random value under such a name is still a secret.
-const USUAL_ENDS: [&str; 36] = [
+const USUAL_ENDS: [&str; 45] = [
     "_type",
     "_provider",
     "_status",
@@ -105,7 +122,6 @@ const USUAL_ENDS: [&str; 36] = [
     "_backend",
     "_backends",
     "_path",
-    "_check",
     "_policy",
     "_timeout",
     "_age",
@@ -124,10 +140,23 @@ const USUAL_ENDS: [&str; 36] = [
     "_cookie_name",
     "_defaults",
     "_generator",
+    "_mode",
+    "_source",
+    "_strength",
+    "_error",
+    "_secure",
+    "_length",
+    "_ttl",
+    "_expiration",
+    "_algorithm",
+    "_store",
 ];
 
+/// The ends of `USUAL_ENDS` with a value of one form after each name, for example `token_ttl: 3600`.
+const FORM_ENDS: [&str; 6] = ["_secure", "_length", "_ttl", "_expiration", "_algorithm", "_store"];
+
 /// More names that hold no secret. The value of a name with the end `_id` or `_sid` can be random.
-const USUAL_NAMES: [&str; 12] = [
+const USUAL_NAMES: [&str; 15] = [
     "auth_id",
     "auth_user_id",
     "tokenable_id",
@@ -140,14 +169,51 @@ const USUAL_NAMES: [&str; 12] = [
     "token_url",
     "auth_url",
     "authorization_url",
+    "call_sid",
+    "tokenizer",
+    "stop_token",
 ];
 
-/// The end of a name with a number of tokens, for example `max_tokens`.
-const TOKENS_END: &str = "_tokens";
+/// The word of a name with a number of tokens, for example `max_tokens` and `tokens_used`. The full
+/// name `tokens` is a list of tokens.
+const TOKENS: &str = "tokens";
+
+/// The ends of a name with numbers, for example `token_usage` and `prompt_tokens_details`. The value
+/// is a number or an object of numbers.
+const USAGE_ENDS: [&str; 2] = ["_usage", "_tokens_details"];
+
+/// The names of a mark in the text of a language model, for example `<|endoftext|>` and `[PAD]`.
+const MARK_NAMES: [&str; 3] = ["eos_token", "bos_token", "pad_token"];
+
+/// The names of a way to log in. The value is a usual word, for example `form_login`, or a list of
+/// them.
+const WORD_NAMES: [&str; 2] = ["authenticator", "authenticators"];
+
+/// The name that a card service uses for the check of a code. `password_check` is a password.
+const CARD_CHECK: &str = "cvc_check";
+
+/// The values of `CARD_CHECK`.
+const CHECKS: [&str; 4] = ["pass", "fail", "unavailable", "unchecked"];
+
+/// The words of a value that a person selects or types. It does not look random.
+static SELECTED_WORDS: LazyLock<Regex> =
+    LazyLock::new(|| compile("password|passwd|pwd|passphrase|passcode|contrase|secret|cvv|cvc|code(?:_|$)"));
+
+/// More words of such a value that match only a whole part of the name.
+const SELECTED_PARTS: [&str; 9] = ["pass", "dbpass", "pin", "otp", "totp", "nip", "clave", "senha", "mdp"];
+
+/// The last words of a name that holds a secret in a session.
+const SESSION_WORDS: [&str; 13] = [
+    "senha", "mdp", "llave", "firma", "private", "signing", "seed", "mnemonic", "salt", "reset", "magic", "codes",
+    "backup",
+];
 
 /// The last word of the name of an object with the messages or the rules of a validation. In it, a
 /// sentence under `password` tells about the password.
 const VALIDATIONS: [&str; 5] = ["errors", "rules", "messages", "validation", "failed"];
+
+/// The names of `VALIDATIONS` with messages. There, a sentence can have two words.
+const MESSAGES: [&str; 3] = ["errors", "messages", "validation"];
 
 /// Names of the validation rules of Laravel, for example `required|min:8`.
 const VALIDATION_RULES: [&str; 45] = [
@@ -259,7 +325,7 @@ pub(super) enum Secret {
     No,
     /// Only a word of `COMMON_WORDS` matches. In a text, `code: 5` is prose.
     Common,
-    /// The value tells if it is a secret. `is_secret_value` reads it.
+    /// The value tells if it is a secret. `Facts` reads it.
     Unclear,
     /// The value becomes `[Filtered]`, but the rules look at each field of an object.
     NotObject,
@@ -271,6 +337,8 @@ pub(super) enum Secret {
 /// and each space. So `X-Api-Key` and `Client Secret` match. A key that is
 /// already in this form, for example `password_hash`, is not copied.
 pub(super) fn normal_key(key: &str) -> Cow<'_, str> {
+    #[cfg(test)]
+    super::work::peak::count_step(key.len());
     let normal = |byte: u8| byte.is_ascii() && !byte.is_ascii_uppercase() && byte != b'-' && byte != b' ';
     if key.bytes().all(normal) {
         return Cow::Borrowed(key);
@@ -286,6 +354,8 @@ pub(super) fn normal_key(key: &str) -> Cow<'_, str> {
 /// The form of a key for the allow list: `normal_key` with no `_`. So
 /// `authProvider`, `auth-provider` and `auth_provider` are one name.
 pub(super) fn exact_key(key: &str) -> String {
+    #[cfg(test)]
+    super::work::peak::count_step(key.len());
     key.chars()
         .filter(|c| !matches!(c, '-' | '_' | ' '))
         .flat_map(char::to_lowercase)
@@ -296,6 +366,8 @@ pub(super) fn exact_key(key: &str) -> String {
 /// is `db_pass`. With `acronyms`, `DBPass` is also `db_pass`, but `CVCs` is
 /// `cv_cs`, so a rule must read the two forms.
 fn split_key(key: &str, acronyms: bool) -> String {
+    #[cfg(test)]
+    super::work::peak::count_step(key.len());
     let bytes = key.as_bytes();
     let at = |index: usize| bytes.get(index).copied().unwrap_or_default();
     let mut split = String::with_capacity(key.len() + 4);
@@ -348,7 +420,8 @@ pub(super) fn rule(key: &str, parent: &str, place: Place) -> Secret {
         rule = Secret::Yes;
     }
     match rule {
-        Secret::Yes if is_validation(key, parent) || usual(key).is_some() => Secret::Unclear,
+        Secret::Yes if key.len() > MAX_KEY => Secret::Yes,
+        Secret::Yes if is_under(key, parent, &VALIDATIONS) || usual(key).is_some() => Secret::Unclear,
         Secret::Yes if holder(key).is_some() => Secret::NotObject,
         Secret::Common if is_code_or_key(key) => {
             if with_parent(key, parent).is_some_and(|name| is_secret(&name)) {
@@ -375,50 +448,349 @@ fn is_token_field(key: &str, parent: &str) -> bool {
         && (holder(parent).is_some() || ends_with_word(parent, &TOKEN_PARENTS))
 }
 
-/// Tells if the text or the number of a key with the rule `Unclear` is a secret. `has_state` is
-/// true when the object also has `state`, as the answer of an OAuth server has.
-pub(super) fn is_secret_value(key: &str, parent: &str, value: &str, has_state: bool) -> bool {
-    let is_validation = is_validation(key, parent);
-    if is_validation && is_message(value) {
+/// What a key with the rule `Unclear` tells about its value. The rules read the key one time, and
+/// then each item of a long list needs only these facts.
+#[derive(Clone, Copy)]
+#[expect(clippy::struct_excessive_bools, reason = "each fact answers its own question")]
+pub(super) struct Facts {
+    /// The key is longer than each usual key, so its value is a secret.
+    is_long: bool,
+    usual: Option<Usual>,
+    in_validation: bool,
+    in_messages: bool,
+    is_code: bool,
+    in_input: bool,
+    /// The rules look at the fields of an object with this name.
+    is_holder: bool,
+    /// The object also has `state`, as the answer of an OAuth server has.
+    has_state: bool,
+}
+
+impl Facts {
+    pub(super) fn of(key: &str, parent: &str, has_state: bool) -> Self {
+        let is_long = key.len() > MAX_KEY;
+        let (key, parent) = if is_long { ("", "") } else { (key, parent) };
+        Self {
+            is_long,
+            usual: usual(key),
+            in_validation: is_under(key, parent, &VALIDATIONS),
+            in_messages: is_under(key, parent, &MESSAGES),
+            is_code: is_code(key),
+            in_input: is_input(parent),
+            is_holder: holder(key).is_some(),
+            has_state,
+        }
+    }
+
+    /// Tells if a text or a number is a secret.
+    pub(super) fn is_secret_text(self, value: &str) -> bool {
+        #[cfg(test)]
+        super::work::peak::count_step(value.len() + 1);
+        if self.is_long {
+            return true;
+        }
+        if self.in_validation && (is_message(value) || (self.in_messages && is_short_message(value))) {
+            return false;
+        }
+        match self.usual {
+            Some(Usual::Id) => return false,
+            Some(Usual::Count | Usual::Usage) => return !is_count(value),
+            Some(Usual::Word) => return !is_usual_word(value),
+            Some(Usual::Mark) => return !(is_mark(value) || is_usual_word(value)),
+            Some(Usual::Check) => return !CHECKS.contains(&value),
+            Some(Usual::Text) => return is_long_token(value),
+            Some(Usual::Form(form)) => return !form.has(value),
+            None if self.in_validation => return true,
+            None => {}
+        }
+        if !self.is_code {
+            return is_token(value);
+        }
+        if self.has_state {
+            return true;
+        }
+        if self.in_input {
+            // The names of `INPUT_PARENTS` are not the names of an answer.
+            return !is_cause(value);
+        }
+        let is_one_time = (4..=8).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_digit());
+        is_one_time || is_token(value)
+    }
+
+    /// Tells if an object is a secret. `None` tells that the rules must read the object.
+    pub(super) fn is_secret_object(self) -> Option<bool> {
+        if self.is_long {
+            return Some(true);
+        }
+        match self.usual {
+            // The rules read the fields of `session_store: {"driver": "redis"}`.
+            _ if self.is_holder => Some(false),
+            Some(Usual::Usage | Usual::Form(_)) => None,
+            Some(Usual::Count | Usual::Word | Usual::Mark | Usual::Check) => Some(true),
+            Some(Usual::Id | Usual::Text) => Some(false),
+            None if self.is_code => Some(self.in_input),
+            None => Some(self.in_validation),
+        }
+    }
+
+    /// Tells if a value is a secret. In a list, each item counts.
+    pub(super) fn holds_secret(self, value: &Value) -> bool {
+        match value {
+            Value::Null | Value::Bool(_) => false,
+            Value::Number(number) => self.is_secret_text(&number.to_string()),
+            Value::String(text) => self.is_secret_text(text),
+            Value::Array(items) => items.iter().any(|item| self.holds_secret(item)),
+            Value::Object(_) => self.is_secret_object().unwrap_or_else(|| match self.usual {
+                Some(Usual::Form(form)) => !form.has_fields(value),
+                _ => !has_only_numbers(value),
+            }),
+        }
+    }
+}
+
+/// True for a number and for an object of numbers, at all depths.
+fn has_only_numbers(value: &Value) -> bool {
+    match value {
+        Value::Null | Value::Number(_) => true,
+        Value::Object(map) => map.values().all(has_only_numbers),
+        _ => false,
+    }
+}
+
+/// The form of a value that tells about a password. A person selects a password, so it does not look
+/// random. The value stays only when it has the form that the end of the name tells.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Form {
+    /// `password_enabled: 1`
+    Flag,
+    /// `password_attempts: 3`
+    Number,
+    /// `password_updated_at: 2026-12-24`
+    Date,
+    /// `token_ttl: 1h` and `tokens_reset: 2026-12-24T10:40:00Z`
+    Time,
+    /// `password_type: bcrypt`
+    Word,
+    /// `password_algorithm: argon2id`
+    Algorithm,
+    /// `session_store: redis`
+    Store,
+    /// `password_hashers: ["app.auth.Hasher"]`
+    Class,
+    /// `password_path: /run/secrets/db`
+    Path,
+    /// `password_domain: auth.example.com`
+    Host,
+    /// `password_version: 3`
+    Version,
+    /// `pin_color: #ff0000`
+    Color,
+    /// `password_label: Your password`
+    Label,
+    /// `password_error: The password is too short.`
+    Sentence,
+}
+
+impl Form {
+    /// The form of the value for an end of `USUAL_ENDS`.
+    fn of(end: &str) -> Self {
+        match end {
+            "_enabled" | "_secure" => Self::Flag,
+            "_ttl" | "_expiration" => Self::Time,
+            "_algorithm" => Self::Algorithm,
+            "_store" => Self::Store,
+            "_length" | "_count" | "_attempts" | "_age" | "_timeout" | "_expires_in" | "_balance" => Self::Number,
+            "_at" | "_expires" => Self::Date,
+            "_hashers" | "_validators" | "_backend" | "_backends" | "_model" | "_engine" | "_generator" => Self::Class,
+            "_path" => Self::Path,
+            "_domain" => Self::Host,
+            "_version" => Self::Version,
+            "_color" => Self::Color,
+            "_label" => Self::Label,
+            "_error" => Self::Sentence,
+            _ => Self::Word,
+        }
+    }
+
+    fn has(self, value: &str) -> bool {
+        /// The longest word, for example `authentication`.
+        const LONGEST: usize = 14;
+        if ["", "true", "false", "null"].contains(&value) {
+            return true;
+        }
+        let digits = |text: &str, length: usize| {
+            (1..=length).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit())
+        };
+        let is_word = || value.len() <= LONGEST && value.bytes().all(|byte| byte.is_ascii_lowercase());
+        match self {
+            Self::Flag => ["0", "1", "yes", "no", "on", "off", "auto"].contains(&value),
+            Self::Number => is_count(value),
+            Self::Date => is_date(value),
+            Self::Time => is_count(value) || is_duration(value) || is_date(value),
+            Self::Algorithm => is_word() || ALGORITHMS.iter().any(|name| value.eq_ignore_ascii_case(name)),
+            Self::Word => is_word(),
+            Self::Store => STORES.contains(&value) || is_class(value),
+            Self::Class => is_word() || is_class(value),
+            Self::Path => {
+                value.starts_with(['/', '~', '.']) && value.matches('/').nth(1).is_some() && is_readable(value)
+            }
+            Self::Host => logins::is_host(value.trim_start_matches('.')),
+            Self::Version => value
+                .strip_prefix('v')
+                .unwrap_or(value)
+                .split('.')
+                .all(|part| digits(part, 3)),
+            Self::Color => {
+                let is_hex =
+                    |text: &str| matches!(text.len(), 3 | 6) && text.bytes().all(|byte| byte.is_ascii_hexdigit());
+                is_word() || value.strip_prefix('#').is_some_and(is_hex)
+            }
+            Self::Label => {
+                let is_name = |word: &str| !word.is_empty() && word.chars().all(char::is_alphabetic);
+                let is_text = value.starts_with(char::is_uppercase) && value.contains(' ');
+                is_word() || (is_text && value.split(' ').all(is_name))
+            }
+            Self::Sentence => is_message(value) || is_short_message(value),
+        }
+    }
+
+    /// True for an object with only small numbers, usual words and values of this form, for example
+    /// `password_policy: {"min": 8}`.
+    fn has_fields(self, value: &Value) -> bool {
+        match value {
+            Value::Null | Value::Bool(_) => true,
+            Value::Number(number) => number.is_f64() || number.as_i64().is_some_and(|number| number.abs() < 1000),
+            Value::String(text) => self.has(text) || Self::Class.has(text),
+            Value::Array(items) => items.iter().all(|item| self.has_fields(item)),
+            Value::Object(map) => map.values().all(|value| self.has_fields(value)),
+        }
+    }
+}
+
+/// The names of a store for the sessions.
+const STORES: [&str; 16] = [
+    "array",
+    "cache",
+    "cookie",
+    "cookies",
+    "database",
+    "db",
+    "dynamodb",
+    "file",
+    "files",
+    "memcached",
+    "memory",
+    "mongodb",
+    "mysql",
+    "postgres",
+    "redis",
+    "sqlite",
+];
+
+/// The names of an algorithm that have a digit.
+const ALGORITHMS: [&str; 20] = [
+    "argon2",
+    "argon2i",
+    "argon2d",
+    "argon2id",
+    "pbkdf2",
+    "pbkdf2_sha256",
+    "md5",
+    "sha1",
+    "sha256",
+    "sha384",
+    "sha512",
+    "sha-256",
+    "sha-512",
+    "hs256",
+    "hs384",
+    "hs512",
+    "rs256",
+    "rs512",
+    "es256",
+    "ed25519",
+];
+
+/// True for `6m0s`, `1.5s`, `20ms` and `7 days`.
+fn is_duration(value: &str) -> bool {
+    /// The most digits of a number in a duration.
+    const DIGITS: usize = 6;
+    const UNITS: [&str; 14] = [
+        "ms", "s", "m", "h", "d", "w", "second", "seconds", "minute", "minutes", "hour", "hours", "day", "days",
+    ];
+    let mut rest = value;
+    for _ in 0..4 {
+        let number = rest
+            .find(|c: char| !c.is_ascii_digit() && c != '.')
+            .unwrap_or(rest.len());
+        let (number, after) = rest.split_at(number);
+        let after = after.strip_prefix(' ').unwrap_or(after);
+        let unit = after.find(|c: char| !c.is_ascii_lowercase()).unwrap_or(after.len());
+        let (unit, after) = after.split_at(unit);
+        if number.is_empty() || number.len() > DIGITS || !UNITS.contains(&unit) {
+            return false;
+        }
+        if after.is_empty() {
+            return true;
+        }
+        rest = after;
+    }
+    false
+}
+
+/// True for a mark in the text of a language model: `<|endoftext|>`, `</s>` and `[PAD]`.
+fn is_mark(value: &str) -> bool {
+    /// The longest text in a mark.
+    const LONGEST: usize = 32;
+    let part = |open: char, close: char| value.strip_prefix(open).and_then(|text| text.strip_suffix(close));
+    part('<', '>').or_else(|| part('[', ']')).is_some_and(|text| {
+        let is_mark = |byte: u8| byte.is_ascii_alphabetic() || b"_|/ ".contains(&byte);
+        (1..=LONGEST).contains(&text.len()) && text.bytes().all(is_mark) && !is_long_token(text)
+    })
+}
+
+/// True for a text with no white space and no random part.
+fn is_readable(value: &str) -> bool {
+    !value.contains(char::is_whitespace) && !is_long_token(value)
+}
+
+/// True for the name of a class with its module: `accounts.User` and `App\\Models\\User`.
+fn is_class(value: &str) -> bool {
+    let is_name = |name: &str| {
+        name.starts_with(|c: char| c.is_ascii_alphabetic())
+            && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    };
+    value.contains(['.', '\\']) && value.split(['.', '\\']).all(is_name) && is_readable(value)
+}
+
+/// True for `2026-12-24`, also with a time, and for the seconds, the milliseconds or the
+/// microseconds since 1970.
+fn is_date(value: &str) -> bool {
+    let is_digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let (whole, part) = value.split_once('.').unwrap_or((value, "0"));
+    if is_digits(whole) && is_digits(part) {
+        return whole.starts_with('1') && matches!(whole.len(), 10 | 13 | 16);
+    }
+    let (Some(day), Some(time)) = (value.get(..10), value.get(10..)) else {
         return false;
-    }
-    match usual(key) {
-        Some(Usual::Id) => return false,
-        Some(Usual::Count) => return !is_count(value),
-        Some(Usual::Text) => return is_long_token(value),
-        None if is_validation => return true,
-        None => {}
-    }
-    if !is_code(key) {
-        return is_token(value);
-    }
-    if has_state {
-        return true;
-    }
-    if is_input(parent) {
-        // The names of `INPUT_PARENTS` are not the names of an answer.
-        return !is_cause(value);
-    }
-    let is_one_time = (4..=8).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_digit());
-    is_one_time || is_token(value)
+    };
+    let is_day = day.bytes().enumerate().all(|(index, byte)| match index {
+        4 | 7 => byte == b'-',
+        _ => byte.is_ascii_digit(),
+    });
+    is_day
+        && time.len() <= 30
+        && (time.is_empty() || time.starts_with(['T', ' ']))
+        && time
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || b"T :.+-ZUC".contains(&byte))
 }
 
-/// Tells if an object under a key with the rule `Unclear` is a secret. Else the rules look at each
-/// field of the object.
-pub(super) fn is_secret_object(key: &str, parent: &str) -> bool {
-    match usual(key) {
-        Some(Usual::Count) => true,
-        Some(Usual::Id | Usual::Text) => false,
-        None if is_code(key) => is_input(parent),
-        None => holder(key).is_none() && is_validation(key, parent),
-    }
-}
-
-/// True for a key in an object of `VALIDATIONS`: `password` and `password.required` in `errors`, and
-/// `errors.password`.
-fn is_validation(key: &str, parent: &str) -> bool {
+/// True for a key in an object with one of the names: `password` and `password.required` in
+/// `errors`, and `errors.password`.
+fn is_under(key: &str, parent: &str, names: &[&str]) -> bool {
     let before = key.rsplit(['.', '[', ']']).filter(|name| !name.is_empty()).nth(1);
-    ends_with_word(parent, &VALIDATIONS) || before.is_some_and(|name| ends_with_word(name, &VALIDATIONS))
+    ends_with_word(parent, names) || before.is_some_and(|name| ends_with_word(name, names))
 }
 
 /// True for the message or the rule of a validation: a text with 3 or more words, or
@@ -429,13 +801,48 @@ pub(super) fn is_message(value: &str) -> bool {
     }
     let mut is_known = false;
     for rule in value.split('|') {
-        let name = rule.split(':').next().unwrap_or_default();
-        if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'_') {
+        let (name, options) = rule.split_once(':').unwrap_or((rule, ""));
+        // `min:8` and `same:new_password`, and not `in:Verano2026!`.
+        let is_option = |option: &str| {
+            let has = |matches: fn(&u8) -> bool| option.as_bytes().iter().any(matches);
+            !(has(u8::is_ascii_digit) && has(u8::is_ascii_alphabetic))
+        };
+        let is_rule = if name == "regex" {
+            options.starts_with('/')
+        } else {
+            options.split(',').all(is_option)
+        };
+        if name.is_empty() || !is_rule || !name.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'_') {
             return false;
         }
         is_known |= VALIDATION_RULES.contains(&name);
     }
     is_known
+}
+
+/// True for a message of two words: `Too short` and `Session expired.`. A text with a digit or a
+/// symbol can be a password.
+pub(super) fn is_short_message(value: &str) -> bool {
+    let text = value.strip_suffix('.').unwrap_or(value);
+    let mut words = text.split(' ');
+    let is_word = |word: &str| !word.is_empty() && word.chars().all(char::is_alphabetic);
+    words.next().is_some_and(is_word)
+        && words.next().is_some_and(is_word)
+        && words.next().is_none()
+        && text.starts_with(char::is_uppercase)
+        && !is_long_token(text)
+}
+
+/// True for one or more usual words: `LOGIN`, `form_login` and `LOGIN PLAIN`. A random text has a
+/// digit or a long word.
+fn is_usual_word(value: &str) -> bool {
+    /// The letters of `Authenticator`.
+    const LONGEST: usize = 13;
+    is_words(value)
+        && !value.contains(|c: char| c.is_ascii_digit())
+        && split_key(value, true)
+            .split(['_', '.'])
+            .all(|word| word.len() <= LONGEST)
 }
 
 /// True for a number of tokens, also as a text, for example in a tag.
@@ -477,12 +884,14 @@ pub(super) fn is_secret_part(name: &str, before: &str, value: &str, rule: Secret
     let is_id = !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit());
     match rule {
         Secret::No => false,
-        Secret::Unclear => is_secret_value(name, before, value, false),
-        // A key word of the project, or `/api/{key}`.
+        Secret::Unclear => Facts::of(name, before, false).is_secret_text(value),
+        // `/pins/44` is a pin on a map, and `/unlock/4821` is a secret.
+        Secret::Yes if exact == "pin" && before.eq_ignore_ascii_case("pins") => !is_id,
+        // `/api/{key}`.
         Secret::Yes => true,
         Secret::Common | Secret::NotObject => match exact.as_str() {
             // The id of a record: `/courses/12/sessions/88`.
-            "session" | "key" | "pin" if is_id => false,
+            "session" | "key" if is_id => false,
             "key" => !is_words(value),
             _ => true,
         },
@@ -585,40 +994,70 @@ fn has_more_word(key: &str) -> bool {
 }
 
 /// `session` or `auth` when the full name is one of them, or a store of one of them. PHP writes
-/// `$_SESSION`. `pin` is also a place on a map.
+/// `$_SESSION`.
 fn holder(name: &str) -> Option<&'static str> {
-    const HOLDERS: [(&str, &str); 8] = [
+    const HOLDERS: [(&str, &str); 6] = [
         ("session", "session"),
         ("auth", "auth"),
         ("sessionStore", "session"),
         ("session_store", "session"),
         ("authStore", "auth"),
         ("auth_store", "auth"),
-        ("authState", "auth"),
-        ("auth_state", "auth"),
     ];
     let word = only_word(name);
     let holder = HOLDERS.iter().find(|(name, _)| word.eq_ignore_ascii_case(name));
-    holder
-        .map(|(_, holder)| *holder)
-        .or_else(|| ends_with_word(name, &["pin"]).then_some("pin"))
+    holder.map(|(_, holder)| *holder)
 }
 
-/// What a name of `USUAL_ENDS`, `USUAL_NAMES` or `TOKENS_END` tells about its value.
+/// True for the name of an object whose fields the rules read, although the name is a secret name.
+pub(super) fn is_holder(name: &str) -> bool {
+    holder(name).is_some()
+}
+
+/// True for a name that ends with a word of `SESSION_WORDS`. In a session, it holds a secret.
+pub(super) fn is_session_secret(key: &str) -> bool {
+    let start = key.len().saturating_sub(MAX_PARENT);
+    let start = (start..key.len())
+        .find(|&start| key.is_char_boundary(start))
+        .unwrap_or_default();
+    ends_with_word(key.get(start..).unwrap_or_default(), &SESSION_WORDS)
+}
+
+/// What a usual name tells about its value.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Usual {
     /// A number of tokens. All other values are secrets.
     Count,
+    /// A number or an object of numbers.
+    Usage,
+    /// A usual word.
+    Word,
+    /// A mark such as `<s>`, or a usual word.
+    Mark,
     /// The id of a record. It can be random.
     Id,
+    /// The answer to a check of a card.
+    Check,
     /// A text that is not random.
     Text,
+    /// The key tells about a password.
+    Form(Form),
 }
 
 /// The kind of a usual name. It is `None` for a name that can hold a secret.
 fn usual(key: &str) -> Option<Usual> {
     let split = split_key(key, true);
     let split = split.trim_end_matches(|c: char| !c.is_alphanumeric());
+    usual_name(split).or_else(|| {
+        // `session.timeout` is `session_timeout`. The dot is not a part of the names of an id.
+        let is_dotted = split.contains('.') && !split.contains(['[', ']']);
+        let is_id = |kind: &Usual| !matches!(kind, Usual::Id);
+        usual_name(&split.replace('.', "_")).filter(|kind| is_dotted && is_id(kind))
+    })
+}
+
+/// The kind of a name in the form of `split_key`.
+fn usual_name(split: &str) -> Option<Usual> {
     let (before, name) = match split.rfind(['.', '[', ']']) {
         Some(at) => split.split_at(at + 1),
         None => ("", split),
@@ -630,17 +1069,44 @@ fn usual(key: &str) -> Option<Usual> {
                 end != "_app" || start.rsplit('_').next().is_some_and(|word| APP_WORDS.contains(&word))
             })
     };
-    let kind = if ends(TOKENS_END) {
-        Usual::Count
+    let has_tokens = name != TOKENS && name.split('_').any(|part| part == TOKENS);
+    let kind = if name == CARD_CHECK {
+        Usual::Check
+    } else if USAGE_ENDS.into_iter().any(ends) {
+        Usual::Usage
+    } else if has_tokens && (ends("_tokens") || !is_selected(name)) {
+        let is_reset = !is_selected(name) && name.split('_').any(|part| part == "reset");
+        if is_reset {
+            Usual::Form(Form::Time)
+        } else {
+            Usual::Count
+        }
+    } else if MARK_NAMES.contains(&name) {
+        Usual::Mark
+    } else if WORD_NAMES.contains(&name) {
+        Usual::Word
     } else if USUAL_NAMES.contains(&name) {
         if name.ends_with("id") { Usual::Id } else { Usual::Text }
-    } else if USUAL_ENDS.into_iter().any(ends) {
-        Usual::Text
     } else {
-        return None;
+        let end = USUAL_ENDS.into_iter().find(|end| ends(end))?;
+        if is_selected(name) || FORM_ENDS.contains(&end) {
+            Usual::Form(Form::of(end))
+        } else {
+            Usual::Text
+        }
     };
     // `password[login_type]` is a part of a password.
     (!is_secret(before)).then_some(kind)
+}
+
+/// True for the name of a value that a person selects or types: a password, a PIN or a code of one
+/// use. A person also selects many secrets. The name has the form of `split_key`.
+fn is_selected(name: &str) -> bool {
+    SELECTED_WORDS.is_match(name)
+        || name
+            .split('_')
+            .map(|part| part.trim_end_matches(|c: char| c.is_ascii_digit()))
+            .any(|part| SELECTED_PARTS.contains(&part))
 }
 
 /// The last part of a key: `code` in `user[code]`.
@@ -742,6 +1208,12 @@ pub(super) fn is_strong(key: &str, words: &[String]) -> bool {
 pub(super) fn has_strong(key: &str, words: &[String]) -> bool {
     let normal = normal_key(key);
     STRONG_WORDS.iter().any(|word| normal.contains(word)) || words.iter().any(|word| normal.contains(word.as_str()))
+}
+
+/// True for the name of a password.
+pub(super) fn is_password(key: &str) -> bool {
+    let normal = normal_key(key);
+    PASSWORD_WORDS.iter().any(|word| normal.contains(word)) || ends_with_word(key, &LAST_PART_WORDS)
 }
 
 /// The rule for the two forms of a key.

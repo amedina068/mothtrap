@@ -31,10 +31,14 @@ The answers of the MCP servers also change. Read [docs/UPGRADING.md](docs/UPGRAD
 - The PII rules filter `code` and `key` only in the query, the form, the body, the headers and the URL of a request. They also filter a `code` that looks like a secret in the data of a request that an app logs. In the context, the tags, the breadcrumbs, the variables and the messages, they stay, for example `code: "card_declined"`. A name such as `api.key` or `mfa.code` does not stay.
 - The PII rules keep a name with the end `_type`, `_provider`, `_status`, `_enabled`, `_method`, `_count`, `_at` or `_expires_in`, for example `auth_provider`. The name `oauth_app` also stays.
 - The PII rules keep the value of more names that hold no secret, for example `session_driver`, `auth_guard`, `ssh_key_path`, `token_id` and `account_sid`. A long random value under such a name is filtered, but not under an id.
+- The PII rules keep the numbers of a language model, for example `tokens_used`, `token_usage` and `ratelimit_tokens_remaining`. They also keep `eos_token` with a mark such as `<s>`.
+- The PII rules keep more values of a configuration, for example `session.timeout`, `token_ttl: 3600`, `password_length: 12` and `password_algorithm: argon2id`.
+- The PII rules keep `tokenizer`, `call_sid`, and a name with the end `_mode`, `_source`, `_strength` or `_error`. They also keep `authenticator` when its value is a usual word.
+- After the name of a password, a PIN or a secret, a usual end keeps only a value of its form. For example, `password_attempts` keeps a number and `password_type` keeps a word such as `bcrypt`. `password_check` is a password, so it is filtered.
 - The PII rules keep a number of tokens, for example `max_tokens: 4096`.
-- The PII rules keep the messages and the rules of a validation, for example `errors.password: ["The password is too short."]`.
-- The PII rules look at each field of an object with the name `session`, `auth`, `authStore`, `authState`, `sessionStore` or `pin`. A text with this name is still filtered.
-- In the URL of a request, the id of a record stays under the route parameters `{session}`, `{key}` and `{pin}`. A name with words stays under `{key}`.
+- The PII rules keep the messages and the rules of a validation, for example `errors.password: ["The password is too short."]` or `Too short`.
+- The PII rules look at each field of an object with the name `session`, `auth`, `authStore` or `sessionStore`. A text with this name is still filtered. In such an object, more names are filtered, for example `seed`, `salt` and `backup`.
+- In the URL of a request, the id of a record stays under the route parameters `{session}` and `{key}`, and under `{pin}` in `/pins/{pin}`. A name with words stays under `{key}`.
 - An email address stays, but not in the login of a URL.
 - A card number needs the first digits and the length of a card brand. An order number or an IMEI with a correct check digit stays. The rule also knows Troy, Uzcard, Humo, Napas, mada, BC, Belkart, DinaCard, Elcart, T-Union and the long numbers of UnionPay.
 - If two keys of a JSON body have the same name after the PII rules, the second key gets a number. Before, one of the two values was lost.
@@ -54,6 +58,8 @@ The answers of the MCP servers also change. Read [docs/UPGRADING.md](docs/UPGRAD
 - The PII rules now apply to the fragment of a URL, for example `#access_token=x`.
 - The PII rules filter a card number that has other digits before or after it.
 - The PII rules filter the full password of a URL when the password has an `@` in it, for example in `postgres://app:p@ss@db/app`. The rule also applies to a URL that is percent-encoded one or two times.
+- The PII rules filter the full password after a name such as `passwd:` when the password has a `,`, a `&` or an `@`, for example in `passwd: a,b=c@db.test`. The host stays.
+- The PII rules filter a password with a `/` or a bracket before a host with no scheme, for example in `root:ab/cd@db.example.com`. An address in a path stays.
 - The PII rules filter `access` and `refresh` in an object `auth` or `session` when the value has the form of a token.
 
 ## [0.10.0] - 2026-12-24
