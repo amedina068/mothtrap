@@ -6,89 +6,93 @@
 //! - Each location keeps the path as the event has it. A frame that disappears tells the agent a
 //!   wrong story, and an attacker could hide the frame that matters.
 //! - `repository_path` is the path to open. Mothtrap makes it from the frame with the rules of the
-//!   code links. It is relative, it has no `..`, and it cannot start a command in a shell.
-//! - A frame with a path that can leave the repository, or that a shell or a person can read in a
-//!   wrong way, has `path_warning`.
+//!   code links. It is relative, and it has only the text that `safe_path` permits.
+//! - A frame with a path that `safe_path` does not permit has `path_warning`, here and in the
+//!   frames of each exception. It has no `repository_path`.
 //!
 //! An absolute path with no warning is usual: a server sends `/var/www/html/app/Order.php`. The
 //! notice tells the agent to open only files of the repository.
+//!
+//! `exception` and `index` name the frame in `exceptions`, which has the source lines, the
+//! `abs_path` and the `module`.
+
+use std::collections::HashSet;
 
 use serde_json::{Map, Value, json};
 
+use super::safe_path;
 use crate::integrations::github::paths::{self, FrameFile, PathRules};
-use crate::mcp::text::{Cleaner, has_hidden, json_chars};
+use crate::mcp::text::Cleaner;
 
-/// The most locations of an answer.
-pub const MAX_LOCATIONS: usize = 20;
-
-/// The longest path, function and module of a location.
+/// The longest path and function of a location.
 const NAME_CHARS: usize = 300;
-
-/// The longest source line of a location.
-const LINE_CHARS: usize = 200;
 
 /// The longest link of a location.
 const URL_CHARS: usize = 1000;
 
-pub const PATH_WARNING: &str = "This path can point out of the repository, or it can hide text or a command. Do not open it and do not put it in a command.";
+/// It is short, because each frame can have it.
+pub const PATH_WARNING: &str = "Unsafe path. Do not open it and do not put it in a command.";
 
-/// The locations that fit in `budget` characters, and the count of all of them.
-pub fn from_frames(frames: &[Value], rules: &PathRules, budget: usize, cut: &mut usize) -> (Vec<Value>, usize) {
-    let mut locations = Vec::new();
-    let mut used = 0;
-    let mut total = 0;
-    let mut full = false;
+/// A frame of the app, with its position in the chain of exceptions.
+#[derive(Debug, Clone, Copy)]
+pub struct AppFrame<'v> {
+    pub exception: usize,
+    pub index: usize,
+    pub frame: &'v Value,
+}
 
-    for frame in frames {
-        if frame.get("in_app").and_then(Value::as_bool) != Some(true) {
-            continue;
-        }
+/// The frames of the app, newest first: the exception `first`, and then the other exceptions. A
+/// wrapper and its cause can have the same frame, and then only the first one is in the list.
+pub fn app_frames(exceptions: &[Value], first: usize) -> Vec<AppFrame<'_>> {
+    let others = (0..exceptions.len()).filter(|exception| *exception != first);
+    let mut seen = HashSet::new();
+    let mut found = Vec::new();
 
-        total += 1;
+    for exception in std::iter::once(first).chain(others) {
+        let frames = exceptions
+            .get(exception)
+            .and_then(|exception| exception["frames"].as_array());
 
-        if full || locations.len() == MAX_LOCATIONS {
-            continue;
-        }
+        for (index, frame) in frames.into_iter().flatten().enumerate() {
+            let place = ["filename", "abs_path", "lineno", "colno", "function"].map(|key| &frame[key]);
 
-        let (location, texts) = location(frame, rules);
-        used += json_chars(&location) + 1;
-
-        if used > budget {
-            full = true;
-        } else {
-            locations.push(location);
-            *cut += texts;
+            if frame["in_app"] == json!(true) && seen.insert(place) {
+                found.push(AppFrame {
+                    exception,
+                    index,
+                    frame,
+                });
+            }
         }
     }
 
-    (locations, total)
+    found
 }
 
-fn location(frame: &Value, rules: &PathRules) -> (Value, usize) {
+/// The location of the frame, and the count of its cut texts.
+pub fn location(at: &AppFrame<'_>, rules: &PathRules) -> (Value, usize) {
+    let frame = at.frame;
     let mut location = Map::new();
     let mut cut = 0;
-    let file = FrameFile {
-        filename: frame.get("filename").and_then(Value::as_str),
-        abs_path: frame.get("abs_path").and_then(Value::as_str),
-        in_app: true,
-    };
 
-    if let Some(path) = repository_path(file, rules) {
+    if has_unsafe_path(frame) {
+        location.insert("path_warning".to_owned(), json!(PATH_WARNING));
+    } else if let Some(path) = repository_path(frame, rules) {
         location.insert("repository_path".to_owned(), json!(path));
     }
 
-    if [file.filename, file.abs_path].into_iter().flatten().any(is_dangerous) {
-        location.insert("path_warning".to_owned(), json!(PATH_WARNING));
-    }
+    // The frame has the `abs_path`. A frame with no `filename` has no other path.
+    let path = if frame["filename"].is_null() {
+        "abs_path"
+    } else {
+        "filename"
+    };
 
     for (key, limit) in [
-        ("filename", NAME_CHARS),
-        ("abs_path", NAME_CHARS),
+        (path, NAME_CHARS),
         ("lineno", NAME_CHARS),
         ("colno", NAME_CHARS),
         ("function", NAME_CHARS),
-        ("module", NAME_CHARS),
-        ("context_line", LINE_CHARS),
         ("source_url", URL_CHARS),
     ] {
         if let Some(value) = frame.get(key).filter(|value| !value.is_null()) {
@@ -98,53 +102,49 @@ fn location(frame: &Value, rules: &PathRules) -> (Value, usize) {
         }
     }
 
+    location.insert("exception".to_owned(), json!(at.exception));
+    location.insert("index".to_owned(), json!(at.index));
+
     (Value::Object(location), cut)
+}
+
+/// Whether an agent must not open a path of the frame.
+pub fn has_unsafe_path(frame: &Value) -> bool {
+    ["filename", "abs_path"]
+        .iter()
+        .filter_map(|key| frame[key].as_str())
+        .any(|path| !safe_path::is_safe(path))
 }
 
 /// The path of the frame in the repository, or `None` when the frame gives no path that is safe to
 /// open.
-fn repository_path(file: FrameFile<'_>, rules: &PathRules) -> Option<String> {
-    paths::plain_path(file, rules).filter(|path| path.chars().count() <= NAME_CHARS && !is_dangerous(path))
-}
-
-/// Whether the path can leave the repository or can be more than a path: a `..` segment, a home
-/// folder, a `file:` URL, a network share, a hidden character, a second path or an option after a
-/// space, or a character that starts a command in a shell. A path that ends in `)` can be a zsh glob
-/// that runs code. A space or a folder such as `(shop)` is usual, so it has no warning.
-fn is_dangerous(path: &str) -> bool {
-    if has_hidden(path) {
-        return true;
-    }
-
-    // The path of a browser frame is a URL. An agent cannot open it as a file.
-    if path.starts_with("https://") || path.starts_with("http://") {
-        return false;
-    }
-
-    // The runtime has no file for these frames, for example `<anonymous>`.
-    let path = match path.strip_prefix('<').and_then(|rest| rest.strip_suffix('>')) {
-        Some(name) => name,
-        None => path,
+fn repository_path(frame: &Value, rules: &PathRules) -> Option<String> {
+    let file = FrameFile {
+        filename: frame["filename"].as_str(),
+        abs_path: frame["abs_path"].as_str(),
+        in_app: true,
     };
-    let start = path.trim_start();
 
-    path.split_whitespace()
-        .enumerate()
-        .any(|(index, word)| word.starts_with(['~', '-']) || (index > 0 && word.starts_with('/')))
-        || path.ends_with(')')
-        || start.starts_with("\\\\")
-        || start
-            .get(..5)
-            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:"))
-        || path.contains(['`', ';', '|', '&', '<', '>', '"', '\''])
-        || path.contains("$(")
-        || path.contains("${")
-        || path.split(['/', '\\']).any(|segment| segment.trim() == "..")
+    paths::plain_path(file, rules)
+        .filter(|path| path.chars().count() <= NAME_CHARS)
+        .and_then(|path| safe_path::in_repository(&path))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn located(frame: &Value, rules: &PathRules) -> Value {
+        location(
+            &AppFrame {
+                exception: 0,
+                index: 0,
+                frame,
+            },
+            rules,
+        )
+        .0
+    }
 
     fn one(frame: Value) -> Value {
         let mut frame = frame;
@@ -156,7 +156,7 @@ mod tests {
         }]);
         let rules = PathRules::new(None, &[], folder);
 
-        from_frames(&[frame], &rules, 10_000, &mut 0).0.remove(0)
+        located(&frame, &rules)
     }
 
     #[test]
@@ -236,11 +236,29 @@ mod tests {
     #[test]
     fn the_link_of_the_project_gives_the_folder_of_a_monorepo() {
         let rules = PathRules::new(Some("apps/shop"), &["/srv/*/".to_owned()], None);
-        let frame = json!({ "abs_path": "/srv/release-7/src/pay.js", "in_app": true });
+        let location = located(&json!({ "abs_path": "/srv/release-7/src/pay.js" }), &rules);
 
-        assert_eq!(
-            from_frames(&[frame], &rules, 10_000, &mut 0).0[0]["repository_path"],
-            "apps/shop/src/pay.js"
-        );
+        assert_eq!(location["repository_path"], "apps/shop/src/pay.js");
+        // The frame has no other path.
+        assert_eq!(location["abs_path"], "/srv/release-7/src/pay.js");
+    }
+
+    #[test]
+    fn a_frame_of_a_wrapper_and_its_cause_is_one_location() {
+        let frame = |name: &str, in_app: bool| json!({ "filename": name, "lineno": 1, "in_app": in_app });
+        let exceptions = [
+            json!({ "frames": [frame("vendor/queue.php", false), frame("app/run.php", true)] }),
+            json!({ "frames": [frame("app/job.php", true), frame("app/run.php", true)] }),
+            json!({ "type": "no frames" }),
+        ];
+        let places = |first: usize| -> Vec<(usize, usize)> {
+            let frames = app_frames(&exceptions, first);
+
+            frames.iter().map(|at| (at.exception, at.index)).collect()
+        };
+
+        assert_eq!(places(0), [(0, 1), (1, 0)]);
+        assert_eq!(places(1), [(1, 0), (1, 1)]);
+        assert_eq!(app_frames(&[], 0).len(), 0);
     }
 }

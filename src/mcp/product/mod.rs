@@ -17,6 +17,7 @@ use crate::services::project_access;
 mod compact;
 mod locations;
 pub mod notice;
+mod safe_path;
 mod tools;
 
 /// The ability of each tool.

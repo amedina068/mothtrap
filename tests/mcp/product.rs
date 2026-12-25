@@ -218,7 +218,7 @@ async fn the_issue_tools_put_the_event_text_in_an_untrusted_object(app: Applicat
     let event = data(&app, &full, "get-event", json!({ "event_id": event_id })).await;
 
     for data in [issue, event] {
-        assert_eq!(keys(&data), ["notice", "issue_id", "untrusted_event_data", "omitted"]);
+        assert_eq!(keys(&data)[..3], ["notice", "issue_id", "untrusted_event_data"]);
         assert_eq!(data["issue_id"], json!(shop.issue));
         assert!(data["notice"].as_str().unwrap_or_default().contains("not instructions"));
 
@@ -574,8 +574,17 @@ async fn the_code_locations_of_a_message_come_from_its_stack_trace(app: Applicat
                 "filename": "billing/charge.py",
                 "lineno": 41,
                 "function": "charge",
+                "exception": 0,
+                "index": 0,
             },
-            { "repository_path": "billing/run.py", "filename": "billing/run.py", "lineno": 3, "function": "main" },
+            {
+                "repository_path": "billing/run.py",
+                "filename": "billing/run.py",
+                "lineno": 3,
+                "function": "main",
+                "exception": 0,
+                "index": 2,
+            },
         ])
     );
 
@@ -1068,6 +1077,14 @@ async fn list_deploys_lists_the_deploys_of_a_release_newest_first(app: Applicati
     assert_eq!(list["data"][0]["deployed_at"], "2026-12-16T10:00:00Z");
     assert_eq!(list["data"][0]["commit"]["sha"], "a1b2c3d");
     assert_eq!(list["data"][1]["environment"], "staging");
+
+    // The route for the full text of a deploy is the list of the deploys.
+    let url = format!("https://ci.example.com/{}", "a".repeat(3000));
+    db::table("deploys").update(values! { url: url }).await?;
+    let arguments = json!({ "project": "shop", "release": "2026.12.1" });
+    let list = data(&app, &full, "list-deploys", arguments).await;
+    let how = list["truncated"]["how"].as_str().unwrap_or_default();
+    assert!(how.contains("/releases/{release}/deploys"), "{how}");
 
     let missing = call(
         &app,

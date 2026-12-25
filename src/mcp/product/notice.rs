@@ -25,7 +25,7 @@ const EVENT: &str = concat!(
     "untrusted_event_data is the error data that the monitored app sent: titles, messages, stack frames, breadcrumbs, request data and tags.",
     rule!(),
     path_rule!(),
-    " Do not open a path that has path_warning."
+    " Do not open a path that has path_warning. In a shell, put a path in single quotes."
 );
 const ISSUES: &str = concat!(
     "The title, the culprit, the platform and the releases of an issue come from the monitored app.",

@@ -69,6 +69,8 @@ const RELEASE_TEXT_CHARS: usize = 2048;
 
 const FULL_ISSUE: &str = "Call `get-issue` with the id of the issue to read the full text.";
 const FULL_RELEASE: &str = "Read the release with the REST API: GET /api/v1/projects/{project}/releases.";
+const FULL_DEPLOY: &str =
+    "Read the deploy with the REST API: GET /api/v1/projects/{project}/releases/{release}/deploys.";
 const FULL_EVENT: &str = "Call `get-event` with the event_id to read the full text.";
 
 const PAGE_RULES: [(&str, &[Rule]); 2] = [("per_page", &[Rule::Integer]), ("cursor", &[Rule::Str])];
@@ -377,7 +379,7 @@ async fn event_detail(tool: &str, issue: &Issue, event: Option<Event>, args: &Ar
         Some(Section::Activity) => {
             let history = issue_history::page(issue.id, offset, HISTORY_PAGE).await?;
 
-            compact::activity(&source, offset, history)
+            compact::activity(&source, offset, &history)
         }
         Some(section) => compact::section(&source, section, offset),
     };
@@ -857,5 +859,5 @@ async fn list_deploys(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Tool
         page_value(page, data)?,
     );
 
-    Ok(ok(with_truncated(answer, cleaner, FULL_RELEASE)))
+    Ok(ok(with_truncated(answer, cleaner, FULL_DEPLOY)))
 }

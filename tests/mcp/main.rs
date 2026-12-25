@@ -6,6 +6,9 @@ mod cli_support;
 mod support;
 
 mod admin;
+mod memory;
+mod paths;
 mod product;
 mod protocol;
 mod sizes;
+mod summary;

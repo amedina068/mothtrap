@@ -10,6 +10,9 @@
 //!
 //! The work on a text stops at its limit, so a text of 1 MB costs the same as a short one.
 
+use std::io;
+
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 /// The last character of a cut text.
@@ -166,27 +169,87 @@ pub fn insert_new(map: &mut Map<String, Value>, key: String, value: Value) {
 }
 
 /// The characters of the compact JSON of the value, with the escapes.
-pub fn json_chars(value: &Value) -> usize {
-    struct Counter(usize);
-
-    impl std::io::Write for Counter {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            // Each character has one byte that is not a continuation byte.
-            self.0 += bytes.iter().filter(|byte| **byte & 0xC0 != 0x80).count();
-
-            Ok(bytes.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    let mut counter = Counter(0);
-    // The counter never fails, and a JSON value always serializes.
+pub fn json_chars<T: Serialize + ?Sized>(value: &T) -> usize {
+    let mut counter = Counter {
+        count: 0,
+        most: usize::MAX,
+    };
+    // With no limit the counter never fails, and a JSON value always serializes.
     let _ = serde_json::to_writer(&mut counter, value);
 
-    counter.0
+    counter.count
+}
+
+/// Whether the compact JSON of the value has at most `most` characters. The work stops at the limit,
+/// so a value of 1 MB costs the same as a short one.
+pub fn json_fits(value: &Value, most: usize) -> bool {
+    serde_json::to_writer(&mut Counter { count: 0, most }, value).is_ok()
+}
+
+/// Counts characters, and fails after `most` characters.
+struct Counter {
+    count: usize,
+    most: usize,
+}
+
+impl io::Write for Counter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        // Each character has one byte that is not a continuation byte.
+        self.count += bytes.iter().filter(|byte| **byte & 0xC0 != 0x80).count();
+
+        if self.count > self.most {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The start of the compact JSON of the value: at least `chars` characters, or all of it. The memory
+/// depends on `chars`, not on the size of the value.
+pub fn json_start(value: &Value, chars: usize) -> String {
+    // A character has at most 4 bytes.
+    let mut start = Start {
+        bytes: Vec::new(),
+        most: chars.saturating_mul(4),
+    };
+    // The writer fails at the limit, and the start is what it has then.
+    let _ = serde_json::to_writer(&mut start, value);
+
+    // The limit can cut the last character.
+    match str::from_utf8(&start.bytes) {
+        Ok(text) => text.to_owned(),
+        Err(error) => String::from_utf8_lossy(&start.bytes[..error.valid_up_to()]).into_owned(),
+    }
+}
+
+/// Keeps the first `most` bytes, and then fails.
+struct Start {
+    bytes: Vec<u8>,
+    most: usize,
+}
+
+impl io::Write for Start {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let free = self.most - self.bytes.len();
+
+        if free == 0 {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+
+        let part = &bytes[..bytes.len().min(free)];
+        self.bytes.extend_from_slice(part);
+
+        Ok(part.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// Whether the text has a character that shows as a code.
@@ -363,6 +426,22 @@ mod tests {
             assert_eq!(json_chars(&value), value.to_string().chars().count());
         }
         assert_eq!(json_chars(&json!("\u{1}".repeat(1000))), 6002);
+    }
+
+    #[test]
+    fn the_start_of_a_long_value_has_the_first_characters() {
+        let value = json!({ "a": vec!["añ€😀"; 1000] });
+        let text = value.to_string();
+
+        for chars in [1, 10, 11, 12, 13, 14, 500, 1_000_000] {
+            let start = json_start(&value, chars);
+
+            assert!(text.starts_with(&start) && start.len() <= chars * 4, "{chars}");
+            assert!(start.chars().count() >= chars.min(text.chars().count()), "{chars}");
+        }
+
+        let size = text.chars().count();
+        assert!(json_fits(&value, size) && !json_fits(&value, size - 1));
     }
 
     #[test]
