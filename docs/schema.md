@@ -158,7 +158,8 @@ The order of the events of an issue is `received_at`, then `id`. The spool can g
 | Index | Columns | Use |
 |---|---|---|
 | `events_project_id_event_id_unique` | `project_id`, `event_id` | The duplicate check of the ingest, and each read of one event by its id. |
-| `events_issue_id_received_at_index` | `issue_id`, `received_at` | The events of an issue in their order, and the threshold rules. |
+| `events_issue_id_received_at_index` | `issue_id`, `received_at` | Postgres only. The events of an issue in their order, and the threshold rules. |
+| `events_issue_id_received_at_client_index` | `issue_id`, `received_at`, `id`, `browser`, `os`, `device` | SQLite only. The same use, and the browsers, the systems and the devices of the tag summary. SQLite keeps these columns after the payload in the row, so the summary reads only the index. |
 | `events_project_id_received_at_index` | `project_id`, `received_at` | The retention job, the first event and the recent event counts. |
 | `events_project_id_user_id_issue_id_index` | `project_id`, `user_id`, `issue_id` | The ingest asks if an issue saw a user before. |
 | `events_project_id_release_received_at_index` | `project_id`, `release`, `received_at` | The numbers of the releases page. The query reads only the index. |
@@ -294,7 +295,7 @@ One row for each distinct browser, system and device of an issue. The tag filter
 - Rust reads the rows of a batch with one query for each 100 values. It writes a row only when the value is new or when `last_seen_day` is older than the day of the event. The worker remembers up to 100,000 values of the day, so most batches send no query.
 - An issue has at most 100 values for each key. Anyone with the public browser key can invent a device. Over the limit, the event keeps its columns, and the tag summary counts them, but the filter does not find the value.
 - The primary key is `(issue_id, key, value)`. It also serves the cascade delete of an issue. The index `(project_id, key, value, issue_id)` serves the filter and the retention job.
-- The retention job deletes a row when `last_seen_day` is before the day of the oldest event that the project keeps. `issue_environments` and `issue_releases` keep their rows.
+- The retention job deletes a row when `last_seen_day` is before the day of the oldest event that the project keeps. It deletes in batches of 1,000 rows. `issue_environments` and `issue_releases` keep their rows.
 - The migration writes no row for the old events.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |

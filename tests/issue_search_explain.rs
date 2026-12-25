@@ -408,7 +408,7 @@ async fn the_latest_event_reads_the_issue_received_at_index(_app: Application) -
         set_statistics(analyzed).await?;
         let plan = plan(issue_detail::latest_event_query(issue_id).limit(1)).await?;
 
-        assert!(plan.contains("events_issue_id_received_at_index"), "{plan}");
+        assert!(plan.contains(" events_issue_id_received_at_"), "{plan}");
         assert!(
             !plan.contains("Seq Scan on events") && !plan.contains("SCAN events\n") && !plan.ends_with("SCAN events"),
             "{plan}"

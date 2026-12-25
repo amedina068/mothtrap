@@ -198,12 +198,21 @@ fn assert_uses(plan: &str, index: &str, postgres: bool) {
     if postgres {
         assert!(!plan.contains("Seq Scan on event"), "{plan}");
     } else {
-        assert!(!plan.contains("TEMP B-TREE FOR ORDER BY"), "{plan}");
+        // Also not for the last term: a burst puts many events in one second.
+        assert!(!plan.contains("ORDER BY"), "{plan}");
         assert!(!plan.lines().any(|line| line.starts_with("SCAN event")), "{plan}");
     }
 }
 
-const BY_TIME: &str = "events_issue_id_received_at_index";
+/// The index of the events of an issue in their order. The one of SQLite also has the names from the
+/// user agent.
+fn by_time(postgres: bool) -> &'static str {
+    if postgres {
+        "events_issue_id_received_at_index"
+    } else {
+        "events_issue_id_received_at_client_index"
+    }
+}
 
 #[laravel::test]
 async fn the_issue_page_reads_the_neighbours_and_the_tags_by_index(_app: Application) -> laravel::Result<()> {
@@ -237,7 +246,7 @@ async fn the_issue_page_reads_the_neighbours_and_the_tags_by_index(_app: Applica
 
         for sql in [&older, &newer] {
             let plan = plan(sql, &[issue, Time, Time, Int(1)]).await?;
-            assert_uses(&plan, BY_TIME, postgres);
+            assert_uses(&plan, by_time(postgres), postgres);
             if !postgres {
                 // The index starts at the time of the event.
                 assert!(
@@ -248,13 +257,20 @@ async fn the_issue_page_reads_the_neighbours_and_the_tags_by_index(_app: Applica
         }
 
         let plan_of_tags = plan(&tags, &[issue, Int(5_000)]).await?;
-        assert_uses(&plan_of_tags, BY_TIME, postgres);
+        assert_uses(&plan_of_tags, by_time(postgres), postgres);
         if !postgres {
             assert!(plan_of_tags.contains("event_tags_event_id_index"), "{plan_of_tags}");
         }
 
         for sql in [&release, &clients] {
-            assert_uses(&plan(sql, &[issue, Int(5_000)]).await?, BY_TIME, postgres);
+            assert_uses(&plan(sql, &[issue, Int(5_000)]).await?, by_time(postgres), postgres);
+        }
+
+        // On SQLite, the names are after the payload in the row, so a read of the row reads the
+        // payload too.
+        if !postgres {
+            let plan_of_clients = plan(&clients, &[issue, Int(5_000)]).await?;
+            assert!(plan_of_clients.contains("USING COVERING INDEX"), "{plan_of_clients}");
         }
     }
 
@@ -281,10 +297,40 @@ async fn a_page_of_events_starts_at_the_cursor(_app: Application) -> laravel::Re
 
         let issue = Int(seeded.issue.id.get());
         let plan = plan(&second, &[issue, Time, Time, Time, Int(26)]).await?;
-        assert_uses(&plan, BY_TIME, postgres);
+        assert_uses(&plan, by_time(postgres), postgres);
         if !postgres {
             assert!(plan.contains("received_at<?"), "{plan}");
         }
+    }
+
+    Ok(())
+}
+
+/// The latest event, and the count of a threshold rule.
+#[laravel::test]
+async fn the_newest_events_of_an_issue_need_no_sort(_app: Application) -> laravel::Result<()> {
+    let seeded = seed_events(8_000).await?;
+    let postgres = is_postgres()?;
+    let sent = record();
+    issue_detail::latest_event_query(seeded.issue.id).limit(1).get().await?;
+    let latest = find(&sent, &["received_at", "events"]);
+    let count = sql::convert(
+        "SELECT COUNT(*) FROM (SELECT 1 FROM events WHERE issue_id = ? AND received_at >= ? LIMIT ?) x",
+        postgres,
+    );
+    let issue = Int(seeded.issue.id.get());
+
+    for analyzed in [false, true] {
+        if analyzed {
+            analyze().await?;
+        }
+
+        assert_uses(&plan(&latest, &[issue, Int(1)]).await?, by_time(postgres), postgres);
+        assert_uses(
+            &plan(&count, &[issue, Time, Int(10)]).await?,
+            by_time(postgres),
+            postgres,
+        );
     }
 
     Ok(())

@@ -186,6 +186,69 @@ async fn it_deletes_in_batches_of_1000_with_a_pause(app: Application) -> laravel
     Ok(())
 }
 
+/// A shorter retention can remove most rows of `issue_clients`. The prune deletes them in batches too,
+/// and a run with no old row writes nothing.
+#[laravel::test]
+async fn it_deletes_the_old_browsers_in_batches(app: Application) -> laravel::Result<()> {
+    let (_, project, _) = workspace(Role::Owner).await?;
+    let project = retention(&project, 1).await?;
+    let project_id = project.id;
+    let issue_id = issue(&project, "Boom", Level::Error, IssueStatus::Unresolved).await?.id;
+    let old = civil::date(2020, 1, 1).to_datetime(civil::Time::midnight());
+    let new = utc::now();
+    let total = 2 * BATCH + 500;
+
+    db::transaction(async |_| {
+        for n in 0..total {
+            let (key, value) = (["os", "browser", "device"][n as usize % 3], format!("v{n}"));
+            db::query!(
+                "INSERT INTO issue_clients (project_id, issue_id, key, value, last_seen_day) \
+                 VALUES ({project_id}, {issue_id}, {key}, {value}, {old})"
+            )
+            .insert()
+            .await?;
+        }
+        db::query!(
+            "INSERT INTO issue_clients (project_id, issue_id, key, value, last_seen_day) \
+             VALUES ({project_id}, {issue_id}, 'browser', 'v1x', {new})"
+        )
+        .insert()
+        .await?;
+
+        Ok(())
+    })
+    .await?;
+
+    // The reads of a batch, and the deletes.
+    let sent = Arc::new(Mutex::new((0, 0)));
+    let sink = Arc::clone(&sent);
+    db::listen(move |query| {
+        let sql = query.sql.to_lowercase();
+        let mut sent = sink.lock().expect("the log");
+        if sql.starts_with("delete from issue_clients") {
+            sent.1 += 1;
+        } else if sql.contains("from issue_clients") && sql.contains("limit") {
+            sent.0 += 1;
+        }
+    });
+    let started = Instant::now();
+
+    prune_json(&app).await;
+
+    let took = started.elapsed();
+    assert_eq!(count("issue_clients").await, 1);
+    assert_eq!(sent.lock().expect("the log").0, 3, "2,500 rows in batches of 1,000");
+    if db::default_connection()?.driver() == Driver::Sqlite {
+        assert!(took >= Duration::from_millis(300), "three batches took {took:?}");
+    }
+
+    *sent.lock().expect("the log") = (0, 0);
+    prune_json(&app).await;
+    assert_eq!(*sent.lock().expect("the log"), (1, 0));
+
+    Ok(())
+}
+
 /// The counts of the events with no details stay for the longest window of a threshold rule, and the
 /// lost events stay for 30 days.
 #[laravel::test]

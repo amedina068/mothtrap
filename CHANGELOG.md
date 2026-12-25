@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-The upgrade adds three migrations. `add_regressions_rules` adds the alert rule "Regressions" to each project whose "New issues" rule has no change and that has no rule for regressions. The rule uses the channels of "New issues", so expect an alert when a resolved issue comes back. `add_hide_emails` adds the column `projects.hide_emails` with a constant default. `add_event_clients` adds three empty columns to `events` and the table `issue_clients`. The migrations change no old row. Read [From v0.10 to the next version](docs/UPGRADING.md#from-v010-to-the-next-version) before the upgrade.
+The upgrade adds three migrations. `add_regressions_rules` adds the alert rule "Regressions" to each project whose "New issues" rule has no change and that has no rule for regressions. The rule uses the channels of "New issues", so expect an alert when a resolved issue comes back. `add_hide_emails` adds the column `projects.hide_emails` with a constant default. `add_event_clients` adds three empty columns to `events` and the table `issue_clients`. On SQLite, it also replaces an index of `events`, which takes some seconds for each million events. The migrations change no old row. Read [From v0.10 to the next version](docs/UPGRADING.md#from-v010-to-the-next-version) before the upgrade.
 
 The PII rules now keep the cause of an error. **Email addresses now stay in new events, in the titles of new issues, and in the alerts and tickets of these issues.** To remove them as before, turn on **Hide email addresses** on the settings page of the project. The issues do not change: each error stays in its issue.
 

@@ -12,7 +12,7 @@ use laravel::db::{self, Driver};
 use laravel::time::{Timestamp, civil};
 use serde::Serialize;
 
-use crate::models::{Project, ProjectId};
+use crate::models::{IssueId, Project, ProjectId};
 use crate::support::{transaction, utc};
 
 /// The most events of one delete. SQLite has one writer, so the ingest waits while a delete runs.
@@ -147,11 +147,55 @@ async fn prune_project(project: &Project) -> laravel::Result<u64> {
     // A row has the day of its newest event. When the full day is before the cutoff, no event has the
     // value now.
     let cutoff_day = cutoff.date().to_datetime(civil::Time::midnight());
-    db::query!("DELETE FROM issue_clients WHERE project_id = {project_id} AND last_seen_day < {cutoff_day}")
-        .delete()
-        .await?;
+    delete_clients(project_id, cutoff_day).await?;
 
     Ok(deleted)
+}
+
+/// Deletes the rows of `issue_clients` with a day before `cutoff_day`, in batches. Each batch starts
+/// after the last row of the batch before it, in the order of the (`project_id`, `key`, `value`,
+/// `issue_id`) index, so no batch reads the rows that stay again.
+async fn delete_clients(project_id: ProjectId, cutoff_day: civil::DateTime) -> laravel::Result<()> {
+    let mut last = (String::new(), String::new(), IssueId::from(0));
+
+    loop {
+        let (key, value, issue_id) = &last;
+        let rows: Vec<(String, String, IssueId)> = db::query!(
+            "SELECT key, value, issue_id FROM issue_clients \
+             WHERE project_id = {project_id} AND last_seen_day < {cutoff_day} \
+             AND (key, value, issue_id) > ({key}, {value}, {issue_id}) \
+             ORDER BY key, value, issue_id LIMIT {BATCH}"
+        )
+        .select_as()
+        .await?;
+        let Some(end) = rows.last() else {
+            return Ok(());
+        };
+        let is_last = rows.len() < BATCH as usize;
+
+        transaction::write(async |_| {
+            for same in rows.chunk_by(|a, b| (&a.0, &a.1) == (&b.0, &b.1)) {
+                let (key, value, _) = &same[0];
+                let issues: Vec<IssueId> = same.iter().map(|row| row.2).collect();
+                // The ingest can write a newer day after the read.
+                db::query!(
+                    "DELETE FROM issue_clients WHERE issue_id IN ({...issues}) AND key = {key} \
+                     AND value = {value} AND last_seen_day < {cutoff_day}"
+                )
+                .delete()
+                .await?;
+            }
+
+            Ok(())
+        })
+        .await?;
+        pause().await;
+
+        if is_last {
+            return Ok(());
+        }
+        last = end.clone();
+    }
 }
 
 /// Deletes these events and their tags in one write transaction, then lets other writers in.
@@ -166,11 +210,16 @@ pub async fn delete_events(ids: Vec<i64>) -> laravel::Result<()> {
     })
     .await?;
 
+    pause().await;
+
+    Ok(())
+}
+
+/// On SQLite, lets a writer that waits take the lock.
+async fn pause() {
     if is_sqlite() {
         tokio::time::sleep(SQLITE_PAUSE).await;
     }
-
-    Ok(())
 }
 
 fn is_sqlite() -> bool {
