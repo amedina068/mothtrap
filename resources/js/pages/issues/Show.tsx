@@ -20,6 +20,7 @@ import {
     DeferredTicketMenu,
     TicketLinks,
 } from '@/components/issues/detail/IssueTickets';
+import { OmittedValuesNotice } from '@/components/issues/detail/OmittedValuesNotice';
 import { EventMessage, RawEvent } from '@/components/issues/detail/RawEvent';
 import {
     RequestPanel,
@@ -168,6 +169,7 @@ export default function Show({
                     <div className="flex min-w-0 flex-col gap-10">
                         {event ? (
                             <div className="flex min-w-0 flex-col gap-8 empty:hidden">
+                                <OmittedValuesNotice event={event} />
                                 <EventMessage event={event} heading={title} />
                                 {/* A message event with no trace shows no empty trace. */}
                                 {(detail.exceptions.length > 0 ||

@@ -330,6 +330,31 @@ describe('issues/Show', () => {
         ).toBeInTheDocument();
     });
 
+    it('says how many values of a very large event it does not show', () => {
+        const data = detail();
+        const { rerender } = renderPage(data);
+        expect(screen.queryByRole('note')).not.toBeInTheDocument();
+
+        const event = { ...data.event!, omitted_values: 390000 };
+        rerender(
+            <Show
+                project={{ id: 2, name: 'Shop' }}
+                detail={{ ...data, event }}
+                can={{ update: true }}
+                members={[]}
+                activity={[]}
+                tickets={[]}
+                ticketProviders={noProvider}
+                chart={{ hours: [], days: [] }}
+                suspectCommits={null}
+            />,
+        );
+
+        expect(screen.getByRole('note')).toHaveTextContent(
+            'The page does not show 390,000 of its values.',
+        );
+    });
+
     it('says that a number is the ID of the user', () => {
         renderPage(detail({ user: { id: 44, ip_address: '203.0.113.7' } }));
 

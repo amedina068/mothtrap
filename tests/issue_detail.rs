@@ -15,6 +15,48 @@ fn page_url(project_id: ProjectId, issue_id: IssueId) -> String {
     format!("/projects/{project_id}/issues/{issue_id}")
 }
 
+/// A read of a stored event builds at most `MAX_VALUES` of its values, so one event cannot use all
+/// the memory of the server. The page says how many values it does not show. The stored event stays
+/// complete.
+#[laravel::test]
+async fn a_very_large_event_shows_in_part_with_a_notice(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let url = page_url(project.id, issue);
+    let normal = create_event(issue, fixture("laravel-queue-job")).await?.1;
+    let mut payload = fixture("laravel-queue-job");
+    payload["extra"] = json!({ "numbers": vec![1; 400_000], "after": "kept" });
+    let large = create_event(issue, payload).await?.1;
+
+    app.get(format!("{url}?event={normal}"))
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .missing("detail.event.omitted_values");
+    app.get(format!("{url}?event={large}"))
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("detail.event.omitted_values", 390_000)
+        .has_count("detail.event.extra.numbers", 10_001)
+        .equals("detail.event.extra.numbers.10000", "390000 more items are not shown")
+        .equals("detail.event.extra.after", "kept")
+        .equals(
+            "detail.exceptions.0.frames.0.function",
+            "App\\Services\\InvoiceMailer::send",
+        );
+    let stored: i64 = db::table("events")
+        .filter(col("event_id").eq(large.parse::<laravel::str::Uuid>().expect("a uuid")))
+        .value("payload_size")
+        .await?
+        .expect("the event");
+    assert!(stored > 800_000, "{stored}");
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn the_page_with_the_latest_and_a_selected_event(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Member).await?;
