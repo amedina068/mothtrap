@@ -22,6 +22,7 @@ mod thresholds;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::LazyLock;
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use ingest_core::grouping::{Old, Version};
@@ -448,16 +449,49 @@ pub async fn write_batch(
     events: &[NewEvent],
     rules: &[ThresholdRule],
     stored: &StoredCounts,
+    waits: WaitLimits,
     now: &DateTime<Utc>,
 ) -> Result<BatchResult, WriteError> {
     let result = async {
         let (connection, pg) = connection()?;
         connection
-            .transaction(async |tx| write_in_transaction(tx, pg, events, rules, stored, now).await)
+            .transaction(async |tx| {
+                if pg {
+                    limit_waits(tx, waits).await?;
+                }
+                write_in_transaction(tx, pg, events, rules, stored, now).await
+            })
             .await
     }
     .await;
     result.map_err(|error| WriteError::classify(backend(), error))
+}
+
+/// The most time that the server of the database lets a batch write wait. SQLite has no such
+/// limits: it has its busy timeout.
+#[derive(Clone, Copy, Debug)]
+pub struct WaitLimits {
+    /// One wait for a lock. It ends with SQLSTATE 55P03, so a lock of another session is an error
+    /// of the database, and the batch does not reach its time limit.
+    pub lock: Duration,
+    /// One statement. The worker drops a write that reaches its time limit, but Postgres continues
+    /// the statement and keeps its locks. This limit ends it.
+    pub statement: Duration,
+}
+
+/// Sets the limits for this transaction of Postgres.
+async fn limit_waits(tx: &mut Transaction<'_>, waits: WaitLimits) -> laravel::Result<()> {
+    let ms = |limit: Duration| format!("{}ms", limit.as_millis().max(1));
+    q(
+        tx,
+        true,
+        "SELECT set_config('lock_timeout', ?, TRUE), set_config('statement_timeout', ?, TRUE)",
+    )
+    .bind(ms(waits.lock))
+    .bind(ms(waits.statement))
+    .select_one()
+    .await?;
+    Ok(())
 }
 
 /// Writes one deploy in one transaction (`docs/ingest-v1.md`, section 12): the release and the

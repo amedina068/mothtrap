@@ -115,8 +115,17 @@ impl Old {
         event.contexts = None;
         event.extra = None;
         event.modules = None;
+        event.user = None;
+        event.tags = None;
+        event.sdk = None;
+        event.debug_meta = None;
+        event.stacktrace = None;
         event.raw_stacktrace = None;
+        if let Some(message) = &mut event.message {
+            message.params = None;
+        }
         for exception in event.exception.iter_mut().flat_map(|list| &mut list.values) {
+            exception.mechanism = None;
             exception.raw_stacktrace = None;
         }
         Self(Box::new(event))
@@ -433,7 +442,9 @@ fn short_closure_paths(name: &str, root: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Endpoint, ExceptionList, FrameNotes, Message, Protocol, Source, Stacktrace};
+    use crate::model::{
+        Endpoint, ExceptionList, FrameNotes, Mechanism, Message, Object, Protocol, Source, Stacktrace, StringMap, User,
+    };
 
     /// The hashes of version 1, and the title and the culprit.
     fn group(event: &Event) -> Grouping {
@@ -505,6 +516,56 @@ mod tests {
                 endpoint: Endpoint::Batch,
             },
         }
+    }
+
+    /// The worker keeps the old facts of each event of a batch, so they hold no large free data.
+    #[test]
+    fn the_old_facts_keep_the_hashes_and_drop_the_free_data() {
+        let mut full = event("KeyError", "x", vec![frame("views", "refund", 10, true)]);
+        let free = Object::from_iter([("list".to_owned(), serde_json::json!([1, 2, 3]))]);
+        full.user = Some(User {
+            id: None,
+            email: None,
+            username: None,
+            name: None,
+            ip_address: None,
+            data: Some(free.clone()),
+        });
+        full.tags = Some(StringMap::from_iter([("tenant".to_owned(), "acme".to_owned())]));
+        full.extra = Some(free.clone());
+        full.message = Some(Message {
+            formatted: "order 7 failed".into(),
+            message: None,
+            params: Some(vec![serde_json::json!([1, 2, 3])]),
+            for_hash: None,
+        });
+        if let Some(list) = &mut full.exception {
+            list.values[0].mechanism = Some(Mechanism {
+                ty: "generic".into(),
+                handled: None,
+                synthetic: None,
+                description: None,
+                source: None,
+                exception_id: None,
+                parent_id: None,
+                is_exception_group: None,
+                data: Some(free),
+            });
+        }
+        let hashes_before = hashes(&full, Version::One);
+
+        let old = Old::new(full);
+
+        assert_eq!(old.hashes(), hashes_before);
+        assert!(old.0.user.is_none() && old.0.tags.is_none() && old.0.extra.is_none());
+        assert!(old.0.message.as_ref().is_some_and(|message| message.params.is_none()));
+        assert!(
+            old.0
+                .exception
+                .iter()
+                .flat_map(|list| &list.values)
+                .all(|value| value.mechanism.is_none())
+        );
     }
 
     #[test]
