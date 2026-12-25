@@ -516,6 +516,7 @@ fn normalize_v1(batch: &Value, item: &Value, received_at: &str, client_ip: &str)
         event_id: normalize::uuid(item["id"].as_str()?)?,
         received_at: time::parse_text(received_at)?,
         client_ip: Some(client_ip.to_owned()),
+        user_agent: None,
         endpoint: Endpoint::Batch,
     };
     let fields = Batch {

@@ -1535,6 +1535,23 @@ Section 14 gives the grouping rules of Mothtrap v0.9.2 and older. This server ha
 
 When a frame has no `in_app`, this server also reads an entry script (`artisan`, `public/index.php`, `frankenphp-worker.php`, `manage.py`, `wsgi.py`, `asgi.py`) and a native frame with no file as not in-app. If the SDK sends `in_app`, the server keeps the value.
 
+### The visitor of a browser event
+
+An event of a browser key comes from the browser of the visitor, so the HTTP call has facts about the visitor. This server uses two of them:
+
+- **The user agent.** If `request.headers` has no `User-Agent`, the server fills it from the HTTP call. An event of a server key does not get it, because that call has the user agent of the SDK.
+- **The address.** The server fills `user.ip_address` only when `user.infer_ip` is true, as section 10 tells. An SDK with no permission to send the address sends no flag, so the server does not store the address.
+
+The full event in the REST API and in the MCP answers has the browser, the system and the device from the `User-Agent` header. `docs/event-model.md`, "The client of the visitor", gives the rules.
+
+This command sends an event as a browser does. Replace `mtp_...` with the browser key of the project:
+
+```bash
+curl -sS -X POST 'https://mothtrap.example.com/api/ingest/v1/batch?key=mtp_...' \
+  -H 'Content-Type: text/plain' \
+  -d '{"sdk":{"name":"curl","version":"1"},"items":[{"type":"event","data":{"level":"error","message":{"formatted":"Mothtrap browser test"},"user":{"infer_ip":true}}}]}'
+```
+
 ### The Sentry and Rollbar routes
 
 Mothtrap v0.8.0 and older also accepted the Sentry and Rollbar SDKs. Mothtrap v0.9.0 removed this support:

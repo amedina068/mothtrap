@@ -115,6 +115,7 @@ function detail(overrides: Partial<IssueDetail> = {}): IssueDetail {
             modules: null,
             sdk: { name: 'mothtrap.php.laravel', version: '0.3.0' },
             source: { protocol: 'rustybar', endpoint: 'batch' },
+            client: { browser: null, os: null, device: null },
         },
         navigation: { older: null, newer: null, oldest: null, latest: null },
         exceptions: [exception],

@@ -3,8 +3,8 @@ name: Fuzz ingest-core
 # Runs the cargo-fuzz targets of crates/ingest-core each week, 10 minutes
 # for each target. A crash fails the job, and the job keeps the crash input
 # as an artifact. The targets read the untrusted SDK input: the
-# normalization of the protocol v1, the time readers, the scrubber and the
-# PHP closure names of the grouping.
+# normalization of the protocol v1, the time readers, the scrubber, the PHP
+# closure names of the grouping and the User-Agent header.
 
 on:
   schedule:
@@ -34,6 +34,7 @@ jobs:
           - time_parse_value
           - scrub
           - plain_closures
+          - client
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

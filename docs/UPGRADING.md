@@ -164,6 +164,11 @@ A downgrade to v0.10 is not tested. The new alert rules stay and continue to wor
 - **Your own rules win.** The extra key words of a project filter as before. In the data of an event, they also filter the values `true` and `false`. To filter `code` or `key` again in all places, add the word. A key word matches each key that contains it, so `code` also matches `status_code`.
 - **An old SDK filters first.** An SDK removes values before it sends an event. If a value is still `[Filtered]` after the upgrade, upgrade the SDK of the app when a version with the new rules is available.
 
+### The browser, the system and the device
+
+- **`client` in the answers.** The event in `GET /api/v1/issues/{issue}` and in `GET /api/v1/projects/{project}/events/{event}` has the new key `client` with `browser`, `os` and `device`. The event of the MCP tools `get-issue` and `get-event` has it too. A list of events does not have it. An old event also has the key.
+- **The user agent of a browser event.** If an event of a browser key has no `User-Agent` header, the server now stores the header of the HTTP call. To store no user agent, add the key word `user-agent` to the PII rules of the project. Then the value is `[Filtered]`.
+
 ### Alerts
 
 - **A new rule, and more alerts.** The migration `2026_12_24_000300_add_regressions_rules` adds the alert rule "Regressions" to a project. The rule sends an alert when a resolved issue comes back. It uses the channels of the "New issues" rule. If "New issues" has no channel, the new rule has none, and the pages of the project say that no one gets its alerts.

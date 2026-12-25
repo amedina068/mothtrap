@@ -12,6 +12,7 @@ pub fn received(endpoint: Endpoint) -> Received {
         event_id: "7c9e6679-7425-44de-944b-e07fc1f90ae7".into(),
         received_at: time::parse_text("2026-12-11T10:00:01Z").expect("a valid time"),
         client_ip: Some("203.0.113.9".into()),
+        user_agent: None,
         endpoint,
     }
 }

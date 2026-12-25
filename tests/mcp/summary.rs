@@ -480,3 +480,19 @@ async fn the_runtime_comes_before_the_source_lines(_app: Application) -> laravel
 
     Ok(())
 }
+
+#[laravel::test]
+async fn an_event_shows_the_browser_the_system_and_the_device(_app: Application) -> laravel::Result<()> {
+    let mut event = fixture("message-only");
+    event["request"] = json!({ "headers": {
+        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1",
+    } });
+    let data = summary(event).await?;
+
+    assert_eq!(
+        data["event"]["client"],
+        json!({ "browser": "Safari 18", "os": "iOS 18.2", "device": "iPhone" })
+    );
+
+    Ok(())
+}

@@ -1578,6 +1578,7 @@ mod tests {
             event_id: "f0e1d2c3-b4a5-4968-8776-655443322110".into(),
             received_at: crate::time::parse_text("2026-12-11T10:40:00Z").unwrap(),
             client_ip: None,
+            user_agent: None,
             endpoint: crate::model::Endpoint::Batch,
         };
         crate::normalize::mothtrap::normalize(raw, &crate::normalize::mothtrap::Batch::default(), &received).unwrap()
