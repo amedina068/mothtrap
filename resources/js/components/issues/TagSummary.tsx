@@ -2,7 +2,7 @@ import { Link } from '@inertiajs/react';
 import { useId, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { formatCount } from '@/lib/format';
+import { formatCount, formatNumber } from '@/lib/format';
 import type { IssueFilters, TagFilter } from '@/lib/issue-filters';
 import {
     addTagFilter,
@@ -17,6 +17,8 @@ import type { TagSummary as TagSummaryData } from '@/types/issues';
 
 /** The page shows this many tags. A button shows the others. */
 const FIRST_TAGS = 8;
+/** The server counts the tags of this many events, the newest ones. */
+const COUNTED_EVENTS = 5000;
 
 type TagSummaryProps = {
     tags: TagSummaryData[];
@@ -24,6 +26,8 @@ type TagSummaryProps = {
     issuesPath: string;
     /** The filters that a value link adds its tag to. */
     filters?: IssueFilters;
+    /** The events of the issue. With more than 5,000, the text names the limit. */
+    events?: number;
 };
 
 function percent(share: number): string {
@@ -58,6 +62,7 @@ function tagHref(
 }
 
 type TagValueRowProps = {
+    tag: string;
     value: TagSummaryData['values'][number];
     /** Null when the value has no link. */
     href: string | null;
@@ -65,7 +70,7 @@ type TagValueRowProps = {
     describedBy?: string;
 };
 
-function TagValueRow({ value, href, describedBy }: TagValueRowProps) {
+function TagValueRow({ tag, value, href, describedBy }: TagValueRowProps) {
     // text-xs is 16 px high. With py-3 a touch target is 40 px high.
     const style = 'min-w-0 flex-1 truncate py-1 font-mono pointer-coarse:py-3';
 
@@ -90,7 +95,7 @@ function TagValueRow({ value, href, describedBy }: TagValueRowProps) {
                 ) : (
                     <Link
                         href={href}
-                        title={value.value}
+                        title={`Show the issues with ${tag}: ${value.value}`}
                         className={`${style} rounded-sm text-foreground underline-offset-2 focus-ring hover:underline`}
                     >
                         {text}
@@ -109,6 +114,7 @@ export function TagSummary({
     tags,
     issuesPath,
     filters = DEFAULT_ISSUE_FILTERS,
+    events = 0,
 }: TagSummaryProps) {
     const id = useId();
     const limitId = `${id}-limit`;
@@ -121,16 +127,19 @@ export function TagSummary({
             className="flex min-w-0 flex-col gap-4"
         >
             <header className="flex flex-col gap-1">
-                <h2
-                    id={`${id}-title`}
-                    className="text-base font-semibold text-foreground"
-                >
-                    Tags
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                    The top values in the last 5,000 events. Select a value to
-                    show the issues with that tag.
-                </p>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                    <h2
+                        id={`${id}-title`}
+                        className="text-base font-semibold text-foreground"
+                    >
+                        Tags
+                    </h2>
+                    {events > COUNTED_EVENTS && (
+                        <p className="text-xs text-muted-foreground">
+                            Newest {formatNumber(COUNTED_EVENTS)} events
+                        </p>
+                    )}
+                </div>
                 {atLimit && (
                     <p id={limitId} className="mt-2 text-sm text-body">
                         You can filter by {MAX_TAG_FILTERS} tags at most. Remove
@@ -169,6 +178,7 @@ export function TagSummary({
                                         canFilterByKey(tag.key) ? (
                                             <TagValueRow
                                                 key={item.value}
+                                                tag={tag.key}
                                                 value={item}
                                                 href={tagHref(
                                                     issuesPath,
@@ -184,6 +194,7 @@ export function TagSummary({
                                         ) : (
                                             <TagValueRow
                                                 key={item.value}
+                                                tag={tag.key}
                                                 value={item}
                                                 href={null}
                                             />

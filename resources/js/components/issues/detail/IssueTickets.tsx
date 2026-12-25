@@ -130,18 +130,14 @@ type TicketMenuProps = IssueRef & {
 
 /**
  * The "Ticket" menu: create a ticket in a connected tracker, or link a
- * ticket that exists. With no tracker, an admin gets a link to the
- * Integrations page, and a member gets no menu.
+ * ticket that exists. A link needs no tracker. With no tracker, an admin
+ * also gets a link to the Integrations page.
  */
 export function TicketMenu({ projectId, issueId, providers }: TicketMenuProps) {
     const trigger = useRef<HTMLButtonElement>(null);
     const [creating, setCreating] = useState<TicketProviderItem | null>(null);
     const [linking, setLinking] = useState(false);
     const items = providers?.providers ?? [];
-
-    if (providers && items.length === 0 && !providers.can_connect) {
-        return null;
-    }
 
     // The menu item that opened the dialog is gone. Focus the menu button.
     const onCloseAutoFocus = (event: Event) => {
@@ -185,7 +181,7 @@ export function TicketMenu({ projectId, issueId, providers }: TicketMenuProps) {
                             />
                         </DropdownMenuItem>
                     ))}
-                    {providers && items.length === 0 && (
+                    {providers?.can_connect && items.length === 0 && (
                         <DropdownMenuItem asChild>
                             <Link href={integrationsIndex()}>
                                 <ItemText

@@ -262,11 +262,26 @@ describe('TagSummary', () => {
         );
 
         const link = screen.getByRole('link', { name: '9f2c1ab' });
-        expect(link).toHaveAttribute('title', sha);
+        expect(link).toHaveAttribute(
+            'title',
+            `Show the issues with release: ${sha}`,
+        );
         expect(link).toHaveAttribute(
             'href',
             `/projects/7/issues?tag[]=release:${sha}`,
         );
+    });
+
+    it('names the limit only when the counts can leave out events', () => {
+        const { rerender } = render(
+            <TagSummary tags={tags} issuesPath={issuesPath} events={5000} />,
+        );
+        expect(screen.queryByText(/5,000/)).not.toBeInTheDocument();
+
+        rerender(
+            <TagSummary tags={tags} issuesPath={issuesPath} events={5001} />,
+        );
+        expect(screen.getByText('Newest 5,000 events')).toBeInTheDocument();
     });
 
     it('shows no copy button on a tag value', () => {
@@ -319,7 +334,10 @@ describe('TagSummary', () => {
         );
 
         const link = screen.getByRole('link', { name: value });
-        expect(link).toHaveAttribute('title', value);
+        expect(link).toHaveAttribute(
+            'title',
+            `Show the issues with url: ${value}`,
+        );
         expect(link).toHaveClass('truncate');
     });
 

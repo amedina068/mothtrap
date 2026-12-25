@@ -507,10 +507,10 @@ QA steps:
 6. Open an issue with a chained exception. Expected: "Exception chain (N)" and "The exception above was caused by:".
 7. Read "Breadcrumbs". Expected: the last 12, with "Show all N". Each crumb has a category, a time, an offset and a "Data" toggle.
 8. Read "Request", "Job", "Event context" and "Raw event". Expected: the values of the event, each one time. "Raw event" has the event ID with a copy button, the size, the SDK and the source. Scrubbed values show "[Filtered]".
-9. Read the chart "Events over time". Expected: the toggles "24 hours" and "14 days" with a total.
-10. Read "Tags". Expected: the top values of each tag with a percentage, also for the environment and the release.
+9. Read the chart "Events over time". Expected: the toggles "24 hours" and "14 days", with the total of the selected range next to them.
+10. Read "Tags". Expected: the top values of each tag with a percentage, also for the environment and the release. For an issue with more than 5,000 events, the heading says "Newest 5,000 events".
 11. Open `?event=00000000000000000000000000000000`. Expected: the issue page with its newest event and the notice "The event of this link is deleted. This is the newest event." Open `?event=abc`. Expected: 404.
-12. Open "Ticket" next to "Assign". Expected: one item for each connected tracker and "Link a ticket". With no integration, an admin sees "Connect GitHub or Linear", and a member sees no menu.
+12. Open "Ticket" next to "Assign". Expected: one item for each connected tracker and "Link a ticket". With no integration, an admin sees "Connect GitHub or Linear" and "Link a ticket", and a member sees only "Link a ticket".
 13. Open an issue with a minified frame. Expected: "Minified code. Upload source maps to see the file and line." with the command and a copy button. Upload the source maps and send the error again. Expected: the source lines and no such text.
 
 ### F-26 Issue states: resolve, resolve in the next release, mute, unresolve

@@ -6,7 +6,8 @@
 //! (`YYYY-MM-DD HH:MM:SS` in UTC), because the dashboard compares those columns with it. The events
 //! come from the templates in `resources/data/demo-events.json`, compiled into the binary. Each
 //! template is an event of a Mothtrap SDK in the ingest protocol v1. The normalizer of the ingest
-//! turns it into the stored payload, so a demo event has the shape of an event of the ingest.
+//! turns it into the stored payload, and the default PII rules filter it. So a demo event is an event
+//! of the ingest.
 
 use std::collections::BTreeMap;
 
@@ -14,6 +15,7 @@ use ingest_core::grouping::Version;
 use ingest_core::model::Endpoint;
 use ingest_core::normalize::Received;
 use ingest_core::normalize::mothtrap::{self, Batch};
+use ingest_core::scrub::Scrubber;
 use laravel::db::{self, values};
 use laravel::hash::Password;
 use laravel::model::create;
@@ -618,7 +620,8 @@ async fn issue(
     let last_seen = if status == "resolved" {
         first_seen + (first_days_ago / 2).max(0) * DAY
     } else {
-        now - (3 + index * 11 % 300) * MINUTE
+        // The first issue has an event now, and each next issue is a bit older.
+        now - index * index * MINUTE
     }
     .max(first_seen);
     let first_release = RELEASES[((14 - first_days_ago) / 4).clamp(0, 3) as usize];
@@ -690,19 +693,23 @@ async fn issue(
 }
 
 /// The hourly counts spread the events between the first and the last time, with more events
-/// near the end.
+/// near the end. The first and the last hour have an event, so the chart ends at "Last seen".
 async fn hourly_counts(
     project_id: ProjectId,
     times: &IssueTimes<'_>,
     times_seen: i64,
     random: &mut Random,
 ) -> laravel::Result<()> {
-    let hours = ((times.last_seen - times.first_seen) / HOUR).max(1);
+    let span = (times.last_seen - times.first_seen) as f64;
     let mut buckets: BTreeMap<i64, i32> = BTreeMap::new();
 
-    for _ in 0..times_seen {
-        let offset = (hours as f64 * (1.0 - random.next().powf(2.2))).floor() as i64;
-        let hour = start_of_hour(times.first_seen + offset.min(hours) * HOUR);
+    for n in 0..times_seen {
+        let age = match n {
+            0 => 0.0,
+            1 => 1.0,
+            _ => random.next().powf(2.2),
+        };
+        let hour = start_of_hour(times.last_seen - (span * age) as i64);
         *buckets.entry(hour).or_default() += 1;
     }
 
@@ -819,8 +826,9 @@ async fn events(project: &Project, spec: &IssueSpec, times: &IssueTimes<'_>, now
     Ok(stored as u64)
 }
 
-/// The stored payload of one template, as the ingest writes it for a batch of a Mothtrap SDK. Its
-/// source is the source of the ingest: the protocol `rustybar` and the endpoint `batch`.
+/// The stored payload of one template, as the ingest writes it for a batch of a Mothtrap SDK in a
+/// project with the default PII rules. Its source is the source of the ingest: the protocol
+/// `rustybar` and the endpoint `batch`.
 fn normalized(template: &Value, event_id: &Uuid, time: i64) -> laravel::Result<Value> {
     let batch = Batch {
         sdk: template.get("sdk").cloned(),
@@ -834,6 +842,9 @@ fn normalized(template: &Value, event_id: &Uuid, time: i64) -> laravel::Result<V
     };
     let event = mothtrap::normalize(&template["data"], &batch, &received)
         .map_err(|error| laravel::Error::msg(format!("A demo event template is not valid: {error}")))?;
+    let event = Scrubber::defaults()
+        .scrub(event)
+        .map_err(|error| laravel::Error::msg(format!("The filter refused a demo event: {error}")))?;
 
     Ok(serde_json::to_value(event)?)
 }

@@ -53,7 +53,7 @@ If the create fails, Mothtrap saves nothing and shows the reason:
 
 ## Link a ticket
 
-To save the URL of a Linear issue that exists, open the menu **Ticket** and click **Link a ticket**. Paste the URL, for example `https://linear.app/acme/issue/ENG-42`. A slug after the key is optional. A link calls no Linear API, so it works with no key. If the organization has no integration, only an admin sees the **Ticket** menu.
+To save the URL of a Linear issue that exists, open the menu **Ticket** and click **Link a ticket**. Paste the URL, for example `https://linear.app/acme/issue/ENG-42`. A slug after the key is optional. A link calls no Linear API, so it works with no key. If the organization has no integration, the menu of an admin also has a link to the **Integrations** page.
 
 **Unlink** removes the link in Mothtrap only. The issue stays open in Linear.
 

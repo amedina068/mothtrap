@@ -195,6 +195,7 @@ export default function Show({
                         </DeferredSection>
                         <TagSummary
                             tags={detail.tags}
+                            events={issue.times_seen}
                             issuesPath={issuesIndex(project.id).url}
                         />
                         <ActivityFeed

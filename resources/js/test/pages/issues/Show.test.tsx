@@ -355,11 +355,18 @@ describe('issues/Show', () => {
         Reflect.deleteProperty(navigator, 'clipboard');
     });
 
-    it('has no Ticket menu for a member when no provider is connected', () => {
+    it('lets a member link a ticket when no provider is connected', () => {
         renderPage();
 
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Ticket' }), {
+            key: 'Enter',
+        });
+
         expect(
-            screen.queryByRole('button', { name: 'Ticket' }),
+            screen.getByRole('menuitem', { name: /^Link a ticket/ }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('menuitem', { name: /^Connect/ }),
         ).not.toBeInTheDocument();
     });
 

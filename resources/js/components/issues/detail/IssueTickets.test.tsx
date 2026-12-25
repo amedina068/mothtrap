@@ -84,12 +84,13 @@ describe('TicketLinks', () => {
 });
 
 describe('TicketMenu', () => {
-    it('does not show for a member when no provider is connected', () => {
-        const { container } = render(
-            <TicketMenu {...ids} providers={providers()} />,
-        );
+    it('lets a member link a ticket when no provider is connected', () => {
+        render(<TicketMenu {...ids} providers={providers()} />);
+        openMenu();
 
-        expect(container).toBeEmptyDOMElement();
+        expect(
+            screen.getAllByRole('menuitem').map((item) => item.textContent),
+        ).toEqual(['Link a ticket Paste the URL of a ticket that exists']);
     });
 
     it('links an admin to the integrations when no provider is connected', () => {

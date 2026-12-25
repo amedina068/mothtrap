@@ -144,7 +144,7 @@ Mothtrap creates the ticket in the picked repository of the project. The issue p
 
 ### Link a ticket
 
-To save the URL of a GitHub issue that exists, open the menu **Ticket** and click **Link a ticket**. A link calls no GitHub API, so it works with no GitHub App. If the organization has no integration, only an admin sees the **Ticket** menu. **Unlink** removes the link in Mothtrap only. The ticket stays open on GitHub.
+To save the URL of a GitHub issue that exists, open the menu **Ticket** and click **Link a ticket**. A link calls no GitHub API, so it works with no GitHub App. If the organization has no integration, the menu of an admin also has a link to the **Integrations** page. **Unlink** removes the link in Mothtrap only. The ticket stays open on GitHub.
 
 The REST API and the MCP `get-issue` tool give the tickets in the `tickets` field.
 
