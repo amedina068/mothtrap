@@ -121,6 +121,19 @@ impl Event {
             .chain(&mut self.stacktrace)
             .flat_map(|stacktrace| &mut stacktrace.frames)
     }
+
+    /// Each text that the hash of the grouping can read, with its `for_hash`: the template or the
+    /// text of the message, then the message of each exception.
+    pub(crate) fn hash_texts_mut(&mut self) -> impl Iterator<Item = (&String, &mut Option<String>)> {
+        let message = self.message.iter_mut().map(|message| {
+            (
+                message.message.as_ref().unwrap_or(&message.formatted),
+                &mut message.for_hash,
+            )
+        });
+        let exceptions = self.exception.iter_mut().flat_map(|list| &mut list.values);
+        message.chain(exceptions.filter_map(|exception| Some((exception.value.as_ref()?, &mut exception.for_hash))))
+    }
 }
 
 /// The debug files of an event. The model keeps only the source map images.
@@ -174,6 +187,10 @@ pub struct Message {
     /// The parameters of the template.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub params: Option<Vec<Value>>,
+    /// The text for the hash of the grouping, when the PII rules for the hash give another text. It
+    /// is `message`, else `formatted`. The JSON does not have it.
+    #[serde(skip)]
+    pub for_hash: Option<String>,
 }
 
 /// The exceptions of an event.
@@ -195,6 +212,10 @@ pub struct Exception {
     /// The message of the exception.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+    /// The message for the hash of the grouping, when the PII rules for the hash give another text.
+    /// The JSON does not have it.
+    #[serde(skip)]
+    pub for_hash: Option<String>,
     /// The module or the namespace of the class.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub module: Option<String>,

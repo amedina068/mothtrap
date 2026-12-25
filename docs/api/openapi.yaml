@@ -450,6 +450,9 @@ paths:
                           type:
                             - integer
                             - 'null'
+                        hide_emails:
+                          type: boolean
+                          description: When true, the PII rules also filter each email address of a new event. The email of the user and the tags stay. The default is false.
                         grouping_version:
                           type: integer
                           description: The version of the grouping rules that this server uses for each new event. You cannot change it.
@@ -465,6 +468,7 @@ paths:
                         - platform
                         - event_retention_days
                         - rate_limit_per_minute
+                        - hide_emails
                         - grouping_version
                         - created_at
                   meta:
@@ -707,6 +711,9 @@ paths:
                     - 'null'
                   minimum: 1.0
                   maximum: 1000000.0
+                hide_emails:
+                  type: boolean
+                  description: When true, the PII rules also filter each email address of a new event. The email of the user and the tags stay. The default is false.
             example:
               name: 'Checkout API'
               event_retention_days: 30
@@ -739,6 +746,9 @@ paths:
                         type:
                           - integer
                           - 'null'
+                      hide_emails:
+                        type: boolean
+                        description: When true, the PII rules also filter each email address of a new event. The email of the user and the tags stay. The default is false.
                       grouping_version:
                         type: integer
                         description: The version of the grouping rules that this server uses for each new event. You cannot change it.
@@ -754,6 +764,7 @@ paths:
                       - platform
                       - event_retention_days
                       - rate_limit_per_minute
+                      - hide_emails
                       - grouping_version
                       - created_at
                 required:

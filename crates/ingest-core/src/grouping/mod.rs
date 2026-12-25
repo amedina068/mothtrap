@@ -183,7 +183,7 @@ fn default_hashes(event: &Event) -> (String, Option<String>) {
         let primary = if has_in_app {
             hash("exception", in_app)
         } else {
-            let message = last.value.as_deref().unwrap_or("");
+            let message = exception_message(last);
             hash(
                 "message",
                 [last.ty.as_deref().unwrap_or(""), normalize_message(message).as_str()],
@@ -202,7 +202,15 @@ fn default_hashes(event: &Event) -> (String, Option<String>) {
 /// The message of an event with no exception: the template, else the text.
 fn message_text(event: &Event) -> &str {
     let message = event.message.as_ref();
-    message.map_or("", |message| message.message.as_deref().unwrap_or(&message.formatted))
+    message.map_or("", |message| {
+        let text = message.for_hash.as_deref().or(message.message.as_deref());
+        text.unwrap_or(&message.formatted)
+    })
+}
+
+/// The message of an exception, with the PII rules for the hash.
+fn exception_message(value: &Exception) -> &str {
+    value.for_hash.as_deref().or(value.value.as_deref()).unwrap_or("")
 }
 
 fn frames_of(value: &Exception) -> &[Frame] {
@@ -470,6 +478,7 @@ mod tests {
                 values: vec![Exception {
                     ty: Some(ty.into()),
                     value: Some(value.into()),
+                    for_hash: None,
                     module: None,
                     mechanism: None,
                     stacktrace: (!frames.is_empty()).then(|| Stacktrace { frames }),
@@ -592,6 +601,7 @@ mod tests {
             formatted: "Disk full".into(),
             message: None,
             params: None,
+            for_hash: None,
         });
         let grouping = group(&message);
         assert_eq!(grouping.title, "Disk full");

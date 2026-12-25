@@ -26,6 +26,8 @@ export type ProjectSettings = {
     scrub_rules: string[];
     /** The key names that the default rules do not filter. */
     scrub_allow: string[];
+    /** The default rules also filter each email address. */
+    hide_emails: boolean;
 };
 
 /** Why the server did not store an event. */

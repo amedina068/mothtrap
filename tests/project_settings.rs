@@ -31,6 +31,7 @@ fn valid_settings() -> serde_json::Value {
         "scrub_defaults": true,
         "scrub_rules": ["IBAN", "phone", "iban"],
         "scrub_allow": ["Token_Type", "session-kind", "token_type", "user[token_type]"],
+        "hide_emails": true,
     })
 }
 
@@ -56,6 +57,7 @@ async fn the_settings_page_and_update(app: Application) -> laravel::Result<()> {
         .equals("project.scrub_defaults", true)
         .equals("project.scrub_rules", json!([]))
         .equals("project.scrub_allow", json!([]))
+        .equals("project.hide_emails", false)
         .has_count("platforms", 8)
         .equals("platforms.0", json!({ "value": "laravel", "label": "Laravel" }))
         .equals("environments.0.name", "production")
@@ -96,7 +98,8 @@ async fn the_settings_page_and_update(app: Application) -> laravel::Result<()> {
         .equals(
             "project.scrub_allow",
             json!(["token_type", "session-kind", "user[token_type]"]),
-        );
+        )
+        .equals("project.hide_emails", true);
 
     Ok(())
 }
@@ -142,16 +145,20 @@ async fn an_empty_list_clears_the_rules_and_no_platform_keeps_the_platform(app: 
         "an empty field turns the limit off"
     );
     assert!(!project.scrub_defaults);
+    assert!(project.hide_emails, "a form with no field keeps the switch");
 
     let mut form = valid_settings();
     form["scrub_allow"] = json!([]);
+    form["hide_emails"] = json!(false);
     app.patch(&settings)
         .acting_as(&user)
         .json(form)
         .header("x-inertia", "true")
         .await
         .assert_redirect();
-    assert_eq!(fresh(&project).await?.scrub_allow, None);
+    let project = fresh(&project).await?;
+    assert_eq!(project.scrub_allow, None);
+    assert!(!project.hide_emails);
 
     Ok(())
 }
@@ -332,6 +339,7 @@ async fn a_patch_writes_only_its_fields(_app: Application) -> laravel::Result<()
             scrub_defaults: true,
             scrub_rules: vec!["iban".to_owned()],
             scrub_allow: Some(vec!["token_type".to_owned()]),
+            hide_emails: Some(true),
         },
     )
     .await?;
@@ -349,6 +357,7 @@ async fn a_patch_writes_only_its_fields(_app: Application) -> laravel::Result<()
     assert_eq!(stored.rate_limit_per_minute, Some(1000));
     assert!(stored.scrub_defaults);
     assert_eq!(stored.scrub_allow, Some(json!(["token_type"])));
+    assert!(stored.hide_emails);
     assert_eq!(project.event_retention_days, 30);
 
     let patch = SettingsPatch {
@@ -356,6 +365,7 @@ async fn a_patch_writes_only_its_fields(_app: Application) -> laravel::Result<()
         platform: Some(None),
         rate_limit_per_minute: Some(None),
         scrub_defaults: Some(false),
+        hide_emails: Some(false),
         ..SettingsPatch::default()
     };
     update_project::patch_settings(&mut project, patch).await?;
@@ -365,6 +375,7 @@ async fn a_patch_writes_only_its_fields(_app: Application) -> laravel::Result<()
     assert_eq!(stored.platform, None);
     assert_eq!(stored.rate_limit_per_minute, None);
     assert!(!stored.scrub_defaults);
+    assert!(!stored.hide_emails);
     assert_eq!(stored.event_retention_days, 30);
 
     Ok(())

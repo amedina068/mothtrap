@@ -407,7 +407,7 @@ async fn set_setting(args: &Args<'_>, arguments: &Map<String, Value>) -> laravel
         other => other.to_string(),
     };
     let Some(value) = project_settings::parse_setting(key, &raw) else {
-        let details = (key != "scrub_defaults").then(|| json!({ "allowed": allowed }));
+        let details = (!matches!(key, "scrub_defaults" | "hide_emails")).then(|| json!({ "allowed": allowed }));
 
         return Ok(error_with(
             "invalid_setting_value",
@@ -439,6 +439,10 @@ async fn set_setting(args: &Args<'_>, arguments: &Map<String, Value>) -> laravel
         },
         "rate_limit_per_minute" => SettingsPatch {
             rate_limit_per_minute: Some(value.as_i64().map(|limit| limit as i32)),
+            ..SettingsPatch::default()
+        },
+        "hide_emails" => SettingsPatch {
+            hide_emails: Some(value.as_bool().unwrap_or(false)),
             ..SettingsPatch::default()
         },
         _ => SettingsPatch {

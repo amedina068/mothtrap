@@ -436,7 +436,7 @@ QA steps:
 
 - Role: owner, admin set the rules. Every user sees the result.
 - Location: project settings, panel "Personal data (PII)", and the issue page.
-- Must do: remove the values of sensitive keys, cookies, the `Authorization` header, card numbers, email addresses, tokens in text and token-like URL path parts before Mothtrap stores an event. Extra key words remove more values. The default rules do not filter a key in "Allowed keys".
+- Must do: remove the values of sensitive keys, cookies, the `Authorization` header, card numbers, webhook paths, tokens in text and token-like URL path parts before Mothtrap stores an event. Keep `code`, `key`, `true`, `false` and email addresses in the data of the app. The switch "Hide email addresses" is off by default. When it is on, filter each address in new events. Extra key words remove more values. The default rules do not filter a key in "Allowed keys".
 
 QA steps:
 

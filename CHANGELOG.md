@@ -6,6 +6,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+The upgrade adds the column `projects.hide_emails` with a constant default. It changes no old row. The PII rules now keep the cause of an error. **Email addresses now stay in new events, in the titles of new issues, and in the alerts and tickets of these issues.** To remove them as before, turn on **Hide email addresses** on the settings page of the project. The issues do not change: each error stays in its issue. Read [From v0.10 to v0.11](docs/UPGRADING.md#from-v010-to-v011).
+
+### Added
+
+- The switch **Hide email addresses** on the settings page of a project. It is off by default, for new and for existing projects. The REST API has the field `hide_emails` in `GET` and `PATCH /api/v1/projects/{project}`. The admin MCP tools `get-settings` and `set-setting` have the setting `hide_emails`, and the audit log of the tools records the change.
+- The PII rules filter the path of a webhook of Slack, Discord, Make, Zapier, Telegram and Microsoft Teams, and the token of a Telegram bot. The host stays.
+- The PII rules filter more names: `nip`, `clabe`, `totp`, `mfa_code`, `2fa_code`, `two_factor_code`, `one_time_code`, `login_code`, `sms_code` and `backup_code`.
+- The name of a route parameter is a key name for the PII rules. For the route `/password/reset/{token}`, Mothtrap filters the value in the URL, also when it is short. For a name such as `{hash}` or `{slug}`, a long value stays.
+- `tests/fixtures/scrub/filter-cases.json` has the cases of the PII rules that the server and the SDKs share.
+
+### Changed
+
+- The PII rules keep `true`, `false`, `null` and an empty value under each name, for example `authenticated: true`.
+- The PII rules filter `code` and `key` only in the query, the form, the body, the headers and the URL of a request. In the context, the tags, the breadcrumbs, the variables and the messages, they stay, for example `code: "card_declined"`. A name such as `api.key` or `mfa.code` does not stay.
+- The PII rules keep a name with the end `_type`, `_provider`, `_status`, `_enabled`, `_method`, `_count`, `_at` or `_expires_in`, for example `auth_provider`. The name `oauth_app` also stays.
+- The PII rules look at each field of an object with the name `session` or `auth`. A text with this name is still filtered.
+- An email address stays, but not in the login of a URL.
+- A card number needs the first digits and the length of a card brand. An order number or an IMEI with a correct check digit stays.
+
+### Security
+
+- The PII rules now apply to the tags. Before, a tag such as `api_key` kept its value.
+- The PII rules now apply to the fragment of a URL, for example `#access_token=x`.
+- The PII rules filter a card number that has other digits before or after it.
+
 ## [0.10.0] - 2026-12-24
 
 The upgrade adds database migrations. They create empty tables, add the columns `projects.issue_limit_per_minute` and `issues.times_sampled` with a constant default, and add the empty column `projects.scrub_allow`. They change no old row. One migration changes indexes of `events` and `event_tags`, and builds two indexes from the stored events. The time of the upgrade grows with the database. With 500,000 events, the new indexes used 10 to 18 seconds of processor time on SQLite on a fast computer. If the container stops during a migration, the next start runs it again. Back up the `/data` volume first.

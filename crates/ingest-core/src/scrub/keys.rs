@@ -74,6 +74,68 @@ const STRONG_WORDS: [&str; 15] = [
 /// longer.
 pub(super) const MAX_PARENT: usize = 64;
 
+/// The secret words that `default_rule` does not have.
+static MORE_WORDS: LazyLock<Regex> =
+    LazyLock::new(|| compile("(?:backup|recovery|verification|mfa|2_?fa|two_?factor|one_?time|login|sms)_?code"));
+
+/// More short words that match only a whole part of the key.
+const MORE_PART_WORDS: [&str; 3] = ["nip", "clabe", "totp"];
+
+/// The text that a match of `MORE_WORDS` or `MORE_PART_WORDS` needs.
+static MORE_HINT: LazyLock<Regex> = LazyLock::new(|| compile("(?i)code|nip|clabe|totp"));
+
+/// The ends of a name that tells about a secret and holds none, for example
+/// `token_type`.
+const HARMLESS_ENDS: [&str; 9] = [
+    "_type",
+    "_provider",
+    "_status",
+    "_enabled",
+    "_app",
+    "_method",
+    "_count",
+    "_at",
+    "_expires_in",
+];
+
+/// The words before `_app` in the name of an app, for example `oauth_app`.
+/// `password_app` is a password.
+const APP_WORDS: [&str; 6] = ["auth", "oauth", "oauth2", "session", "authentication", "authorization"];
+
+/// The fields of an object `session` or `auth` that hold the secret.
+const HOLDER_FIELDS: [&str; 6] = ["value", "hash", "data", "payload", "basic", "digest"];
+
+/// The names of an object with the parameters of a query or of a form.
+const INPUT_PARENTS: [&str; 13] = [
+    "query",
+    "query_string",
+    "querystring",
+    "query_params",
+    "search_params",
+    "url_params",
+    "form",
+    "form_data",
+    "post_data",
+    "request_body",
+    "_get",
+    "_post",
+    "_request",
+];
+
+/// The place of a key or of a text. It selects the rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Place {
+    /// A text for the hash of the grouping. It gets the rules of v0.10.0, because the issues of the
+    /// projects have these hashes. The rules for this place never change.
+    Hash,
+    /// The query of a URL, a form, a body, a header or a variable of the server. There, `code` can
+    /// be a code of one use, and `key` can be an access key.
+    Input,
+    /// The data that the app writes, for example the context of a log line. There, `code` is often
+    /// the cause of the error.
+    Data,
+}
+
 /// What the key rules tell about a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Secret {
@@ -81,6 +143,8 @@ pub(super) enum Secret {
     No,
     /// Only a word of `COMMON_WORDS` matches. In a text, `code: 5` is prose.
     Common,
+    /// The value becomes `[Filtered]`, but the rules look at each field of an object.
+    NotObject,
     /// The value becomes `[Filtered]`.
     Yes,
 }
@@ -142,8 +206,140 @@ pub(super) fn has_word(key: &str, words: &[String]) -> bool {
     has(&normal_key(key)) || (key.bytes().any(|byte| byte.is_ascii_uppercase()) && has(&split_key(key, true)))
 }
 
-/// The default rule for a key. `parent` is the key of the object that has
-/// this key, or an empty text.
+/// The default rule for a key in a place. `parent` is the key of the object
+/// that has this key, or an empty text.
+pub(super) fn rule(key: &str, parent: &str, place: Place) -> Secret {
+    if place == Place::Hash {
+        return default_rule(key, parent);
+    }
+    if let Some(holder) = holder(parent) {
+        let is_index = !key.is_empty() && key.bytes().all(|byte| byte.is_ascii_digit());
+        if is_index {
+            // `auth: {"0": "ana", "1": "hunter2"}` is a list in PHP.
+            return Secret::Yes;
+        }
+        let name = only_word(key);
+        let holds = |field: &&str| name.eq_ignore_ascii_case(field);
+        if HOLDER_FIELDS.iter().any(holds) || (holder == "session" && holds(&"id")) {
+            return Secret::NotObject;
+        }
+    }
+    let mut rule = default_rule(key, parent);
+    if rule != Secret::Yes && MORE_HINT.is_match(key) && has_more_word(key) {
+        rule = Secret::Yes;
+    }
+    match rule {
+        Secret::Yes if is_harmless(key) => Secret::No,
+        Secret::Yes if holder(key).is_some() => Secret::NotObject,
+        Secret::Common if is_code_or_key(key) => {
+            if with_parent(key, parent).is_some_and(|name| is_secret(&name)) {
+                Secret::Yes
+            } else if place == Place::Input || is_input(parent) {
+                Secret::Common
+            } else {
+                Secret::No
+            }
+        }
+        rule => rule,
+    }
+}
+
+/// True when the full name is a secret name.
+fn is_secret(name: &str) -> bool {
+    default_rule(name, "") == Secret::Yes || has_more_word(name)
+}
+
+fn has_more_word(key: &str) -> bool {
+    let split = split_key(key, true);
+    MORE_WORDS.is_match(&split)
+        || split
+            .split(['_', '.', '[', ']'])
+            .map(|part| only_word(part).trim_end_matches(|c: char| c.is_ascii_digit()))
+            .any(|part| MORE_PART_WORDS.contains(&part))
+}
+
+/// `session` or `auth` when the full name is one of them. PHP writes `$_SESSION`.
+fn holder(name: &str) -> Option<&'static str> {
+    let name = only_word(name);
+    ["session", "auth"]
+        .into_iter()
+        .find(|holder| name.eq_ignore_ascii_case(holder))
+}
+
+/// True when the last part of the name has an end of `HARMLESS_ENDS`.
+fn is_harmless(key: &str) -> bool {
+    let split = split_key(key, true);
+    let split = split.trim_end_matches(|c: char| !c.is_alphanumeric());
+    let (before, name) = match split.rfind(['.', '[', ']']) {
+        Some(at) => split.split_at(at + 1),
+        None => ("", split),
+    };
+    let Some((start, end)) = HARMLESS_ENDS
+        .iter()
+        .find_map(|end| name.strip_suffix(end).map(|start| (start, *end)))
+    else {
+        return false;
+    };
+    let is_app = end != "_app" || start.rsplit('_').next().is_some_and(|word| APP_WORDS.contains(&word));
+    // `password[login_type]` is a part of a password.
+    is_app && !start.is_empty() && !is_secret(before)
+}
+
+/// The last part of a key: `code` in `user[code]`.
+fn last_name(key: &str) -> &str {
+    key.rsplit(['.', '[', ']'])
+        .map(only_word)
+        .find(|name| !name.is_empty())
+        .unwrap_or_default()
+}
+
+/// True for the names `code` and `key`, also as the last part of a key.
+pub(super) fn is_code_or_key(key: &str) -> bool {
+    let name = last_name(key);
+    name.eq_ignore_ascii_case("code") || name.eq_ignore_ascii_case("key")
+}
+
+/// True for the name `code`.
+pub(super) fn is_code(key: &str) -> bool {
+    last_name(key).eq_ignore_ascii_case("code")
+}
+
+/// The name of the parent and the last part of the key: `api_key` for `key`
+/// in `api`, and for `api.key`.
+fn with_parent(key: &str, parent: &str) -> Option<String> {
+    let mut names = key
+        .rsplit(['.', '[', ']'])
+        .map(only_word)
+        .filter(|name| !name.is_empty());
+    let name = names.next()?;
+    let before = names.next().unwrap_or_else(|| last_name(parent));
+    (!before.is_empty() && before.len() <= MAX_PARENT).then(|| format!("{before}_{name}"))
+}
+
+/// True for the name of an object with the parameters of a query or a form.
+pub(super) fn is_input(parent: &str) -> bool {
+    if parent.is_empty() || parent.len() > MAX_PARENT {
+        return false;
+    }
+    let split = split_key(parent, true);
+    let name = split
+        .trim_end_matches(|c: char| !c.is_alphanumeric())
+        .rsplit(['.', '[', ']', '$'])
+        .next()
+        .unwrap_or_default();
+    INPUT_PARENTS.contains(&name) || name.ends_with("_query")
+}
+
+/// True for the name of the number of a phone. It can pass the check of a card.
+pub(super) fn is_phone_id(name: &str) -> bool {
+    name.len() <= MAX_PARENT
+        && split_key(name, true)
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .any(|part| part == "imei")
+}
+
+/// The default rule of v0.10.0 for a key. `rule` starts with it. The hashes
+/// of the grouping need it, so it never changes.
 pub(super) fn default_rule(key: &str, parent: &str) -> Secret {
     if !HINT.is_match(key) {
         return Secret::No;

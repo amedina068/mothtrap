@@ -314,7 +314,20 @@ async fn create_and_update_a_project(app: Application) -> laravel::Result<()> {
         .json(json!({ "rate_limit_per_minute": null }))
         .await
         .assert_ok()
-        .assert_json_path("data.rate_limit_per_minute", Value::Null);
+        .assert_json_path("data.rate_limit_per_minute", Value::Null)
+        .assert_json_path("data.hide_emails", false);
+    app.patch(format!("/api/v1/projects/{}", project.id))
+        .token(&token)
+        .json(json!({ "hide_emails": true }))
+        .await
+        .assert_ok()
+        .assert_json_path("data.hide_emails", true)
+        .assert_json_path("data.event_retention_days", 14);
+    app.patch(format!("/api/v1/projects/{}", project.id))
+        .token(&token)
+        .json(json!({ "hide_emails": null }))
+        .await
+        .assert_status(422);
 
     Ok(())
 }

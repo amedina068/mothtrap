@@ -59,6 +59,9 @@ pub struct UpdateSettings {
         ),
     )]
     pub scrub_allow: Sometimes<Vec<String>>,
+    /// A form of an older page does not send the field. Then the stored value stays.
+    #[validate(required)]
+    pub hide_emails: Sometimes<bool>,
 }
 
 #[laravel::input]
@@ -112,6 +115,7 @@ pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Re
                 "scrub_defaults": project.scrub_defaults,
                 "scrub_rules": scrub_rules,
                 "scrub_allow": scrub_allow,
+                "hide_emails": project.hide_emails,
             }),
             platforms => platforms::options(),
             environments,
@@ -280,6 +284,7 @@ pub async fn update(manager: ProjectManager, Valid(form): Valid<UpdateSettings>)
             scrub_defaults: form.scrub_defaults,
             scrub_rules: form.scrub_rules,
             scrub_allow,
+            hide_emails: form.hide_emails.present().copied(),
         },
     )
     .await?;

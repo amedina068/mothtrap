@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, and from v0.9 to v0.10. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, and from v0.10 to v0.11. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -145,3 +145,16 @@ The rules that put events into issues are new. There is nothing to configure, an
 - **What to do.** If a new issue has the same error as an old issue, resolve the old issue. An alert rule "A new issue" can send one alert for each of these errors. If the old issue is muted, the new one is not, so mute it again.
 - **A key that you need.** If the server filters a key that has no secret, open the settings page of the project and add the key to **Allowed keys**. For a form or a URL, write the full name, for example `user[token_type]`. The change applies to new events.
 - **A downgrade to v0.9.2.** v0.9.2 does not know the new rules. Each error that had an event after the upgrade makes a new issue with its alert. If the old issue is muted, the new one is not. The new issues stay after the next upgrade.
+
+## From v0.10 to v0.11
+
+Back up the `/data` volume first, as for each upgrade. The upgrade adds one migration. `add_hide_emails` adds the column `projects.hide_emails` with the default false. It changes no old row. The ingest waits for this migration and keeps the new events in the spool.
+
+- **Email addresses now stay.** An address in a message, a context or a request body tells who has the error. The address can also show in the title of a new issue, and thus in an alert or a ticket. To remove the addresses as before, open the settings page of the project and turn on **Hide email addresses**. If a project must never store an address, turn on the switch directly after the upgrade. The switch does not change the stored events.
+- **The cause of an error stays.** `code`, `key`, `auth_provider`, `authenticated: true` and the fields of a `session` object now show in the data of an event. Passwords, tokens, keys, cookies and card numbers are filtered as before.
+- **The issues stay the same.** The hash of an issue uses the message with the rules of v0.10.0. Thus each old error continues in its issue, and there is no step for you.
+- **The tags have the PII rules.** A tag with a secret name, for example `api_key` or `session`, now has the value `[Filtered]`. The extra key words of the project also apply to the tags. If a filter or a saved link uses such a tag, change the name of the tag in the app.
+- **Your own rules win.** The extra key words of a project filter as before. In the data of an event, they also filter the values `true` and `false`. To filter `code` or `key` again in all places, add the word. A key word matches each key that contains it, so `code` also matches `status_code`.
+- **An old SDK filters first.** An SDK removes values before it sends an event. If a value is still `[Filtered]` after the upgrade, upgrade the SDK of the app when a version with the new rules is available.
+
+A downgrade to v0.10 is not tested. v0.10 does not read the new column, and the column has a default.

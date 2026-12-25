@@ -82,6 +82,8 @@ pub struct ProjectChanges {
     pub event_retention_days: Sometimes<i16>,
     #[validate(min_value(1), max_value(1_000_000))]
     pub rate_limit_per_minute: Sometimes<Option<i32>>,
+    #[validate(required)]
+    pub hide_emails: Sometimes<bool>,
 }
 
 /// `PATCH /api/v1/projects/{project}`: changes only the fields of the request.
@@ -99,7 +101,8 @@ pub async fn update(
             .map(|platform| platform.map(|platform| platform.as_str().to_owned())),
         event_retention_days: input.event_retention_days.present().copied(),
         rate_limit_per_minute: input.rate_limit_per_minute.present().copied(),
-        scrub_defaults: None,
+        hide_emails: input.hide_emails.present().copied(),
+        ..SettingsPatch::default()
     };
 
     update_project::patch_settings(&mut project, patch).await?;
@@ -117,6 +120,7 @@ pub fn fields(project: &Project) -> Value {
         "platform": project.platform,
         "event_retention_days": project.event_retention_days,
         "rate_limit_per_minute": project.rate_limit_per_minute,
+        "hide_emails": project.hide_emails,
         // The rules of this server. A project cannot select them.
         "grouping_version": Version::CURRENT.number(),
         "created_at": utc::iso_opt(project.created_at),

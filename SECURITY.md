@@ -78,7 +78,7 @@ These problems are in scope:
 - Authentication and authorization: a user who reads or changes the issues, the events, the keys or the settings of an organization that is not theirs.
 - The setup page and the sign-up: an account that a stranger can create without the setup token or an invitation.
 - The ingest: an event that Mothtrap accepts for a project without a valid key, an inactive key that Mothtrap accepts, or a Sentry key or Rollbar token that opens a route.
-- PII scrubbing: a password, a token, a cookie, an `Authorization` header or a card number that Mothtrap stores after the default rules.
+- PII scrubbing: a password, a token, a cookie, an `Authorization` header, the path of a webhook or a card number that Mothtrap stores after the default rules.
 - Script injection through event data: a message, a stack frame, a tag, a breadcrumb or a user field that runs script in the dashboard.
 - Server-side request forgery through webhook alerts, Slack, Discord or Telegram channels, or through the GitHub and Linear calls.
 - Leaks of a Telegram bot token, a Slack or Discord webhook URL, or a webhook signing secret.

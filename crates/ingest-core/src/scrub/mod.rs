@@ -16,11 +16,18 @@
 //! The scrubber ignores an item that it cannot read.
 //!
 //! The names that default rule 3 does not filter are in
-//! `projects.scrub_allow`.
+//! `projects.scrub_allow`. `projects.hide_emails` adds the rule for email
+//! addresses.
 //!
-//! The default rules are the same as the rules of the Mothtrap SDKs
-//! (`mothtrap-php/src/Scrubber.php`). The key rules are in the module `keys`.
-//! The rules for a text are in `text`, `fields`, `json` and `cards`.
+//! The server and the Mothtrap SDKs have the same default rules, and test the
+//! same cases (`tests/fixtures/scrub/filter-cases.json`). The key rules are in
+//! the module `keys`, and `route` has the names of the parts of a path. The
+//! rules for a text are in `text`, `fields`, `json`, `logins`, `webhooks` and
+//! `cards`.
+//!
+//! The grouping reads the message of some events. These texts for the hash keep
+//! the rules of v0.10.0 (`Place::Hash`). Otherwise an error would leave its
+//! issue, and each person with an address in a message would make an issue.
 //!
 //! The scrubber fails closed. If it cannot read the scrubbed event back
 //! into the model, `scrub` returns an error, and the worker drops the
@@ -40,10 +47,14 @@ mod cards;
 mod fields;
 mod json;
 mod keys;
+mod logins;
+mod route;
 mod text;
+mod webhooks;
 mod work;
 
-use keys::{Secret, exact_key, normal_key};
+use keys::{Place, Secret, exact_key, normal_key};
+use route::Part;
 
 /// The headers of default rule 1.
 const SENSITIVE_HEADERS: [&str; 4] = ["authorization", "proxy-authorization", "cookie", "set-cookie"];
@@ -79,6 +90,8 @@ pub struct Scrubber {
     patterns: Vec<Regex>,
     /// The names of `projects.scrub_allow` in the form of `exact_key`.
     allowed: Vec<String>,
+    /// `projects.hide_emails`: with the default rules, an email address becomes `[Filtered]`.
+    hide_emails: bool,
 }
 
 impl Scrubber {
@@ -90,6 +103,7 @@ impl Scrubber {
             words: Vec::new(),
             patterns: Vec::new(),
             allowed: Vec::new(),
+            hide_emails: false,
         };
         let Some(Value::Array(items)) = rules else {
             return scrubber;
@@ -134,6 +148,13 @@ impl Scrubber {
         self
     }
 
+    /// Sets the project switch "Hide email addresses".
+    #[must_use]
+    pub fn with_hidden_emails(mut self, hide: bool) -> Self {
+        self.hide_emails = hide;
+        self
+    }
+
     /// The default rules only.
     pub fn defaults() -> Self {
         Self::new(true, None)
@@ -152,6 +173,7 @@ impl Scrubber {
             event
         } else {
             let mut value = serde_json::to_value(&event).map_err(ScrubError::Read)?;
+            let texts = self.hash_texts(&mut event);
             let notes: Vec<FrameNotes> = event
                 .frames_mut()
                 .map(|frame| std::mem::take(&mut frame.notes))
@@ -163,25 +185,51 @@ impl Scrubber {
             for (frame, notes) in event.frames_mut().zip(notes) {
                 frame.notes = notes;
             }
+            for ((shown, for_hash), text) in event.hash_texts_mut().zip(texts) {
+                *for_hash = text.filter(|text| text != shown);
+            }
             event
         };
         cut_body(&mut event);
         Ok(event)
     }
 
+    /// The texts that the hash of the grouping can read, with the rules of
+    /// v0.10.0. A text that already has one keeps it.
+    fn hash_texts(&self, event: &mut Event) -> Vec<Option<String>> {
+        if !self.defaults {
+            // Only the rules of the project apply, and they are the same.
+            return Vec::new();
+        }
+        let rules = self.rules(Place::Hash);
+        event
+            .hash_texts_mut()
+            .map(|(text, for_hash)| for_hash.take().or_else(|| Some(rules.text(text, "").into_owned())))
+            .collect()
+    }
+
+    fn rules(&self, place: Place) -> Rules<'_> {
+        Rules {
+            scrubber: self,
+            place,
+            hides_emails: self.hide_emails,
+        }
+    }
+
     fn scrub_value(&self, event: &mut Value) {
         let Some(root) = event.as_object_mut() else {
             return;
         };
+        let data = self.rules(Place::Data);
 
         if let Some(Value::Object(message)) = root.get_mut("message") {
             for key in ["formatted", "message"] {
                 if let Some(value) = message.get_mut(key) {
-                    self.text_value(value);
+                    data.text_value(value);
                 }
             }
             if let Some(params) = message.get_mut("params") {
-                self.deep(params, "");
+                data.deep(params, "");
             }
         }
 
@@ -192,14 +240,14 @@ impl Scrubber {
         {
             for exception in values {
                 if let Some(value) = exception.get_mut("value") {
-                    self.text_value(value);
+                    data.text_value(value);
                 }
                 if let Some(Value::Object(mechanism)) = exception.get_mut("mechanism") {
                     if let Some(description) = mechanism.get_mut("description") {
-                        self.text_value(description);
+                        data.text_value(description);
                     }
-                    if let Some(data) = mechanism.get_mut("data") {
-                        self.deep(data, "");
+                    if let Some(fields) = mechanism.get_mut("data") {
+                        data.deep(fields, "");
                     }
                 }
                 if let Some(stacktrace) = exception.get_mut("stacktrace") {
@@ -214,25 +262,30 @@ impl Scrubber {
         if let Some(Value::Array(crumbs)) = root.get_mut("breadcrumbs") {
             for crumb in crumbs {
                 if let Some(message) = crumb.get_mut("message") {
-                    self.text_value(message);
+                    data.text_value(message);
                 }
-                if let Some(data) = crumb.get_mut("data") {
-                    self.deep(data, "");
-                    self.crumb_url(data);
+                if let Some(fields) = crumb.get_mut("data") {
+                    data.deep(fields, "");
+                    self.crumb_url(fields);
                 }
             }
         }
 
-        if let Some(data) = root.get_mut("user").and_then(|u| u.get_mut("data")) {
-            self.deep(data, "");
+        if let Some(fields) = root.get_mut("user").and_then(|u| u.get_mut("data")) {
+            data.deep(fields, "");
         }
 
+        if let Some(Value::Object(tags)) = root.get_mut("tags") {
+            data.tags(tags);
+        }
+
+        let transaction = root.get("transaction").and_then(Value::as_str).map(str::to_owned);
         if let Some(Value::Object(request)) = root.get_mut("request") {
-            self.request(request);
+            self.request(request, transaction.as_deref().unwrap_or_default());
         }
 
         if let Some(extra) = root.get_mut("extra") {
-            self.deep(extra, "");
+            data.deep(extra, "");
         }
 
         if let Some(Value::Object(contexts)) = root.get_mut("contexts") {
@@ -247,10 +300,10 @@ impl Scrubber {
                         continue;
                     }
                     let not_string = TYPED_NOT_STRING.contains(&(name.as_str(), key.as_str()));
-                    if not_string && self.sensitive_key(key) {
+                    if not_string && data.is_secret(key) {
                         removed.push(key.clone());
                     } else {
-                        self.entry(key, value, name);
+                        data.entry(key, value, name);
                     }
                 }
                 for key in removed {
@@ -261,26 +314,29 @@ impl Scrubber {
     }
 
     fn frames(&self, stacktrace: &mut Value) {
+        let data = self.rules(Place::Data);
         if let Some(frames) = stacktrace.get_mut("frames").and_then(Value::as_array_mut) {
             for frame in frames {
                 if let Some(vars) = frame.get_mut("vars") {
-                    self.deep(vars, "");
+                    data.deep(vars, "");
                 }
             }
         }
     }
 
-    fn request(&self, request: &mut Map<String, Value>) {
+    /// `transaction` can be the template of the route.
+    fn request(&self, request: &mut Map<String, Value>, transaction: &str) {
+        let input = self.rules(Place::Input);
         if let Some(Value::Object(headers)) = request.get_mut("headers") {
             for (name, value) in headers.iter_mut() {
                 let lower = name.to_ascii_lowercase();
                 if self.defaults && SENSITIVE_HEADERS.contains(&lower.as_str()) {
-                    *value = Value::String(FILTERED.into());
+                    filter_text(value);
                 } else {
-                    self.entry(name, value, "");
+                    input.entry(name, value, "");
                     if URL_HEADERS.contains(&lower.as_str())
                         && let Value::String(url) = value
-                        && let Cow::Owned(scrubbed) = self.url(url)
+                        && let Cow::Owned(scrubbed) = self.url(url, "")
                     {
                         *url = scrubbed;
                     }
@@ -290,9 +346,7 @@ impl Scrubber {
         if self.defaults
             && let Some(Value::Object(cookies)) = request.get_mut("cookies")
         {
-            for value in cookies.values_mut() {
-                *value = Value::String(FILTERED.into());
-            }
+            cookies.values_mut().for_each(filter_text);
         }
         let form = request
             .get("headers")
@@ -315,11 +369,11 @@ impl Scrubber {
                     *body = scrubbed;
                 }
             }
-            Some(value) => self.deep(value, ""),
+            Some(value) => input.deep(value, ""),
             None => {}
         }
         if let Some(value) = request.get_mut("env") {
-            self.deep(value, "");
+            input.deep(value, "");
         }
         if let Some(Value::String(query)) = request.get_mut("query_string")
             && let Cow::Owned(scrubbed) = self.query_string(query)
@@ -327,7 +381,7 @@ impl Scrubber {
             *query = scrubbed;
         }
         if let Some(Value::String(url)) = request.get_mut("url")
-            && let Cow::Owned(scrubbed) = self.url(url)
+            && let Cow::Owned(scrubbed) = self.url(url, transaction)
         {
             *url = scrubbed;
         }
@@ -344,12 +398,13 @@ impl Scrubber {
     /// cut, gets `json::keys` and then rules 5 and 4. A body that parses also
     /// gets these rules on its keys, and rule 4 on its numbers.
     fn body_string(&self, body: &str, form: bool) -> Option<String> {
+        let input = self.rules(Place::Input);
         let trimmed = body.trim_start();
         if trimmed.starts_with(['{', '[']) && !trimmed.starts_with(FILTERED) {
             if let Ok(mut value) = serde_json::from_str::<Value>(body) {
-                self.deep(&mut value, "");
+                input.deep(&mut value, "");
                 if self.defaults {
-                    self.keys_and_numbers(&mut value);
+                    self.keys_and_numbers(&mut value, "");
                 }
                 let json = serde_json::to_string(&value).ok()?;
                 // The body can have each line of a private key in its own
@@ -360,7 +415,7 @@ impl Scrubber {
                     Some(json)
                 };
             }
-            return match text::replace(json::keys(body, "", true, 0, self), |body| self.text(body, "")) {
+            return match text::replace(json::keys(body, "", true, 0, input), |body| input.text(body, "")) {
                 Cow::Owned(scrubbed) => Some(scrubbed),
                 Cow::Borrowed(_) => None,
             };
@@ -371,34 +426,39 @@ impl Scrubber {
                 Cow::Borrowed(_) => None,
             };
         }
-        match self.text(body, "") {
+        match input.text(body, "") {
             Cow::Owned(scrubbed) => Some(scrubbed),
             Cow::Borrowed(_) => None,
         }
     }
 
     /// Applies the text rules to each key and rule 4 to each number of JSON
-    /// text that is a body. So an email address as a key does not stay.
-    fn keys_and_numbers(&self, value: &mut Value) {
+    /// text that is a body. So a token as a key does not stay. `parent` is the
+    /// key that has the value.
+    fn keys_and_numbers(&self, value: &mut Value, parent: &str) {
+        let input = self.rules(Place::Input);
         match value {
             Value::Object(map) => {
-                for value in map.values_mut() {
-                    self.keys_and_numbers(value);
+                for (key, value) in map.iter_mut() {
+                    self.keys_and_numbers(value, key);
                 }
-                if map.keys().any(|key| matches!(self.text(key, ""), Cow::Owned(_))) {
+                if map.keys().any(|key| matches!(input.text(key, ""), Cow::Owned(_))) {
                     *map = std::mem::take(map)
                         .into_iter()
-                        .map(|(key, value)| (self.text(&key, "").into_owned(), value))
+                        .map(|(key, value)| (input.text(&key, "").into_owned(), value))
                         .collect();
                 }
             }
             Value::Array(items) => {
                 for item in items {
-                    self.keys_and_numbers(item);
+                    self.keys_and_numbers(item, parent);
                 }
             }
-            Value::Number(number) if matches!(cards::filter_cards(&number.to_string()), Cow::Owned(_)) => {
-                *value = Value::String(FILTERED.into());
+            Value::Number(number) => {
+                let is_phone = keys::is_phone_id(parent);
+                if matches!(cards::filter_cards(&number.to_string(), is_phone), Cow::Owned(_)) {
+                    *value = Value::String(FILTERED.into());
+                }
             }
             _ => {}
         }
@@ -406,46 +466,91 @@ impl Scrubber {
 
     /// Applies the `query_string` rules to the query of a URL. With the
     /// default rules, rule 6 applies to the part before the query: the
-    /// password of the user info and the token-like path parts become
-    /// `[Filtered]`, and rule 5 and rule 4 apply to each path part. The
-    /// fragment stays. A URL that does not change is not copied.
-    fn url<'a>(&self, url: &'a str) -> Cow<'a, str> {
-        let (rest, fragment) = match url.split_once('#') {
-            Some((rest, fragment)) => (rest, Some(fragment)),
+    /// login of the user info, the parameters of the route with a secret name
+    /// and the token-like path parts become `[Filtered]`, and rule 5 and rule 4
+    /// apply to each path part. The rules also apply to a fragment with a path or
+    /// with parameters. A URL that does not change is not copied.
+    ///
+    /// `transaction` can be the template of the route.
+    fn url<'a>(&self, url: &'a str, transaction: &str) -> Cow<'a, str> {
+        let Some((rest, fragment)) = url.split_once('#') else {
+            return self.path_and_query(url, transaction);
+        };
+        let (scrubbed, new_fragment) = (self.path_and_query(rest, transaction), self.fragment(fragment));
+        if matches!((&scrubbed, &new_fragment), (Cow::Borrowed(_), Cow::Borrowed(_))) {
+            return Cow::Borrowed(url);
+        }
+        Cow::Owned(format!("{scrubbed}#{new_fragment}"))
+    }
+
+    /// A URL with no fragment, or a fragment with a path. The two have the same
+    /// rules. `url` does not call itself for a fragment, so a text with many
+    /// `#` does not fill the stack.
+    fn path_and_query<'a>(&self, url: &'a str, transaction: &str) -> Cow<'a, str> {
+        let (path, query) = match url.split_once('?') {
+            Some((path, query)) => (path, Some(query)),
             None => (url, None),
         };
-        let (path, query) = match rest.split_once('?') {
-            Some((path, query)) => (path, Some(query)),
-            None => (rest, None),
-        };
-        let path = if self.defaults {
-            text::url_path(path, self, &|part| self.text(part, "").into_owned())
+        let new_path = if self.defaults {
+            self.path(path, transaction)
         } else {
             Cow::Borrowed(path)
         };
-        let query = query.map(|query| self.query_string(query));
-        let query_changed = matches!(query, Some(Cow::Owned(_)));
-        if matches!(path, Cow::Borrowed(_)) && !query_changed {
+        let Some(query) = query else {
+            return new_path;
+        };
+        let query = self.query_string(query);
+        if matches!((&new_path, &query), (Cow::Borrowed(_), Cow::Borrowed(_))) {
             return Cow::Borrowed(url);
         }
-        let mut scrubbed = String::with_capacity(url.len() + FILTERED.len());
-        scrubbed.push_str(&path);
-        if let Some(query) = query {
-            scrubbed.push('?');
-            scrubbed.push_str(&query);
+        Cow::Owned(format!("{new_path}?{query}"))
+    }
+
+    /// The path of a URL with its scheme and its host.
+    fn path<'a>(&self, url: &'a str, transaction: &str) -> Cow<'a, str> {
+        let input = self.rules(Place::Input);
+        let (host, path) = url.split_at(text::path_start(url));
+        let parts = route::parts(transaction, path, |name, before| input.rule(name, before));
+        let is_filtered = |(part, value): (&Part, &str)| *part == Part::Secret && !fields::is_plain_text(value);
+        let mut url = Cow::Borrowed(url);
+        if parts.iter().zip(path.split('/')).any(is_filtered) {
+            let values: Vec<&str> = parts
+                .iter()
+                .zip(path.split('/'))
+                .map(|(part, value)| if is_filtered((part, value)) { FILTERED } else { value })
+                .collect();
+            url = Cow::Owned(format!("{host}{}", values.join("/")));
         }
-        if let Some(fragment) = fragment {
-            scrubbed.push('#');
-            scrubbed.push_str(fragment);
+        let usual: Vec<usize> = parts
+            .iter()
+            .enumerate()
+            .filter_map(|(index, part)| (*part == Part::Usual).then_some(index))
+            .collect();
+        text::replace(url, |url| {
+            text::url_path(url, input, &usual, &|part| input.text(part, "").into_owned())
+        })
+    }
+
+    /// The fragment of a URL. It can have a route of the page (`#/reset?token=x`)
+    /// or parameters (`#access_token=x`).
+    fn fragment<'a>(&self, fragment: &'a str) -> Cow<'a, str> {
+        if !self.defaults {
+            return Cow::Borrowed(fragment);
         }
-        Cow::Owned(scrubbed)
+        if fragment.contains('?') || fragment.starts_with(['/', '!']) {
+            self.path_and_query(fragment, "")
+        } else if fragment.contains('=') {
+            self.query_string(fragment)
+        } else {
+            self.rules(Place::Input).text(fragment, "")
+        }
     }
 
     /// Applies the `request.url` rules to `data.url` of a fetch, xhr, or
     /// http breadcrumb, and the `query_string` rules to `data["http.query"]`.
     fn crumb_url(&self, data: &mut Value) {
         if let Some(Value::String(url)) = data.get_mut("url")
-            && let Cow::Owned(scrubbed) = self.url(url)
+            && let Cow::Owned(scrubbed) = self.url(url, "")
         {
             *url = scrubbed;
         }
@@ -466,6 +571,84 @@ impl Scrubber {
         }
     }
 
+    /// Applies rule 3 to the keys and rule 4 to the values of `k=v` pairs
+    /// joined by `&`. A query that does not change is not copied.
+    fn query_string<'a>(&self, query: &'a str) -> Cow<'a, str> {
+        let input = self.rules(Place::Input);
+        let mut scrubbed = String::with_capacity(query.len());
+        let mut changed = false;
+        for (index, pair) in query.split('&').enumerate() {
+            if index > 0 {
+                scrubbed.push('&');
+            }
+            let (key, value) = match pair.split_once('=') {
+                Some((key, value)) => (key, Some(value)),
+                None => (pair, None),
+            };
+            let decoded_key = form_urlencoded::parse(key.as_bytes())
+                .next()
+                .map_or(Cow::Borrowed(key), |(decoded, _)| decoded);
+            scrubbed.push_str(key);
+            let stays = fields::is_plain_text(value.unwrap_or_default()) && !input.has_project_word(&decoded_key);
+            if !stays && input.is_secret(&decoded_key) {
+                changed |= value != Some(FILTERED);
+                scrubbed.push('=');
+                scrubbed.push_str(FILTERED);
+            } else if let Some(value) = value {
+                let text = input.text(value, "");
+                scrubbed.push('=');
+                if matches!(text, Cow::Owned(_)) {
+                    changed = true;
+                    scrubbed.push_str(&text);
+                } else if self.defaults && self.encoded_secret(value) {
+                    // For example `Bearer%20abc.def-123456`: the decoded
+                    // value has a token.
+                    changed = true;
+                    scrubbed.push_str(FILTERED);
+                } else {
+                    scrubbed.push_str(value);
+                }
+            }
+        }
+        if changed {
+            Cow::Owned(scrubbed)
+        } else {
+            Cow::Borrowed(query)
+        }
+    }
+
+    /// True when a percent-encoded query value has a secret after the
+    /// decode, for example the login of a URL. The rules of `text` find it.
+    fn encoded_secret(&self, value: &str) -> bool {
+        if !value.contains(['%', '+']) {
+            return false;
+        }
+        let decoded: String = form_urlencoded::parse(format!("={value}").as_bytes())
+            .next()
+            .map(|(_, decoded)| decoded.into_owned())
+            .unwrap_or_default();
+        decoded != value && matches!(self.rules(Place::Input).text(&decoded, ""), Cow::Owned(_))
+    }
+}
+
+/// The rules of a project for one place of an event.
+#[derive(Clone, Copy)]
+struct Rules<'a> {
+    scrubber: &'a Scrubber,
+    place: Place,
+    /// An email address becomes `[Filtered]`.
+    hides_emails: bool,
+}
+
+impl Rules<'_> {
+    /// The same rules for the parameters of a query or a form.
+    fn of_input(self) -> Self {
+        Self {
+            place: Place::Input,
+            ..self
+        }
+    }
+
     /// Applies rule 3 to the keys and rule 4 to the strings, at all depths.
     ///
     /// The walk is recursive. The normalization cuts each free-form value at
@@ -475,11 +658,17 @@ impl Scrubber {
     ///
     /// `parent` is the key that has the value. An array gives its own key to
     /// its items.
-    fn deep(&self, value: &mut Value, parent: &str) {
+    fn deep(self, value: &mut Value, parent: &str) {
         match value {
             Value::Object(map) => {
+                let is_oauth =
+                    self.place == Place::Data && fields::OAUTH_NAMES.iter().any(|name| map.contains_key(*name));
                 for (key, value) in map.iter_mut() {
-                    self.entry(key, value, parent);
+                    if is_oauth && keys::is_code(key) {
+                        self.of_input().entry(key, value, parent);
+                    } else {
+                        self.entry(key, value, parent);
+                    }
                 }
             }
             Value::Array(items) => {
@@ -496,13 +685,27 @@ impl Scrubber {
         }
     }
 
-    fn entry(&self, key: &str, value: &mut Value, parent: &str) {
-        if self.rule(key, parent) == Secret::No {
+    fn entry(self, key: &str, value: &mut Value, parent: &str) {
+        let rule = self.rule(key, parent);
+        let is_walked = rule == Secret::No || (rule == Secret::NotObject && value.is_object());
+        if is_walked {
             // A list in PHP can be an object with the keys `0`, `1` and more.
             let is_list = key.bytes().all(|byte| byte.is_ascii_digit());
             self.deep(value, if is_list { parent } else { key });
-        } else {
+        } else if !is_plain(value) || self.has_project_word(key) {
             *value = Value::String(FILTERED.into());
+        }
+    }
+
+    /// The rules for the tags. An email address in a tag always stays, because
+    /// the search and the filters of the issues read it.
+    fn tags(self, tags: &mut Map<String, Value>) {
+        let rules = Self {
+            hides_emails: false,
+            ..self
+        };
+        for (key, value) in tags.iter_mut() {
+            rules.entry(key, value, "");
         }
     }
 
@@ -511,36 +714,51 @@ impl Scrubber {
     ///
     /// A key word of the project wins over the allow list, and the allow list
     /// wins over the default rules.
-    fn rule(&self, key: &str, parent: &str) -> Secret {
-        if keys::has_word(key, &self.words) {
+    fn rule(self, key: &str, parent: &str) -> Secret {
+        if self.has_project_word(key) {
             return Secret::Yes;
         }
-        if !self.defaults {
+        if !self.scrubber.defaults {
             return Secret::No;
         }
-        let rule = keys::default_rule(key, parent);
-        if rule != Secret::No && self.allowed.contains(&exact_key(key)) {
+        let rule = keys::rule(key, parent, self.place);
+        if rule != Secret::No && self.scrubber.allowed.contains(&exact_key(key)) {
             return Secret::No;
         }
         rule
     }
 
-    fn sensitive_key(&self, key: &str) -> bool {
+    /// Rule 3 for a key in a text. The rules do not look at the fields of an
+    /// object that is not JSON.
+    fn text_rule(self, key: &str) -> Secret {
+        match self.rule(key, "") {
+            Secret::NotObject => Secret::Yes,
+            rule => rule,
+        }
+    }
+
+    fn is_secret(self, key: &str) -> bool {
         self.rule(key, "") != Secret::No
+    }
+
+    /// True when the key has a key word of the project. Such a key has no value
+    /// that stays.
+    fn has_project_word(self, key: &str) -> bool {
+        keys::has_word(key, &self.scrubber.words)
     }
 
     /// True when the key ends with a word such as `password`, or with a key
     /// word of the project.
-    fn is_strong(&self, key: &str) -> bool {
-        keys::is_strong(key, &self.words)
+    fn is_strong(self, key: &str) -> bool {
+        keys::is_strong(key, &self.scrubber.words)
     }
 
     /// True when the key is sensitive and contains a word such as `password`.
-    fn has_strong(&self, key: &str) -> bool {
-        keys::has_strong(key, &self.words) && self.rule(key, "") == Secret::Yes
+    fn has_strong(self, key: &str) -> bool {
+        keys::has_strong(key, &self.scrubber.words) && self.text_rule(key) == Secret::Yes
     }
 
-    fn text_value(&self, value: &mut Value) {
+    fn text_value(self, value: &mut Value) {
         if let Value::String(text) = value
             && let Cow::Owned(scrubbed) = self.text(text, "")
         {
@@ -550,75 +768,40 @@ impl Scrubber {
 
     /// Applies rule 5, rule 4 and the project patterns to one string. `parent`
     /// is the key that has the string.
-    fn text<'a>(&self, text: &'a str, parent: &str) -> Cow<'a, str> {
-        let mut result = if self.defaults {
-            text::values(text, parent, self)
+    fn text<'t>(self, text: &'t str, parent: &str) -> Cow<'t, str> {
+        let mut result = if self.scrubber.defaults {
+            let is_query = self.place == Place::Data && keys::is_input(parent) && is_pairs(text);
+            let rules = if is_query { self.of_input() } else { self };
+            text::values(text, parent, rules)
         } else {
             Cow::Borrowed(text)
         };
-        for pattern in &self.patterns {
+        for pattern in &self.scrubber.patterns {
             if pattern.is_match(&result) {
                 result = Cow::Owned(pattern.replace_all(&result, FILTERED).into_owned());
             }
         }
         result
     }
+}
 
-    /// Applies rule 3 to the keys and rule 4 to the values of `k=v` pairs
-    /// joined by `&`. A query that does not change is not copied.
-    fn query_string<'a>(&self, query: &'a str) -> Cow<'a, str> {
-        let mut scrubbed = String::with_capacity(query.len());
-        let mut changed = false;
-        for (index, pair) in query.split('&').enumerate() {
-            if index > 0 {
-                scrubbed.push('&');
-            }
-            let (key, value) = match pair.split_once('=') {
-                Some((key, value)) => (key, Some(value)),
-                None => (pair, None),
-            };
-            let decoded_key = form_urlencoded::parse(key.as_bytes())
-                .next()
-                .map_or(Cow::Borrowed(key), |(decoded, _)| decoded);
-            scrubbed.push_str(key);
-            if self.sensitive_key(&decoded_key) {
-                changed |= value != Some(FILTERED);
-                scrubbed.push('=');
-                scrubbed.push_str(FILTERED);
-            } else if let Some(value) = value {
-                let text = self.text(value, "");
-                scrubbed.push('=');
-                if matches!(text, Cow::Owned(_)) {
-                    changed = true;
-                    scrubbed.push_str(&text);
-                } else if self.defaults && self.encoded_secret(value) {
-                    // For example `ana%40example.com`: the decoded value
-                    // has an email.
-                    changed = true;
-                    scrubbed.push_str(FILTERED);
-                } else {
-                    scrubbed.push_str(value);
-                }
-            }
-        }
-        if changed {
-            Cow::Owned(scrubbed)
-        } else {
-            Cow::Borrowed(query)
-        }
+/// True for a value that is never a secret: `null`, `true`, `false` and an
+/// empty value.
+fn is_plain(value: &Value) -> bool {
+    match value {
+        Value::Null | Value::Bool(_) => true,
+        Value::Number(_) => false,
+        Value::String(text) => fields::is_plain_text(text),
+        Value::Array(items) => items.is_empty(),
+        Value::Object(map) => map.is_empty(),
     }
+}
 
-    /// True when a percent-encoded query value has a secret after the
-    /// decode, for example an email or a JWT. The rules of `text` find it.
-    fn encoded_secret(&self, value: &str) -> bool {
-        if !value.contains(['%', '+']) {
-            return false;
-        }
-        let decoded: String = form_urlencoded::parse(format!("={value}").as_bytes())
-            .next()
-            .map(|(_, decoded)| decoded.into_owned())
-            .unwrap_or_default();
-        decoded != value && matches!(self.text(&decoded, ""), Cow::Owned(_))
+/// Filters the value of a cookie or of a header with a login. Only an empty
+/// text stays.
+fn filter_text(value: &mut Value) {
+    if value.as_str() != Some("") {
+        *value = Value::String(FILTERED.into());
     }
 }
 
@@ -694,8 +877,8 @@ mod tests {
         assert_eq!(scrubbed["request"]["headers"]["Accept"], "a");
         assert_eq!(scrubbed["request"]["cookies"]["theme"], FILTERED);
         assert_eq!(scrubbed["request"]["data"]["user"]["password"], FILTERED);
-        // Rule 5: an email in a string of the request data.
-        assert_eq!(scrubbed["request"]["data"]["user"]["email"], FILTERED);
+        // An email address tells who has the error.
+        assert_eq!(scrubbed["request"]["data"]["user"]["email"], "ana@example.com");
         // Rule 4 does not apply to numbers.
         assert_eq!(scrubbed["request"]["data"]["amount"], 4_111_111_111_111_111_u64);
         assert_eq!(scrubbed["extra"]["client_secret"], FILTERED);
@@ -809,23 +992,24 @@ mod tests {
     }
 
     #[test]
-    fn tags_the_user_id_and_the_transaction_stay() {
+    fn the_user_and_the_transaction_stay() {
         // Grouping and search need these values. docs/event-model.md
-        // records this decision.
+        // records this decision. An address in a tag also stays with the switch.
         let raw = event(json!({
             "transaction": "/reset-password/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8",
             "tags": {"session": "abc", "api_key": "k", "customer": "ana@example.com"},
             "user": {"id": "token-42", "email": "ana@example.com"},
         }));
 
-        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw).unwrap()).unwrap();
+        let scrubber = Scrubber::defaults().with_hidden_emails(true);
+        let scrubbed = serde_json::to_value(scrubber.scrub(raw).unwrap()).unwrap();
 
         assert_eq!(
             scrubbed["transaction"],
             "/reset-password/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8"
         );
-        assert_eq!(scrubbed["tags"]["session"], "abc");
-        assert_eq!(scrubbed["tags"]["api_key"], "k");
+        assert_eq!(scrubbed["tags"]["session"], FILTERED);
+        assert_eq!(scrubbed["tags"]["api_key"], FILTERED);
         assert_eq!(scrubbed["tags"]["customer"], "ana@example.com");
         assert_eq!(scrubbed["user"]["id"], "token-42");
         assert_eq!(scrubbed["user"]["email"], "ana@example.com");
@@ -842,10 +1026,14 @@ mod tests {
             },
         }));
 
-        let scrubbed = serde_json::to_value(Scrubber::defaults().scrub(raw).unwrap()).unwrap();
-
-        // The decoded email matches rule 5, so the value is filtered.
-        assert_eq!(scrubbed["request"]["data"], "email=[Filtered]&password=[Filtered]");
+        for (hide, expected) in [
+            (false, "email=ana%40example.com&password=[Filtered]"),
+            (true, "email=[Filtered]&password=[Filtered]"),
+        ] {
+            let scrubber = Scrubber::defaults().with_hidden_emails(hide);
+            let scrubbed = serde_json::to_value(scrubber.scrub(raw.clone()).unwrap()).unwrap();
+            assert_eq!(scrubbed["request"]["data"], expected);
+        }
     }
 
     #[test]
@@ -878,20 +1066,21 @@ mod tests {
     #[test]
     fn the_sdk_key_words_match() {
         let scrubber = Scrubber::defaults();
+        let input = scrubber.rules(Place::Input);
         // Substring words.
         for key in ["x_signature", "jwt", "Bearer-Token", "PHPSESSID", "SENTRY_DSN"] {
-            assert!(scrubber.sensitive_key(key), "{key}");
+            assert!(input.is_secret(key), "{key}");
         }
         // Whole part words, split at `_`, `.`, `[` and `]`.
         for key in ["sig", "otp_code", "user.pin", "user[sid]", "X-Sig"] {
-            assert!(scrubber.sensitive_key(key), "{key}");
+            assert!(input.is_secret(key), "{key}");
         }
         for key in ["design", "footprint", "spinner", "inside", "signal", "opinion"] {
-            assert!(!scrubber.sensitive_key(key), "{key}");
+            assert!(!input.is_secret(key), "{key}");
         }
         // The whole key or its last part only.
         for key in ["code", "Key", "user[code]", "redis.key", "params[key]"] {
-            assert!(scrubber.sensitive_key(key), "{key}");
+            assert!(input.is_secret(key), "{key}");
         }
         for key in [
             "status_code",
@@ -902,10 +1091,10 @@ mod tests {
             "code.function",
             "key_count",
         ] {
-            assert!(!scrubber.sensitive_key(key), "{key}");
+            assert!(!input.is_secret(key), "{key}");
         }
         // With the defaults off, the SDK words do not apply.
-        assert!(!Scrubber::new(false, None).sensitive_key("otp"));
+        assert!(!Scrubber::new(false, None).rules(Place::Input).is_secret("otp"));
     }
 
     #[test]
@@ -928,7 +1117,7 @@ mod tests {
         assert_eq!(scrubbed["extra"]["otp"], FILTERED);
         assert_eq!(scrubbed["extra"]["pin"], FILTERED);
         assert_eq!(scrubbed["extra"]["status_code"], 500);
-        assert_eq!(scrubbed["extra"]["user"]["key"], FILTERED);
+        assert_eq!(scrubbed["extra"]["user"]["key"], "k");
     }
 
     #[test]
@@ -980,7 +1169,7 @@ mod tests {
         );
         assert_eq!(
             scrubbed["exception"]["values"][0]["value"],
-            "SQLSTATE[23000]: Duplicate entry '[Filtered]' for key 'users_email_unique'"
+            "SQLSTATE[23000]: Duplicate entry 'ana@example.com' for key 'users_email_unique'"
         );
         assert_eq!(
             scrubbed["breadcrumbs"][0]["message"],
@@ -1039,6 +1228,14 @@ mod tests {
     }
 
     #[test]
+    fn a_url_with_many_fragments_does_not_fill_the_stack() {
+        let scrubber = Scrubber::defaults();
+        let url = format!("https://a.test/{}?token=hunter2", "#/a".repeat(100_000));
+        let scrubbed = scrubber.url(&url, "");
+        assert!(scrubbed.ends_with("?token=[Filtered]"));
+    }
+
+    #[test]
     fn a_url_with_nothing_to_filter_is_not_copied() {
         let scrubber = Scrubber::defaults();
         for url in [
@@ -1046,7 +1243,7 @@ mod tests {
             "/orders/0f9c3b52-7a1e-4d3c-9b8a-1c2d3e4f5a6b",
             "https://example.com",
         ] {
-            assert!(matches!(scrubber.url(url), Cow::Borrowed(_)), "{url}");
+            assert!(matches!(scrubber.url(url, ""), Cow::Borrowed(_)), "{url}");
         }
     }
 
@@ -1061,7 +1258,7 @@ mod tests {
 
         assert_eq!(scrubbed["extra"]["cookie"], FILTERED);
         assert_eq!(scrubbed["extra"]["request_cookies"], FILTERED);
-        assert_eq!(scrubbed["contexts"]["client"]["cookie_enabled"], FILTERED);
+        assert_eq!(scrubbed["contexts"]["client"]["cookie_enabled"], true);
     }
 
     #[test]
@@ -1210,14 +1407,14 @@ mod tests {
 
         assert_eq!(
             data,
-            r#"{"user": "ana", "password" : "[Filtered]", "auth": "[Filtered]", "api_key": "[Filtered]", "card": "[Filtered]", "client_secret": "[Filtered]""#
+            r#"{"user": "ana", "password" : "[Filtered]", "auth": {"token": "[Filtered]", "n": [1, "}"]}, "api_key": "[Filtered]", "card": "[Filtered]", "client_secret": "[Filtered]""#
         );
     }
 
     #[test]
     fn json_text_with_no_sensitive_key_is_not_copied() {
         let scrubber = Scrubber::defaults();
-        let keys = |text| json::keys(text, "", true, 0, &scrubber);
+        let keys = |text| json::keys(text, "", true, 0, scrubber.rules(Place::Input));
         assert!(matches!(keys(r#"{"a": "b", "c": [1, 2"#), Cow::Borrowed(_)));
         assert_eq!(keys(r#"{"password": 1}"#), r#"{"password": "[Filtered]"}"#);
         assert_eq!(keys(r#"{"token":"#), r#"{"token":"[Filtered]""#);

@@ -152,10 +152,16 @@ fn v1_event(raw: &Value) -> Event {
     mothtrap::normalize(raw, &Batch::default(), &received()).unwrap()
 }
 
-/// True when the normal form of the key has a default word.
+/// True when the key is one of the names in `KEYS` and has a default word. A random name can have
+/// the letters of a word, for example `Assnu`.
 fn sensitive(key: &str) -> bool {
     let normal = key.to_lowercase().replace(['-', ' '], "_");
-    SENSITIVE_WORDS.iter().any(|word| normal.contains(word))
+    KEYS.contains(&key) && SENSITIVE_WORDS.iter().any(|word| normal.contains(word))
+}
+
+/// `null`, `true`, `false` and an empty value are never a secret.
+fn plain(value: &Value) -> bool {
+    [json!(null), json!(true), json!(false), json!(""), json!([]), json!({})].contains(value)
 }
 
 /// Each sensitive key in the free-form value has `[Filtered]`. The walk
@@ -166,7 +172,7 @@ fn no_sensitive_value(value: &Value, path: &str) -> Result<(), String> {
             for (key, value) in map {
                 let path = format!("{path}.{key}");
                 if sensitive(key) {
-                    if value != FILTERED {
+                    if value != FILTERED && !plain(value) {
                         return Err(format!("{path} = {value}"));
                     }
                 } else {

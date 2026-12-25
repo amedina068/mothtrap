@@ -12,6 +12,8 @@ type PiiRulesProps = {
     rules: string[];
     onDefaultsChange: (value: boolean) => void;
     onRulesChange: (rules: string[]) => void;
+    hideEmails: boolean;
+    onHideEmailsChange: (value: boolean) => void;
     /** The first server error of the key words. */
     error?: string;
     allowed: string[];
@@ -33,6 +35,8 @@ export function PiiRules({
     rules,
     onDefaultsChange,
     onRulesChange,
+    hideEmails,
+    onHideEmailsChange,
     error,
     allowed,
     onAllowedChange,
@@ -60,13 +64,31 @@ export function PiiRules({
                         id="scrub-defaults-hint"
                         className="text-sm text-muted-foreground"
                     >
-                        Filter the values of sensitive keys (password, token,
-                        secret, session, signature, dsn and more), cookies, the
-                        Authorization header and card numbers. In text, also
-                        filter email addresses, private keys, known forms of
-                        tokens, password hashes and URL passwords. In URLs,
-                        filter path parts that look like tokens. The Mothtrap
-                        SDKs use the same rules.
+                        Filter passwords, tokens, keys, cookies and card numbers
+                        in the data, the text and the URLs of an event.
+                    </p>
+                </div>
+            </div>
+
+            <div className="flex items-start gap-3">
+                <Checkbox
+                    id="hide-emails"
+                    checked={useDefaults && hideEmails}
+                    onCheckedChange={(checked) =>
+                        onHideEmailsChange(checked === true)
+                    }
+                    disabled={disabled || !useDefaults}
+                    aria-describedby="hide-emails-hint"
+                    className="mt-0.5"
+                />
+                <div className="grid gap-1">
+                    <Label htmlFor="hide-emails">Hide email addresses</Label>
+                    <p
+                        id="hide-emails-hint"
+                        className="text-sm text-muted-foreground"
+                    >
+                        Filter each address in new events. The email of the user
+                        and the tags stay.
                     </p>
                 </div>
             </div>
@@ -98,21 +120,20 @@ export function PiiRules({
                     <>
                         The default rules do not filter a key with exactly this
                         name, for example{' '}
-                        <code className={code}>token_type</code>. For a form or
-                        a URL, write the full name, for example{' '}
-                        <code className={code}>user[token_type]</code>. The name
-                        applies everywhere: the data, the URLs and the text of
-                        an event. Do not add a key that can have a secret. Card
-                        numbers, email addresses and known tokens in the value
-                        are still filtered. An extra key word wins over an
-                        allowed key.
+                        <code className={code}>session_kind</code>. For a form
+                        or a URL, write the full name, for example{' '}
+                        <code className={code}>user[session_kind]</code>. The
+                        name applies everywhere: the data, the URLs and the text
+                        of an event. Do not add a key that can have a secret.
+                        Card numbers and known tokens in the value are still
+                        filtered. An extra key word wins over an allowed key.
                     </>
                 }
                 items={allowed}
                 onChange={onAllowedChange}
                 emptyText="No allowed keys."
                 addLabel="Add the key"
-                placeholder="token_type"
+                placeholder="session_kind"
                 error={allowedError}
                 disabled={disabled}
             />

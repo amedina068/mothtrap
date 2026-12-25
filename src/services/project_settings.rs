@@ -5,13 +5,14 @@ use serde_json::{Value, json};
 use crate::models::Project;
 
 /// The settings that `set-setting` can change, with their allowed values.
-pub const ALLOWED: [(&str, &str); 3] = [
+pub const ALLOWED: [(&str, &str); 4] = [
     ("event_retention_days", "An integer from 1 to 3650."),
     (
         "rate_limit_per_minute",
         "An integer from 1 to 1000000, or none for no project limit.",
     ),
     ("scrub_defaults", "true or false."),
+    ("hide_emails", "true or false."),
 ];
 
 /// The current values of the settings of `ALLOWED`.
@@ -20,6 +21,7 @@ pub fn setting_values(project: &Project) -> Value {
         "event_retention_days": project.event_retention_days,
         "rate_limit_per_minute": project.rate_limit_per_minute,
         "scrub_defaults": project.scrub_defaults,
+        "hide_emails": project.hide_emails,
     })
 }
 
@@ -46,7 +48,7 @@ pub fn parse_setting(key: &str, raw: &Value) -> Option<Value> {
             "none" | "null" | "" => Some(Value::Null),
             _ => integer(1, 1_000_000).map(Value::from),
         },
-        "scrub_defaults" => match text.as_str() {
+        "scrub_defaults" | "hide_emails" => match text.as_str() {
             "true" | "1" => Some(Value::Bool(true)),
             "false" | "0" => Some(Value::Bool(false)),
             _ => None,

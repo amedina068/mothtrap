@@ -23,7 +23,7 @@ use std::collections::HashSet;
 
 use sha2::{Digest, Sha256};
 
-use super::{frames_of, lower_hex, message, message_text};
+use super::{exception_message, frames_of, lower_hex, message, message_text};
 use crate::model::{Event, Exception, Frame};
 use crate::normalize::mothtrap::javascript_module;
 
@@ -163,7 +163,7 @@ fn type_part(value: &Exception) -> String {
 }
 
 fn message_part(value: &Exception) -> String {
-    format!("message:{}", message::normalize(value.value.as_deref().unwrap_or("")))
+    format!("message:{}", message::normalize(exception_message(value)))
 }
 
 fn frame_part(frame: &Frame, code: &Code<'_>) -> String {

@@ -49,6 +49,7 @@ function SettingsForm({
         scrub_defaults: project.scrub_defaults,
         scrub_rules: project.scrub_rules,
         scrub_allow: project.scrub_allow,
+        hide_emails: project.hide_emails,
     });
     const errors: Partial<Record<string, string>> = form.errors;
     // The first error of a list, or of one of its items.
@@ -141,7 +142,7 @@ function SettingsForm({
             <Section
                 id="pii-heading"
                 title="Personal data (PII)"
-                description="Personal data is data that can identify a person, for example an email address. The ingest removes these values before it stores an event."
+                description="The ingest removes passwords, tokens and card numbers before it stores an event."
             >
                 <PiiRules
                     useDefaults={form.data.scrub_defaults}
@@ -151,6 +152,10 @@ function SettingsForm({
                     }
                     onRulesChange={(rules) =>
                         form.setData('scrub_rules', rules)
+                    }
+                    hideEmails={form.data.hide_emails}
+                    onHideEmailsChange={(value) =>
+                        form.setData('hide_emails', value)
                     }
                     error={listError('scrub_rules')}
                     allowed={form.data.scrub_allow}

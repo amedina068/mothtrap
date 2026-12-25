@@ -17,8 +17,9 @@ use std::sync::LazyLock;
 
 use regex::{Captures, NoExpand, Regex};
 
+use super::keys::{self, Place};
 use super::work::{Source, Work};
-use super::{Scrubber, cards, fields};
+use super::{Rules, cards, fields, logins, webhooks};
 use crate::model::FILTERED;
 
 /// Compiles one constant pattern.
@@ -71,6 +72,10 @@ static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
         r"|base64:(?:[A-Za-z0-9+/]{43}=|[A-Za-z0-9+/]{22}==))",
     ))
 });
+
+/// The token of a Telegram bot. v0.10.0 did not have this rule, so it is not a
+/// part of `TOKEN`.
+static BOT_TOKEN: LazyLock<Regex> = LazyLock::new(|| compile(r"\b[0-9]{8,12}:AA[A-Za-z0-9_\-]{33}"));
 
 /// The text that a match of `TOKEN` needs. A search for it is faster than
 /// the search for a match.
@@ -136,11 +141,24 @@ impl Marks {
 /// Applies the value rules, the rules for a key with a value, the email rule
 /// and the card rule to free text. `parent` is the key that has the text.
 /// Text that does not change is not copied.
-pub(super) fn values<'a>(text: &'a str, parent: &str, scrubber: &Scrubber) -> Cow<'a, str> {
+///
+/// A text for the hash of the grouping gets the rules of v0.10.0, so each
+/// other rule needs a check of the place.
+pub(super) fn values<'a>(text: &'a str, parent: &str, rules: Rules<'_>) -> Cow<'a, str> {
     let marks = Marks::of(text);
+    let is_new = rules.place != Place::Hash;
     let mut text = Cow::Borrowed(text);
+    if is_new && webhooks::HINT.is_match(&text) {
+        text = replace(text, webhooks::paths);
+    }
     if marks.has(Marks::AT) && marks.has(Marks::COLON) {
         text = replace(text, |text| USER_INFO.replace_all(text, "${1}:[Filtered]@"));
+    }
+    if is_new && marks.has(Marks::AT) {
+        text = replace(text, logins::logins);
+    }
+    if is_new && marks.has(Marks::COLON) && text.contains(":AA") {
+        text = replace(text, |text| BOT_TOKEN.replace_all(text, NoExpand(FILTERED)));
     }
     if text.contains("eyJ") {
         text = replace(text, |text| JWT.replace_all(text, NoExpand(FILTERED)));
@@ -158,40 +176,53 @@ pub(super) fn values<'a>(text: &'a str, parent: &str, scrubber: &Scrubber) -> Co
         text = replace(text, private_keys);
     }
     if marks.has(Marks::FIELD) {
-        text = replace(text, |text| fields::fields(text, parent, 0, scrubber));
+        text = replace(text, |text| fields::fields(text, parent, 0, rules));
     }
     if marks.has(Marks::TAG) && text.contains("</") {
-        text = replace(text, |text| fields::tags(text, scrubber));
+        text = replace(text, |text| fields::tags(text, rules));
     }
     if has_word(&text, b"basic") {
         text = replace(text, |text| BASIC.replace_all(text, basic));
     }
     if marks.has(Marks::JOIN) && text.contains("--") {
-        text = replace(text, |text| fields::options(text, scrubber));
+        text = replace(text, |text| fields::options(text, rules));
     }
-    if marks.has(Marks::AT) {
+    let hides_emails = !is_new || rules.hides_emails;
+    if hides_emails && marks.has(Marks::AT) {
         text = replace(text, |text| EMAIL.replace_all(text, NoExpand(FILTERED)));
     }
     if marks.has(Marks::PERCENT) && text.contains("%40") {
-        text = replace(text, encoded_emails);
+        text = replace(text, |text| encoded_emails(text, hides_emails));
     }
-    replace(text, cards::filter_cards)
+    if is_new {
+        let is_phone = keys::is_phone_id(parent);
+        replace(text, |text| cards::filter_cards(text, is_phone))
+    } else {
+        replace(text, cards::filter_cards_for_hash)
+    }
 }
 
 /// Scrubs a URL with no query and no fragment. The rules of `values` apply
 /// to the full URL, for example to the password of the user info. Then each
 /// part of the path after the authority becomes `[Filtered]` when it is
-/// token-like, else it gets `part`. A URL that does not change is not
-/// copied.
-pub(super) fn url_path<'a>(url: &'a str, scrubber: &Scrubber, part: &dyn Fn(&str) -> String) -> Cow<'a, str> {
-    let url = values(url, "", scrubber);
-    let start = AUTHORITY.find(&url).map_or(0, |authority| authority.end());
+/// token-like, else it gets `part`. `usual` has the indexes of the parts that
+/// are not a token, because the route gives them a name such as `slug`. A URL
+/// that does not change is not copied.
+pub(super) fn url_path<'a>(
+    url: &'a str,
+    rules: Rules<'_>,
+    usual: &[usize],
+    part: &dyn Fn(&str) -> String,
+) -> Cow<'a, str> {
+    let url = values(url, "", rules);
+    let start = path_start(&url);
     let (authority, path) = url.split_at(start);
     let mut changed = false;
     let parts: Vec<Cow<'_, str>> = path
         .split('/')
-        .map(|segment| {
-            let new = if token_like(segment) {
+        .enumerate()
+        .map(|(index, segment)| {
+            let new = if token_like(segment) && !usual.contains(&index) {
                 FILTERED.to_owned()
             } else {
                 part(segment)
@@ -339,8 +370,15 @@ pub(super) fn private_keys(text: &str) -> Cow<'_, str> {
     edits.finish()
 }
 
-/// Filters each email address with `%40` in place of `@`.
-fn encoded_emails(text: &str) -> Cow<'_, str> {
+/// The index of the path in a URL: after the scheme and the authority.
+pub(super) fn path_start(url: &str) -> usize {
+    AUTHORITY.find(url).map_or(0, |authority| authority.end())
+}
+
+/// Filters each email address with `%40` in place of `@`. If `all` is false,
+/// only the login of a percent-encoded URL is filtered. It has a `%3A` before
+/// the `%40`.
+fn encoded_emails(text: &str, all: bool) -> Cow<'_, str> {
     let work = Work::of(text);
     let bytes = Source::new(text, &work);
     let mut edits = Edits::new(text);
@@ -357,7 +395,11 @@ fn encoded_emails(text: &str) -> Cow<'_, str> {
             break;
         }
         start = at + "%40".len();
-        if name == 0 {
+        let is_login = || {
+            let name = text.get(at - name..at).unwrap_or_default().to_ascii_lowercase();
+            name.contains("%3a") && !name.starts_with("mailto%3a")
+        };
+        if name == 0 || !(all || is_login()) {
             continue;
         }
         if let Some(host) = text.get(start..).and_then(|rest| EMAIL_HOST.find(rest)) {
@@ -410,9 +452,10 @@ impl<'a> Edits<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scrub::Scrubber;
 
     fn scrub(text: &str) -> String {
-        values(text, "", &Scrubber::defaults()).into_owned()
+        Scrubber::defaults().rules(Place::Data).text(text, "").into_owned()
     }
 
     #[test]
@@ -499,7 +542,12 @@ mod tests {
     }
 
     #[test]
-    fn an_email_is_filtered() {
+    fn an_email_is_filtered_with_the_switch() {
+        let text = "Duplicate entry 'ana@example.com' for key";
+        assert_eq!(scrub(text), text);
+
+        let scrubber = Scrubber::defaults().with_hidden_emails(true);
+        let scrub = |text| scrubber.rules(Place::Data).text(text, "").into_owned();
         assert_eq!(
             scrub("Duplicate entry 'ana.lopez+x@mail.example.com' for key"),
             "Duplicate entry '[Filtered]' for key"
@@ -517,7 +565,8 @@ mod tests {
             "a-b_c <b> 100% $5 --x",
             r#"{"id":1,"body":"{\"a\":\"b\"}"}"#,
         ] {
-            assert!(matches!(values(text, "", &scrubber), Cow::Borrowed(_)), "{text}");
+            let rules = scrubber.rules(Place::Data);
+            assert!(matches!(values(text, "", rules), Cow::Borrowed(_)), "{text}");
         }
     }
 

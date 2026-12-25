@@ -9,12 +9,168 @@ use crate::model::FILTERED;
 const SHORTEST: usize = 13;
 const LONGEST: usize = 19;
 
-/// Filters a run of 13 to 19 digits that passes the Luhn check. One space or
+/// The first digits of the card brands, as the first and the last number of a
+/// range of 4 digits, with the lengths of the brand.
+const BRANDS: [(u16, u16, &[usize]); 16] = [
+    // Visa.
+    (4000, 4999, &[13, 16, 18, 19]),
+    // Mastercard.
+    (5100, 5599, &[16]),
+    (2221, 2720, &[16]),
+    // American Express.
+    (3400, 3499, &[15]),
+    (3700, 3799, &[15]),
+    // Diners Club.
+    (3000, 3059, &[14, 16, 17, 18, 19]),
+    (3095, 3095, &[14, 16, 17, 18, 19]),
+    (3600, 3699, &[14, 16, 17, 18, 19]),
+    (3800, 3999, &[14, 16, 17, 18, 19]),
+    // JCB.
+    (3528, 3589, &[16, 17, 18, 19]),
+    // Maestro, Elo, Verve, Carnet and RuPay.
+    (5000, 5099, &[13, 14, 15, 16, 17, 18, 19]),
+    (5600, 5899, &[13, 14, 15, 16, 17, 18, 19]),
+    // Discover, UnionPay, Maestro, Hipercard, Carnet, RuPay and Troy.
+    (6000, 6999, &[13, 14, 15, 16, 17, 18, 19]),
+    // Mir, Carnet and RuPay.
+    (2200, 2204, &[16, 17, 18, 19]),
+    (2869, 2869, &[16]),
+    (8100, 8299, &[16]),
+];
+
+/// The number of digits of an IMEI, the number of a phone.
+const PHONE_DIGITS: usize = 15;
+
+/// The shortest group of digits in a card number that is only a part of a run,
+/// for example the last 3 digits of `4-4-4-4-3`. So `10 20 30` is not a part of a
+/// card number.
+const SHORTEST_GROUP: usize = 3;
+
+/// Filters each card number: the first digits and the length of a card brand,
+/// and a correct check digit. One space or one hyphen can be between two
+/// digits. A card number starts at the start of a group of digits and ends at
+/// the end of a group, so a long number stays complete. The digits of a UUID
+/// also stay.
+///
+/// `is_phone` tells that the key of the text is `imei`. Then a number of 15
+/// digits stays.
+pub(super) fn filter_cards(text: &str, is_phone: bool) -> Cow<'_, str> {
+    let bytes = text.as_bytes();
+    if bytes.iter().filter(|byte| byte.is_ascii_digit()).count() < SHORTEST {
+        return Cow::Borrowed(text);
+    }
+    let mut edits = Edits::new(text);
+    let mut index = 0;
+    // True after a letter or a digit. No UUID starts there.
+    let mut in_word = false;
+    // True when no digit is before the group, or only one that is not a part of its run.
+    let mut starts_run = true;
+    while let Some(&byte) = bytes.get(index) {
+        if !in_word && let Some(end) = uuid_end(text, index) {
+            index = end;
+            continue;
+        }
+        if !byte.is_ascii_digit() {
+            in_word = byte.is_ascii_alphanumeric();
+            index += 1;
+            continue;
+        }
+        if let Some(end) = card_end(bytes, index, starts_run, is_phone) {
+            edits.replace(index, end, FILTERED);
+            index = end;
+            starts_run = true;
+        } else {
+            index += digits(bytes, index);
+            starts_run = next_digit(bytes, index, false).is_none();
+        }
+        in_word = true;
+    }
+    edits.finish()
+}
+
+/// The end of the UUID that starts at the index.
+fn uuid_end(text: &str, index: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let end = index + 36;
+    let is_uuid = bytes.get(index).is_some_and(u8::is_ascii_hexdigit)
+        && bytes.get(index + 8) == Some(&b'-')
+        && text.get(index..end).is_some_and(uuid)
+        && !bytes.get(end).is_some_and(u8::is_ascii_alphanumeric);
+    is_uuid.then_some(end)
+}
+
+/// The number of digits from the index with no mark between them.
+fn digits(bytes: &[u8], index: usize) -> usize {
+    let rest = bytes.get(index..).unwrap_or_default();
+    rest.iter().take_while(|byte| byte.is_ascii_digit()).count()
+}
+
+/// The end of the longest card number that starts at the index. The search
+/// reads at most 20 digits.
+fn card_end(bytes: &[u8], start: usize, starts_run: bool, is_phone: bool) -> Option<usize> {
+    let mut number = [0_u8; LONGEST];
+    let mut count = 0;
+    let mut end = start;
+    let mut group = 0;
+    let mut has_short_group = false;
+    let mut card = None;
+    while let Some(at) = next_digit(bytes, end, count == 0) {
+        if at > end {
+            has_short_group |= group < SHORTEST_GROUP;
+            group = 0;
+        }
+        let Some(slot) = number.get_mut(count) else {
+            break;
+        };
+        *slot = bytes.get(at).map_or(0, |byte| byte - b'0');
+        count += 1;
+        group += 1;
+        end = at + 1;
+        if count == 4 && !starts_brand(&number) {
+            return None;
+        }
+        let ends_group = !bytes.get(end).is_some_and(u8::is_ascii_digit);
+        if !ends_group || (is_phone && count == PHONE_DIGITS) {
+            continue;
+        }
+        let is_run = starts_run && next_digit(bytes, end, false).is_none();
+        let is_usual = !has_short_group && group >= SHORTEST_GROUP;
+        if (is_run || is_usual) && has_brand(number.get(..count).unwrap_or_default()) {
+            card = Some(end);
+        }
+    }
+    card
+}
+
+/// The number of the first 4 digits.
+fn first_digits(number: &[u8]) -> u16 {
+    let first = number.iter().take(4);
+    first.fold(0, |first, &digit| first * 10 + u16::from(digit))
+}
+
+fn starts_brand(number: &[u8]) -> bool {
+    let first = first_digits(number);
+    BRANDS.iter().any(|(from, to, _)| (*from..=*to).contains(&first))
+}
+
+/// True for a number with the first digits, the length and the check digit of
+/// a card.
+fn has_brand(number: &[u8]) -> bool {
+    let first = first_digits(number);
+    let is_brand = BRANDS
+        .iter()
+        .any(|(from, to, lengths)| (*from..=*to).contains(&first) && lengths.contains(&number.len()));
+    is_brand && luhn(number)
+}
+
+/// The card rule of v0.10.0, for the hash of the grouping. It never changes.
+///
+/// It filters a run of 13 to 19 digits that passes the Luhn check. One space or
 /// one hyphen between two digits is part of the run.
 ///
 /// No card starts with 0 or 1, and a number that starts with 20 is a date.
 /// So a time in milliseconds stays. The digits of a UUID also stay.
-pub(super) fn filter_cards(text: &str) -> Cow<'_, str> {
+pub(super) fn filter_cards_for_hash(text: &str) -> Cow<'_, str> {
     let bytes = text.as_bytes();
     if bytes.iter().filter(|byte| byte.is_ascii_digit()).count() < SHORTEST {
         return Cow::Borrowed(text);
@@ -145,6 +301,16 @@ fn luhn(digits: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn filter_cards(text: &str) -> Cow<'_, str> {
+        super::filter_cards(text, false)
+    }
+
+    #[test]
+    fn the_rule_for_the_hash_reads_no_brand() {
+        assert_eq!(filter_cards("id 9999999999999995"), "id 9999999999999995");
+        assert_eq!(filter_cards_for_hash("id 9999999999999995"), "id [Filtered]");
+    }
 
     #[test]
     fn card_numbers_are_filtered() {

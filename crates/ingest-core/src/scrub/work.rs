@@ -254,7 +254,7 @@ mod tests {
 
     /// Each of these texts took a time that grew with the square of its size
     /// in a version of a rule, or it nests a value in a value.
-    const FOUND: [&str; 29] = [
+    const FOUND: [&str; 42] = [
         "token:1a[Filtered]",
         "x-api-key:[Filtered]",
         "x-api-key:$argon2id$",
@@ -284,6 +284,19 @@ mod tests {
         "pin=(",
         "-----BEGIN PRIVATE KEY-----a",
         "%40a-a",
+        "code=a&",
+        "'code'='a',",
+        "a:b@",
+        "a:b@a.",
+        "https://a",
+        "https://a:b/",
+        "/services/T",
+        "https://hook.make.com/",
+        "4111 ",
+        "null",
+        "token:null",
+        "\"session\":{",
+        "\"auth\":{\"value\":",
     ];
 
     /// The start of a text, before one part many times.
@@ -422,7 +435,7 @@ mod tests {
     fn a_text_over_the_limit_keeps_no_secret() {
         // The scan of the signs jumps over `::` and `==`.
         let jumps = ["", "a::b ", "a == b ", "a::b === c "];
-        let scrubber = Scrubber::defaults();
+        let scrubber = Scrubber::defaults().with_hidden_emails(true);
         for text in [
             "a=1 b: 2 password=\"hunter2\" x",
             "password='a'b' secret=hunter2 token: 'hunter2'",
@@ -434,6 +447,9 @@ mod tests {
             "Authorization: Digest a=hunter2 b=hunter2",
             "Key (a, token)=(1, hunter2)",
             "a%40a.test hunter2%40a.test",
+            "code=1&code=hunter2&a=1",
+            "grant_type=1 code=hunter2",
+            "https://a.test/#key=hunter2",
             "-----BEGIN PRIVATE KEY-----hunter2hunter2hunter2-----END PRIVATE KEY-----",
         ]
         .iter()

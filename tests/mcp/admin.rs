@@ -460,6 +460,15 @@ async fn settings_change_only_through_the_allowlist_and_after_a_preview(_app: Ap
     .await;
     assert!(first_project().await?.rate_limit_per_minute.is_none());
 
+    let hidden = payload(
+        "set-setting",
+        json!({ "project": "shop", "key": "hide_emails", "value": "true", "confirm": true }),
+    )
+    .await;
+    assert_eq!(hidden["previous"], false);
+    assert_eq!(hidden["value"], true);
+    assert!(first_project().await?.hide_emails);
+
     let cases = [
         (
             json!({ "project": "shop", "key": "app_url", "value": "http://evil.example.com", "confirm": true }),

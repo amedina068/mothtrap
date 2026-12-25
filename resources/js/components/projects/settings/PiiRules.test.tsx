@@ -8,6 +8,9 @@ function renderRules(
         error?: string;
         allowedError?: string;
         disabled?: boolean;
+        useDefaults?: boolean;
+        hideEmails?: boolean;
+        onHideEmailsChange?: (value: boolean) => void;
         onRulesChange?: (rules: string[]) => void;
         onAllowedChange?: (names: string[]) => void;
     } = {},
@@ -18,6 +21,8 @@ function renderRules(
             rules={['iban']}
             onDefaultsChange={vi.fn()}
             onRulesChange={vi.fn()}
+            hideEmails={false}
+            onHideEmailsChange={vi.fn()}
             allowed={['token_type']}
             onAllowedChange={vi.fn()}
             {...props}
@@ -72,6 +77,27 @@ describe('PiiRules', () => {
         );
         expect(onAllowedChange).toHaveBeenLastCalledWith([]);
         expect(onRulesChange).not.toHaveBeenCalled();
+    });
+
+    it('turns on the switch for email addresses', () => {
+        const onHideEmailsChange = vi.fn();
+        renderRules({ onHideEmailsChange });
+
+        const box = screen.getByLabelText('Hide email addresses');
+        expect(box).not.toBeChecked();
+        expect(box).toHaveAccessibleDescription(
+            'Filter each address in new events. The email of the user and the tags stay.',
+        );
+        fireEvent.click(box);
+        expect(onHideEmailsChange).toHaveBeenLastCalledWith(true);
+    });
+
+    it('needs the default rules to hide email addresses', () => {
+        renderRules({ useDefaults: false, hideEmails: true });
+
+        const box = screen.getByLabelText('Hide email addresses');
+        expect(box).toBeDisabled();
+        expect(box).not.toBeChecked();
     });
 
     it('shows a disabled input and no actions when read-only', () => {

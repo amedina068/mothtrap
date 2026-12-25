@@ -3,9 +3,9 @@
 
 use std::borrow::Cow;
 
-use super::Scrubber;
+use super::Rules;
 use super::fields;
-use super::keys::{MAX_PARENT, Secret};
+use super::keys::{self, MAX_PARENT, Place, Secret};
 use super::text::Edits;
 use super::work::{Source, Work};
 use crate::model::FILTERED;
@@ -89,7 +89,7 @@ pub(super) fn end(bytes: Source<'_>) -> usize {
 /// changes. Else `null` and the other values of `fields::stays` stay.
 ///
 /// `depth` is the number of JSON strings around the text.
-pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, scrubber: &Scrubber) -> Cow<'a, str> {
+pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, rules: Rules<'_>) -> Cow<'a, str> {
     // A body is JSON up to its end, also when it is not correct JSON.
     let work = Work::of(text);
     let source = Source::new(text, &work);
@@ -102,6 +102,7 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, sc
     // The last key. It is the parent of the next object or array.
     let mut last = parent.clone();
     let mut index = 0;
+    let mut is_oauth = None;
     while let Some(found) = bytes.find(index, bytes.len(), |byte| b"\"{}[]".contains(&byte)) {
         index = found;
         match bytes.get(index) {
@@ -133,7 +134,7 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, sc
         }
         let quoted = text.get(index..end).unwrap_or_default();
         if bytes.get(colon) != Some(&b':') {
-            if let Some(filtered) = string(quoted, &last, depth, scrubber) {
+            if let Some(filtered) = string(quoted, &last, depth, rules) {
                 edits.replace(index, end, &filtered);
             }
             index = end;
@@ -143,8 +144,16 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, sc
         // `"a":="x"` is not JSON, and its value is `"x"`.
         let sign = usize::from(bytes.get(colon + 1) == Some(&b'='));
         let start = skip_space(bytes, colon + 1 + sign);
-        let secret = scrubber.rule(&key, &parent);
-        if secret != Secret::No {
+        let mut secret = rules.rule(&key, &parent);
+        if secret == Secret::No
+            && rules.place == Place::Data
+            && keys::is_code(&key)
+            && *is_oauth.get_or_insert_with(|| fields::has_oauth(text))
+        {
+            secret = rules.of_input().rule(&key, &parent);
+        }
+        let is_walked = secret == Secret::NotObject && bytes.get(start) == Some(&b'{');
+        if secret != Secret::No && !is_walked {
             let mut end = if sign > 0 && bytes.get(start) == Some(&b'"') {
                 fields::quote_end(bytes, start)
             } else {
@@ -175,7 +184,8 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, sc
                 && value.trim_start_matches('-').len() <= MAX_STATUS_DIGITS
                 && value.contains(|c: char| c.is_ascii_digit());
             let is_scalar = !value.starts_with(['"', '{', '[']);
-            if body || !is_scalar || !(status || value.is_empty() || fields::stays(&key, value)) {
+            let is_filtered = body || !is_scalar || !(status || value.is_empty() || fields::stays(&key, value));
+            if is_filtered && !is_plain(bytes, value, end, &key, rules) {
                 edits.replace(start, end, &format!("\"{FILTERED}\""));
                 index = end.max(start + 1);
                 continue;
@@ -199,13 +209,30 @@ pub(super) fn keys<'a>(text: &'a str, parent: &str, body: bool, depth: usize, sc
     edits.finish()
 }
 
+/// True for `true`, `false`, `null` and an empty value, also as a text in
+/// quotes. More text after the value is not JSON, so the value is then not
+/// clear. A key word of the project filters each value.
+fn is_plain(bytes: Source<'_>, value: &str, end: usize, key: &str, rules: Rules<'_>) -> bool {
+    let text = value.strip_prefix('"').and_then(|text| text.strip_suffix('"'));
+    let is_plain = match text {
+        Some(text) => fields::is_plain_text(text),
+        None => !value.is_empty() && fields::is_plain(value),
+    };
+    is_plain
+        && rules.place != Place::Hash
+        && !rules.has_project_word(key)
+        && bytes
+            .get(skip_space(bytes, end))
+            .is_none_or(|byte| b",}]".contains(byte))
+}
+
 /// Scrubs the text in a JSON string that has its own quotes. It returns the
 /// new JSON string, or `None` when the text does not change.
 ///
 /// A text can write a backslash and a quote as `\u005c` and `\u0022`. The new
 /// JSON string has the short form, so many levels of JSON in JSON make it
 /// much longer than the text. Thus the depth and the length have a limit.
-fn string(quoted: &str, parent: &str, depth: usize, scrubber: &Scrubber) -> Option<String> {
+fn string(quoted: &str, parent: &str, depth: usize, rules: Rules<'_>) -> Option<String> {
     if !quoted.contains('\\') {
         return None;
     }
@@ -218,7 +245,7 @@ fn string(quoted: &str, parent: &str, depth: usize, scrubber: &Scrubber) -> Opti
     if depth >= MAX_STRING_DEPTH {
         return Some(format!("\"{FILTERED}\""));
     }
-    let Cow::Owned(scrubbed) = fields::fields(&decoded, parent, depth + 1, scrubber) else {
+    let Cow::Owned(scrubbed) = fields::fields(&decoded, parent, depth + 1, rules) else {
         return None;
     };
     let mut json = serde_json::to_string(&scrubbed).ok()?;
