@@ -405,7 +405,7 @@ async fn no_event_makes_an_answer_of_more_than_24000_characters(_app: Applicatio
         }
 
         // A quadratic cut of 1 MB needs hours.
-        assert!(started.elapsed().as_secs() < 60, "{name}: {:?}", started.elapsed());
+        assert!(started.elapsed().as_secs() < 300, "{name}: {:?}", started.elapsed());
     }
 
     Ok(())

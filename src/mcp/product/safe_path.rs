@@ -5,7 +5,8 @@
 //!   bash, zsh and PowerShell, with quotes and with no quotes. Most real paths are here.
 //! - `Quoted`: a path that also has a mark such as `$`, `(`, `[`, `~`, `&` or a space, for example
 //!   `app/(shop)/[slug]/users.$id.tsx`. The path is one name in single quotes in bash, zsh and
-//!   PowerShell, and in a tool that opens files.
+//!   PowerShell, and in a tool that opens files. PowerShell commands read `[slug]` as a wildcard,
+//!   also in single quotes, so they need `-LiteralPath` too.
 //! - `Unsafe`: all the other paths. A path with a quote can end the quotes, and a path with `..`
 //!   leaves the folder.
 //!
@@ -50,8 +51,9 @@ pub fn level(path: &str) -> Level {
     }
 
     match path.split_once(':') {
+        Some(("file", rest)) => file_level(rest),
         // `webpack:///./src/pay.js?1a2b`, `node:internal/timers` or `blob:https://...`.
-        Some((scheme, rest)) if is_scheme(scheme) => {
+        Some((scheme, rest)) if SCHEMES.contains(&scheme) => {
             if is_web(rest) {
                 return url_level(rest);
             }
@@ -89,14 +91,52 @@ fn is_drive(name: &str) -> bool {
     name.len() == 1 && name.starts_with(|char: char| char.is_ascii_alphabetic())
 }
 
-/// A scheme that is not `file`, with 2 or more characters. One letter is a Windows drive.
-fn is_scheme(scheme: &str) -> bool {
-    scheme.len() > 1
-        && scheme.starts_with(|char: char| char.is_ascii_alphabetic())
-        && scheme
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
-        && !scheme.eq_ignore_ascii_case("file")
+/// The schemes of the frames of real tools: the bundlers, the JavaScript runtimes, the browsers and
+/// their extensions, the mobile apps, PHP and Dart. PowerShell reads each other scheme as a drive:
+/// `env:NAME` is a secret of the environment.
+const SCHEMES: [&str; 23] = [
+    "app",
+    "blob",
+    "bun",
+    "capacitor",
+    "chrome-extension",
+    "dart",
+    "deno",
+    "ext",
+    "ionic",
+    "moz-extension",
+    "ng",
+    "node",
+    "package",
+    "phar",
+    "safari-extension",
+    "safari-web-extension",
+    "tauri",
+    "turbopack",
+    "vite",
+    "wasm",
+    "webkit-masked-url",
+    "webpack",
+    "webpack-internal",
+];
+
+/// The level of `///app/server.mjs?t=1` or `///C:/shop/server.mjs`: a file of this computer, with
+/// the scheme `file`. `//host/share` is a network share, and an encoded separator can make one.
+fn file_level(rest: &str) -> Level {
+    let (file, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let encoded = file.to_ascii_lowercase();
+
+    match file.strip_prefix("//") {
+        Some(path) if path.starts_with('/') && !["%2e", "%2f", "%5c"].iter().any(|mark| encoded.contains(mark)) => {
+            let path = match path[1..].split_once(':') {
+                Some((drive, path)) if is_drive(drive) && path.starts_with('/') => path,
+                _ => path,
+            };
+
+            path_level(path).max(url_level(query))
+        }
+        _ => Level::Unsafe,
+    }
 }
 
 /// A URL is not a file, so it can have `..`. A quote, a space, `<`, `>`, `|`, `$(` and `${` are
@@ -121,7 +161,11 @@ fn path_level(path: &str) -> Level {
         _ => Level::Unsafe,
     });
 
-    if level == Level::Unsafe || !has_safe_start_and_end(path) || !has_safe_words(path) || !has_safe_segments(path) {
+    if level == Level::Unsafe || !has_safe_start_and_end(path) || !has_safe_words(path) {
+        return Level::Unsafe;
+    }
+
+    if !has_safe_segments(path) || !has_safe_segments(&without_items(path)) {
         return Level::Unsafe;
     }
 
@@ -220,9 +264,65 @@ fn has_cmd_variable(path: &str) -> bool {
 
 /// A path with no name: when the variables are empty, it is another folder.
 fn is_only_variables(path: &str) -> bool {
-    let start = without_variables(path);
+    [without_variables(path), without_variables(&without_items(path))]
+        .iter()
+        .any(|start| start.is_empty() || (start.starts_with(['/', '\\']) && !path.starts_with(['/', '\\'])))
+}
 
-    start.is_empty() || (start.starts_with(['/', '\\']) && !path.starts_with(['/', '\\']))
+/// The path with no `$name[...]`. zsh reads `$x[1.5]` and `$x[1/2]` as one variable, also in double
+/// quotes. The other shells read only `$x`, so the rules use the path with and with no such text.
+fn without_items(path: &str) -> String {
+    // With a `]` at the end, each text is read one time, also in a path of 1 MB.
+    let (mut rest, end) = path.split_at(path.rfind(']').map_or(0, |last| last + 1));
+    let mut kept = String::new();
+
+    while let Some(start) = rest.find('$') {
+        let name = &rest[start..];
+        let end = name.find(['.', '/', '\\', ' ', '[']).unwrap_or(name.len());
+        let mut after = &name[end..];
+        let mut has_items = false;
+
+        // `$x[1][2]` has two items.
+        while let Some(end) = item_end(after) {
+            after = &after[end..];
+            has_items = true;
+        }
+
+        kept.push_str(&rest[..start]);
+
+        if !has_items {
+            kept.push_str(&name[..end]);
+        }
+
+        rest = after;
+    }
+
+    kept + rest + end
+}
+
+/// The end of the `[...]` at the start of the text, which has a `]` at its end. An item can have an
+/// item: `[$y[1]]`.
+fn item_end(text: &str) -> Option<usize> {
+    if !text.starts_with('[') {
+        return None;
+    }
+
+    let mut depth = 0_usize;
+
+    for (index, char) in text.char_indices() {
+        match char {
+            '[' => depth += 1,
+            ']' => depth -= 1,
+            _ => {}
+        }
+
+        if depth == 0 {
+            return Some(index + 1);
+        }
+    }
+
+    // The marks are not in pairs, so all the text is the item.
+    Some(text.len())
 }
 
 /// The text that is left when each variable is empty. A shell takes the characters after `$` as the
@@ -344,12 +444,83 @@ mod tests {
             "C:\\\\x",
             "a:b",
             "webpack:///../a.js",
+            "file:///app/../x",
+            "file:////host/share",
+            "file:///\\host/share",
+            "file:///%5C%5Chost/share",
+            "file:///app/%2e%2E/x",
+            "file://host/share",
+            "file:\\\\host\\share",
+            "file:/x",
+            "file:x",
+            "file://",
+            ".$x[1.5]./secret",
+            ".$x[1/2]./secret",
+            ".$x[1][1.5]./secret",
+            ".$x[$y[1.5]]./secret",
+            ".$x[1 + 1.5]./secret",
+            ".$=x[1.5]./secret",
+            "a/.$x[.]$y/b",
+            "$x[1.5]/etc/passwd",
+            "$x[1.5]",
             "<../x>",
             "<>",
         ] {
             assert_eq!(level(path), Level::Unsafe, "{path:?}");
             assert_eq!(in_repository(path), None, "{path:?}");
         }
+    }
+
+    /// PowerShell reads `env:` and `cert:` as a drive, and each module can add a drive.
+    #[test]
+    fn only_a_known_scheme_is_safe() {
+        for scheme in SCHEMES {
+            assert_eq!(level(&format!("{scheme}:///a/b.js")), Level::Plain, "{scheme}");
+            assert_eq!(level(&format!("{scheme}:///../b.js")), Level::Unsafe, "{scheme}");
+        }
+
+        for scheme in [
+            "env",
+            "Env",
+            "ENV",
+            "variable",
+            "function",
+            "alias",
+            "cert",
+            "HKLM",
+            "HKCU",
+            "wsman",
+            "temp",
+            "smb",
+            "ftp",
+            "data",
+            "javascript",
+            "unknown",
+            "FILE",
+            "Webpack",
+        ] {
+            for path in [
+                format!("{scheme}:NAME"),
+                format!("{scheme}:/a/b.js"),
+                format!("{scheme}:///a/b.js"),
+                format!("{scheme}:https://a.example/b.js"),
+            ] {
+                assert_eq!(level(&path), Level::Unsafe, "{path}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_path_is_fast() {
+        let start = std::time::Instant::now();
+
+        for part in ["$x[", "$x", "$x[1]", "[", "$x[1].", "$"] {
+            assert_eq!(level(&format!("a/{}]/../b", part.repeat(20_000))), Level::Unsafe);
+            level(&format!("a/{}]/b", part.repeat(20_000)));
+            level(&format!("a/{}/b", part.repeat(20_000)));
+        }
+
+        assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
     }
 
     #[test]

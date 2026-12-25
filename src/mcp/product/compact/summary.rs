@@ -36,6 +36,10 @@ use crate::queries::issue_history::{Entry, History};
 /// and `truncated`.
 const AROUND: usize = 900;
 
+/// The least characters that the second round takes from the data. Each next round takes two times
+/// more, so an answer needs at most 8 rounds.
+const FIRST_STEP: usize = 250;
+
 /// The most characters of one frame with its source lines, and with no source lines.
 const FRAME_WITH_LINES: usize = 4500;
 const FRAME: usize = 1200;
@@ -84,10 +88,18 @@ const KEYS: [&str; 15] = [
 /// too long is made again with less space for the data.
 pub fn summary(source: &Source<'_>, history: &History) -> Value {
     let most = MAX_ANSWER_CHARS.saturating_sub(source.reserved);
+
+    fitted(most, |space| Summary::new(source, space).build(history))
+}
+
+/// The first answer of `build` that has at most `most` characters. `build` gets the space for the
+/// data.
+fn fitted(most: usize, mut build: impl FnMut(usize) -> Value) -> Value {
     let mut around = AROUND;
+    let mut step = FIRST_STEP;
 
     loop {
-        let answer = Summary::new(source, most.saturating_sub(around)).build(history);
+        let answer = build(most.saturating_sub(around));
         let size = json_chars(&answer);
 
         // With no space for the data, the answer has only the short parts.
@@ -95,7 +107,11 @@ pub fn summary(source: &Source<'_>, history: &History) -> Value {
             return answer;
         }
 
-        around += size - most;
+        // With less space, a part can become shorter and the next one longer, so an answer can be too
+        // long by a few characters again and again. The step grows, so the count of the rounds is
+        // small.
+        around += (size - most).max(step);
+        step *= 2;
     }
 }
 
@@ -258,9 +274,15 @@ impl<'a> Summary<'a> {
         self.left + self.parts.get(key).map_or(0, |part| part.size)
     }
 
+    /// Counts the space when a value of `new` characters replaces one of `old` characters. The old
+    /// value gives its space back first, because the new one can be longer than what is left.
+    fn charge(&mut self, old: usize, new: usize) {
+        self.left = (self.left + old).saturating_sub(new);
+    }
+
     fn put(&mut self, key: &str, part: (Value, usize)) {
         let part = Shown::new(part);
-        self.left = self.space(key).saturating_sub(part.size);
+        self.charge(self.parts.get(key).map_or(0, |old| old.size), part.size);
         self.parts.insert(key.to_owned(), part);
     }
 
@@ -386,7 +408,7 @@ impl<'a> Summary<'a> {
             _ => {}
         }
 
-        self.left = (self.left + old.map_or(0, |old| old.0)).saturating_sub(new.size);
+        self.charge(old.map_or(0, |old| old.0), new.size);
         self.headers.insert(position, new);
 
         true
@@ -468,10 +490,11 @@ impl<'a> Summary<'a> {
     }
 
     fn show_frame(&mut self, at: (usize, usize), shown: Shown, has_lines: bool) {
-        self.left = self.left.saturating_sub(shown.size);
+        let old = self.frames.get(&at).map(|(old, _)| old.size);
+        self.charge(old.unwrap_or(0), shown.size);
+        self.frames.insert(at, (shown, has_lines));
 
-        if let Some((old, _)) = self.frames.insert(at, (shown, has_lines)) {
-            self.left += old.size;
+        if old.is_some() {
             return;
         }
 
@@ -484,7 +507,7 @@ impl<'a> Summary<'a> {
 
         if let Some(position) = position {
             let location = Shown::new(locations::location(&self.app_frames[position], self.source.rules));
-            self.left = (self.left + self.locations[position].size).saturating_sub(location.size);
+            self.charge(self.locations[position].size, location.size);
             self.locations[position] = location;
         }
     }
@@ -573,7 +596,7 @@ impl<'a> Summary<'a> {
                 break;
             }
 
-            self.left -= location.size;
+            self.charge(0, location.size);
             self.locations.push(location);
         }
     }
@@ -669,7 +692,7 @@ impl<'a> Summary<'a> {
                 break;
             }
 
-            self.left -= shown.size;
+            self.charge(0, shown.size);
             self.breadcrumbs.push((shown, has_data));
         }
     }
@@ -679,20 +702,23 @@ impl<'a> Summary<'a> {
     fn breadcrumb_texts(&mut self) {
         let rows = self.rows("breadcrumbs").iter().rev();
 
-        for ((shown, has_data), row) in self.breadcrumbs.iter_mut().zip(rows) {
+        for (index, row) in rows.take(self.breadcrumbs.len()).enumerate() {
+            let (shown, has_data) = &self.breadcrumbs[index];
+
             if *has_data && shown.cut == 0 {
                 continue;
             }
 
-            let space = self.left + shown.size;
+            let old = shown.size;
+            let space = self.left + old;
             let Some(longer) = fit(&View::Ref(row), &LONG_CAPS, space.saturating_sub(1)) else {
                 break;
             };
             let longer = Shown::new(longer);
 
-            if longer.size > shown.size {
-                self.left = space - longer.size;
-                (*shown, *has_data) = (longer, true);
+            if longer.size > old {
+                self.charge(old, longer.size);
+                self.breadcrumbs[index] = (longer, true);
             }
         }
     }
@@ -949,4 +975,84 @@ fn short_frame(
         .is_some_and(|line| line.ends_with(CUT_MARK));
 
     Some((value, cut + usize::from(is_around && !is_counted)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::integrations::github::paths::PathRules;
+    use crate::models::{IssueId, ProjectId};
+
+    #[test]
+    fn an_answer_that_stays_too_long_needs_few_rounds() {
+        let most = MAX_ANSWER_CHARS;
+        let mut rounds = 0;
+
+        // Each answer has one character more than the limit, up to the last round.
+        let answer = fitted(most, |space| {
+            rounds += 1;
+            json!("x".repeat(if space == 0 { 10 } else { most - 1 }))
+        });
+
+        assert_eq!(json_chars(&answer), 12);
+        assert!(rounds <= 8, "{rounds}");
+    }
+
+    /// An event with a part of each kind that is not complete, so `omitted` is longer than its
+    /// estimate.
+    fn detail(size: usize) -> Value {
+        let text = "t".repeat(size);
+        let object: Map<String, Value> = (0..200).map(|index| (format!("k{index}"), json!(text))).collect();
+        let frame = |index: usize| {
+            json!({
+                "filename": format!("src/{index}.py"), "lineno": index, "in_app": index < 20, "function": text,
+                "pre_context": [text, text], "context_line": text, "post_context": [text], "vars": { "a": 1 },
+            })
+        };
+        let frames: Vec<Value> = (0..40).map(frame).collect();
+        let exception = json!({ "type": "Error", "value": text, "frames": frames, "raw_frames": frames });
+        let breadcrumb = json!({ "category": "query", "message": text, "data": { "text": text } });
+
+        json!({
+            "issue": { "title": text },
+            "event": { "extra": object, "modules": object, "sdk": object, "source": object },
+            "exceptions": vec![exception; 20],
+            "tags": object,
+            "user": object,
+            "laravel": object,
+            "contexts": object,
+            "request": { "method": "GET", "url": text, "headers": object, "cookies": object, "data": object },
+            "breadcrumbs": vec![breadcrumb; 100],
+            "tickets": vec![json!({ "title": text }); 100],
+        })
+    }
+
+    /// When a frame with its source lines gave back too much space, texts of 40 characters needed 42
+    /// rounds, and the answer had 3,000 free characters.
+    #[test]
+    fn an_event_with_many_parts_needs_few_rounds_and_has_little_free_space() {
+        let rules = PathRules::new(None, &[], None);
+        let history = History::default();
+        for size in [0, 6, 30, 39, 40, 43, 459, 516] {
+            let detail = detail(size);
+            let source = Source {
+                issue_id: IssueId::new(1),
+                project_id: ProjectId::new(1),
+                event_id: Some("0b7a4ab2-5d0c-4a3e-9d53-3c2f1f0f1c11"),
+                detail: &detail,
+                rules: &rules,
+                reserved: 800,
+            };
+            let most = MAX_ANSWER_CHARS - source.reserved;
+            let mut rounds = 0;
+            let answer = fitted(most, |space| {
+                rounds += 1;
+                Summary::new(&source, space).build(&history)
+            });
+            let chars = json_chars(&answer);
+
+            assert!(chars <= most && chars > most - 1000, "{size}: {chars}");
+            assert!(rounds <= 3, "{size}: {rounds}");
+        }
+    }
 }

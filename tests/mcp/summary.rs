@@ -313,6 +313,45 @@ async fn a_long_chain_keeps_the_root_cause(_app: Application) -> laravel::Result
     Ok(())
 }
 
+/// The frames of the app are between the frames of the framework, as with middleware. When a frame
+/// with its source lines replaces the frame with none, the free space must stay correct.
+#[laravel::test]
+async fn the_free_space_goes_to_the_source_lines(_app: Application) -> laravel::Result<()> {
+    let line = "x".repeat(20);
+
+    for (total, app_frames) in [(40, [(2, 20), (3, 18), (5, 20)]), (120, [(2, 25), (3, 25), (5, 20)])] {
+        for (every, least) in app_frames {
+            let frames: Vec<Value> = (0..total)
+                .map(|index| {
+                    let in_app = index % every == 0;
+                    let file = format!("{}/F{index}.php", if in_app { "app/S" } else { "vendor/x" });
+
+                    json!({
+                        "filename": file, "abs_path": format!("/var/www/html/{file}"), "lineno": 40 + index,
+                        "module": format!("App\\Services\\F{index}"), "in_app": in_app,
+                        "function": format!("App\\Services\\F{index}::process"),
+                        "pre_context": vec![&line; 5], "context_line": line, "post_context": vec![&line; 5],
+                    })
+                })
+                .collect();
+            let data = summary(event(&[exception("RuntimeException", &"a".repeat(3000), &frames)])).await?;
+            let shown = data["exceptions"][0]["frames"].as_array().expect("the frames");
+            let with_lines = shown.iter().filter(|frame| count(&frame["pre_context"]) > 0).count();
+
+            println!(
+                "{total} frames, app frame at each {every}: {} shown, {with_lines} with lines",
+                shown.len()
+            );
+            assert!(
+                with_lines >= least,
+                "{total} {every}: {with_lines} frames have source lines"
+            );
+        }
+    }
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn the_free_space_goes_to_the_breadcrumbs(_app: Application) -> laravel::Result<()> {
     let mut short = event(&[exception("Error", "x", &frames("app", 1, true))]);

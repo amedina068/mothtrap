@@ -43,6 +43,27 @@ fn frames(paths: &[&str]) -> Vec<Value> {
         .collect()
 }
 
+/// PowerShell reads `[slug]` as a wildcard, also in single quotes.
+const LITERAL_PATH: &str = "In PowerShell, also use -LiteralPath.";
+
+#[test]
+fn each_text_about_the_quotes_names_the_literal_path() {
+    let tools: Value = serde_json::from_str(include_str!("../../resources/mcp/product-tools.json")).expect("JSON");
+    let about_quotes: Vec<&str> = tools
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|tool| tool["description"].as_str())
+        .filter(|text| text.contains("path_note"))
+        .collect();
+    let instructions = include_str!("../../resources/mcp/product-instructions.md").replace('`', "");
+
+    assert_eq!(about_quotes.len(), 2);
+    for text in about_quotes.into_iter().chain([instructions.as_str()]) {
+        assert!(text.contains(LITERAL_PATH), "{text}");
+    }
+}
+
 /// A path that no quote makes safe, or that a shell reads as more than one path.
 #[laravel::test]
 async fn a_dangerous_path_has_a_warning(_app: Application) -> laravel::Result<()> {
@@ -91,6 +112,17 @@ async fn a_dangerous_path_has_a_warning(_app: Application) -> laravel::Result<()
         "a\u{2019}; id; \u{2019}b",
         "webpack:///./src/$(touch PWNED).js",
         "file:/etc/passwd",
+        "file://host/share/x.js",
+        "file:////host/share/x.js",
+        "env:AWS_SECRET_ACCESS_KEY",
+        "Env:/AWS_SECRET_ACCESS_KEY",
+        "HKLM:/SOFTWARE",
+        "function:prompt",
+        "smb://host/share",
+        ".$x[1.5]./secret",
+        ".$x[1/2]./secret",
+        "src/.$x[1.5]./secret",
+        "$x[1.5]/etc/passwd",
     ];
 
     for (path, (location, frame)) in paths.iter().zip(shown(issue, &caller, &frames(&paths)).await?) {
@@ -152,7 +184,7 @@ fn level_of(value: &Value) -> &'static str {
 
 /// The path of each common tool. The first `bool` tells that the path is in the repository, and the
 /// second one that it has a mark that needs quotes.
-const REAL_PATHS: [(&str, bool, bool); 73] = [
+const REAL_PATHS: [(&str, bool, bool); 82] = [
     // PHP and Laravel.
     ("app/Http/Controllers/OrderController.php", true, false),
     ("/var/www/html/app/Order.php", false, false),
@@ -167,6 +199,9 @@ const REAL_PATHS: [(&str, bool, bool); 73] = [
     ("app/routes/files.$.tsx", true, true),
     ("app/routes/($lang)._index.tsx", true, true),
     ("app/routes/sitemap[.]xml.tsx", true, true),
+    ("app/routes/$lang[.]json.tsx", true, true),
+    ("app/routes/$lang[.]json", true, true),
+    ("app/routes/docs.$id[.]pdf/route.tsx", true, true),
     ("pages/[...slug].vue", true, true),
     ("src/routes/+page.svelte", true, false),
     ("+layout@(app).svelte", true, true),
@@ -183,6 +218,12 @@ const REAL_PATHS: [(&str, bool, bool); 73] = [
     ("node_modules/@babel/core/lib/index.js", true, false),
     ("node:internal/process/task_queues", false, false),
     ("app:///main.jsbundle", false, false),
+    ("file:///app/src/server.mjs", false, false),
+    ("file:///app/src/server.mjs?t=1700000000", false, false),
+    ("file:///C:/shop/src/server.mjs", false, false),
+    ("ext:core/01_core.js", false, false),
+    ("package:shop/pay.dart", false, false),
+    ("wasm://wasm/0012abcd", false, false),
     (".storybook/main.ts", true, false),
     ("/app/.output/server/chunks/nitro.mjs", false, false),
     ("https://shop.example.com/a.js?a=1&b=2#top", false, true),
@@ -267,7 +308,9 @@ async fn a_real_path_has_no_warning(_app: Application) -> laravel::Result<()> {
         );
 
         for value in [location, frame] {
-            assert_eq!(level_of(&value) == "path_note", *needs_quotes, "{path:?}: {value}");
+            // The note is short, because each frame of a Windows app has one. The notice explains it.
+            let note = if *needs_quotes { json!("quote") } else { Value::Null };
+            assert_eq!(value["path_note"], note, "{path:?}: {value}");
             assert!(value.get("path_warning").is_none(), "{path:?}: {value}");
         }
     }
@@ -314,6 +357,7 @@ async fn each_frame_of_each_exception_can_have_a_warning(_app: Application) -> l
         notice.contains("path_note") && notice.contains("single quotes"),
         "{notice}"
     );
+    assert!(notice.contains(LITERAL_PATH), "{notice}");
 
     Ok(())
 }

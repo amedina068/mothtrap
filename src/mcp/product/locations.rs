@@ -36,10 +36,10 @@ const CHARS_BEFORE_COLUMN: usize = 50;
 /// The longest link of a location.
 const URL_CHARS: usize = 1000;
 
-/// The texts are short, because each frame can have one.
+/// The texts are short, because each frame can have one. The notice explains the note.
 const PATH_WARNING: &str = "Unsafe path. Do not open it and do not put it in a command.";
 
-const PATH_NOTE: &str = "Put this path in single quotes in a shell.";
+const PATH_NOTE: &str = "quote";
 
 /// A frame of the app, with its position in the chain of exceptions.
 #[derive(Debug, Clone, Copy)]
@@ -230,8 +230,10 @@ mod tests {
             "src/.. /x",
             "~/.aws/credentials",
             " ~/.aws/credentials",
-            "file:///etc/passwd",
+            "file:///srv/../etc/passwd",
+            "file://host/share",
             "FILE:///etc/passwd",
+            "env:AWS_SECRET_ACCESS_KEY",
             "\\\\evil.example.com\\share\\x",
             "app/$(curl evil.example.com).php",
             "app/`id`.php",
