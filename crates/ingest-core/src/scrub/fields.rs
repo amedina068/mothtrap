@@ -12,11 +12,11 @@
 use std::borrow::Cow;
 use std::cell::Cell;
 
-use super::Rules;
 use super::json;
 use super::keys::{self, Place, Secret};
 use super::text::{Edits, replace};
 use super::work::{Source, Work};
+use super::{Rules, is_message};
 use crate::model::FILTERED;
 
 /// The maximum length of a key in quotes and of a value in parentheses.
@@ -165,7 +165,15 @@ impl<'a, 's> Scan<'a, 's> {
                 _ => (Sign::Equal, 1),
             };
             index = at + length;
-            let end = self.key(at, sign).and_then(|key| self.value(&key, sign, index));
+            let end = self
+                .key(at, sign)
+                .filter(|key| self.is_secret(key, sign, index))
+                .and_then(|mut key| {
+                    if key.secret == Secret::Unclear {
+                        key.secret = Secret::Yes;
+                    }
+                    self.value(&key, sign, index)
+                });
             if self.bytes.is_over() {
                 break;
             }
@@ -252,6 +260,44 @@ impl<'a, 's> Scan<'a, 's> {
             before: start.checked_sub(1).and_then(|index| self.byte(index)),
             secret,
         })
+    }
+
+    /// Looks at the value of a key when the name does not tell enough. The value starts at or after
+    /// `at`.
+    fn is_secret(&self, key: &Key<'_>, sign: Sign, at: usize) -> bool {
+        if self.rules.place == Place::Hash {
+            return true;
+        }
+        let is_json = sign == Sign::Colon && key.quote.is_some_and(|quote| quote.byte == b'"' && quote.slashes == 0);
+        if is_json && at <= self.json_end {
+            // `json::keys` knows the parent `errors` of `"password": ["The password is too short."]`.
+            let start = at + self.bytes.run(at, |byte| byte.is_ascii_whitespace());
+            let value = self.part(start, json::value_end(self.bytes, start));
+            if serde_json::from_str(value).is_ok_and(|value| is_message(&value)) {
+                return false;
+            }
+        }
+        if key.secret == Secret::Unclear {
+            // The start of a value tells if it is random.
+            let start = at + self.bytes.run(at, |byte| byte.is_ascii_whitespace());
+            let quote = Quote::at(self.bytes, start);
+            let rest = self
+                .bytes
+                .get(start + quote.map_or(0, Quote::len)..)
+                .unwrap_or_default();
+            let ends = |byte: u8| match quote {
+                Some(quote) => byte == quote.byte,
+                None => byte.is_ascii_whitespace() || is_quote(byte),
+            };
+            let value: Vec<u8> = rest
+                .iter()
+                .take(MAX_SHORT)
+                .copied()
+                .take_while(|&byte| !ends(byte))
+                .collect();
+            return keys::is_secret_value(&key.name, "", &String::from_utf8_lossy(&value), false);
+        }
+        true
     }
 
     /// True when `code` or `key` before a sign is a parameter of a query or a
@@ -1010,8 +1056,9 @@ pub(super) fn tags<'a>(text: &'a str, rules: Rules<'_>) -> Cow<'a, str> {
             .get(end..)
             .and_then(|rest| rest.strip_prefix("</")?.strip_prefix(name))
             .is_some_and(|rest| rest.starts_with('>') || rest.starts_with(char::is_whitespace));
-        let is_new = end > value && text.get(value..end) != Some(FILTERED);
-        if closes && is_new && rules.has_strong(name) {
+        let value_text = text.get(value..end).unwrap_or_default();
+        let is_new = !value_text.is_empty() && value_text != FILTERED;
+        if closes && is_new && rules.has_strong(name) && rules.is_secret_pair(name, value_text) {
             edits.replace(value, end, FILTERED);
         }
     }
@@ -1045,7 +1092,11 @@ pub(super) fn options<'a>(text: &'a str, rules: Rules<'_>) -> Cow<'a, str> {
         let before = start.checked_sub(3).and_then(|at| bytes.get(at)).copied();
         let quote = before.filter(|&byte| byte == b'"' || byte == b'\'');
         let joined = quote.is_none() && before.is_some_and(is_name);
-        if joined || name.is_empty() || name.ends_with(['.', ':']) || rules.text_rule(name) != Secret::Yes {
+        if joined
+            || name.is_empty()
+            || name.ends_with(['.', ':'])
+            || matches!(rules.text_rule(name), Secret::No | Secret::Common)
+        {
             continue;
         }
         if let Some(byte) = quote
@@ -1056,7 +1107,8 @@ pub(super) fn options<'a>(text: &'a str, rules: Rules<'_>) -> Cow<'a, str> {
             if bytes.is_over() {
                 break;
             }
-            if end > index + 1 && text.get(index + 1..end) != Some(FILTERED) {
+            let value = text.get(index + 1..end).unwrap_or_default();
+            if !value.is_empty() && value != FILTERED && rules.is_secret_pair(name, value) {
                 edits.replace(index + 1, end, FILTERED);
             }
             index = end;
@@ -1078,7 +1130,7 @@ pub(super) fn options<'a>(text: &'a str, rules: Rules<'_>) -> Cow<'a, str> {
         }
         let word = text.get(value..end).unwrap_or_default();
         let is_value = !word.is_empty() && word != FILTERED;
-        if is_value && (value > at || !is_prose(word)) {
+        if is_value && (value > at || !is_prose(word)) && rules.is_secret_pair(name, word) {
             edits.replace(value, end, FILTERED);
             index = end;
         }

@@ -122,6 +122,12 @@ impl Event {
             .flat_map(|stacktrace| &mut stacktrace.frames)
     }
 
+    /// The type of each exception, with its `type_for_hash`.
+    pub(crate) fn hash_types_mut(&mut self) -> impl Iterator<Item = (&Option<String>, &mut Option<String>)> {
+        let exceptions = self.exception.iter_mut().flat_map(|list| &mut list.values);
+        exceptions.map(|exception| (&exception.ty, &mut exception.type_for_hash))
+    }
+
     /// Each text that the hash of the grouping can read, with its `for_hash`: the template or the
     /// text of the message, then the message of each exception.
     pub(crate) fn hash_texts_mut(&mut self) -> impl Iterator<Item = (&String, &mut Option<String>)> {
@@ -209,6 +215,10 @@ pub struct Exception {
     /// The class of the exception.
     #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
     pub ty: Option<String>,
+    /// The type for the hash of the grouping. It is set when the scrubber filtered an email address
+    /// in the type.
+    #[serde(skip)]
+    pub type_for_hash: Option<String>,
     /// The message of the exception.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,

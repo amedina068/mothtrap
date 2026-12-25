@@ -386,23 +386,35 @@ The scrubber runs after the normalization and before the worker writes the event
 
    In the data that the app writes, `code` and `key` often tell the cause of an error, for example `code: "card_declined"` or `key: "s3/a.csv"`. This data is `contexts`, `extra`, `tags`, breadcrumb `data`, frame `vars`, `user.data`, and the text of a message. There, the two keys match only in these cases:
    - The object and the key together are a sensitive name, for example `{"api": {"key": "x"}}` and `mfa.code`.
-   - The object has the parameters of a request: `query`, `query_string`, `form`, `form_data`, `post_data`, `request_body`, `_GET`, `_POST`, and similar names.
+   - The object has the parameters of a request: `query`, `query_string`, `form`, `form_data`, `post_data`, `request_body`, `_GET`, `_POST`, and similar names. There, a `code` that looks like a cause stays, for example `card_declined` or `E_TIMEOUT`. A cause has two or more words with `_`, `-`, or `.` between them.
+   - The object has the data of a request: `post`, `get`, `input`, `params`, `payload`, or `body`. There, `code` matches when its value has 4 to 8 digits only, or when its value has the form of a token.
+   - The object has one of the names of the last two items, and `code` is next to `state`. An OAuth server sends the two keys together.
    - The text has a URL or a query, for example `/login?code=x` or `code=x&state=y`.
    - `code` is next to `grant_type`, `redirect_uri`, or `code_verifier`. These names tell that it is an OAuth code.
 
-   An object with the name `session` or `auth` stays, and the scrubber applies the rules to each of its fields. A text, a number, or a list with this name becomes `[Filtered]`. In such an object, the fields `value`, `hash`, `data`, `payload`, `basic`, and `digest`, and the `id` of a session, are also sensitive.
+   In an object with the name `response`, `error`, or `exception`, the names `post`, `query`, and the other names of a request have no effect. So each `code` in `error.body` stays. The last word of the name counts, so `apiError` is the same as `error`. If this object has a `request`, a `req`, or a `config`, the names have their effect again in it.
+
+   A value has the form of a token when it has 8 or more characters and no white space. In one part of the value, letters and digits must change 3 or more times. So `a1b2c3d4` is a token, and `E1001` and `HTTP_404` are not.
+
+   An object with the name `session` or `auth` stays, and the scrubber applies the rules to each of its fields. A text, a number, or a list with this name becomes `[Filtered]`. In such an object, the fields `value`, `hash`, `data`, `payload`, `basic`, and `digest`, and the `id` of a session, are also sensitive. The fields `access` and `refresh` are sensitive when their value has the form of a token. The same rule applies to the fields of an object such as `tokens` when the project allows its name.
+
+   If the name of an object has more than 64 bytes, these rules read it as an empty name. So a long name does not take more time.
+
+   The rules also look at the fields of an object with the name `authStore`, `authState`, or `sessionStore`. The same is true for an object with the last word `pin`, for example `selected_pin`. An app with a map has such pins. A text or a number under `pin` becomes `[Filtered]`.
 
    These usual keys stay:
-   - A key with one of these ends: `_type`, `_provider`, `_status`, `_enabled`, `_method`, `_count`, `_at`, or `_expires_in`. For example, `token_type`, `authProvider`, and `password_updated_at`. The end `_app` stays only after `auth`, `oauth`, `session`, `authentication`, or `authorization`, because `password_app` is a password.
+   - A key with one of the ends in `USUAL_ENDS`, or with one of the names in `USUAL_NAMES` (`crates/ingest-core/src/scrub/keys.rs`). For example, `token_type`, `authProvider`, `session_driver`, `AUTHENTICATION_BACKENDS`, `token_id`, and `auth_url`. The value can also be a list or an object. If the value is a long random text, it becomes `[Filtered]`, but not under a name with the end `_id` or `_sid`. The text rules still read the value. The end `_app` stays only after `auth`, `oauth`, `session`, `authentication`, or `authorization`, because `password_app` is a password.
+   - A number under a key with the end `_tokens`, for example `max_tokens: 4096`. `tokens` does not stay.
+   - A message or a rule of a validation in an object with the last word `errors`, `rules`, `messages`, `validation`, or `failed`. A message is a text with 3 or more words, for example `errors.password: ["The password is too short."]`. A rule is a text such as `required|min:8`. A list of these texts also stays. Any other value in such an object obeys the rules of its key.
    - `author`, `authors`, `authored`, `authoring`, `authority`, and `authorship`. `authorization` and `author_token` do not stay.
    - `authentic`, `authenticity`, `possession`, `assessId`, `secretary`, `secretaria`, `secretario`, and `secretariat`. `authenticated`, `posSession`, and `secretary_token` do not stay. `tests/fixtures/scrub/short-words.json` has the full table.
    - `token`, `tokens`, `session`, or `sessions` before a last word `count`, `limit`, `lifetime`, `minutes`, or `seconds`, for example `token_count`.
    - `boarding_pass`.
    - `code` in an object with the name `country`, `currency`, `postal`, `zip`, `error`, `errors`, `status`, or `exception`, for example `errors[0].code`. `key` in an object with the name `sort` or `cache`.
-4. **Card numbers.** In a string, a card number becomes `[Filtered]`. A card number has the first digits of a card brand, a length of that brand (13 to 19 digits), and a correct check digit (Luhn). One space or one hyphen between two digits is part of the number. A card number starts and ends at a group of digits, so a part of a longer number does not match. The digits of a UUID stay. A number of 15 digits stays when its key has the word `imei`, because the number of a phone can look like a card number.
+4. **Card numbers.** In a string, a card number becomes `[Filtered]`. A card number has the first digits of a card brand, a length of that brand (13 to 19 digits), and a correct check digit (Luhn). One space or one hyphen between two digits is part of the number. A card number starts and ends at a group of digits, so a part of a longer number does not match. The digits of a UUID stay. A number of 15 digits stays when its key has the word `imei`, because the number of a phone can look like a card number. A number that starts with 94 must not have more digits before or after it. The number of a parcel in the United States has this form.
 5. **Secrets in text.** In a string, these values become `[Filtered]`:
-   - The password in the user info of a URL: `postgres://app:hunter2@db/app` becomes `postgres://app:[Filtered]@db/app`. If the user is an email address, or if there is no password, the full login becomes `[Filtered]`.
-   - The password before a host with no scheme: `app:hunter2@db.example.com:5432` becomes `app:[Filtered]@db.example.com:5432`.
+   - The password in the user info of a URL: `postgres://app:hunter2@db/app` becomes `postgres://app:[Filtered]@db/app`. If the user is an email address, or if there is no password, the full login becomes `[Filtered]`. The password goes to the last `@` before the host, so it can have an `@`, a `/`, a `?`, or a `#`. The same rule applies to a URL that is percent-encoded one or two times.
+   - The password before a host with no scheme: `app:hunter2@db.example.com:5432` becomes `app:[Filtered]@db.example.com:5432`. The password can also have the characters `@ , ; = & ? # (`, but not `:` or `/`. An address after a label stays, for example `to:ana@example.com`. If the text after the label has uppercase letters, lowercase letters, and digits, it is a password.
    - The path of a webhook. A person who has the path can send messages. The host stays, for example `https://hooks.slack.com/services/[Filtered]`. The rule knows Slack, Discord, Make, Zapier, Telegram, and Microsoft Teams.
    - The token of a Telegram bot: 8 to 12 digits, `:AA`, and 33 characters.
    - A Mothtrap key: `mts_`, `mtp_`, `rbs_` or `rbp_` and 32 hex characters.
@@ -412,7 +424,7 @@ The scrubber runs after the normalization and before the worker writes the event
    - A token after `Bearer` with 8 or more characters and at least one digit or symbol. `Bearer authentication` stays. The value after `Basic` when it decodes to `user:password`.
    - A bcrypt hash (`$2y$10$…`) and an Argon2 hash (`$argon2id$…`).
    - The value of a sensitive key in a text. The next list gives the forms.
-   - An email address, also with `%40` in place of `@`, only when `projects.hide_emails` is true (see "Email addresses").
+   - An email address, also with `%40` or `%2540` in place of `@`, only when `projects.hide_emails` is true (see "Email addresses").
 
    The forms of a key with a value in a text are:
    - `key=value`, `key: 'value'`, `"key": "value"`, `'key' => 'value'`, `Key (key)=(value)`, `--key value`, and `<key>value</key>`. Only the value changes: `password=x` becomes `password=[Filtered]`. If the text ends before the closing quote, the scrubber filters the value up to the end of the text.
@@ -430,21 +442,30 @@ The scrubber runs after the normalization and before the worker writes the event
 
    The template of the route gives a name to a path part of `request.url`. The template is `transaction`, for example `GET /password/reset/{token}`. If rule 3 matches the name, the path part becomes `[Filtered]`, also when it is short. If the name is `hash`, `sha`, `sha1`, `sha256`, `md5`, `checksum`, `digest`, `etag`, `commit`, `revision`, `slug`, or `filename`, a long path part stays. The forms `{name}`, `{name?}`, `:name`, and `<int:name>` are templates.
 
+   Under `{session}`, `{key}`, and `{pin}`, a value of digits only is the id of a record, so it stays. Under `{key}`, a name with words also stays, for example `site_name` or `blue-mug`.
+
    A fragment with a path or with parameters gets the same rules, for example `#access_token=x` and `#/reset?token=x`.
 
-`tests/fixtures/scrub/filter-cases.json` has the cases that the server and the Mothtrap SDKs must share. Each case has a place, an input, and the expected output. `tests/fixtures/scrub/keys.json` is the table of keys of rule 3 in a request. The SDKs also have rules for the fields of the user, because the app decides to send these fields. The server keeps these fields. The server applies its rules to each event, because an app can use an old SDK or its own client.
+`tests/fixtures/scrub/filter-cases.json` has the cases of these rules. The next versions of the Mothtrap SDKs must obey the same cases. An older SDK filters more before it sends an event. Each case has a place, an input, and the expected output. `tests/fixtures/scrub/keys.json` is the table of keys of rule 3 in a request. The SDKs also have rules for the fields of the user, because the app decides to send these fields. The server keeps these fields. The server applies its rules to each event, because an app can use an old SDK or its own client.
 
 ### Email addresses
 
 An email address tells who has the error, so it stays by default. `projects.hide_emails` is the switch **Hide email addresses** on the settings page of the project. The default is false. An owner or an admin can also change it with `PATCH /api/v1/projects/{project}`.
 
-If the switch is on, each email address in the places of rule 5 becomes `[Filtered]`. `user.email` and the tags keep the address, because the search and the issue filters need them. The switch applies to new events only. The switch has no effect when `projects.scrub_defaults` is false.
+If the switch is on, each email address in the places of rule 5 becomes `[Filtered]`. The switch also applies to these names:
+
+- The names of the keys, at all depths, and the names of the parameters of a query. If two keys become equal, the second key becomes `[Filtered] 2`, so no value goes away.
+- `transaction`, `logger`, `server_name`, the type of an exception, and the `category` of a breadcrumb.
+
+`user.email` and the tags keep the address, because the search and the issue filters need them. The switch applies to new events only. The switch has no effect when `projects.scrub_defaults` is false.
 
 An address in the login of a URL is a credential, so it does not stay with the switch on or off.
 
+The switch does not read `release`, `environment`, `fingerprint`, the source lines, and the names of files and functions.
+
 ### The text of the hash
 
-The message can be a part of the hash of an issue. For the hash, the scrubber makes a second copy of the message with the rules of v0.10.0. The event does not have this copy, and the database does not get it. Thus a change of the PII rules does not move an error to a new issue, and one message with many email addresses is one issue. The rules of this copy never change.
+The message can be a part of the hash of an issue. For the hash, the scrubber makes a second copy of the message with the rules of v0.10.0. The event does not have this copy, and the database does not get it. Thus a change of the PII rules does not move an error to a new issue, and one message with many email addresses is one issue. The rules of this copy never change. If the switch filters an address in the type of an exception, the hash uses the type that the app sent. `tests/fixtures/grouping/scrubbed.jsonl` has events with the hashes that v0.10.0 made. If its test fails, correct the rule and not the file.
 
 ### Allowed keys
 
@@ -467,7 +488,7 @@ Breadcrumbs also carry URLs. The fetch and xhr breadcrumbs of the browser SDKs a
 
 When `request.data` is a string, the scrubber reads it first:
 
-- A JSON object or array: the scrubber applies rules 3, 5, and 4 to the parsed value. It also applies rules 5 and 4 to the keys, and rule 4 to the numbers. Then it writes the value back as a string.
+- A JSON object or array: the scrubber applies rules 3, 5, and 4 to the parsed value. It also applies rules 5 and 4 to the keys, and rule 4 to the numbers. If two keys become equal, the second key gets a number. Then it writes the value back as a string.
 - Text that starts with `{` or `[` but is not valid JSON, for example a body that the SDK cut: each `"key": value` with a sensitive key becomes `"key": "[Filtered]"`. The value can be a string, an object, an array, or a scalar. Then rules 5 and 4 apply.
 - A form body: the request has `Content-Type: application/x-www-form-urlencoded`, or the string is `key=value` pairs joined by `&`. The scrubber applies the rules of `request.query_string`. For example, `email=ana%40example.com&password=x&page=2` becomes `email=ana%40example.com&password=[Filtered]&page=2`.
 - Other text: rules 5 and 4 apply.
@@ -480,7 +501,7 @@ The key rules apply only in the places of the list above. The scrubber does not 
 
 The scrubber fails closed. If the scrubbed event does not match the model, the worker drops the event. The worker never stores the event without the PII rules.
 
-The default rules do not change `transaction` or the fields of `user` other than `user.data`. This is a decision: the grouping, the search, the issue filters, and `users_seen` need these values. If an app puts a secret in the transaction name, the app must remove it before it sends the event.
+If the switch **Hide email addresses** is off, the default rules do not change `transaction` or the fields of `user` other than `user.data`. This is a decision: the grouping, the search, the issue filters, and `users_seen` need these values. If an app puts a secret in the transaction name, the app must remove it before it sends the event.
 
 The rules apply to `tags`, because a tag can have a secret. A tag such as `api_key` becomes `[Filtered]`, and a tag such as `code` or `customer_email` stays. The PII rules of the project (`projects.scrub_rules`) add to the default rules. The scrubber compares the project words with the same normal form of the key.
 

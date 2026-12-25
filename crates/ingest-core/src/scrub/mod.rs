@@ -19,8 +19,9 @@
 //! `projects.scrub_allow`. `projects.hide_emails` adds the rule for email
 //! addresses.
 //!
-//! The server and the Mothtrap SDKs have the same default rules, and test the
-//! same cases (`tests/fixtures/scrub/filter-cases.json`). The key rules are in
+//! `tests/fixtures/scrub/filter-cases.json` has the cases of the default rules.
+//! The next versions of the Mothtrap SDKs copy these rules and test the same
+//! cases. An older SDK filters more before it sends an event. The key rules are in
 //! the module `keys`, and `route` has the names of the parts of a path. The
 //! rules for a text are in `text`, `fields`, `json`, `logins`, `webhooks` and
 //! `cards`.
@@ -35,11 +36,15 @@
 //! finish.
 
 use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 
 use regex::{Regex, RegexBuilder};
 use serde_json::{Map, Value};
 
-use crate::limits::MAX_FREE_STRING_CHARS;
+use crate::limits::{
+    MAX_BREADCRUMB_CATEGORY_CHARS, MAX_EXCEPTION_TYPE_CHARS, MAX_FREE_STRING_CHARS, MAX_LOGGER_CHARS,
+    MAX_SERVER_NAME_CHARS, MAX_TRANSACTION_CHARS,
+};
 use crate::model::{Event, FILTERED, FrameNotes};
 use crate::normalize::cut;
 
@@ -174,6 +179,10 @@ impl Scrubber {
         } else {
             let mut value = serde_json::to_value(&event).map_err(ScrubError::Read)?;
             let texts = self.hash_texts(&mut event);
+            let types: Vec<Option<String>> = event
+                .hash_types_mut()
+                .map(|(shown, for_hash)| for_hash.take().or_else(|| shown.clone()))
+                .collect();
             let notes: Vec<FrameNotes> = event
                 .frames_mut()
                 .map(|frame| std::mem::take(&mut frame.notes))
@@ -187,6 +196,9 @@ impl Scrubber {
             }
             for ((shown, for_hash), text) in event.hash_texts_mut().zip(texts) {
                 *for_hash = text.filter(|text| text != shown);
+            }
+            for ((shown, for_hash), text) in event.hash_types_mut().zip(types) {
+                *for_hash = text.filter(|text| Some(text) != shown.as_ref());
             }
             event
         };
@@ -212,7 +224,8 @@ impl Scrubber {
         Rules {
             scrubber: self,
             place,
-            hides_emails: self.hide_emails,
+            hides_emails: self.hide_emails && self.defaults,
+            in_answer: false,
         }
     }
 
@@ -294,6 +307,8 @@ impl Scrubber {
                     continue;
                 };
                 let mut removed = Vec::new();
+                let data = data.under(name);
+                let has_state = context.contains_key(STATE);
                 for (key, value) in context.iter_mut() {
                     let typed_id = name == "trace" && matches!(key.as_str(), "trace_id" | "span_id" | "parent_span_id");
                     if typed_id {
@@ -303,13 +318,19 @@ impl Scrubber {
                     if not_string && data.is_secret(key) {
                         removed.push(key.clone());
                     } else {
-                        data.entry(key, value, name);
+                        data.entry(key, value, name, has_state);
                     }
                 }
                 for key in removed {
                     context.shift_remove(&key);
                 }
+                data.hide_names(context);
             }
+            data.hide_names(contexts);
+        }
+
+        if data.hides_emails {
+            hide_emails_in_names(root);
         }
     }
 
@@ -333,7 +354,7 @@ impl Scrubber {
                 if self.defaults && SENSITIVE_HEADERS.contains(&lower.as_str()) {
                     filter_text(value);
                 } else {
-                    input.entry(name, value, "");
+                    input.entry(name, value, "", false);
                     if URL_HEADERS.contains(&lower.as_str())
                         && let Value::String(url) = value
                         && let Cow::Owned(scrubbed) = self.url(url, "")
@@ -342,11 +363,13 @@ impl Scrubber {
                     }
                 }
             }
+            input.hide_names(headers);
         }
         if self.defaults
             && let Some(Value::Object(cookies)) = request.get_mut("cookies")
         {
             cookies.values_mut().for_each(filter_text);
+            input.hide_names(cookies);
         }
         let form = request
             .get("headers")
@@ -442,12 +465,7 @@ impl Scrubber {
                 for (key, value) in map.iter_mut() {
                     self.keys_and_numbers(value, key);
                 }
-                if map.keys().any(|key| matches!(input.text(key, ""), Cow::Owned(_))) {
-                    *map = std::mem::take(map)
-                        .into_iter()
-                        .map(|(key, value)| (input.text(&key, "").into_owned(), value))
-                        .collect();
-                }
+                rename_keys(map, |key| input.text(key, ""));
             }
             Value::Array(items) => {
                 for item in items {
@@ -510,7 +528,9 @@ impl Scrubber {
     fn path<'a>(&self, url: &'a str, transaction: &str) -> Cow<'a, str> {
         let input = self.rules(Place::Input);
         let (host, path) = url.split_at(text::path_start(url));
-        let parts = route::parts(transaction, path, |name, before| input.rule(name, before));
+        let is_secret =
+            |name: &str, before: &str, value: &str| keys::is_secret_part(name, before, value, input.rule(name, before));
+        let parts = route::parts(transaction, path, is_secret);
         let is_filtered = |(part, value): (&Part, &str)| *part == Part::Secret && !fields::is_plain_text(value);
         let mut url = Cow::Borrowed(url);
         if parts.iter().zip(path.split('/')).any(is_filtered) {
@@ -521,13 +541,9 @@ impl Scrubber {
                 .collect();
             url = Cow::Owned(format!("{host}{}", values.join("/")));
         }
-        let usual: Vec<usize> = parts
-            .iter()
-            .enumerate()
-            .filter_map(|(index, part)| (*part == Part::Usual).then_some(index))
-            .collect();
+        let is_usual = |index: usize| parts.get(index) == Some(&Part::Usual);
         text::replace(url, |url| {
-            text::url_path(url, input, &usual, &|part| input.text(part, "").into_owned())
+            text::url_path(url, input, is_usual, &|part| input.text(part, "").into_owned())
         })
     }
 
@@ -588,9 +604,16 @@ impl Scrubber {
             let decoded_key = form_urlencoded::parse(key.as_bytes())
                 .next()
                 .map_or(Cow::Borrowed(key), |(decoded, _)| decoded);
-            scrubbed.push_str(key);
+            if input.hides_emails
+                && let Cow::Owned(name) = text::emails(key)
+            {
+                changed = true;
+                scrubbed.push_str(&name);
+            } else {
+                scrubbed.push_str(key);
+            }
             let stays = fields::is_plain_text(value.unwrap_or_default()) && !input.has_project_word(&decoded_key);
-            if !stays && input.is_secret(&decoded_key) {
+            if !stays && input.is_secret_pair(&decoded_key, value.unwrap_or_default()) {
                 changed |= value != Some(FILTERED);
                 scrubbed.push('=');
                 scrubbed.push_str(FILTERED);
@@ -631,6 +654,9 @@ impl Scrubber {
     }
 }
 
+/// The key that is next to `code` in the answer of an OAuth server.
+const STATE: &str = "state";
+
 /// The rules of a project for one place of an event.
 #[derive(Clone, Copy)]
 struct Rules<'a> {
@@ -638,6 +664,9 @@ struct Rules<'a> {
     place: Place,
     /// An email address becomes `[Filtered]`.
     hides_emails: bool,
+    /// The value is in an answer or in an error, for example in `response`. There, `code` is the
+    /// cause.
+    in_answer: bool,
 }
 
 impl Rules<'_> {
@@ -646,6 +675,21 @@ impl Rules<'_> {
         Self {
             place: Place::Input,
             ..self
+        }
+    }
+
+    /// The rules for the value of the object with this name.
+    fn under(self, name: &str) -> Self {
+        Self {
+            in_answer: keys::answers(name).unwrap_or(self.in_answer),
+            ..self
+        }
+    }
+
+    /// Filters the email addresses in the names of the keys. No value goes away.
+    fn hide_names(self, map: &mut Map<String, Value>) {
+        if self.hides_emails {
+            rename_keys(map, text::emails);
         }
     }
 
@@ -663,13 +707,15 @@ impl Rules<'_> {
             Value::Object(map) => {
                 let is_oauth =
                     self.place == Place::Data && fields::OAUTH_NAMES.iter().any(|name| map.contains_key(*name));
+                let has_state = map.contains_key(STATE);
                 for (key, value) in map.iter_mut() {
                     if is_oauth && keys::is_code(key) {
-                        self.of_input().entry(key, value, parent);
+                        self.of_input().entry(key, value, parent, has_state);
                     } else {
-                        self.entry(key, value, parent);
+                        self.entry(key, value, parent, has_state);
                     }
                 }
+                self.hide_names(map);
             }
             Value::Array(items) => {
                 for item in items {
@@ -685,13 +731,29 @@ impl Rules<'_> {
         }
     }
 
-    fn entry(self, key: &str, value: &mut Value, parent: &str) {
-        let rule = self.rule(key, parent);
+    /// Applies the rules to a key with its value. `has_state` is true when the object has `STATE`.
+    fn entry(self, key: &str, value: &mut Value, parent: &str, has_state: bool) {
+        let rule = match self.rule(key, parent) {
+            Secret::Unclear if holds_secret(key, parent, value, has_state) => Secret::Yes,
+            Secret::Unclear => Secret::No,
+            rule => rule,
+        };
         let is_walked = rule == Secret::No || (rule == Secret::NotObject && value.is_object());
         if is_walked {
             // A list in PHP can be an object with the keys `0`, `1` and more.
             let is_list = key.bytes().all(|byte| byte.is_ascii_digit());
-            self.deep(value, if is_list { parent } else { key });
+            let parent = if is_list { parent } else { key };
+            let has_fields = match &*value {
+                Value::Object(_) | Value::Array(_) => true,
+                // JSON text.
+                Value::String(text) => text.contains('{'),
+                _ => false,
+            };
+            if has_fields {
+                self.under(parent).deep(value, parent);
+            } else {
+                self.deep(value, parent);
+            }
         } else if !is_plain(value) || self.has_project_word(key) {
             *value = Value::String(FILTERED.into());
         }
@@ -705,7 +767,7 @@ impl Rules<'_> {
             ..self
         };
         for (key, value) in tags.iter_mut() {
-            rules.entry(key, value, "");
+            rules.entry(key, value, "", false);
         }
     }
 
@@ -722,6 +784,9 @@ impl Rules<'_> {
             return Secret::No;
         }
         let rule = keys::rule(key, parent, self.place);
+        if rule == Secret::Unclear && self.in_answer && keys::is_code(key) {
+            return Secret::No;
+        }
         if rule != Secret::No && self.scrubber.allowed.contains(&exact_key(key)) {
             return Secret::No;
         }
@@ -741,6 +806,14 @@ impl Rules<'_> {
         self.rule(key, "") != Secret::No
     }
 
+    /// `is_secret` for a key with its value.
+    fn is_secret_pair(self, key: &str, value: &str) -> bool {
+        match self.rule(key, "") {
+            Secret::Unclear => keys::is_secret_value(key, "", value, false),
+            rule => rule != Secret::No,
+        }
+    }
+
     /// True when the key has a key word of the project. Such a key has no value
     /// that stays.
     fn has_project_word(self, key: &str) -> bool {
@@ -755,7 +828,7 @@ impl Rules<'_> {
 
     /// True when the key is sensitive and contains a word such as `password`.
     fn has_strong(self, key: &str) -> bool {
-        keys::has_strong(key, &self.scrubber.words) && self.text_rule(key) == Secret::Yes
+        keys::has_strong(key, &self.scrubber.words) && matches!(self.text_rule(key), Secret::Yes | Secret::Unclear)
     }
 
     fn text_value(self, value: &mut Value) {
@@ -770,7 +843,11 @@ impl Rules<'_> {
     /// is the key that has the string.
     fn text<'t>(self, text: &'t str, parent: &str) -> Cow<'t, str> {
         let mut result = if self.scrubber.defaults {
-            let is_query = self.place == Place::Data && keys::is_input(parent) && is_pairs(text);
+            let is_query = self.place == Place::Data
+                && text.contains('=')
+                && keys::is_request(parent)
+                && is_pairs(text)
+                && (keys::is_input(parent) || self.has_secret_code(text, parent));
             let rules = if is_query { self.of_input() } else { self };
             text::values(text, parent, rules)
         } else {
@@ -783,6 +860,97 @@ impl Rules<'_> {
         }
         result
     }
+
+    /// True when a `code` in the pairs of a query is a code of one use.
+    fn has_secret_code(self, text: &str, parent: &str) -> bool {
+        !self.in_answer
+            && text
+                .split('&')
+                .filter_map(|pair| pair.split_once('='))
+                .any(|(key, value)| keys::is_code(key) && keys::is_secret_value(key, parent, value, false))
+    }
+}
+
+/// Tells if the value of a key with the rule `Unclear` is a secret.
+fn holds_secret(key: &str, parent: &str, value: &Value, has_state: bool) -> bool {
+    match value {
+        Value::Null | Value::Bool(_) => false,
+        Value::Number(number) => keys::is_secret_value(key, parent, &number.to_string(), has_state),
+        Value::String(text) => keys::is_secret_value(key, parent, text, has_state),
+        Value::Array(items) => items.iter().any(|item| holds_secret(key, parent, item, has_state)),
+        Value::Object(_) => keys::is_secret_object(key, parent),
+    }
+}
+
+/// True for a message or a rule of a validation, and for a list of them.
+fn is_message(value: &Value) -> bool {
+    match value {
+        Value::String(text) => keys::is_message(text),
+        Value::Array(items) => !items.is_empty() && items.iter().all(is_message),
+        _ => false,
+    }
+}
+
+/// Filters the email addresses in the names that the app gives to an event, to an error and to a
+/// breadcrumb. `[Filtered]` can be longer than an address, so each name keeps its maximum length.
+fn hide_emails_in_names(event: &mut Map<String, Value>) {
+    let hide = |value: &mut Value, max: usize| {
+        if let Value::String(text) = value
+            && let Cow::Owned(hidden) = text::emails(text)
+        {
+            *text = cut(&hidden, max);
+        }
+    };
+    for (name, max) in [
+        ("transaction", MAX_TRANSACTION_CHARS),
+        ("logger", MAX_LOGGER_CHARS),
+        ("server_name", MAX_SERVER_NAME_CHARS),
+    ] {
+        if let Some(value) = event.get_mut(name) {
+            hide(value, max);
+        }
+    }
+    let exceptions = event
+        .get_mut("exception")
+        .and_then(|list| list.get_mut("values"))
+        .and_then(Value::as_array_mut);
+    for exception in exceptions.into_iter().flatten() {
+        if let Some(value) = exception.get_mut("type") {
+            hide(value, MAX_EXCEPTION_TYPE_CHARS);
+        }
+    }
+    let crumbs = event.get_mut("breadcrumbs").and_then(Value::as_array_mut);
+    for crumb in crumbs.into_iter().flatten() {
+        if let Some(value) = crumb.get_mut("category") {
+            hide(value, MAX_BREADCRUMB_CATEGORY_CHARS);
+        }
+    }
+}
+
+/// Gives a new name to each key that `rename` changes. The order stays. If two keys get the same
+/// name, the second one becomes `[Filtered] 2`, so no value goes away.
+fn rename_keys(map: &mut Map<String, Value>, rename: impl Fn(&str) -> Cow<'_, str>) {
+    let is_new = |key: &str| matches!(rename(key), Cow::Owned(_));
+    if !map.keys().any(|key| is_new(key)) {
+        return;
+    }
+    let mut used: HashSet<String> = map.keys().filter(|key| !is_new(key)).cloned().collect();
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    *map = std::mem::take(map)
+        .into_iter()
+        .map(|(key, value)| {
+            let Cow::Owned(name) = rename(&key) else {
+                return (key, value);
+            };
+            let count = counts.entry(name.clone()).or_insert(1);
+            let mut unique = name.clone();
+            while !used.insert(unique.clone()) {
+                *count += 1;
+                unique = format!("{name} {count}");
+            }
+            (unique, value)
+        })
+        .collect();
 }
 
 /// True for a value that is never a secret: `null`, `true`, `false` and an

@@ -10,7 +10,7 @@ The upgrade adds the column `projects.hide_emails` with a constant default. It c
 
 ### Added
 
-- The switch **Hide email addresses** on the settings page of a project. It is off by default, for new and for existing projects. The REST API has the field `hide_emails` in `GET` and `PATCH /api/v1/projects/{project}`. The admin MCP tools `get-settings` and `set-setting` have the setting `hide_emails`, and the audit log of the tools records the change.
+- The switch **Hide email addresses** on the settings page of a project. It is off by default, for new and for existing projects. The REST API has the field `hide_emails` in `GET` and `PATCH /api/v1/projects/{project}`. The switch also applies to the names of keys and to the transaction, the logger and the server name. It also applies to the type of an exception and the category of a breadcrumb. The admin MCP tools `get-settings` and `set-setting` have the setting `hide_emails`, and the audit log of the tools records the change.
 - The PII rules filter the path of a webhook of Slack, Discord, Make, Zapier, Telegram and Microsoft Teams, and the token of a Telegram bot. The host stays.
 - The PII rules filter more names: `nip`, `clabe`, `totp`, `mfa_code`, `2fa_code`, `two_factor_code`, `one_time_code`, `login_code`, `sms_code` and `backup_code`.
 - The name of a route parameter is a key name for the PII rules. For the route `/password/reset/{token}`, Mothtrap filters the value in the URL, also when it is short. For a name such as `{hash}` or `{slug}`, a long value stays.
@@ -19,17 +19,24 @@ The upgrade adds the column `projects.hide_emails` with a constant default. It c
 ### Changed
 
 - The PII rules keep `true`, `false`, `null` and an empty value under each name, for example `authenticated: true`.
-- The PII rules filter `code` and `key` only in the query, the form, the body, the headers and the URL of a request. In the context, the tags, the breadcrumbs, the variables and the messages, they stay, for example `code: "card_declined"`. A name such as `api.key` or `mfa.code` does not stay.
+- The PII rules filter `code` and `key` only in the query, the form, the body, the headers and the URL of a request. They also filter a `code` that looks like a secret in the data of a request that an app logs. In the context, the tags, the breadcrumbs, the variables and the messages, they stay, for example `code: "card_declined"`. A name such as `api.key` or `mfa.code` does not stay.
 - The PII rules keep a name with the end `_type`, `_provider`, `_status`, `_enabled`, `_method`, `_count`, `_at` or `_expires_in`, for example `auth_provider`. The name `oauth_app` also stays.
-- The PII rules look at each field of an object with the name `session` or `auth`. A text with this name is still filtered.
+- The PII rules keep the value of more names that hold no secret, for example `session_driver`, `auth_guard`, `ssh_key_path`, `token_id` and `account_sid`. A long random value under such a name is filtered, but not under an id.
+- The PII rules keep a number of tokens, for example `max_tokens: 4096`.
+- The PII rules keep the messages and the rules of a validation, for example `errors.password: ["The password is too short."]`.
+- The PII rules look at each field of an object with the name `session`, `auth`, `authStore`, `authState`, `sessionStore` or `pin`. A text with this name is still filtered.
+- In the URL of a request, the id of a record stays under the route parameters `{session}`, `{key}` and `{pin}`. A name with words stays under `{key}`.
 - An email address stays, but not in the login of a URL.
-- A card number needs the first digits and the length of a card brand. An order number or an IMEI with a correct check digit stays.
+- A card number needs the first digits and the length of a card brand. An order number or an IMEI with a correct check digit stays. The rule also knows Troy, Uzcard, Humo, Napas, mada, BC, Belkart, DinaCard, Elcart, T-Union and the long numbers of UnionPay.
+- If two keys of a JSON body have the same name after the PII rules, the second key gets a number. Before, one of the two values was lost.
 
 ### Security
 
 - The PII rules now apply to the tags. Before, a tag such as `api_key` kept its value.
 - The PII rules now apply to the fragment of a URL, for example `#access_token=x`.
 - The PII rules filter a card number that has other digits before or after it.
+- The PII rules filter the full password of a URL when the password has an `@` in it, for example in `postgres://app:p@ss@db/app`. The rule also applies to a URL that is percent-encoded one or two times.
+- The PII rules filter `access` and `refresh` in an object `auth` or `session` when the value has the form of a token.
 
 ## [0.10.0] - 2026-12-24
 

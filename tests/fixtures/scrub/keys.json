@@ -79,7 +79,6 @@
     "cvcs",
     "CVCs",
     "CVVs",
-    "cvc_check",
     "cvc_code",
     "cc_number",
     "ccnumber",
@@ -106,6 +105,7 @@
     "oTP"
   ],
   "sent": [
+    "cvc_check",
     "author",
     "authors",
     "author_id",

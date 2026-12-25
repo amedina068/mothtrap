@@ -151,11 +151,16 @@ pub(super) fn values<'a>(text: &'a str, parent: &str, rules: Rules<'_>) -> Cow<'
     if is_new && webhooks::HINT.is_match(&text) {
         text = replace(text, webhooks::paths);
     }
+    let has_address = is_new && marks.has(Marks::AT) && marks.has(Marks::COLON);
+    let has_encoded_address = is_new && marks.has(Marks::PERCENT) && has_encoded_mark(&text);
+    if has_address {
+        text = replace(text, logins::of_urls);
+    }
+    if has_encoded_address {
+        text = replace(text, logins::of_encoded_urls);
+    }
     if marks.has(Marks::AT) && marks.has(Marks::COLON) {
         text = replace(text, |text| USER_INFO.replace_all(text, "${1}:[Filtered]@"));
-    }
-    if is_new && marks.has(Marks::AT) {
-        text = replace(text, logins::logins);
     }
     if is_new && marks.has(Marks::COLON) && text.contains(":AA") {
         text = replace(text, |text| BOT_TOKEN.replace_all(text, NoExpand(FILTERED)));
@@ -187,31 +192,60 @@ pub(super) fn values<'a>(text: &'a str, parent: &str, rules: Rules<'_>) -> Cow<'
     if marks.has(Marks::JOIN) && text.contains("--") {
         text = replace(text, |text| fields::options(text, rules));
     }
-    let hides_emails = !is_new || rules.hides_emails;
-    if hides_emails && marks.has(Marks::AT) {
-        text = replace(text, |text| EMAIL.replace_all(text, NoExpand(FILTERED)));
+    if has_address {
+        text = replace(text, logins::of_hosts);
     }
-    if marks.has(Marks::PERCENT) && text.contains("%40") {
-        text = replace(text, |text| encoded_emails(text, hides_emails));
+    if has_encoded_address {
+        text = replace(text, logins::of_encoded_hosts);
+    }
+    if !is_new {
+        if marks.has(Marks::AT) {
+            text = replace(text, |text| EMAIL.replace_all(text, NoExpand(FILTERED)));
+        }
+        if marks.has(Marks::PERCENT) && text.contains("%40") {
+            text = replace(text, |text| encoded_emails(text, "%40"));
+        }
+    } else if rules.hides_emails {
+        text = replace(text, emails);
     }
     if is_new {
-        let is_phone = keys::is_phone_id(parent);
+        let is_phone = text.len() >= cards::PHONE_DIGITS && keys::is_phone_id(parent);
         replace(text, |text| cards::filter_cards(text, is_phone))
     } else {
         replace(text, cards::filter_cards_for_hash)
     }
 }
 
+/// True for `%40` and `%2540`: an `@` in text that is encoded one or two times.
+fn has_encoded_mark(text: &str) -> bool {
+    text.contains("%40") || text.contains("%2540")
+}
+
+/// Filters each email address, also in percent-encoded text. The project switch "Hide email
+/// addresses" uses it.
+pub(super) fn emails(text: &str) -> Cow<'_, str> {
+    let mut result = Cow::Borrowed(text);
+    if text.contains('@') {
+        result = replace(result, |text| EMAIL.replace_all(text, NoExpand(FILTERED)));
+    }
+    for mark in ["%40", "%2540"] {
+        if result.contains(mark) {
+            result = replace(result, |text| encoded_emails(text, mark));
+        }
+    }
+    result
+}
+
 /// Scrubs a URL with no query and no fragment. The rules of `values` apply
 /// to the full URL, for example to the password of the user info. Then each
 /// part of the path after the authority becomes `[Filtered]` when it is
-/// token-like, else it gets `part`. `usual` has the indexes of the parts that
-/// are not a token, because the route gives them a name such as `slug`. A URL
-/// that does not change is not copied.
+/// token-like, else it gets `part`. `is_usual` tells that the part at an index is
+/// not a token, because the route gives it a name such as `slug`. A URL that
+/// does not change is not copied.
 pub(super) fn url_path<'a>(
     url: &'a str,
     rules: Rules<'_>,
-    usual: &[usize],
+    is_usual: impl Fn(usize) -> bool,
     part: &dyn Fn(&str) -> String,
 ) -> Cow<'a, str> {
     let url = values(url, "", rules);
@@ -222,7 +256,7 @@ pub(super) fn url_path<'a>(
         .split('/')
         .enumerate()
         .map(|(index, segment)| {
-            let new = if token_like(segment) && !usual.contains(&index) {
+            let new = if token_like(segment) && !is_usual(index) {
                 FILTERED.to_owned()
             } else {
                 part(segment)
@@ -375,31 +409,25 @@ pub(super) fn path_start(url: &str) -> usize {
     AUTHORITY.find(url).map_or(0, |authority| authority.end())
 }
 
-/// Filters each email address with `%40` in place of `@`. If `all` is false,
-/// only the login of a percent-encoded URL is filtered. It has a `%3A` before
-/// the `%40`.
-fn encoded_emails(text: &str, all: bool) -> Cow<'_, str> {
+/// Filters each email address with `mark` in place of `@`: `%40` or `%2540`.
+fn encoded_emails<'a>(text: &'a str, mark: &str) -> Cow<'a, str> {
     let work = Work::of(text);
     let bytes = Source::new(text, &work);
     let mut edits = Edits::new(text);
     let mut start = 0;
-    while let Some(found) = text.get(start..).and_then(|rest| rest.find("%40")) {
+    while let Some(found) = text.get(start..).and_then(|rest| rest.find(mark)) {
         let at = start + found;
         let name = bytes.back(start, at, |byte| {
             byte.is_ascii_alphanumeric() || b"._%+-".contains(&byte)
         });
-        let host = at + "%40".len();
+        let host = at + mark.len();
         bytes.count(found + bytes.run(host, |byte| byte.is_ascii_alphanumeric() || b".-".contains(&byte)));
         if bytes.is_over() {
             edits.replace(start, text.len(), FILTERED);
             break;
         }
-        start = at + "%40".len();
-        let is_login = || {
-            let name = text.get(at - name..at).unwrap_or_default().to_ascii_lowercase();
-            name.contains("%3a") && !name.starts_with("mailto%3a")
-        };
-        if name == 0 || !(all || is_login()) {
+        start = host;
+        if name == 0 {
             continue;
         }
         if let Some(host) = text.get(start..).and_then(|rest| EMAIL_HOST.find(rest)) {

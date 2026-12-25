@@ -23,7 +23,7 @@ use std::collections::HashSet;
 
 use sha2::{Digest, Sha256};
 
-use super::{exception_message, frames_of, lower_hex, message, message_text};
+use super::{exception_message, exception_type, frames_of, lower_hex, message, message_text};
 use crate::model::{Event, Exception, Frame};
 use crate::normalize::mothtrap::javascript_module;
 
@@ -159,7 +159,7 @@ fn library_error(value: &Exception) -> Vec<String> {
 }
 
 fn type_part(value: &Exception) -> String {
-    format!("type:{}", plain_class(value.ty.as_deref().unwrap_or("")))
+    format!("type:{}", plain_class(exception_type(value)))
 }
 
 fn message_part(value: &Exception) -> String {

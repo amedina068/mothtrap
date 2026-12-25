@@ -66,6 +66,17 @@ fn fields(case: &Case) -> (Value, &'static str) {
         ),
         "message" => (json!({"message": {"formatted": input}}), "/message/formatted"),
         "user.data" => (json!({"user": {"data": input}}), "/user/data"),
+        "transaction" => (json!({"transaction": input}), "/transaction"),
+        "logger" => (json!({"logger": input}), "/logger"),
+        "server_name" => (json!({"server_name": input}), "/server_name"),
+        "exception.type" => (
+            json!({"exception": {"values": [{"type": input}]}}),
+            "/exception/values/0/type",
+        ),
+        "breadcrumb.category" => (
+            json!({"breadcrumbs": [{"timestamp": "2026-12-24T10:39:59.000000Z", "level": "info", "type": "http", "category": input}]}),
+            "/breadcrumbs/0/category",
+        ),
         place => unreachable!("no place {place}"),
     }
 }
@@ -88,7 +99,7 @@ fn the_shared_cases() {
             ));
         }
     }
-    assert!(cases.len() > 170, "{} cases", cases.len());
+    assert!(cases.len() > 220, "{} cases", cases.len());
     assert!(
         wrong.is_empty(),
         "{} of {} cases\n{}",
@@ -128,5 +139,37 @@ fn a_text_that_stays_now_keeps_the_hashes_of_v0_10_0() {
         for hide in [false, true] {
             assert_eq!(hashes(text, hide), hashes(filtered, hide), "{text}");
         }
+    }
+}
+
+/// With the switch, the event does not show an address in the type of an exception. The hash still
+/// reads the type that the app sent.
+#[test]
+fn an_address_in_a_name_does_not_change_the_hashes() {
+    let frames = json!({"frames": [{"in_app": true, "function": "a", "filename": "a.php"}]});
+    for exception in [
+        json!({"type": "No ana@example.com", "value": "x"}),
+        json!({"type": "No ana@example.com", "value": "x", "stacktrace": frames}),
+    ] {
+        let fields = json!({"exception": {"values": [exception]}, "transaction": "GET /ana@example.com"});
+        let hashes = |scrubber: &Scrubber| {
+            let once = scrubber.scrub(event(&fields)).unwrap();
+            let (event, grouping) = finish(once, scrubber).unwrap();
+            let shown = serde_json::to_string(&event).unwrap();
+            let shows = shown.contains("ana@example.com") || grouping.title.contains("ana@example.com");
+            (
+                shows,
+                [
+                    Some(grouping.fingerprint),
+                    grouping.secondary_hash,
+                    Some(format!("{:?}", Old::new(event).hashes())),
+                ],
+            )
+        };
+        let (shows, plain) = hashes(&Scrubber::defaults());
+        assert!(shows);
+        let (shows, hidden) = hashes(&Scrubber::defaults().with_hidden_emails(true));
+        assert!(!shows);
+        assert_eq!(plain, hidden);
     }
 }

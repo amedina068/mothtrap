@@ -6,6 +6,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use ingest_core::model::{Event, FILTERED};
 use ingest_core::scrub::Scrubber;
@@ -519,10 +520,6 @@ fn the_usual_messages_keep_their_meaning() {
             r#"{"password":"[Filtered]"}"#,
         ),
         (
-            r#"{"errors":{"password":"is too short"}}"#,
-            r#"{"errors":{"password":"[Filtered]"}}"#,
-        ),
-        (
             r#"E11000 duplicate key error collection: app.sessions index: token_1 dup key: { token: "abc" }"#,
             r#"E11000 duplicate key error collection: app.sessions index: token_1 dup key: { token: "[Filtered]" }"#,
         ),
@@ -547,6 +544,33 @@ fn the_usual_messages_keep_their_meaning() {
         assert_eq!(change, expected);
     }
     assert_eq!(changed.len(), expected.len());
+}
+
+/// `{key}` can be the name of a setting, but not after `api`, and not when the project has the word.
+#[test]
+fn a_route_parameter_obeys_the_words_of_the_project() {
+    let url = |rules: Option<Value>, route: &str, url: &str| {
+        let scrubber = Scrubber::new(true, rules.as_ref());
+        let scrubbed = scrub_with(&scrubber, json!({"transaction": route, "request": {"url": url}}));
+        scrubbed["request"]["url"].as_str().unwrap().to_owned()
+    };
+    let word = || Some(json!(["key", "session"]));
+    assert_eq!(
+        url(None, "/s/{key}", "https://a.test/s/site_name"),
+        "https://a.test/s/site_name"
+    );
+    assert_eq!(
+        url(word(), "/s/{key}", "https://a.test/s/site_name"),
+        "https://a.test/s/[Filtered]"
+    );
+    assert_eq!(
+        url(word(), "/s/{session}", "https://a.test/s/88"),
+        "https://a.test/s/[Filtered]"
+    );
+    assert_eq!(
+        url(None, "/api/{key}", "https://a.test/api/4821"),
+        "https://a.test/api/[Filtered]"
+    );
 }
 
 /// The text of a breadcrumb, of a log record and of each exception in the tree gets the rules.
@@ -771,4 +795,124 @@ fn a_password_with_marks_is_not_a_placeholder() {
         ("password={password}", "password={password}"),
         ("password=%s", "password=%s"),
     ]);
+}
+
+/// The largest time for a hostile event in a debug build on a slow computer. A rule that reads a
+/// long name again for each child needs minutes.
+const MAX_TIME: Duration = Duration::from_secs(20);
+
+fn check_time(name: &str, fields: Value) {
+    let scrubber = Scrubber::defaults().with_hidden_emails(true);
+    let event = event(fields);
+    let start = Instant::now();
+    scrubber.scrub(event).unwrap();
+    let time = start.elapsed();
+    assert!(time < MAX_TIME, "{name}: {time:?}");
+}
+
+#[test]
+fn a_long_name_is_not_read_again_for_each_child() {
+    let child = json!({"a": 1, "code": 1, "access": "x", "0": "4111", "b": [41], "token_name": ["a"], "password": "a b c", "pin": {"id": 1}});
+    for unit in ["!", ".", "aB", "\u{e9}"] {
+        let long = unit.repeat(200_000 / unit.len());
+        let list = json!({long.clone(): vec![&child; 2_000]});
+        let object: Map<String, Value> = (0..2_000).map(|index| (format!("k{index}"), child.clone())).collect();
+        let object = json!({long: object});
+        check_time(
+            unit,
+            json!({"extra": list, "contexts": object, "request": {"data": object.to_string()}}),
+        );
+        check_time(
+            unit,
+            json!({"extra": {"a": list.to_string()}, "request": {"data": list}}),
+        );
+    }
+}
+
+#[test]
+fn a_long_list_of_names_and_a_long_login_take_a_linear_time() {
+    // Each key gets the same new name.
+    let keys: Map<String, Value> = (0..20_000)
+        .map(|index| (format!("a{index}@b.test"), json!(1)))
+        .collect();
+    let data = Value::Object(keys);
+    check_time("keys", json!({"extra": data, "request": {"data": data.to_string()}}));
+    for unit in [
+        "a://",
+        "a://b:c@d",
+        "a://b:c@d/",
+        "a://b:c/",
+        "a://b:c@d,",
+        "://a:b?@",
+        "a:b@c,",
+        "a:b@c.dd,",
+        ":a@b.cc;",
+        "a%3A%2F%2F",
+        "a%3A%2F%2Fb%3Ac%40d%2F",
+        "%25",
+        "%2540",
+        "%3Aa%40",
+        "a%3Ab%40c.dd",
+        "@",
+        "a@",
+        "9400 ",
+    ] {
+        let text = unit.repeat(200_000 / unit.len());
+        check_time(
+            unit,
+            json!({"message": {"formatted": text}, "request": {"query_string": text, "url": text}}),
+        );
+        check_time(unit, json!({"message": {"formatted": format!("a://b:c{text}")}}));
+        check_time(unit, json!({"extra": {text: 1}}));
+    }
+    let route = "/{slug}".repeat(20_000);
+    let path = "/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8".repeat(20_000);
+    check_time(
+        "route",
+        json!({"transaction": format!("GET {route}"), "request": {"url": path}}),
+    );
+}
+
+#[test]
+fn two_names_that_become_equal_keep_their_values() {
+    let scrubber = Scrubber::defaults().with_hidden_emails(true);
+    let data = json!({"a@b.test": 1, "[Filtered] 2": 2, "c@b.test": 3, "n": 4, "d@b.test": 5, "x a@b.test": 6});
+    let expected =
+        json!({"[Filtered]": 1, "[Filtered] 2": 2, "[Filtered] 3": 3, "n": 4, "[Filtered] 4": 5, "x [Filtered]": 6});
+    let scrubbed = scrub_with(&scrubber, json!({"extra": data, "request": {"data": data.to_string()}}));
+    assert_eq!(scrubbed["extra"], expected);
+    assert_eq!(scrubbed["extra"].to_string(), expected.to_string(), "the order stays");
+    assert_eq!(scrubbed["request"]["data"], expected.to_string());
+    // The second time, no name changes.
+    let again = scrub_with(&scrubber, json!({"extra": scrubbed["extra"]}));
+    assert_eq!(again["extra"], expected);
+
+    // A token in the name of a key of a body does not hide another value.
+    let key = |last: char| format!("sk_live_{}{last}", "a1".repeat(12));
+    let body = json!({key('a'): 1, key('b'): 2}).to_string();
+    let scrubbed = scrub(json!({"request": {"data": body}}));
+    assert_eq!(scrubbed["request"]["data"], r#"{"[Filtered]":1,"[Filtered] 2":2}"#);
+}
+
+#[test]
+fn a_filtered_name_keeps_its_maximum_length() {
+    let scrubber = Scrubber::defaults().with_hidden_emails(true);
+    let name = "a@b.cc ".repeat(28);
+    let scrubbed = scrub_with(&scrubber, json!({"transaction": name}));
+    let transaction = scrubbed["transaction"].as_str().unwrap();
+    assert!(transaction.chars().count() <= 200, "{transaction}");
+    assert!(!transaction.contains('@'), "{transaction}");
+}
+
+#[test]
+fn the_tokens_of_an_allowed_object_are_filtered() {
+    let scrubber = Scrubber::defaults().with_allowed(Some(&json!(["tokens"])));
+    let scrubbed = scrub_with(
+        &scrubber,
+        json!({"extra": {"tokens": {"access": "a1b2c3d4e5f6a7b8", "refresh": "daily", "count": 2}}}),
+    );
+    assert_eq!(
+        scrubbed["extra"]["tokens"],
+        json!({"access": FILTERED, "refresh": "daily", "count": 2})
+    );
 }

@@ -227,6 +227,7 @@ fn exception(value: &Value, platform: &str) -> Option<Exception> {
     Some(Exception {
         ty,
         value,
+        type_for_hash: None,
         for_hash: None,
         module: text(map.get("module"), MAX_EXCEPTION_TYPE_CHARS),
         mechanism: map.get("mechanism").and_then(mechanism),

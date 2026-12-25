@@ -1,6 +1,7 @@
 //! The key rules: which key has a secret (rule 3 of `docs/event-model.md`).
-//! They are the same as the key rules of the Mothtrap SDKs, and the tests
-//! read the same table of keys (`tests/fixtures/scrub/keys.json`).
+//! `USUAL_ENDS` and `USUAL_NAMES` are the two lists of names that hold no secret.
+//! The next versions of the Mothtrap SDKs copy these rules. The tests read the
+//! table of keys in `tests/fixtures/scrub/keys.json`.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -70,8 +71,8 @@ const STRONG_WORDS: [&str; 15] = [
     "credential",
 ];
 
-/// The maximum length of a parent that `usual_in` reads. No usual parent is
-/// longer.
+/// The maximum length of a parent that the rules read. No usual parent is longer. Each child of an
+/// object reads its parent again, so a longer parent counts as an empty text.
 pub(super) const MAX_PARENT: usize = 64;
 
 /// The secret words that `default_rule` does not have.
@@ -85,8 +86,8 @@ const MORE_PART_WORDS: [&str; 3] = ["nip", "clabe", "totp"];
 static MORE_HINT: LazyLock<Regex> = LazyLock::new(|| compile("(?i)code|nip|clabe|totp"));
 
 /// The ends of a name that tells about a secret and holds none, for example
-/// `token_type`.
-const HARMLESS_ENDS: [&str; 9] = [
+/// `token_type`. A long random value under such a name is still a secret.
+const USUAL_ENDS: [&str; 36] = [
     "_type",
     "_provider",
     "_status",
@@ -96,6 +97,105 @@ const HARMLESS_ENDS: [&str; 9] = [
     "_count",
     "_at",
     "_expires_in",
+    "_driver",
+    "_guard",
+    "_guards",
+    "_model",
+    "_engine",
+    "_backend",
+    "_backends",
+    "_path",
+    "_check",
+    "_policy",
+    "_timeout",
+    "_age",
+    "_domain",
+    "_expires",
+    "_attempts",
+    "_origins",
+    "_hashers",
+    "_validators",
+    "_version",
+    "_balance",
+    "_color",
+    "_position",
+    "_label",
+    "_header_name",
+    "_cookie_name",
+    "_defaults",
+    "_generator",
+];
+
+/// More names that hold no secret. The value of a name with the end `_id` or `_sid` can be random.
+const USUAL_NAMES: [&str; 12] = [
+    "auth_id",
+    "auth_user_id",
+    "tokenable_id",
+    "token_id",
+    "pin_id",
+    "token_name",
+    "secret_name",
+    "account_sid",
+    "message_sid",
+    "token_url",
+    "auth_url",
+    "authorization_url",
+];
+
+/// The end of a name with a number of tokens, for example `max_tokens`.
+const TOKENS_END: &str = "_tokens";
+
+/// The last word of the name of an object with the messages or the rules of a validation. In it, a
+/// sentence under `password` tells about the password.
+const VALIDATIONS: [&str; 5] = ["errors", "rules", "messages", "validation", "failed"];
+
+/// Names of the validation rules of Laravel, for example `required|min:8`.
+const VALIDATION_RULES: [&str; 45] = [
+    "required",
+    "required_if",
+    "required_unless",
+    "required_with",
+    "required_without",
+    "nullable",
+    "sometimes",
+    "present",
+    "filled",
+    "prohibited",
+    "bail",
+    "string",
+    "integer",
+    "numeric",
+    "boolean",
+    "array",
+    "date",
+    "json",
+    "file",
+    "digits",
+    "digits_between",
+    "min",
+    "max",
+    "size",
+    "between",
+    "confirmed",
+    "same",
+    "different",
+    "regex",
+    "in",
+    "not_in",
+    "exists",
+    "unique",
+    "email",
+    "url",
+    "uuid",
+    "ulid",
+    "alpha",
+    "alpha_num",
+    "alpha_dash",
+    "lowercase",
+    "uppercase",
+    "starts_with",
+    "ends_with",
+    "current_password",
 ];
 
 /// The words before `_app` in the name of an app, for example `oauth_app`.
@@ -122,6 +222,22 @@ const INPUT_PARENTS: [&str; 13] = [
     "_request",
 ];
 
+/// The names of an object with the data of a request, or with the data of an answer. There, the
+/// value of `code` tells if it is a code of one use.
+const REQUEST_PARENTS: [&str; 6] = ["post", "get", "input", "params", "payload", "body"];
+
+/// The last word of the name of an object with an answer or an error. In it, each `code` is a cause.
+const ANSWERS: [&str; 6] = ["response", "responses", "error", "errors", "exception", "exceptions"];
+
+/// The last word of the name of an object with a request. It can be in an object of `ANSWERS`.
+const REQUESTS: [&str; 3] = ["request", "req", "config"];
+
+/// The last word of the name of an object with tokens.
+const TOKEN_PARENTS: [&str; 6] = ["token", "tokens", "jwt", "jwts", "oauth", "credentials"];
+
+/// The names of a token in an object with tokens.
+const TOKEN_FIELDS: [&str; 2] = ["access", "refresh"];
+
 /// The place of a key or of a text. It selects the rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Place {
@@ -143,6 +259,8 @@ pub(super) enum Secret {
     No,
     /// Only a word of `COMMON_WORDS` matches. In a text, `code: 5` is prose.
     Common,
+    /// The value tells if it is a secret. `is_secret_value` reads it.
+    Unclear,
     /// The value becomes `[Filtered]`, but the rules look at each field of an object.
     NotObject,
     /// The value becomes `[Filtered]`.
@@ -212,6 +330,7 @@ pub(super) fn rule(key: &str, parent: &str, place: Place) -> Secret {
     if place == Place::Hash {
         return default_rule(key, parent);
     }
+    let parent = if parent.len() > MAX_PARENT { "" } else { parent };
     if let Some(holder) = holder(parent) {
         let is_index = !key.is_empty() && key.bytes().all(|byte| byte.is_ascii_digit());
         if is_index {
@@ -229,19 +348,226 @@ pub(super) fn rule(key: &str, parent: &str, place: Place) -> Secret {
         rule = Secret::Yes;
     }
     match rule {
-        Secret::Yes if is_harmless(key) => Secret::No,
+        Secret::Yes if is_validation(key, parent) || usual(key).is_some() => Secret::Unclear,
         Secret::Yes if holder(key).is_some() => Secret::NotObject,
         Secret::Common if is_code_or_key(key) => {
             if with_parent(key, parent).is_some_and(|name| is_secret(&name)) {
                 Secret::Yes
-            } else if place == Place::Input || is_input(parent) {
+            } else if place == Place::Input {
+                Secret::Common
+            } else if is_code(key) && is_request(parent) {
+                Secret::Unclear
+            } else if is_input(parent) {
                 Secret::Common
             } else {
                 Secret::No
             }
         }
+        Secret::No if is_token_field(key, parent) => Secret::Unclear,
         rule => rule,
     }
+}
+
+/// True for `access` and `refresh` in an object with tokens.
+fn is_token_field(key: &str, parent: &str) -> bool {
+    let name = only_word(key);
+    TOKEN_FIELDS.iter().any(|field| name.eq_ignore_ascii_case(field))
+        && (holder(parent).is_some() || ends_with_word(parent, &TOKEN_PARENTS))
+}
+
+/// Tells if the text or the number of a key with the rule `Unclear` is a secret. `has_state` is
+/// true when the object also has `state`, as the answer of an OAuth server has.
+pub(super) fn is_secret_value(key: &str, parent: &str, value: &str, has_state: bool) -> bool {
+    let is_validation = is_validation(key, parent);
+    if is_validation && is_message(value) {
+        return false;
+    }
+    match usual(key) {
+        Some(Usual::Id) => return false,
+        Some(Usual::Count) => return !is_count(value),
+        Some(Usual::Text) => return is_long_token(value),
+        None if is_validation => return true,
+        None => {}
+    }
+    if !is_code(key) {
+        return is_token(value);
+    }
+    if has_state {
+        return true;
+    }
+    if is_input(parent) {
+        // The names of `INPUT_PARENTS` are not the names of an answer.
+        return !is_cause(value);
+    }
+    let is_one_time = (4..=8).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_digit());
+    is_one_time || is_token(value)
+}
+
+/// Tells if an object under a key with the rule `Unclear` is a secret. Else the rules look at each
+/// field of the object.
+pub(super) fn is_secret_object(key: &str, parent: &str) -> bool {
+    match usual(key) {
+        Some(Usual::Count) => true,
+        Some(Usual::Id | Usual::Text) => false,
+        None if is_code(key) => is_input(parent),
+        None => holder(key).is_none() && is_validation(key, parent),
+    }
+}
+
+/// True for a key in an object of `VALIDATIONS`: `password` and `password.required` in `errors`, and
+/// `errors.password`.
+fn is_validation(key: &str, parent: &str) -> bool {
+    let before = key.rsplit(['.', '[', ']']).filter(|name| !name.is_empty()).nth(1);
+    ends_with_word(parent, &VALIDATIONS) || before.is_some_and(|name| ends_with_word(name, &VALIDATIONS))
+}
+
+/// True for the message or the rule of a validation: a text with 3 or more words, or
+/// `required|min:8`.
+pub(super) fn is_message(value: &str) -> bool {
+    if value.split_whitespace().nth(2).is_some() {
+        return !is_long_token(value);
+    }
+    let mut is_known = false;
+    for rule in value.split('|') {
+        let name = rule.split(':').next().unwrap_or_default();
+        if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'_') {
+            return false;
+        }
+        is_known |= VALIDATION_RULES.contains(&name);
+    }
+    is_known
+}
+
+/// True for a number of tokens, also as a text, for example in a tag.
+fn is_count(value: &str) -> bool {
+    /// The most digits of a number of tokens.
+    const DIGITS: usize = 12;
+    let digits = value.strip_prefix('-').unwrap_or(value);
+    let is_number = |byte: u8| byte.is_ascii_digit() || byte == b'.';
+    (1..=DIGITS).contains(&digits.len()) && digits.bytes().all(is_number)
+}
+
+/// The changes between a letter and a digit in a text.
+fn changes(text: &str) -> usize {
+    let is_change = |pair: &&[u8]| matches!(pair, [a, b] if a.is_ascii_digit() != b.is_ascii_digit());
+    text.as_bytes().windows(2).filter(is_change).count()
+}
+
+/// True for a text that has a long part with letters and digits in no order. The name of a class,
+/// for example `PBKDF2SHA1PasswordHasher`, and a UUID do not have one.
+fn is_long_token(value: &str) -> bool {
+    let kind = |byte: &u8| (byte.is_ascii_digit(), byte.is_ascii_uppercase());
+    value.split(|c: char| !c.is_ascii_alphanumeric()).any(|part| {
+        let least = match part.len() {
+            0..16 => return false,
+            16..32 => 5,
+            _ => 3,
+        };
+        // In random text, small letters, capitals and digits change at each second character.
+        let bytes = part.as_bytes().windows(2);
+        let kinds = bytes.filter(|pair| matches!(pair, [a, b] if kind(a) != kind(b)));
+        changes(part) >= least || kinds.count() * 5 >= part.len() * 2
+    })
+}
+
+/// Tells if the value of a parameter of a route is a secret. `before` is the part of the path before
+/// it.
+pub(super) fn is_secret_part(name: &str, before: &str, value: &str, rule: Secret) -> bool {
+    let exact = exact_key(name);
+    let is_id = !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit());
+    match rule {
+        Secret::No => false,
+        Secret::Unclear => is_secret_value(name, before, value, false),
+        // A key word of the project, or `/api/{key}`.
+        Secret::Yes => true,
+        Secret::Common | Secret::NotObject => match exact.as_str() {
+            // The id of a record: `/courses/12/sessions/88`.
+            "session" | "key" | "pin" if is_id => false,
+            "key" => !is_words(value),
+            _ => true,
+        },
+    }
+}
+
+/// True for a name that a person wrote: `site_name`, `siteName` and `blue-mug-2`.
+fn is_words(value: &str) -> bool {
+    let has = |matches: fn(&u8) -> bool| value.as_bytes().iter().any(matches);
+    // Random letters have capitals in no order, so their words are short.
+    let is_mixed = has(u8::is_ascii_lowercase) && has(u8::is_ascii_uppercase);
+    let letters = if is_mixed { 3..=20 } else { 1..=20 };
+    value.len() <= MAX_PARENT
+        && has(u8::is_ascii_alphabetic)
+        && split_key(value, true).split(['_', '.']).all(|word| {
+            let is_number = (1..=4).contains(&word.len()) && word.bytes().all(|byte| byte.is_ascii_digit());
+            is_number || (letters.contains(&word.len()) && word.bytes().all(|byte| byte.is_ascii_alphabetic()))
+        })
+}
+
+/// True for the form of a token: no white space, and letters and digits in no order. A word with a
+/// number, for example `E1001`, `HTTP_404` or `v1beta1`, is not a token.
+fn is_token(value: &str) -> bool {
+    /// The changes between a letter and a digit in one part of a random text.
+    const CHANGES: usize = 3;
+    let is_part = |byte: u8| byte.is_ascii_alphanumeric();
+    let has = |matches: fn(&u8) -> bool| value.as_bytes().iter().any(matches);
+    if value.len() < 8
+        || !has(u8::is_ascii_digit)
+        || !has(u8::is_ascii_alphabetic)
+        || !value.bytes().all(|byte| is_part(byte) || b"._~+/=|-".contains(&byte))
+    {
+        return false;
+    }
+    value
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|part| part.len() >= 6 && changes(part) >= CHANGES)
+}
+
+/// True for the cause of an error: two or more words, for example `card_declined` and `E_TIMEOUT`.
+fn is_cause(value: &str) -> bool {
+    let is_word = |word: &str| {
+        let rest = word.get(1..).unwrap_or_default();
+        let is_lower = rest.bytes().all(|byte| byte.is_ascii_lowercase());
+        let is_upper = word.bytes().all(|byte| byte.is_ascii_uppercase());
+        word.starts_with(|c: char| c.is_ascii_alphabetic()) && (is_lower || is_upper)
+    };
+    value.len() <= MAX_PARENT && value.contains(['_', '-', '.']) && value.split(['_', '-', '.']).all(is_word)
+}
+
+/// Tells if the object with this name is in an answer. `None` tells that the name does not change it.
+pub(super) fn answers(name: &str) -> Option<bool> {
+    if ends_with_word(name, &ANSWERS) {
+        Some(true)
+    } else if ends_with_word(name, &REQUESTS) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// True when the last word of the name is one of the words: `response` in `apiResponse`.
+fn ends_with_word(name: &str, words: &[&str]) -> bool {
+    if name.len() > MAX_PARENT {
+        return false;
+    }
+    let end = name.trim_end_matches(|c: char| !c.is_ascii_alphabetic()).as_bytes();
+    let ends = |word: &&str| {
+        let start = end.len().checked_sub(word.len());
+        start.is_some_and(|start| {
+            end.get(start..)
+                .is_some_and(|end| end.eq_ignore_ascii_case(word.as_bytes()))
+        })
+    };
+    // This check needs no copy of the name, and most names do not pass it.
+    if !words.iter().any(ends) {
+        return false;
+    }
+    let split = split_key(name, true);
+    let last = split
+        .trim_end_matches(|c: char| !c.is_ascii_lowercase())
+        .rsplit(|c: char| !c.is_ascii_lowercase())
+        .next()
+        .unwrap_or_default();
+    words.contains(&last)
 }
 
 /// True when the full name is a secret name.
@@ -258,31 +584,63 @@ fn has_more_word(key: &str) -> bool {
             .any(|part| MORE_PART_WORDS.contains(&part))
 }
 
-/// `session` or `auth` when the full name is one of them. PHP writes `$_SESSION`.
+/// `session` or `auth` when the full name is one of them, or a store of one of them. PHP writes
+/// `$_SESSION`. `pin` is also a place on a map.
 fn holder(name: &str) -> Option<&'static str> {
-    let name = only_word(name);
-    ["session", "auth"]
-        .into_iter()
-        .find(|holder| name.eq_ignore_ascii_case(holder))
+    const HOLDERS: [(&str, &str); 8] = [
+        ("session", "session"),
+        ("auth", "auth"),
+        ("sessionStore", "session"),
+        ("session_store", "session"),
+        ("authStore", "auth"),
+        ("auth_store", "auth"),
+        ("authState", "auth"),
+        ("auth_state", "auth"),
+    ];
+    let word = only_word(name);
+    let holder = HOLDERS.iter().find(|(name, _)| word.eq_ignore_ascii_case(name));
+    holder
+        .map(|(_, holder)| *holder)
+        .or_else(|| ends_with_word(name, &["pin"]).then_some("pin"))
 }
 
-/// True when the last part of the name has an end of `HARMLESS_ENDS`.
-fn is_harmless(key: &str) -> bool {
+/// What a name of `USUAL_ENDS`, `USUAL_NAMES` or `TOKENS_END` tells about its value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Usual {
+    /// A number of tokens. All other values are secrets.
+    Count,
+    /// The id of a record. It can be random.
+    Id,
+    /// A text that is not random.
+    Text,
+}
+
+/// The kind of a usual name. It is `None` for a name that can hold a secret.
+fn usual(key: &str) -> Option<Usual> {
     let split = split_key(key, true);
     let split = split.trim_end_matches(|c: char| !c.is_alphanumeric());
     let (before, name) = match split.rfind(['.', '[', ']']) {
         Some(at) => split.split_at(at + 1),
         None => ("", split),
     };
-    let Some((start, end)) = HARMLESS_ENDS
-        .iter()
-        .find_map(|end| name.strip_suffix(end).map(|start| (start, *end)))
-    else {
-        return false;
+    let ends = |end: &str| {
+        name.strip_suffix(end)
+            .filter(|start| !start.is_empty())
+            .is_some_and(|start| {
+                end != "_app" || start.rsplit('_').next().is_some_and(|word| APP_WORDS.contains(&word))
+            })
     };
-    let is_app = end != "_app" || start.rsplit('_').next().is_some_and(|word| APP_WORDS.contains(&word));
+    let kind = if ends(TOKENS_END) {
+        Usual::Count
+    } else if USUAL_NAMES.contains(&name) {
+        if name.ends_with("id") { Usual::Id } else { Usual::Text }
+    } else if USUAL_ENDS.into_iter().any(ends) {
+        Usual::Text
+    } else {
+        return None;
+    };
     // `password[login_type]` is a part of a password.
-    is_app && !start.is_empty() && !is_secret(before)
+    (!is_secret(before)).then_some(kind)
 }
 
 /// The last part of a key: `code` in `user[code]`.
@@ -318,6 +676,16 @@ fn with_parent(key: &str, parent: &str) -> Option<String> {
 
 /// True for the name of an object with the parameters of a query or a form.
 pub(super) fn is_input(parent: &str) -> bool {
+    is_parent(parent, |name| INPUT_PARENTS.contains(&name) || name.ends_with("_query"))
+}
+
+/// True for the name of an object with the data of a request.
+pub(super) fn is_request(parent: &str) -> bool {
+    is_input(parent) || is_parent(parent, |name| REQUEST_PARENTS.contains(&name))
+}
+
+/// Compares the last part of the name of an object: `body` in `request.body`.
+fn is_parent(parent: &str, matches: impl Fn(&str) -> bool) -> bool {
     if parent.is_empty() || parent.len() > MAX_PARENT {
         return false;
     }
@@ -327,7 +695,7 @@ pub(super) fn is_input(parent: &str) -> bool {
         .rsplit(['.', '[', ']', '$'])
         .next()
         .unwrap_or_default();
-    INPUT_PARENTS.contains(&name) || name.ends_with("_query")
+    matches(name)
 }
 
 /// True for the name of the number of a phone. It can pass the check of a card.

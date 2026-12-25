@@ -11,7 +11,7 @@ const LONGEST: usize = 19;
 
 /// The first digits of the card brands, as the first and the last number of a
 /// range of 4 digits, with the lengths of the brand.
-const BRANDS: [(u16, u16, &[usize]); 16] = [
+const BRANDS: [(u16, u16, &[usize]); 26] = [
     // Visa.
     (4000, 4999, &[13, 16, 18, 19]),
     // Mastercard.
@@ -32,14 +32,31 @@ const BRANDS: [(u16, u16, &[usize]); 16] = [
     (5600, 5899, &[13, 14, 15, 16, 17, 18, 19]),
     // Discover, UnionPay, Maestro, Hipercard, Carnet, RuPay and Troy.
     (6000, 6999, &[13, 14, 15, 16, 17, 18, 19]),
-    // Mir, Carnet and RuPay.
-    (2200, 2204, &[16, 17, 18, 19]),
+    // Mir, Carnet, RuPay and UnionPay.
+    (2200, 2205, &[16, 17, 18, 19]),
     (2869, 2869, &[16]),
-    (8100, 8299, &[16]),
+    (8100, 8199, &[16, 17, 18, 19]),
+    (8200, 8299, &[16]),
+    // T-Union.
+    (3100, 3199, &[19]),
+    // Uzcard, Belkart, mada, Napas, Troy, Humo and DinaCard.
+    (8600, 8600, &[16]),
+    (9112, 9112, &[16]),
+    (9682, 9682, &[16]),
+    (9704, 9704, &[16, 19]),
+    (9792, 9792, &[16]),
+    (9860, 9860, &[16]),
+    (9891, 9891, &[16]),
+    // BC and Elcart.
+    PARCELS,
 ];
 
+/// The number of a parcel in the United States has 20 or 22 digits, and starts with 94. So a card
+/// number with these first digits is not a part of a longer run of digits.
+const PARCELS: (u16, u16, &[usize]) = (9400, 9499, &[16]);
+
 /// The number of digits of an IMEI, the number of a phone.
-const PHONE_DIGITS: usize = 15;
+pub(super) const PHONE_DIGITS: usize = 15;
 
 /// The shortest group of digits in a card number that is only a part of a run,
 /// for example the last 3 digits of `4-4-4-4-3`. So `10 20 30` is not a part of a
@@ -134,7 +151,7 @@ fn card_end(bytes: &[u8], start: usize, starts_run: bool, is_phone: bool) -> Opt
             continue;
         }
         let is_run = starts_run && next_digit(bytes, end, false).is_none();
-        let is_usual = !has_short_group && group >= SHORTEST_GROUP;
+        let is_usual = !has_short_group && group >= SHORTEST_GROUP && !is_parcel(&number);
         if (is_run || is_usual) && has_brand(number.get(..count).unwrap_or_default()) {
             card = Some(end);
         }
@@ -146,6 +163,11 @@ fn card_end(bytes: &[u8], start: usize, starts_run: bool, is_phone: bool) -> Opt
 fn first_digits(number: &[u8]) -> u16 {
     let first = number.iter().take(4);
     first.fold(0, |first, &digit| first * 10 + u16::from(digit))
+}
+
+fn is_parcel(number: &[u8]) -> bool {
+    let (from, to, _) = PARCELS;
+    (from..=to).contains(&first_digits(number))
 }
 
 fn starts_brand(number: &[u8]) -> bool {

@@ -2,7 +2,7 @@
 //! of the route, for example `POST /password/reset/{token}`. So it tells the name
 //! of each part of the path.
 
-use super::keys::{self, Secret};
+use super::keys;
 
 /// The names of a value that is random but opens nothing: the hash of a file,
 /// or the name of a page.
@@ -24,7 +24,7 @@ pub(super) enum Part {
 /// The kind of each part of the path, as `path.split('/')` gives the parts. It
 /// is empty when the transaction is not a template of the path. The app can be
 /// in a folder of the host, so the template is the end of the path.
-pub(super) fn parts(transaction: &str, path: &str, rule: impl Fn(&str, &str) -> Secret) -> Vec<Part> {
+pub(super) fn parts(transaction: &str, path: &str, is_secret: impl Fn(&str, &str, &str) -> bool) -> Vec<Part> {
     let Some(start) = transaction.find('/') else {
         return Vec::new();
     };
@@ -48,7 +48,7 @@ pub(super) fn parts(transaction: &str, path: &str, rule: impl Fn(&str, &str) -> 
     {
         match parameter(name) {
             Some(name) => {
-                *part = if rule(name, before) != Secret::No {
+                *part = if is_secret(name, before, value) {
                     Part::Secret
                 } else if USUAL_NAMES.contains(&keys::exact_key(name).as_str()) {
                     Part::Usual
@@ -93,6 +93,12 @@ mod tests {
                 "/shop/reset/a/",
                 vec![Unknown, Unknown, Unknown, Secret, Unknown],
             ),
+            ("GET /s/{session}", "/s/88", vec![Unknown, Unknown, Unknown]),
+            (
+                "GET /s/{key}/{token}",
+                "/s/a1/88",
+                vec![Unknown, Unknown, Secret, Secret],
+            ),
             ("GET /f/<str:hash>", "/f/a", vec![Unknown, Unknown, Usual]),
             (
                 "GET /f/:slug/:id(\\d+)",
@@ -106,7 +112,9 @@ mod tests {
             ("App/Jobs/{a}", "/Jobs/a", vec![]),
         ] {
             assert_eq!(
-                parts(transaction, path, |name, before| keys::rule(name, before, Place::Input)),
+                parts(transaction, path, |name, before, value| {
+                    keys::is_secret_part(name, before, value, keys::rule(name, before, Place::Input))
+                }),
                 expected,
                 "{transaction} {path}"
             );

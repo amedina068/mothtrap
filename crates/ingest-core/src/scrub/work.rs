@@ -254,7 +254,7 @@ mod tests {
 
     /// Each of these texts took a time that grew with the square of its size
     /// in a version of a rule, or it nests a value in a value.
-    const FOUND: [&str; 42] = [
+    const FOUND: [&str; 51] = [
         "token:1a[Filtered]",
         "x-api-key:[Filtered]",
         "x-api-key:$argon2id$",
@@ -297,6 +297,15 @@ mod tests {
         "token:null",
         "\"session\":{",
         "\"auth\":{\"value\":",
+        "\"post\":{\"code\":\"a\",",
+        "{\"post\":{\"code\":1,\"state\":",
+        "\"auth\":{\"access\":",
+        "\"token_name\":[",
+        "\"token_name\":\"",
+        "token_name='",
+        "\"errors\":{\"password\":[",
+        "\"password\":\"a b c\",",
+        "\"pin\":{\"value\":",
     ];
 
     /// The start of a text, before one part many times.
@@ -454,6 +463,8 @@ mod tests {
         ]
         .iter()
         .flat_map(|text| jumps.map(|jump| format!("{jump}{text}")))
+        // Only JSON text tells the parent of `code`.
+        .chain([r#"{"post": {"code": "hunter2", "state": 1}, "auth": {"token": "hunter2"}}"#.to_owned()])
         {
             for limit in 0..text.len() * 8 {
                 for (fields, place) in [
