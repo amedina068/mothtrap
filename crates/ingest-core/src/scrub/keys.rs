@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use super::logins;
 use super::text::compile;
+use crate::values::note_count;
 
 /// The words of the rules. A key that contains one of them is sensitive.
 /// The words are in the form of `normal_key`.
@@ -560,7 +561,11 @@ impl Facts {
             Value::Null | Value::Bool(_) => false,
             Value::Number(number) => self.is_secret_text(&number.to_string()),
             Value::String(text) => self.is_secret_text(text),
-            Value::Array(items) => items.iter().any(|item| self.holds_secret(item)),
+            Value::Array(items) => {
+                // The event lost items of the list, and one of them can be a secret.
+                let is_cut = items.last().and_then(Value::as_str).and_then(note_count).is_some();
+                (is_cut && self.usual != Some(Usual::Id)) || items.iter().any(|item| self.holds_secret(item))
+            }
             Value::Object(_) => self.is_secret_object().unwrap_or_else(|| match self.usual {
                 Some(Usual::Form(form)) => !form.has_fields(value),
                 _ => !has_only_numbers(value),
