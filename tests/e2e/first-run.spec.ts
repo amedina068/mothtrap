@@ -39,21 +39,26 @@ function sendFirstEvent(projectId: number): void {
     });
 }
 
-/** Sends one error through the ingest, as an SDK does. */
+/**
+ * Sends one error through the ingest, as an SDK does. The ingest reads the keys
+ * again every 5 seconds, and it answers 403 for a new key before that.
+ */
 async function sendError(page: Page, key: string, text: string): Promise<void> {
-    const response = await page.request.post('/api/ingest/v1/batch', {
-        headers: { Authorization: `Bearer ${key}` },
-        data: {
-            sdk: { name: 'e2e', version: '1' },
-            items: [
-                {
-                    type: 'event',
-                    data: { level: 'error', message: { formatted: text } },
-                },
-            ],
-        },
-    });
-    expect(response.ok(), await response.text()).toBe(true);
+    await expect(async () => {
+        const response = await page.request.post('/api/ingest/v1/batch', {
+            headers: { Authorization: `Bearer ${key}` },
+            data: {
+                sdk: { name: 'e2e', version: '1' },
+                items: [
+                    {
+                        type: 'event',
+                        data: { level: 'error', message: { formatted: text } },
+                    },
+                ],
+            },
+        });
+        expect(response.ok(), await response.text()).toBe(true);
+    }).toPass({ timeout: 15_000 });
 }
 
 /**
