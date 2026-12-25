@@ -672,6 +672,162 @@ async fn a_scope_refusal_does_not_count_as_a_failure(laravel: Application) {
     }
 }
 
+// ---- A new key ----
+
+/// Adds an active server key to project 1, as the Keys page does. The key cache does not load it.
+async fn make_key(app: &TestApp, key: &str) {
+    app.exec(&format!(
+        "INSERT INTO project_keys (project_id, name, kind, public_key, scope, is_active, created_at, updated_at) \
+         VALUES (1, 'New key', 'rustybar', '{}', 'server', true, '2026-12-11 10:00:00', '2026-12-11 10:00:00')",
+        digest(key).unwrap().as_str(),
+    ))
+    .await;
+}
+
+/// Sends one event with the key from the address, and returns the status.
+async fn send_from(app: &TestApp, key: &str, address: &str) -> StatusCode {
+    let headers = [
+        ("content-type", "application/json"),
+        ("x-forwarded-for", address),
+        ("authorization", &bearer(key)),
+    ];
+    let body = json!({"sdk": {"name": "test", "version": "1"}, "items": [event(&new_id(), "refund")]});
+    app.send(post_with(URI, &headers, body.to_string())).await.status
+}
+
+fn nth_key(number: usize) -> String {
+    format!("mts_{number:032x}")
+}
+
+fn next_second(app: &TestApp) {
+    app.clock.set(app.state.now() + chrono::Duration::seconds(1));
+}
+
+#[laravel::test]
+async fn a_new_key_works_at_once(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        make_key(&app, &nth_key(1)).await;
+        assert_eq!(send_from(&app, &nth_key(1), "203.0.113.80").await, StatusCode::ACCEPTED);
+        // The cache has the project of the key too, so the worker stores the event.
+        assert_eq!(app.process().await, 1);
+        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 1);
+
+        let browser = "mtp_00000000000000000000000000000001";
+        app.exec(&format!(
+            "INSERT INTO project_keys (project_id, name, kind, public_key, scope, is_active, created_at, updated_at) \
+             VALUES (1, 'New page', 'rustybar', '{browser}', 'browser', true, '2026-12-11 10:00:00', '2026-12-11 10:00:00')"
+        ))
+        .await;
+        assert_eq!(send_from(&app, browser, "203.0.113.80").await, StatusCode::ACCEPTED);
+    }
+}
+
+/// Many processes of an app start with the new key at the same time.
+#[laravel::test]
+async fn each_first_request_of_a_new_key_works(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    make_key(&app, &nth_key(1)).await;
+
+    let key = nth_key(1);
+    let answers = futures_util::future::join_all((0..30).map(|_| send_from(&app, &key, "203.0.113.80"))).await;
+
+    assert_eq!(answers, [StatusCode::ACCEPTED; 30]);
+}
+
+/// The ingest remembers a wrong key for the rest of the second only.
+#[laravel::test]
+async fn a_wrong_key_works_one_second_after_it_exists(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    let key = nth_key(1);
+    assert_eq!(send_from(&app, &key, "203.0.113.80").await, StatusCode::FORBIDDEN);
+    make_key(&app, &key).await;
+    assert_eq!(
+        send_from(&app, &key, "203.0.113.81").await,
+        StatusCode::FORBIDDEN,
+        "no second read in the same second"
+    );
+
+    next_second(&app);
+    assert_eq!(send_from(&app, &key, "203.0.113.80").await, StatusCode::ACCEPTED);
+}
+
+#[laravel::test]
+async fn wrong_keys_have_a_limit_for_each_address(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    make_key(&app, &nth_key(1)).await;
+
+    // One address uses its reads of the second. The other addresses keep theirs.
+    for number in 100..105 {
+        send_from(&app, &nth_key(number), "203.0.113.80").await;
+    }
+    assert_eq!(
+        send_from(&app, &nth_key(1), "203.0.113.80").await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(send_from(&app, &nth_key(1), "203.0.113.81").await, StatusCode::ACCEPTED);
+}
+
+#[laravel::test]
+async fn wrong_keys_have_a_limit_in_total(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    make_key(&app, &nth_key(1)).await;
+
+    for number in 100..120 {
+        send_from(&app, &nth_key(number), &format!("198.51.100.{number}")).await;
+    }
+    assert_eq!(
+        send_from(&app, &nth_key(1), "203.0.113.80").await,
+        StatusCode::FORBIDDEN
+    );
+    // A key that the cache has needs no read.
+    assert_eq!(send_from(&app, SERVER_KEY, "203.0.113.80").await, StatusCode::ACCEPTED);
+
+    next_second(&app);
+    assert_eq!(send_from(&app, &nth_key(1), "203.0.113.80").await, StatusCode::ACCEPTED);
+}
+
+/// The read of a new key loads the cache. A key that a person turns off in the same second after
+/// that load has the same stamp, and the next check must see it.
+#[laravel::test]
+async fn a_key_that_is_turned_off_stops_at_the_next_check(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    make_key(&app, &nth_key(1)).await;
+    app.state.keys().refresh().await.unwrap();
+    // A rotate in the same second: the stamp of the tables stays.
+    let rotated = digest(&nth_key(2)).unwrap();
+    app.exec(&format!(
+        "UPDATE project_keys SET public_key = '{}' WHERE name = 'New key'",
+        rotated.as_str()
+    ))
+    .await;
+    assert_eq!(send_from(&app, &nth_key(2), "203.0.113.80").await, StatusCode::ACCEPTED);
+
+    app.exec("UPDATE project_keys SET is_active = false WHERE name = 'New key'")
+        .await;
+    app.state.keys().refresh().await.unwrap();
+    assert_eq!(
+        send_from(&app, &nth_key(2), "203.0.113.80").await,
+        StatusCode::FORBIDDEN
+    );
+}
+
+/// The read of a new key, a check of the cache and then a change, all in one second.
+#[laravel::test]
+async fn a_change_after_a_new_key_and_a_check_in_one_second_is_seen(laravel: Application) {
+    let app = with_keys(&laravel).await;
+    make_key(&app, &nth_key(1)).await;
+    assert_eq!(send_from(&app, &nth_key(1), "203.0.113.80").await, StatusCode::ACCEPTED);
+    app.state.keys().refresh().await.unwrap();
+
+    app.exec("UPDATE project_keys SET is_active = false WHERE name = 'New key'")
+        .await;
+    app.state.keys().refresh().await.unwrap();
+    assert_eq!(
+        send_from(&app, &nth_key(1), "203.0.113.80").await,
+        StatusCode::FORBIDDEN
+    );
+}
+
 // ---- The body and the batch shape ----
 
 #[laravel::test]

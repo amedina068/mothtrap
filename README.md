@@ -124,7 +124,7 @@ An app on another platform can send its errors to the ingest protocol v1 directl
 
 After the setup, the app opens the setup guide of your project. A new project opens the same page. The page shows the same snippets with the real URL and keys, and a **Copy** button for each one. The server key is in the snippets one time, when it is new. After that, the server snippets show `mts_...`, and **Make a new server key** puts a new key in them. The other keys do not change. When the first event arrives, the page shows "First event received" and a link to the issue. After that, the menu does not show the guide. The **Keys** page has a link to it.
 
-If you do not choose a platform for the project, the first event sets it. A new key works after about 10 seconds: the ingest reads the keys again every 5 seconds, and it answers `403` for the key before that.
+If you do not choose a platform for the project, the first event sets it. A new key works at once.
 
 The same page has the step "Where do alerts go?". Enter an email address, or a Slack, Discord or other webhook URL, then click **Send a test**. Mothtrap sends an alert when a new error starts, and when a resolved error comes back. If the server sends email at the setup, the owner already gets the alerts by email.
 

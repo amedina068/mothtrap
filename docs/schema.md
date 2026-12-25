@@ -72,7 +72,7 @@ Rust reads the projects into a memory cache. The cache reloads when `MAX(updated
 
 ### `project_keys`
 
-A Mothtrap key (`kind = rustybar`), a Sentry public key (`kind = sentry`) or a Rollbar access token (`kind = rollbar`). Since v0.9.0, the Sentry keys and the Rollbar tokens stay in the table, but they open no route. Rust reads the keys into a memory cache. The cache reloads when `COUNT(*)` or `MAX(updated_at)` changes. Rust checks every 5 seconds. After a reload for a change, the next check reloads one more time, because a change in the same second as the reload does not change `MAX(updated_at)`. To turn off a key, Laravel sets `is_active` to false. A delete of a project deletes its keys, and the count changes.
+A Mothtrap key (`kind = rustybar`), a Sentry public key (`kind = sentry`) or a Rollbar access token (`kind = rollbar`). Since v0.9.0, the Sentry keys and the Rollbar tokens stay in the table, but they open no route. Rust reads the keys into a memory cache. The cache reloads when `COUNT(*)` or `MAX(updated_at)` changes. Rust checks every 5 seconds. After a reload for a change, the next check reloads one more time, because a change in the same second as the reload does not change `MAX(updated_at)`. When a request has a key that the cache does not have, Rust looks for this key in the table one time, so a new key works at once. One process does at most 20 of these reads each second, and 5 for each client address. To turn off a key, Laravel sets `is_active` to false. A delete of a project deletes its keys, and the count changes.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|

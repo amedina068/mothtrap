@@ -91,6 +91,7 @@ The answers of the MCP servers also change. Read [docs/UPGRADING.md](docs/UPGRAD
 ### Fixed
 
 - The setup guide does not go back to "Waiting for the first event" when the retention deletes the events of a project. It shows the oldest issue.
+- A new key works at once. Before, the ingest answered `403 invalid_key` for up to 5 seconds, and the SDK of a new app then stopped. For a key that it does not know, the ingest now looks in the database one time. Each server process does at most 20 of these reads each second, and 5 for each client address, so wrong keys do not load the database.
 - The event chart had another color in the dark theme. Now it has the gray of the charts in the issue list.
 - A long name of a project or a channel made some pages wider than a phone.
 - The page "Forgot password" said that it sent a reset link on a server that sends no email. Now it shows the command that makes the link. The page says the same for each email address.
