@@ -434,6 +434,10 @@ async fn a_mute_of_a_new_loop_uses_the_last_minutes(app: Application) -> laravel
     let now = utc::now();
     let bucket = now.checked_sub(5.minutes())?;
     let old = now.checked_sub(11.minutes())?;
+    db::table("issues")
+        .filter(col("id").eq(s.issue))
+        .update(values! { first_seen: old })
+        .await?;
     for (bucket, count) in [(bucket, 200), (old, 5000)] {
         db::table("issue_sampled_counts")
             .insert(values! {

@@ -13,7 +13,7 @@
 //!   6%. The minimum of 100 did not see the outage of 60 events each hour.
 
 use laravel::db;
-use laravel::time::ToSpan;
+use laravel::time::{Timestamp, ToSpan};
 
 use crate::models::IssueId;
 use crate::support::utc;
@@ -40,9 +40,10 @@ pub fn target(usual: i64) -> i64 {
     usual.saturating_mul(TIMES).max(MIN_EVENTS)
 }
 
-/// The events of the busiest hour of the issue until now.
-pub async fn usual_events(issue_id: IssueId) -> laravel::Result<i64> {
+/// The events of the busiest hour of the issue until now. `first_seen` is the time of its first event.
+pub async fn usual_events(issue_id: IssueId, first_seen: Timestamp) -> laravel::Result<i64> {
     let now = utc::now();
+    let age = laravel::now().timestamp().as_second() - first_seen.as_second();
     let first_hour = now.checked_sub(HISTORY_DAYS.days())?;
     let recent = now.checked_sub(RECENT_MINUTES.minutes())?;
 
@@ -68,16 +69,39 @@ pub async fn usual_events(issue_id: IssueId) -> laravel::Result<i64> {
     .await?
     .unwrap_or_default();
 
-    Ok(busiest.max((stored + sampled) * (60 / RECENT_MINUTES)))
+    Ok(busiest.max(events_of_an_hour(stored.saturating_add(sampled), age)))
+}
+
+/// The events of a full hour at the rate of the last minutes. An issue of less than `RECENT_MINUTES`
+/// has events only in the seconds of its age. A part of an event counts as one, so the target is not
+/// too low. The first events of an issue often come together, so an age of less than one minute counts
+/// as one minute.
+fn events_of_an_hour(recent: i64, age_seconds: i64) -> i64 {
+    let seconds = age_seconds.clamp(60, RECENT_MINUTES * 60);
+
+    recent.saturating_mul(3600).saturating_add(seconds - 1) / seconds
 }
 
 #[cfg(test)]
 mod tests {
-    use super::target;
+    use super::{events_of_an_hour, target};
 
     #[test]
     fn the_target_is_ten_times_the_busiest_hour_and_at_least_50() {
         assert_eq!([0, 1, 5, 6, 400].map(target), [50, 50, 50, 60, 4000]);
         assert_eq!(target(i64::MAX), i64::MAX);
+    }
+
+    #[test]
+    fn the_rate_reads_the_age_of_a_new_issue() {
+        // 100 events each minute, with an age of 2, 9 and 30 minutes.
+        assert_eq!(events_of_an_hour(200, 120), 6000);
+        assert_eq!(events_of_an_hour(900, 540), 6000);
+        assert_eq!(events_of_an_hour(1000, 1800), 6000);
+        // Less than one minute, a clock that went back, and a part of an event.
+        assert_eq!(events_of_an_hour(67, 40), 4020);
+        assert_eq!(events_of_an_hour(67, -5), 4020);
+        assert_eq!(events_of_an_hour(1, 570), 7);
+        assert_eq!(events_of_an_hour(0, 40), 0);
     }
 }

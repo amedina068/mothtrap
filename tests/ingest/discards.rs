@@ -25,7 +25,7 @@ async fn send(app: &mut TestApp, events: &[Value]) {
     app.process().await;
 }
 
-async fn owner() -> laravel::Result<(User, Project)> {
+pub(crate) async fn owner() -> laravel::Result<(User, Project)> {
     let user = User::factory().create().await?;
     create!(OrganizationUser {
         organization_id: OrganizationId::new(1),

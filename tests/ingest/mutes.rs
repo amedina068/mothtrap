@@ -1,8 +1,13 @@
 //! The mutes that the ingest ends: "until it gets worse" and "until N more events".
 
+use app::actions::issues::{self, IssueStateChange, StateChangeInput};
+use app::models::{IssueId, IssueStatus, MuteCondition};
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
+use laravel::validation::Sometimes;
 use serde_json::{Value, json};
 
+use crate::discards::owner;
 use crate::ingest_support::*;
 
 /// `count` events of one issue. `users` gives the number of different users.
@@ -322,4 +327,62 @@ async fn an_event_that_ends_the_mute_and_raises_the_level_writes_one_signal(lara
         (&data["level"], &data["previous_level"]),
         (&json!("fatal"), &json!("error"))
     );
+}
+
+/// Sends 15 events each minute, mutes the issue at `age` seconds until it gets worse, and sends the
+/// same rate for one more hour. Then the rate is not worse, so the mute must stay.
+async fn mute_a_steady_error(laravel: &Application, age: i64) -> laravel::Result<()> {
+    let mut app = TestApp::new(laravel).await;
+    no_issue_limit(&app).await;
+    let (user, project) = owner().await?;
+    let start: Timestamp = T0.parse()?;
+    let set_time = |app: &TestApp, second: i64| {
+        let at = start + second.seconds();
+        laravel.travel_to(at);
+        app.set_time(&at.to_string());
+    };
+
+    for second in (0..=age).step_by(4) {
+        set_time(&app, second);
+        send(&mut app, &noise(1, 1)).await;
+    }
+    let mute = IssueStateChange::from_input(&StateChangeInput {
+        status: Sometimes::Present(IssueStatus::Muted),
+        in_release: None,
+        in_next_release: Sometimes::Missing,
+        muted_until: None,
+        mute_condition: Some(MuteCondition::Worse),
+        mute_count: None,
+        assignee_id: Sometimes::Missing,
+    })?;
+    let id = IssueId::new(app.count("SELECT id FROM issues").await);
+    issues::change_one(&project, id, &user, &mute).await?;
+    let target = app.count("SELECT mute_target FROM issues").await;
+
+    for minute in 1..=61 {
+        set_time(&app, age + minute * 60);
+        send(&mut app, &noise(15, 1)).await;
+        assert_eq!(status(&app).await, "muted", "minute {minute}, target {target}");
+    }
+
+    // The usual hour has 900 events, so 10 times more still ends the mute.
+    assert!((6_000..=10_000).contains(&target), "{target}");
+
+    Ok(())
+}
+
+/// A person often mutes an error some seconds after its first event.
+#[laravel::test]
+async fn a_steady_error_of_40_seconds_stays_muted(laravel: Application) -> laravel::Result<()> {
+    mute_a_steady_error(&laravel, 40).await
+}
+
+#[laravel::test]
+async fn a_steady_error_of_2_minutes_stays_muted(laravel: Application) -> laravel::Result<()> {
+    mute_a_steady_error(&laravel, 120).await
+}
+
+#[laravel::test]
+async fn a_steady_error_of_9_minutes_stays_muted(laravel: Application) -> laravel::Result<()> {
+    mute_a_steady_error(&laravel, 540).await
 }

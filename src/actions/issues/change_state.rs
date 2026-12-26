@@ -67,6 +67,7 @@ pub struct IssueState {
     pub mute_target: Option<i64>,
     pub assigned_user_id: Option<UserId>,
     pub last_release: Option<String>,
+    pub first_seen: Timestamp,
 }
 
 impl IssueState {
@@ -81,7 +82,7 @@ impl IssueState {
     }
 }
 
-const STATE_COLUMNS: [&str; 12] = [
+const STATE_COLUMNS: [&str; 13] = [
     "id",
     "project_id",
     "status",
@@ -94,6 +95,7 @@ const STATE_COLUMNS: [&str; 12] = [
     "mute_target",
     "assigned_user_id",
     "last_release",
+    "first_seen",
 ];
 
 #[derive(Debug, Clone)]
@@ -359,7 +361,7 @@ async fn apply(
                 None if until.is_some() => columns.set_mute(None, None, None, now),
                 Some(end) => {
                     let usual = match end {
-                        MuteEnd::Worse => Some(worse::usual_events(current.id).await?),
+                        MuteEnd::Worse => Some(worse::usual_events(current.id, current.first_seen).await?),
                         MuteEnd::Events(_) => None,
                     };
                     columns.set_mute_end(end, usual, now);
