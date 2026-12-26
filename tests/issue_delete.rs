@@ -397,12 +397,51 @@ async fn the_bulk_delete_takes_1_to_100_issues_of_the_project(app: Application) 
         .assert_inertia()
         .flash(
             "toast.message",
-            "2 issues deleted. Mothtrap discards their next events.",
+            "2 issues deleted. Mothtrap discards their next events. 1 other issue was already deleted.",
         );
 
     assert_eq!(count("issues").await?, 1);
     assert!(Issue::find_live(foreign).await?.is_some());
     assert_eq!(count("discarded_groups").await?, 2);
+
+    Ok(())
+}
+
+/// The rows of the browser can be old: another person deleted some of the issues, or all of them.
+#[laravel::test]
+async fn the_bulk_delete_says_which_issues_were_already_deleted(app: Application) -> laravel::Result<()> {
+    let s = setup(Role::Admin).await?;
+    let url = format!("{}/bulk", s.list());
+    issues::delete(&s.project, &[s.issue], &s.user, false).await?;
+
+    for (ids, kind, message) in [
+        // An id that the browser sends two times is one issue.
+        (
+            json!([s.issue, s.kept, s.kept]),
+            "success",
+            "Issue deleted. Mothtrap discards its next events. 1 other issue was already deleted.",
+        ),
+        (
+            json!([s.issue, s.kept]),
+            "error",
+            "Nothing changed. These issues were already deleted.",
+        ),
+        (
+            json!([s.kept]),
+            "error",
+            "Nothing changed. This issue was already deleted.",
+        ),
+    ] {
+        app.delete(&url)
+            .acting_as(&s.user)
+            .from(&s.list())
+            .json(json!({ "ids": ids, "discard": true }))
+            .follow_redirects()
+            .await
+            .assert_inertia()
+            .flash("toast.type", kind)
+            .flash("toast.message", message);
+    }
 
     Ok(())
 }
