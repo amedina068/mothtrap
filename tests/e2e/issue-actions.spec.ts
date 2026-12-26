@@ -157,13 +157,17 @@ test.describe('issue actions', () => {
             'A muted issue sends no alert until it comes back.',
         );
         await expectMenuAxeClean(page);
-        // The arrow keys move through the items.
-        for (let step = 0; step < 4; step++) {
+        // The arrow keys move through the items. The menu moves the focus a
+        // moment after the key, so each step waits for its item.
+        for (const name of [
+            'For 1 hour',
+            'For 24 hours',
+            'For 7 days',
+            'Until a date…',
+        ]) {
             await page.keyboard.press('ArrowDown');
+            await expect(menu.getByRole('menuitem', { name })).toBeFocused();
         }
-        await expect(
-            menu.getByRole('menuitem', { name: 'Until a date…' }),
-        ).toBeFocused();
         await page.keyboard.press('Enter');
 
         const dialog = page.getByRole('dialog', { name: 'Mute until a date' });

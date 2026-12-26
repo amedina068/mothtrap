@@ -26,9 +26,10 @@ enum Arg {
     Int(i64),
     Text(&'static str),
     Time,
+    TenMinutesAgo,
     Uuid,
 }
-use Arg::{Int, Text, Time, Uuid};
+use Arg::{Int, TenMinutesAgo, Text, Time, Uuid};
 
 struct Seeded {
     project_id: ProjectId,
@@ -178,6 +179,7 @@ async fn plan(sql: &str, args: &[Arg]) -> laravel::Result<String> {
             Int(value) => statement.bind(*value),
             Text(value) => statement.bind(*value),
             Time => statement.bind(utc::now()),
+            TenMinutesAgo => statement.bind(utc::now().checked_sub(10.minutes())?),
             Uuid => statement.bind(laravel::str::uuid()),
         };
     }
@@ -361,15 +363,25 @@ async fn a_mute_reads_the_last_minutes_of_an_issue_by_index(_app: Application) -
     let seeded = seed_events(8_000).await?;
     let postgres = is_postgres()?;
     add_sampled_counts(seeded.project_id, seeded.issue.id).await?;
+    if postgres {
+        analyze().await?;
+    }
     let sent = record();
     worse::usual_events(seeded.issue.id, seeded.issue.first_seen).await?;
     let stored = find(&sent, &["FROM events"]);
     let counted = find(&sent, &["issue_sampled_counts"]);
     let issue = Int(seeded.issue.id.get());
-    let primary = if postgres {
-        "issue_sampled_counts_pkey"
-    } else {
-        "sqlite_autoindex_issue_sampled_counts_1 (issue_id=? AND bucket>?)"
+    // Postgres can also read the last minutes of all the issues with the index of the time. Each index
+    // reads only the last minutes.
+    let reads_the_last_minutes = |plan: &str| {
+        if postgres {
+            !plan.contains("Seq Scan")
+                && plan
+                    .lines()
+                    .any(|line| line.contains("Index Cond") && line.contains("bucket >"))
+        } else {
+            plan.contains("sqlite_autoindex_issue_sampled_counts_1 (issue_id=? AND bucket>?)")
+        }
     };
 
     for analyzed in [false, true] {
@@ -377,11 +389,11 @@ async fn a_mute_reads_the_last_minutes_of_an_issue_by_index(_app: Application) -
             analyze().await?;
         }
 
-        let plan_of_stored = plan(&stored, &[Time, Time, Time, issue, Time, Int(10_000)]).await?;
+        let plan_of_stored = plan(&stored, &[Time, Time, Time, issue, TenMinutesAgo, Int(10_000)]).await?;
         assert_uses(&plan_of_stored, by_time(postgres), postgres);
         assert!(!plan_of_stored.contains("Sort"), "{plan_of_stored}");
-        let plan_of_counted = plan(&counted, &[Time, Time, Time, issue, Time]).await?;
-        assert!(plan_of_counted.contains(primary), "{plan_of_counted}");
+        let plan_of_counted = plan(&counted, &[Time, Time, Time, issue, TenMinutesAgo]).await?;
+        assert!(reads_the_last_minutes(&plan_of_counted), "{plan_of_counted}");
     }
 
     if !postgres {
@@ -399,20 +411,17 @@ async fn a_mute_reads_the_last_minutes_of_an_issue_by_index(_app: Application) -
         database.query(db::AssertSqlSafe(statement)).statement().await?;
     }
     let (now, id) = (utc::now(), seeded.issue.id);
-    for (call, index) in [
-        (
-            format!("stored ('{now}', '{now}', '{now}', {id}, '{now}', 10000)"),
-            by_time(postgres),
-        ),
-        (format!("counted ('{now}', '{now}', '{now}', {id}, '{now}')"), primary),
-    ] {
-        let plan = database
+    let explain = async |call: String| -> laravel::Result<String> {
+        Ok(database
             .query(db::AssertSqlSafe(format!("EXPLAIN EXECUTE {call}")))
             .select_as::<String>()
             .await?
-            .join("\n");
-        assert!(plan.contains(index) && !plan.contains("Seq Scan"), "{plan}");
-    }
+            .join("\n"))
+    };
+    let plan_of_stored = explain(format!("stored ('{now}', '{now}', '{now}', {id}, '{now}', 10000)")).await?;
+    assert_uses(&plan_of_stored, by_time(postgres), postgres);
+    let plan_of_counted = explain(format!("counted ('{now}', '{now}', '{now}', {id}, '{now}')")).await?;
+    assert!(reads_the_last_minutes(&plan_of_counted), "{plan_of_counted}");
     database.query("DEALLOCATE ALL").statement().await?;
 
     Ok(())
