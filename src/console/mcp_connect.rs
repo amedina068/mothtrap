@@ -5,8 +5,9 @@ use serde_json::{Value, json};
 
 use crate::console::envelope::{EXIT_BAD_INPUT, Output};
 use crate::console::tokens::user_or_owner;
+use crate::http::handlers::settings::agents;
 use crate::services::api_tokens::{self, AGENT};
-use crate::services::mcp_connect::{self as connect, CLIENTS, TOKEN_ENV};
+use crate::services::mcp_connect::{self as connect, CLIENTS, TOKEN_PLACE};
 use crate::support::json_text::pretty;
 
 /// Print the command or config that connects an MCP client to this instance.
@@ -81,15 +82,16 @@ pub async fn mcp_connect(
 fn render(output: &mut Output<'_>, data: &Value) -> laravel::Result<()> {
     let client = data["client"].as_str().unwrap_or_default();
 
-    if data["token"].is_null() && matches!(client, "claude" | "codex") {
+    if data["token"].is_null() {
         output.line(format!(
-            "# Set the token first. Create one on {}/settings/tokens, or run docker exec {} mothtrap token:create --name=agent.",
+            "# Set the token first. To make one, open {}{}, or run docker exec {} mothtrap mcp:connect --client={client} --token=new.",
             laravel::config().app.url.trim_end_matches('/'),
+            agents::PAGE,
             connect::container()
         ));
-        output.line(format!("export {TOKEN_ENV}=<token>"));
-    } else if let Some(env) = data["env"].as_str() {
-        output.line(env);
+        output.line(connect::token_line(client, TOKEN_PLACE));
+    } else if let Some(line) = data["save_env"].as_str() {
+        output.line(line);
     }
 
     if let Some(command) = data["command"].as_str() {
@@ -110,9 +112,15 @@ fn render(output: &mut Output<'_>, data: &Value) -> laravel::Result<()> {
         output.line(pretty(&data["config"])?);
     }
 
+    if let Some(note) = data["note"].as_str() {
+        output.line("");
+        output.line(format!("# {}", note.replace('`', "")));
+    }
+
     output.line("");
-    output.line("# The instance-admin server runs over stdio on the server:");
-    output.line(data["admin"]["claude"].as_str().unwrap_or_default());
+    output.line(format!("# {}", connect::ADMIN_WARNING));
+    output.line("# This command starts a Claude Code session with only the instance-admin server:");
+    output.line(data["admin"]["claude_session"].as_str().unwrap_or_default());
 
     Ok(())
 }

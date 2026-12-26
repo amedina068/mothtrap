@@ -268,7 +268,7 @@ fn install_md_and_the_readme_have_a_server_part_and_a_client_part() {
     assert!(!deploy.contains("planned"), "{deploy}");
 }
 
-/// The docs name the API token `MOTHTRAP_TOKEN` and no other env name.
+/// The docs name the API token `MOTHTRAP_TOKEN`, or the variable of an agent, and no other name.
 #[test]
 fn the_docs_name_one_token_variable() {
     for (doc, text) in [

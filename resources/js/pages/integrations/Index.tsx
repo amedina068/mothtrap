@@ -1,9 +1,10 @@
-import { Head } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import { useRef } from 'react';
 
 import { GithubSection } from '@/components/integrations/GithubSection';
 import { LinearSection } from '@/components/integrations/LinearSection';
 import AppLayout from '@/layouts/AppLayout';
+import { index as agentsIndex } from '@/routes/agents';
 import type {
     GithubIntegration,
     LinearIntegration,
@@ -35,6 +36,16 @@ export default function Index({ github, linear, can }: IndexProps) {
                         Connect GitHub to find suspect commits, resolve issues
                         from commits and create GitHub issues. Connect Linear to
                         create Linear issues.
+                    </p>
+                    <p className="text-muted-foreground sm:text-sm">
+                        To connect Claude Code, Codex or Cursor, open{' '}
+                        <Link
+                            href={agentsIndex()}
+                            className="rounded-sm font-medium text-primary underline underline-offset-4 focus-ring"
+                        >
+                            AI agents (MCP)
+                        </Link>{' '}
+                        in your account.
                     </p>
                 </div>
 

@@ -224,6 +224,20 @@ Mothtrap no longer sends with SMTP. If `MAIL_MAILER` is `smtp` or `failover`, ch
 - **`projects:read` shows more.** A token with `projects:read` can now read the names, ids and roles of the members, the alert rules, and the channels with no secret. An email channel shows its address, as the dashboard does.
 - **The token of `mcp:connect --token=new`.** It does not have `projects:write`, so it cannot use `create-alert-rule`.
 
+### MCP
+
+If you added Mothtrap to Claude Code before this version, the server is only in the folder where you ran the command. To use it in all your folders:
+
+1. In the old folder, run `claude mcp remove mothtrap`.
+2. Open **Account**, then **AI agents (MCP)**, and do the steps.
+
+Codex and Cursor need no change. A config that has the name `MOTHTRAP_TOKEN` continues to work.
+
+If a script uses the output of `mcp:connect` or `install --with-token`, change the script:
+
+- The commands for Codex, Cursor and other agents have the variables `MOTHTRAP_CODEX_TOKEN`, `MOTHTRAP_CURSOR_TOKEN` and `MOTHTRAP_AGENT_TOKEN`. Set the variable that the field `token_env` names. For `connect.codex` of the install command, run `connect.codex_env` first.
+- The text output has other comment lines, and it starts the admin server in its own Claude Code session. In the JSON output, the old fields stay, and the fields `note`, `save_env`, `admin.claude_session` and `admin.warning` are new.
+
 ### A generated API client
 
 The OpenAPI document had some wrong types. If you generated a client from it, generate the client again. The answers of the server keep their types.
