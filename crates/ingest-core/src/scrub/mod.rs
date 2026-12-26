@@ -229,6 +229,7 @@ impl Scrubber {
             hides_emails: self.hide_emails && self.defaults,
             in_answer: false,
             in_session: false,
+            of_user: false,
         }
     }
 
@@ -288,7 +289,7 @@ impl Scrubber {
         }
 
         if let Some(fields) = root.get_mut("user").and_then(|u| u.get_mut("data")) {
-            data.deep(fields, "");
+            data.of_user().deep(fields, "");
         }
 
         if let Some(Value::Object(tags)) = root.get_mut("tags") {
@@ -482,7 +483,7 @@ impl Scrubber {
             }
             Value::Number(number) => {
                 let is_phone = keys::is_phone_id(parent);
-                if matches!(cards::filter_cards(&number.to_string(), is_phone), Cow::Owned(_)) {
+                if matches!(cards::filter_cards(&number.to_string(), is_phone, false), Cow::Owned(_)) {
                     *value = Value::String(FILTERED.into());
                 }
             }
@@ -711,6 +712,10 @@ const STATE: &str = "state";
 
 /// The rules of a project for one place of an event.
 #[derive(Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool tells its own fact about the value"
+)]
 struct Rules<'a> {
     scrubber: &'a Scrubber,
     place: Place,
@@ -721,6 +726,8 @@ struct Rules<'a> {
     in_answer: bool,
     /// The value is in an object such as `session`, at each depth.
     in_session: bool,
+    /// The value is in `user.data`. The app gives it on purpose.
+    of_user: bool,
 }
 
 impl Rules<'_> {
@@ -730,6 +737,11 @@ impl Rules<'_> {
             place: Place::Input,
             ..self
         }
+    }
+
+    /// The rules for `user.data`: a phone number with `+` is not a card number.
+    fn of_user(self) -> Self {
+        Self { of_user: true, ..self }
     }
 
     /// The rules for the value of the object with this name.
