@@ -25,15 +25,15 @@ pub fn configure() -> ApplicationBuilder {
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
         })
-        .with_config(|config, env| {
-            crate::mail::smtp::configure_mail(&mut config.mail, env);
+        .with_config(|config, _| {
+            crate::mail::services::configure(&mut config.mail);
         })
         .with_services(|app| {
+            crate::mail::services::register(app);
             let rule = password_rule(app.config().app.env.is_production());
             app.instance(rule);
             app.instance(LocalRateLimits::default());
             app.instance(ProxyTrust::default());
-            crate::mail::smtp::register(app);
             app.singleton(async |app| Ingest::from_config(app.config()).await);
         })
         .with_ticks(|ticks, _| {

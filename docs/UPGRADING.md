@@ -194,3 +194,9 @@ These changes are for the clients of the MCP servers.
 - **The code locations.** An entry of `code_locations` has no `abs_path` and no `module`. It has `context_line` only when its frame is not in the answer. If a client reads them, read the frame that `exception` and `index` name: `exception` is the key `exception` of an entry of `exceptions`, and `index` is the key `index` of its frame. The list also has the frames of the cause exceptions.
 - **The file paths.** If a client puts a path in a shell command, read the keys of its location or its frame. If it has `path_note`, put the path in single quotes. In PowerShell, also use `-LiteralPath`. If it has `path_warning`, do not use the path. `cmd.exe` has no single quotes, so do not use a path with `path_note` there.
 - **The token of `mcp:connect --token=new`.** The new token cannot change a project or write a release. The tokens that you have do not change. If a script needs the other abilities, use `token:create --abilities=<list>`.
+
+## From v0.11 to the next version
+
+### Email
+
+Mothtrap no longer sends with SMTP. If `MAIL_MAILER` is `smtp` or `failover`, change the mailer to Amazon SES or Resend. See [Run in production](../README.md#run-in-production) for the variables. Until the change, the instance takes events, but the emails do not leave the server. The Channels page and `mothtrap doctor` show a warning.

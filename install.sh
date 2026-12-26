@@ -13,7 +13,7 @@
 #   --env-file=<path>       Give the variables in this file to the container,
 #                           for example the MAIL_* or the Postgres settings.
 #   --network=<name>        Attach the container to this Docker network, for
-#                           example the network of the mail server.
+#                           example the network of a webhook receiver.
 #   --proxy=<server>        Run behind the web server of the host: nginx,
 #                           apache, caddy or auto. It needs a domain.
 #   --dry-run               Print each docker command. Change nothing.
@@ -258,7 +258,7 @@ Options:
   --env-file=<path>       Give the variables in this file to the container,
                           for example the MAIL_* or the Postgres settings.
   --network=<name>        Attach the container to this Docker network on each
-                          run, for example the network of the mail server.
+                          run, for example the network of a webhook receiver.
   --proxy=<server>        Run behind the web server of the host: nginx, apache,
                           caddy or auto. It needs a domain. The container
                           listens on 127.0.0.1, and the script writes the

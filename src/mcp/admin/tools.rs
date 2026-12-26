@@ -11,6 +11,7 @@ use super::{AUDIT_LOG, error, error_with, ok, preview, user_not_found, user_or_o
 use crate::actions::invitations;
 use crate::actions::update_project::{self, SettingsPatch};
 use crate::config::mothtrap::Mothtrap;
+use crate::mail::failure::MailFailure;
 use crate::mail::invitation_mail::InvitationMail;
 use crate::mcp::args::{Args, Rule};
 use crate::mcp::text::{Cleaner, truncated};
@@ -20,8 +21,8 @@ use crate::services::api_tokens::{self, PRODUCT, describe_tokens};
 use crate::services::project_access::{self, Found};
 use crate::services::token_mask::mask_in;
 use crate::services::{
-    app_logs, heartbeats, ingest_health, instance_doctor, instance_projects, instance_status, project_settings,
-    projects, users,
+    app_logs, heartbeats, ingest_health, instance_doctor, instance_projects, instance_status, mail_health,
+    project_settings, projects, users,
 };
 use crate::support::utc::iso8601;
 
@@ -717,19 +718,18 @@ async fn send_test_email(args: &Args<'_>) -> laravel::Result<ToolOutput> {
         .await;
 
     if let Err(failure) = sent {
-        let first_line = failure.to_string().lines().next().unwrap_or_default().to_owned();
-
         return Ok(error_with(
             "mail_send_failed",
-            &format!("The mailer did not send the email: {}", redact(&first_line)),
-            "Make sure that MAIL_HOST, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD and MAIL_FROM_ADDRESS are correct. Then call this tool again.",
+            &MailFailure::from_error(&failure).to_string(),
+            &format!("{} Then call this tool again.", mail_health::SETUP),
             Some(json!({ "to": to, "mailer": mailer })),
         ));
     }
 
-    let note = matches!(mailer.as_str(), "log" | "array").then(|| {
+    let note = (!mail_health::sends()).then(|| {
         format!(
-            "The mailer is {mailer}, so the email did not leave this server. Set MAIL_MAILER=smtp with the MAIL_* variables to send real email."
+            "The mailer is {mailer}, so the email did not leave this server. {}",
+            mail_health::SETUP
         )
     });
 

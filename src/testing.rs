@@ -15,6 +15,18 @@ pub fn configure() -> ApplicationBuilder {
     configure_without_refresh().refresh_database()
 }
 
+/// The test app with a mailer that sends email. The endpoint is a closed port of this computer, so
+/// a test never reaches Amazon SES.
+pub fn configure_with_mail() -> ApplicationBuilder {
+    configure().with_envs([
+        ("MAIL_MAILER", "ses"),
+        ("AWS_DEFAULT_REGION", "us-east-1"),
+        ("AWS_ACCESS_KEY_ID", "AKIDEXAMPLE"),
+        ("AWS_SECRET_ACCESS_KEY", "secret-of-the-test"),
+        ("AWS_ENDPOINT_URL_SESV2", "http://127.0.0.1:1"),
+    ])
+}
+
 /// The test app with no `refresh_database`: each write commits. A test that needs commits, for
 /// example a test of two connections on one SQLite file, sets `DATABASE_URL` and runs the
 /// migrations itself.
