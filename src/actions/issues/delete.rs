@@ -3,7 +3,7 @@
 //! An issue can have millions of events, so the request does not delete them. The request sets
 //! `deleted_at` and the status `deleted`: each page, the API and the search hide the issue at once. It
 //! also takes the two hashes from the issue, so the next event of the group makes a new issue. The
-//! `PurgeIssue` job then deletes the rows in small steps.
+//! `PurgeIssues` job then deletes the rows in small steps.
 //!
 //! With "discard", the hashes go to `discarded_groups`. The ingest reads that table before it makes an
 //! issue, and it only counts the event.
@@ -11,7 +11,7 @@
 use laravel::db::{self, Values, col, values};
 use laravel::time::civil;
 
-use crate::jobs::PurgeIssue;
+use crate::actions::purge_issues;
 use crate::models::{Issue, IssueId, Level, Project, ProjectId, User};
 use crate::services::project_access;
 use crate::support::{transaction, utc};
@@ -69,7 +69,6 @@ pub async fn delete(project: &Project, ids: &[IssueId], actor: &User, discard: b
             }
 
             hide(group.id, now).await?;
-            PurgeIssue { issue_id: group.id }.dispatch().await?;
         }
 
         if !groups.is_empty() {
@@ -84,6 +83,13 @@ pub async fn delete(project: &Project, ids: &[IssueId], actor: &User, discard: b
     // person can delete an issue because of the text in its title.
     for issue_id in &deleted {
         tracing::info!(%issue_id, %project_id, user_id = %actor.id, discard, "A user deleted an issue.");
+    }
+
+    // The issues are gone for each person, so an error here must not say that the delete failed.
+    if !deleted.is_empty()
+        && let Err(error) = purge_issues::start().await
+    {
+        tracing::error!(%error, %project_id, "The purge of the deleted issues did not start. The daily prune starts it.");
     }
 
     Ok(deleted.len())

@@ -1,6 +1,6 @@
 use laravel::db::{Driver, Transaction};
 
-// A deleted issue. `deleted_at` and the status `deleted` hide the issue at once, and the `PurgeIssue`
+// A deleted issue. `deleted_at` and the status `deleted` hide the issue at once, and the `PurgeIssues`
 // job deletes its rows in small steps, and the issue last.
 //
 // The partial index has only the deleted issues, so it stays almost empty. SQLite and Postgres have

@@ -125,7 +125,7 @@ The end of a mute: a mute ends in one of four ways.
 
 The counts include the events with no details. When Rust ends a mute, it sets `status = 'unresolved'` and the five mute columns to null, in the transaction of the event. The event always keeps its details. Rust writes one `issue_signals` row with `kind = 'regression'` and one `issue_activity` row with `type = 'unmuted'`. `is_regression` does not change, because no user resolved the issue. At the end of a mute with a time, `issues:unmute` writes the same two rows with the condition `date`.
 
-A deleted issue: Laravel sets `status = 'deleted'` and `deleted_at`, sets `fingerprint` to `deleted:<id>` and sets `secondary_hash` to null, in one transaction. No page and no route shows the issue after that, and no event matches it. The `PurgeIssue` job then deletes its rows in steps of 500 events, and the issue row last.
+A deleted issue: Laravel sets `status = 'deleted'` and `deleted_at`, sets `fingerprint` to `deleted:<id>` and sets `secondary_hash` to null, in one transaction. No page and no route shows the issue after that, and no event matches it. The `PurgeIssues` job then deletes its rows in steps of 500 events, and the issue row last.
 
 The level of an issue: the insert sets the level of the first event. When a later event is more severe, Rust sets `level` to the level of that event, in the same transaction. A less severe event does not change it. Each rise writes one signal (see `issue_signals`) and one `issue_activity` row with `type = 'level_raised'`.
 

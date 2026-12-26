@@ -2,15 +2,22 @@
 
 mod support;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use app::actions::issues::{self, IssueStateChange, StateChangeInput};
-use app::actions::{discarded_groups, prune_events, purge_issue};
-use app::jobs::PurgeIssue;
-use app::models::{DiscardedGroup, Issue, IssueId, IssueStatus, Organization, Project, Role, User};
+use app::actions::purge_issues::Progress;
+use app::actions::{discarded_groups, prune_events, purge_issues};
+use app::alerts::message::AlertMessage;
+use app::jobs::PurgeIssues;
+use app::jobs::send_alert_notification::SendAlertNotification;
+use app::models::{
+    DiscardedGroup, Issue, IssueId, IssueStatus, NotificationChannel, Organization, Project, Role, User,
+};
 use app::services::api_tokens;
+use laravel::cache;
 use laravel::db::{self, col, values};
-use laravel::queue;
+use laravel::model::create;
+use laravel::queue::{self, QueueFake};
 use laravel::testing::prelude::*;
 use laravel::validation::Sometimes;
 use serde_json::Value;
@@ -174,7 +181,7 @@ async fn a_deleted_issue_is_hidden_at_once_on_each_surface(app: Application) -> 
         .flash("toast.message", "Issue deleted.");
 
     // The rows are still in the database: the job did not run.
-    queue.assert_pushed_where::<PurgeIssue>(|job| job.issue_id == s.issue);
+    queue.assert_pushed_times::<PurgeIssues>(1);
     assert_eq!(rows_of("events", s.issue).await?, 1);
 
     app.get(s.page()).acting_as(&s.user).await.assert_not_found();
@@ -486,25 +493,28 @@ async fn a_delete_needs_the_ability_issues_delete(app: Application) -> laravel::
 
 #[laravel::test]
 async fn the_purge_works_in_steps_and_can_start_again(_app: Application) -> laravel::Result<()> {
-    let _queue = queue::fake();
+    let queue = queue::fake();
     let s = setup(Role::Owner).await?;
     for _ in 0..4 {
         create_event(s.issue, fixture("laravel-queue-job")).await?;
     }
 
     // An issue that no person deleted keeps its rows.
-    purge_issue::purge(s.issue, 2, Duration::MAX).await?;
+    assert_eq!(purge_issues::purge("a", 2, Duration::MAX).await?, Progress::Done);
     assert_eq!(rows_of("events", s.issue).await?, 5);
 
     issues::delete(&s.project, &[s.issue], &s.user, false).await?;
+    let chain = newest_chain(&queue);
 
-    // Each run has no time, so it does one step of 2 events.
+    // Each run has no time, so it does one step. The first one deletes the hourly counts, and the next
+    // ones delete 2 events.
     let mut left = Vec::new();
-    while purge_issue::purge(s.issue, 2, Duration::ZERO).await? == purge_issue::Progress::More {
+    while purge_issues::purge(&chain, 2, Duration::ZERO).await? == Progress::More {
         left.push(rows_of("events", s.issue).await?);
+        assert_eq!(rows_of("issue_hourly_counts", s.issue).await?, 0);
         assert!(left.len() < 10, "the purge ends");
     }
-    assert_eq!(left, [3, 1, 0, 0]);
+    assert_eq!(left, [5, 3, 1, 0]);
     assert!(Issue::find(s.issue).await?.is_none());
     assert_eq!(rows_of("events", s.kept).await?, 1);
 
@@ -516,14 +526,126 @@ async fn the_daily_prune_starts_a_lost_purge_again(app: Application) -> laravel:
     let queue = queue::fake();
     let s = setup(Role::Owner).await?;
     issues::delete(&s.project, &[s.issue], &s.user, false).await?;
-    queue.assert_pushed_times::<PurgeIssue>(1);
+    queue.assert_pushed_times::<PurgeIssues>(1);
 
     prune_events::prune_events().await?;
-    queue.assert_pushed_times::<PurgeIssue>(1);
+    queue.assert_pushed_times::<PurgeIssues>(1);
 
     app.travel_to("2030-01-01T00:00:00Z".parse::<laravel::time::Timestamp>()?);
     prune_events::prune_events().await?;
-    queue.assert_pushed_times::<PurgeIssue>(2);
+    queue.assert_pushed_times::<PurgeIssues>(2);
+
+    Ok(())
+}
+
+fn newest_chain(queue: &QueueFake) -> String {
+    let jobs = queue.pushed::<PurgeIssues>();
+
+    jobs.last().expect("a purge job").chain.clone()
+}
+
+/// Two persons delete at the same time, or one person deletes while a purge runs. The older chain stops
+/// before its next step and queues nothing, so two runs never add up before an alert.
+#[laravel::test]
+async fn a_new_delete_replaces_the_chain_of_the_purge(_app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup(Role::Owner).await?;
+    issues::delete(&s.project, &[s.issue], &s.user, false).await?;
+    let first = newest_chain(&queue);
+    assert_eq!(purge_issues::purge(&first, 1, Duration::ZERO).await?, Progress::More);
+
+    issues::delete(&s.project, &[s.kept], &s.user, false).await?;
+    let second = newest_chain(&queue);
+    assert_eq!(purge_issues::purge(&first, 1, Duration::MAX).await?, Progress::Replaced);
+    PurgeIssues { chain: first.clone() }.handle().await?;
+    assert_eq!((count("issues").await?, count("events").await?), (2, 2));
+    queue.assert_pushed_times::<PurgeIssues>(2);
+
+    // After a clear of the cache, only one of the two chains continues.
+    cache::flush().await?;
+    assert_eq!(purge_issues::purge(&second, 1, Duration::ZERO).await?, Progress::More);
+    assert_eq!(
+        purge_issues::purge(&first, 1, Duration::ZERO).await?,
+        Progress::Replaced
+    );
+
+    // The newest chain purges the issues of the two deletes.
+    PurgeIssues { chain: second }.handle().await?;
+    assert_eq!((count("issues").await?, count("events").await?), (0, 0));
+    queue.assert_pushed_times::<PurgeIssues>(2);
+
+    Ok(())
+}
+
+fn database_queue_app() -> Application {
+    app::testing::configure()
+        .with_env("QUEUE_CONNECTION", "database")
+        .create()
+}
+
+/// The jobs in the queue, in the order of the worker.
+async fn waiting_jobs() -> laravel::Result<Vec<&'static str>> {
+    let payloads = db::query!("SELECT payload FROM jobs ORDER BY id")
+        .select_as::<String>()
+        .await?;
+
+    Ok(payloads
+        .iter()
+        .map(|payload| {
+            if payload.contains("rustybar.alerts.send") {
+                "alert"
+            } else {
+                "purge"
+            }
+        })
+        .collect())
+}
+
+/// The worker runs one job at a time, so an alert waits for the jobs before it. A purge of 100 issues
+/// takes many runs, and an alert waits for one of them only.
+#[laravel::test(app = database_queue_app)]
+async fn an_alert_waits_for_one_run_of_the_purge_after_a_delete_of_100_issues(app: Application) -> laravel::Result<()> {
+    let s = setup(Role::Owner).await?;
+    let mut ids = vec![s.issue];
+    for _ in 1..100 {
+        let issue = create_issue(s.project.id, NewIssue::default()).await?;
+        create_event(issue, fixture("message-only")).await?;
+        ids.push(issue);
+    }
+    let channel = create!(NotificationChannel {
+        organization_id: s.organization.id,
+        channel_type: "webhook",
+        name: "Off",
+        config: json!({ "url": "https://example.com/hook" }),
+        is_active: false,
+    })
+    .await?;
+
+    app.delete(format!("{}/bulk", s.list()))
+        .acting_as(&s.user)
+        .json(json!({ "ids": ids }))
+        .await;
+    let alert = SendAlertNotification {
+        channel_id: channel.id,
+        message: AlertMessage::test(&channel),
+    };
+    alert.dispatch().await?;
+    assert_eq!(waiting_jobs().await?, ["purge", "alert"]);
+
+    let start = Instant::now();
+    app.command("queue:work --max-jobs=1 --stop-when-empty")
+        .await
+        .assert_successful();
+    assert!(start.elapsed() < Duration::from_secs(8), "{:?}", start.elapsed());
+
+    // The next run is behind the alert. Postgres is fast, and one run can delete all the issues.
+    let jobs = waiting_jobs().await?;
+    assert!(jobs == ["alert", "purge"] || jobs == ["alert"], "{jobs:?}");
+    assert!(count("issues").await? < 101);
+    app.command("queue:work --max-jobs=1 --stop-when-empty")
+        .await
+        .assert_successful();
+    assert!(!waiting_jobs().await?.contains(&"alert"));
 
     Ok(())
 }

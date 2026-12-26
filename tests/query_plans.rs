@@ -7,8 +7,9 @@
 mod support;
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use app::actions::{optimize_database, prune_events};
+use app::actions::{optimize_database, prune_events, purge_issues};
 use app::ingest::store::{self, sql};
 use app::models::{Issue, IssueId, ProjectId, Role};
 use app::queries::{issue_detail, keyset_pages, release_summary};
@@ -420,6 +421,29 @@ async fn the_user_of_an_issue_uses_the_index_when_postgres_does_not_know_the_val
     assert!(plan.contains("events_project_id_user_id_issue_id_index"), "{plan}");
     assert!(!plan.contains("Seq Scan") && !plan.contains("Sort"), "{plan}");
 
+    Ok(())
+}
+
+/// The purge asks for the next deleted issue before each step. The partial index has only the deleted
+/// issues.
+#[laravel::test]
+async fn the_purge_finds_the_deleted_issues_with_the_partial_index(_app: Application) -> laravel::Result<()> {
+    seed().await?;
+    let sent = record();
+    purge_issues::purge("chain", 1, Duration::ZERO).await?;
+    let with_counts = find(&sent, &["issue_hourly_counts", "deleted_at"]);
+    let oldest = find(&sent, &["SELECT id FROM issues WHERE deleted_at IS NOT NULL ORDER BY"]);
+
+    for analyzed in [false, true] {
+        if analyzed {
+            analyze().await?;
+        }
+
+        for sql in [&with_counts, &oldest] {
+            let plan = plan(sql, &[]).await?;
+            assert!(plan.contains("issues_deleted_index"), "{plan}");
+        }
+    }
     Ok(())
 }
 

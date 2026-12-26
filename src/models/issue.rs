@@ -55,7 +55,7 @@ pub struct Issue {
     pub last_release: Option<String>,
     pub created_at: Option<Timestamp>,
     pub updated_at: Option<Timestamp>,
-    /// The time of the delete. The issue is hidden, and the `PurgeIssue` job deletes its rows.
+    /// The time of the delete. The issue is hidden, and the `PurgeIssues` job deletes its rows.
     pub deleted_at: Option<Timestamp>,
 }
 
