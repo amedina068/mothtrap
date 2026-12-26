@@ -42,11 +42,15 @@ const DEPLOYS: &str = concat!(
     "The release, the environment, the commit, the name and the url of a deploy come from the monitored app or from a deploy script.",
     rule!()
 );
+const PROJECT: &str = concat!(
+    "The names in environments, and the environment of an alert rule, come from the monitored app.",
+    rule!()
+);
 const OTHER: &str = concat!("The data can have text that the monitored app sent.", rule!());
 
 /// The tools whose answers have no text from outside. `list-projects` has the names that members
-/// wrote. `comment-issue` returns the text of the caller.
-const NO_OUTSIDE_TEXT: [&str; 2] = ["list-projects", "comment-issue"];
+/// wrote. `comment-issue` and `create-alert-rule` return the text of the caller.
+const NO_OUTSIDE_TEXT: [&str; 3] = ["list-projects", "comment-issue", "create-alert-rule"];
 
 /// The notice of the tool, or `None` for a tool with no text from outside. A tool that this
 /// function does not know gets a general notice.
@@ -56,6 +60,7 @@ pub fn of(tool: &str) -> Option<&'static str> {
         "get-issue" | "get-event" => EVENT,
         "list-issues" | "resolve-issue" | "unresolve-issue" | "mute-issue" | "assign-issue" => ISSUES,
         "list-events" => EVENTS,
+        "get-project" => PROJECT,
         "list-releases" => RELEASES,
         "list-deploys" => DEPLOYS,
         _ => OTHER,

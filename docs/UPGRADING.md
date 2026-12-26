@@ -200,3 +200,13 @@ These changes are for the clients of the MCP servers.
 ### Email
 
 Mothtrap no longer sends with SMTP. If `MAIL_MAILER` is `smtp` or `failover`, change the mailer to Amazon SES or Resend. See [Run in production](../README.md#run-in-production) for the variables. Until the change, the instance takes events, but the emails do not leave the server. The Channels page and `mothtrap doctor` show a warning.
+
+### API tokens
+
+- **`projects:write` gives more power.** A token with `projects:write` can now also create, change and delete the alert rules of a project. The user of the token must be an admin or an owner. If a token must not do this, make a new token without `projects:write` and revoke the old one.
+- **`projects:read` shows more.** A token with `projects:read` can now read the names, ids and roles of the members, the alert rules, and the channels with no secret. An email channel shows its address, as the dashboard does.
+- **The token of `mcp:connect --token=new`.** It does not have `projects:write`, so it cannot use `create-alert-rule`.
+
+### A generated API client
+
+The OpenAPI document had some wrong types. If you generated a client from it, generate the client again. The answers of the server keep their types.

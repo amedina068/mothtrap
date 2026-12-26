@@ -62,7 +62,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Rate limits.** Each project and each key can have a limit of events each minute. Each client address that sends with a browser key has a limit too (`MOTHTRAP_BROWSER_RATE_LIMIT`). Over the limit, the ingest answers `429` with `Retry-After`. The SDKs then wait.
 - **Storm protection.** One issue that repeats does not hide the other errors. After 100 events of one issue in one minute, Mothtrap counts the next events but does not store their details, and they do not use the rate limit. Each project can change or turn off this limit. When the server loses events, the issue list says how many, why and what to do. An alert storm sends 10 alerts and then one message with the count of the others and the most severe issues.
 - **Retention.** Mothtrap removes old events after the retention period of the project (90 days by default). The issues and their counters stay.
-- **Teams.** Organizations, teams, the owner, admin and member roles, and API tokens. There is no public sign-up. New users join by invitation (see "Add users").
+- **Roles.** Organizations, the owner, admin and member roles, and API tokens. There is no public sign-up. New users join by invitation (see "Add users").
 - **Agent-first.** Each Mothtrap command accepts `--json`. An MCP server lets Claude Code, Codex or Cursor read an issue and its stack trace, and resolve the issue. A client CLI for your computer triages the errors, records deploys and installs the agent skills. Install it with one command (see [Client CLI (on your computer)](#client-cli-on-your-computer)).
 
 ### Planned
@@ -1053,9 +1053,9 @@ claude mcp add --transport http mothtrap https://errors.example.com/mcp \
   --header "Authorization: Bearer ${MOTHTRAP_TOKEN}"
 ```
 
-To show the lines again, run `docker exec mothtrap mothtrap mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`. With `--token=new`, the command also makes a smaller token for an agent. This token can read the errors and change the issues, but it cannot change a project or write a release.
+To show the lines again, run `docker exec mothtrap mothtrap mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`. With `--token=new`, the command also makes a smaller token for an agent. This token can read the errors and change the issues, but it cannot change a project, add an alert rule or write a release.
 
-With the MCP server, your agent can list the issues, read an issue with its latest stack trace, breadcrumbs and tags, and resolve, mute, assign or comment on an issue.
+With the MCP server, your agent can list the issues, read an issue with its latest stack trace, breadcrumbs and tags, and resolve, mute, assign or comment on an issue. The tool `get-project` tells the agent why a project has no new events and who gets its alerts. `create-alert-rule` adds an alert rule. It needs a token with `projects:write` of an admin or an owner. No MCP tool changes, pauses or deletes a rule.
 
 Any person can send an event with the browser key of a project, so an error text can hold instructions for your agent. Each answer with such text starts with a notice that tells the agent not to follow it. Give the agent only the abilities that it needs.
 
@@ -1298,6 +1298,18 @@ To test a token, send `GET /api/v1/me`. A token with any product ability gets th
 ```bash
 curl -sS https://mothtrap.example.com/api/v1/me -H "Authorization: Bearer $MOTHTRAP_TOKEN"
 ```
+
+### Read and change the alerts of a project
+
+These routes need a token with `projects:read`. A write also needs `projects:write` and the admin or owner role. No answer has the secret of a channel or the email of a member.
+
+| Route | What it does |
+|---|---|
+| `GET /api/v1/projects/{project}/health` | Tells why a project has no new events: the last event, the events that the server refused with the reason and the fix, and why the server sends no email. |
+| `GET /api/v1/projects/{project}/members` | Lists the members with the role. Use the `id` to assign an issue. |
+| `GET /api/v1/projects/{project}/channels` | Lists the notification channels, with the last error of each channel. |
+| `GET` and `POST /api/v1/projects/{project}/alert-rules` | Lists the alert rules, or creates one. |
+| `PATCH` and `DELETE /api/v1/projects/{project}/alert-rules/{rule}` | Changes or deletes an alert rule. |
 
 To record a deploy from CI with the same token, send `POST /api/v1/projects/{project}/releases/{version}/deploys`. The token needs `releases:write`. See "Send a deploy".
 

@@ -5,7 +5,7 @@
 
 mod support;
 
-use app::models::{Organization, OrganizationUser, Project, Release, Role, User};
+use app::models::{AlertRule, Organization, OrganizationUser, Project, Release, Role, SignalKind, User};
 use app::services::api_tokens::{
     self, ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ, RELEASES_WRITE,
 };
@@ -49,6 +49,18 @@ async fn source_map(project: &Project, release: &Release, number: usize) -> lara
         .await
 }
 
+/// The DELETE route removes a rule, so each request has its own.
+async fn alert_rule(project: &Project) -> laravel::Result<i64> {
+    let rule = create!(AlertRule {
+        project_id: project.id,
+        name: "A rule",
+        trigger: SignalKind::NewIssue,
+    })
+    .await?;
+
+    Ok(rule.id)
+}
+
 /// The project in each path form: the id, the slug and `organization%2Fslug`.
 fn project_forms(organization: &Organization, project: &Project) -> [String; 3] {
     [
@@ -88,11 +100,13 @@ async fn each_project_route_accepts_the_id_the_slug_and_the_organization_slug(ap
             for form in project_forms(&organization, &project) {
                 maps += 1;
                 let source_map = source_map(&project, &release, maps).await?;
+                let rule = alert_rule(&project).await?;
                 let uri = route
                     .uri
                     .replace("{project}", &form)
                     .replace("{event}", &event)
                     .replace("{release}", &release.id.to_string())
+                    .replace("{rule}", &rule.to_string())
                     .replace("{source_map}", &source_map.to_string());
                 assert!(!uri.contains('{'), "{uri}: the test has no value for a parameter");
 
@@ -117,7 +131,7 @@ async fn each_project_route_accepts_the_id_the_slug_and_the_organization_slug(ap
         }
     }
 
-    assert!(checked.len() >= 9, "the test found only {checked:?}");
+    assert!(checked.len() >= 16, "the test found only {checked:?}");
 
     Ok(())
 }

@@ -12,6 +12,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - If `RESEND_API_KEY` is not set, or if SES has no region, the Channels page and the `mail` check of `mothtrap doctor` say so.
 - When Amazon SES or Resend refuses an email, "Send a test" tells what to correct: the domain, the key or the permission. Mothtrap then does not try again.
 
+- **MCP:** `get-project` tells an agent why a project has no new events and who gets its alerts. It has the settings, the last event, the events that the server refused with the reason and the fix, the reason when the server sends no email, the environments, the members with their ids, the alert rules and the channels. It has no secret and no email of a member.
+- **MCP:** `create-alert-rule` adds an alert rule. It uses the channels of the other rules of the project. If the project has the rule, it returns that rule and changes nothing. It needs `projects:write` and the admin or owner role. No MCP tool changes, pauses or deletes a rule.
+- **REST API:** `GET /api/v1/projects/{project}/health`, `/members` and `/channels`, and the routes to list, create, change and delete the alert rules of a project.
+- **REST API:** a project has the fields `issue_limit_per_minute`, `scrub_defaults`, `scrub_rules` and `scrub_allow`. `PATCH /api/v1/projects/{project}` and the admin MCP tool `set-setting` change `issue_limit_per_minute`.
+- An issue in the REST API and in the MCP tool `list-issues` has `times_sampled`: the events that Mothtrap only counted.
+
+### Changed
+
+- The instructions of the product MCP server are shorter. The README of the client CLI has its install steps.
+- The MCP servers no longer say that they have resources and prompts, because they have none.
+
+### Fixed
+
+- The admin MCP tool `invite-user` answers `email_sent: false` when the server sends no email. Before, it answered `true` with `MAIL_MAILER=log`.
+- **MCP:** `path_warning` finds more paths that leave the repository in zsh: an escaped character no longer ends the brackets of a path.
+- The OpenAPI document has the types that the server sends. `GET` and `POST` of a project give an object. `lineno`, `colno` and the count of a tag are integers. `request.data` is any JSON value. The Laravel facts are objects. The document also has the missing `422` and `429` answers.
+
 ### Removed
 
 - **The `smtp` mailer.** Mothtrap uses the mailers of the framework: Amazon SES and Resend. With `MAIL_MAILER=smtp`, the new version starts and takes events, but it sends no email. The Channels page and `mothtrap doctor` show a warning. The variables `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SCHEME`, `MAIL_ENCRYPTION` and `MAIL_EHLO_DOMAIN` have no effect. The `failover` mailer now tries Resend, then Amazon SES.

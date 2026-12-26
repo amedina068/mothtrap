@@ -11,19 +11,23 @@ use serde_json::{Map, Value, json};
 
 use super::{Caller, ToolOutput, protocol};
 use crate::models::IssueId;
-use crate::services::api_tokens::{ApiToken, ISSUES_READ, ISSUES_WRITE, PRODUCT, PROJECTS_READ, RELEASES_READ};
+use crate::services::api_tokens::{
+    ApiToken, ISSUES_READ, ISSUES_WRITE, PRODUCT, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ,
+};
 use crate::services::project_access;
 
 mod compact;
 mod locations;
 pub mod notice;
+mod project;
 mod safe_path;
 mod tools;
 
 /// The ability of each tool.
 pub fn ability(tool: &str) -> Option<&'static str> {
     Some(match tool {
-        "list-projects" => PROJECTS_READ,
+        "list-projects" | "get-project" => PROJECTS_READ,
+        "create-alert-rule" => PROJECTS_WRITE,
         "list-issues" | "get-issue" | "list-events" | "get-event" => ISSUES_READ,
         "resolve-issue" | "unresolve-issue" | "mute-issue" | "assign-issue" | "comment-issue" => ISSUES_WRITE,
         "list-releases" | "list-deploys" => RELEASES_READ,

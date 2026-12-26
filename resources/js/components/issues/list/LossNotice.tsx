@@ -7,40 +7,33 @@ import { index as keysIndex } from '@/routes/projects/keys';
 import { edit as settingsEdit } from '@/routes/projects/settings';
 import type { EventLoss, LossReason } from '@/types/projects';
 
-/** The words of each reason: what happened, and what to do. */
+/** What happened for each reason. The server gives what to do, in `fix`. */
 const REASONS: Record<
     LossReason,
-    { cause: string; next: string; link?: 'settings' | 'keys' }
+    { cause: string; link?: 'settings' | 'keys' }
 > = {
     project_limit: {
         cause: 'over the rate limit of the project',
-        next: 'Fix the errors that repeat, or increase the limit.',
         link: 'settings',
     },
     key_limit: {
         cause: 'over the rate limit of a project key',
-        next: 'Fix the errors that repeat, or increase the limit of the key.',
         link: 'keys',
     },
     address_limit: {
         cause: 'over the limit of one client address',
-        next: 'Find the issue with the most events. If a proxy is in front of the server, set TRUSTED_PROXIES. Without it, all the clients share the address of the proxy.',
     },
     server_busy: {
         cause: 'refused because the server had too much work',
-        next: 'Run mothtrap status on the server to see the state of the database and the ingest.',
     },
     too_large: {
         cause: 'too large',
-        next: 'Send less context data with each event.',
     },
     invalid: {
         cause: 'not valid',
-        next: 'Update the SDK of the app.',
     },
     not_stored: {
         cause: 'not stored, because the server had a fault or the database or the disk refused the data',
-        next: 'Run mothtrap doctor on the server, read its log, and make sure that the disk has free space.',
     },
 };
 
@@ -86,8 +79,8 @@ export function LossNotice({ projectId, losses, canManage }: LossNoticeProps) {
         >
             <div className="flex flex-col gap-2">
                 <ul className="flex flex-col gap-2">
-                    {losses.map(({ reason, count }) => {
-                        const { cause, next, link } = REASONS[reason];
+                    {losses.map(({ reason, count, fix }) => {
+                        const { cause, link } = REASONS[reason];
                         const target = link && canManage && LINKS[link];
 
                         return (
@@ -95,7 +88,7 @@ export function LossNotice({ projectId, losses, canManage }: LossNoticeProps) {
                                 <span className="font-medium tabular-nums">
                                     {events(count)}
                                 </span>{' '}
-                                {count === 1 ? 'was' : 'were'} {cause}. {next}
+                                {count === 1 ? 'was' : 'were'} {cause}. {fix}
                                 {target && (
                                     <>
                                         {' '}

@@ -1,14 +1,61 @@
 //! The reads of the alert rules of a project.
 
 use laravel::db;
+use serde::Serialize;
 
-use crate::models::{AlertRule, AlertRuleChannel, OrganizationId, ProjectId};
+use crate::models::{AlertRule, AlertRuleChannel, Level, OrganizationId, ProjectId, SignalKind};
+use crate::support::utc;
 
 /// A rule and the ids of its channels, in id order.
 #[derive(Debug, Clone)]
 pub struct RuleWithChannels {
     pub rule: AlertRule,
     pub channel_ids: Vec<i64>,
+}
+
+/// The fields of a rule for the dashboard, the REST API and the MCP tools.
+#[derive(Debug, Clone, Serialize)]
+pub struct RuleRow {
+    pub id: i64,
+    pub name: String,
+    pub trigger: SignalKind,
+    pub threshold_count: Option<i32>,
+    pub threshold_window_minutes: Option<i32>,
+    pub environment: Option<String>,
+    pub min_level: Option<Level>,
+    pub cooldown_minutes: i32,
+    pub is_active: bool,
+    pub last_fired_at: Option<String>,
+    pub channel_ids: Vec<i64>,
+}
+
+impl From<RuleWithChannels> for RuleRow {
+    fn from(RuleWithChannels { rule, channel_ids }: RuleWithChannels) -> Self {
+        Self {
+            channel_ids,
+            id: rule.id,
+            name: rule.name,
+            trigger: rule.trigger,
+            threshold_count: rule.threshold_count,
+            threshold_window_minutes: rule.threshold_window_minutes,
+            environment: rule.environment,
+            min_level: rule.min_level,
+            cooldown_minutes: rule.cooldown_minutes,
+            is_active: rule.is_active,
+            last_fired_at: rule.last_fired_at.map(utc::iso),
+        }
+    }
+}
+
+/// The rule with its channels.
+pub async fn with_channels(rule: AlertRule) -> laravel::Result<RuleWithChannels> {
+    let channel_ids = AlertRuleChannel::query()
+        .filter(AlertRuleChannel::alert_rule_id.eq(rule.id))
+        .order_by(AlertRuleChannel::notification_channel_id.asc())
+        .pluck(AlertRuleChannel::notification_channel_id)
+        .await?;
+
+    Ok(RuleWithChannels { rule, channel_ids })
 }
 
 /// The rules of the project by name, each with its channels. Two queries for all the rules.

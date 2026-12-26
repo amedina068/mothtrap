@@ -238,7 +238,7 @@ The events that Rust counted and did not store, for each issue, 10 seconds, leve
 
 ### `project_event_losses`
 
-The events that the ingest refused or dropped, for each project, hour and reason. The primary key is `(project_id, hour, reason)`. Rust counts in memory and adds the counts to the rows every 2 seconds and at shutdown. Thus a storm writes at most 7 rows for each project and hour. The issue list shows the counts of the last 24 hours. The prune job removes the rows after 30 days. The index on `hour` serves that delete.
+The events that the ingest refused or dropped, for each project, hour and reason. The primary key is `(project_id, hour, reason)`. Rust counts in memory and adds the counts to the rows every 2 seconds and at shutdown. Thus a storm writes at most 7 rows for each project and hour. The issue list, `GET /api/v1/projects/{project}/health` and the MCP tool `get-project` show the counts of the last 24 hours. The prune job removes the rows after 30 days. The index on `hour` serves that delete.
 
 If Rust refuses a request before it reads the body, the request counts as 1 event. An SDK can send a refused event again, so an event can be in this table and in `events`.
 

@@ -97,19 +97,11 @@ struct ProjectChannel {
     notification_channel_id: i64,
 }
 
-/// The channels for the rules of a new project: the channels that each other project uses. An
-/// agency can have one channel for each client, so a channel of only some projects can be the
-/// channel of a client. If the projects have no common channel, the new project gets none, and its
-/// setup guide asks for one.
-///
-/// Only the active "New issues" and "Regressions" rules count. A rule with an environment or a
-/// minimum level and a threshold rule do not count: a team made such a rule for a special channel,
-/// for example a pager. A project counts only when one of its channels can deliver.
-///
-/// When no other project has a channel that can deliver, the new project gets each channel of the
-/// organization that can. It also gets the common email channel, for the day that the server sends
-/// email.
-pub async fn for_new_project(organization_id: OrganizationId) -> laravel::Result<BTreeSet<i64>> {
+/// The channels of the general rules of each live project of the organization: the active "New
+/// issues" and "Regressions" rules. A rule with an environment or a minimum level and a threshold
+/// rule do not count: a team made such a rule for a special channel, for example a pager. A project
+/// with no such channel is not in the map.
+async fn general_channels(organization_id: OrganizationId) -> laravel::Result<HashMap<ProjectId, BTreeSet<i64>>> {
     let active = true;
     let rows = db::query!(
         "SELECT DISTINCT r.project_id, l.notification_channel_id FROM alert_rule_channel l \
@@ -130,7 +122,44 @@ pub async fn for_new_project(organization_id: OrganizationId) -> laravel::Result
             .insert(row.notification_channel_id);
     }
 
+    Ok(projects)
+}
+
+/// The channels for the rules of a new project: the channels that each other project uses. An
+/// agency can have one channel for each client, so a channel of only some projects can be the
+/// channel of a client. If the projects have no common channel, the new project gets none, and its
+/// setup guide asks for one.
+///
+/// Only the general rules count (`general_channels`). A project counts only when one of its
+/// channels can deliver.
+///
+/// When no other project has a channel that can deliver, the new project gets each channel of the
+/// organization that can. It also gets the common email channel, for the day that the server sends
+/// email.
+pub async fn for_new_project(organization_id: OrganizationId) -> laravel::Result<BTreeSet<i64>> {
+    let projects = general_channels(organization_id).await?;
     let delivering: BTreeSet<i64> = delivering_ids(organization_id).await?.into_iter().collect();
+
+    Ok(common_channels(&projects, &delivering))
+}
+
+/// The channels for a new rule that names no channel: the channels of the general rules of the
+/// project. If none of them can deliver, the rule gets the channels of a new project.
+///
+/// `None` when no channel of the set can deliver: a person must add a channel or choose one.
+pub async fn for_new_rule(project: &Project) -> laravel::Result<Option<BTreeSet<i64>>> {
+    let mut projects = general_channels(project.organization_id).await?;
+    let delivering: BTreeSet<i64> = delivering_ids(project.organization_id).await?.into_iter().collect();
+
+    let channels = match projects.remove(&project.id) {
+        Some(channels) if !channels.is_disjoint(&delivering) => channels,
+        _ => common_channels(&projects, &delivering),
+    };
+
+    Ok((!channels.is_disjoint(&delivering)).then_some(channels))
+}
+
+fn common_channels(projects: &HashMap<ProjectId, BTreeSet<i64>>, delivering: &BTreeSet<i64>) -> BTreeSet<i64> {
     let common = |projects: Vec<&BTreeSet<i64>>| {
         projects
             .into_iter()
@@ -140,14 +169,14 @@ pub async fn for_new_project(organization_id: OrganizationId) -> laravel::Result
     };
     let working: Vec<&BTreeSet<i64>> = projects
         .values()
-        .filter(|channels| !channels.is_disjoint(&delivering))
+        .filter(|channels| !channels.is_disjoint(delivering))
         .collect();
 
-    Ok(if working.is_empty() {
-        &delivering | &common(projects.values().collect())
+    if working.is_empty() {
+        delivering | &common(projects.values().collect())
     } else {
         common(working)
-    })
+    }
 }
 
 /// The active rules of a project that no channel delivers for, so their alerts reach nobody.

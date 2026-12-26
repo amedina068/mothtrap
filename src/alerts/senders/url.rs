@@ -50,16 +50,12 @@ pub fn target(config: &Value) -> String {
 /// The token of a Telegram Bot API URL is the first segment (`/bot<token>/sendMessage`), so the
 /// mask of that host is `https://api.telegram.org/bot…`.
 pub fn mask(url: &str) -> String {
-    let (scheme, rest) = url.split_once("://").unwrap_or(("https", url));
-    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let authority = &rest[..authority_end];
-    let authority = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    let (scheme, authority, path_and_more) = split(url);
 
     if authority.eq_ignore_ascii_case(super::telegram::API_HOST) {
         return format!("{scheme}://{authority}/bot…");
     }
 
-    let path_and_more = &rest[authority_end..];
     let path_end = path_and_more.find(['?', '#']).unwrap_or(path_and_more.len());
     let path = path_and_more[..path_end].trim_end_matches('/');
     let path = match path.rfind('/') {
@@ -69,6 +65,24 @@ pub fn mask(url: &str) -> String {
     };
 
     format!("{scheme}://{authority}{path}")
+}
+
+/// The scheme and the host, with `…` for all the rest.
+pub fn host_target(config: &Value) -> String {
+    let (scheme, authority, _) = split(stored_url(config));
+
+    format!("{scheme}://{authority}/…")
+}
+
+/// The scheme, the host with its port, and the text after them. The user and the password of the
+/// URL are not in a part.
+fn split(url: &str) -> (&str, &str, &str) {
+    let (scheme, rest) = url.split_once("://").unwrap_or(("https", url));
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, path_and_more) = rest.split_at(end);
+    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+
+    (scheme, host, path_and_more)
 }
 
 /// Posts the payload to the stored URL. It sends through [`post_checked`].
