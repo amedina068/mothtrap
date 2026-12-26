@@ -44,15 +44,5 @@ pub async fn send(channel: &NotificationChannel, message: &AlertMessage) -> Resu
         .send(AlertMail::new(message.clone()))
         .await
         .map(|_| ())
-        .map_err(|error| {
-            let failure = MailFailure::from_error(&error);
-            // The kind only: the text of a mailer error can hold the reply of the server.
-            tracing::warn!(
-                channel = channel.id,
-                hint = failure.hint,
-                "The alert email was not sent."
-            );
-
-            SendError::Mail(failure)
-        })
+        .map_err(|error| SendError::Mail(MailFailure::from_error(&error)))
 }

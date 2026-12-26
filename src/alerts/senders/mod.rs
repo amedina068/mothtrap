@@ -155,11 +155,11 @@ pub enum SendError {
 }
 
 impl SendError {
-    /// Whether another try cannot succeed, for example a permanent refusal of the mail server or
+    /// Whether another try cannot succeed, for example a mail service that needs other settings, or
     /// a Telegram bot that the user blocked.
     pub fn is_permanent(&self) -> bool {
         match self {
-            Self::Mail(failure) => failure.is_permanent(),
+            Self::Mail(failure) => failure.permanent,
             Self::Telegram(failure) => failure.is_permanent(),
             _ => false,
         }

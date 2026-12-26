@@ -163,4 +163,6 @@ panic = "unwind"
 overflow-checks = true
 
 [dev-dependencies]
+# The paused clock, for the time limit of a send.
+tokio = { version = "1", features = ["test-util"] }
 brotli = "8"

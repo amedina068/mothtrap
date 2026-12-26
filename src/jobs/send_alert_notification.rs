@@ -15,8 +15,8 @@ pub struct SendAlertNotification {
     pub message: AlertMessage,
 }
 
-/// Three tries, 10 s, 60 s and 300 s apart. The webhook limit is 10 s, so a send ends before
-/// the 60-second job limit.
+/// Three tries, 10 s, 60 s and 300 s apart. The limits of a mail service and of a webhook
+/// are 30 s and 10 s, so a send ends before the 60-second job limit.
 ///
 /// The job name is stored in each queued job, so it keeps the name of v0.4.0. A job that waits in
 /// the queue during the upgrade still runs.
@@ -38,7 +38,7 @@ impl SendAlertNotification {
 
         match deliver::deliver(&mut channel, &self.message).await? {
             Ok(()) => Ok(()),
-            // A permanent refusal, such as a 5xx answer of the mail server, cannot succeed on
+            // A permanent refusal, such as a mail service with a wrong key, cannot succeed on
             // another try.
             Err(failure) if failure.permanent => {
                 attempt.fail(failure);

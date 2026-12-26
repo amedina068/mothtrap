@@ -7,7 +7,7 @@ use std::sync::{Mutex, OnceLock, mpsc};
 use app::alerts::message::AlertMessage;
 use app::jobs::send_alert_notification::SendAlertNotification;
 use app::models::{NotificationChannel, Organization, Role};
-use app::services::instance_doctor;
+use app::services::{instance_doctor, mail_health};
 use laravel::testing::prelude::*;
 use serde_json::json;
 
@@ -201,10 +201,101 @@ async fn the_doctor_names_the_missing_key(_app: Application) -> laravel::Result<
     Ok(())
 }
 
-#[test]
-fn the_app_does_not_start_with_a_mailer_that_does_not_exist() {
-    match app::testing::configure().with_env("MAIL_MAILER", "smtp").try_create() {
-        Ok(_) => panic!("the app started with MAIL_MAILER=smtp"),
-        Err(error) => assert!(error.to_string().contains("smtp"), "{error}"),
+fn old_smtp() -> Application {
+    app::testing::configure().with_env("MAIL_MAILER", "smtp").create()
+}
+
+/// An upgrade must not stop the ingest of an instance that still has the removed mailer.
+#[laravel::test(app = old_smtp)]
+async fn the_app_starts_with_the_removed_mailer_and_says_that_no_email_leaves(
+    _app: Application,
+) -> laravel::Result<()> {
+    let check = mail_check().await;
+
+    assert_eq!(check["status"], "warn");
+    assert!(check["message"].as_str().unwrap().contains("Mail is set to smtp."));
+    assert!(!mail_health::sends());
+
+    Ok(())
+}
+
+fn failover_with_no_key() -> Application {
+    app::testing::configure().with_env("MAIL_MAILER", "failover").create()
+}
+
+fn failover_with_one_key() -> Application {
+    app::testing::configure_with_mail()
+        .with_env("MAIL_MAILER", "failover")
+        .create()
+}
+
+#[laravel::test(app = failover_with_no_key)]
+async fn a_failover_with_no_key_does_not_send(_app: Application) -> laravel::Result<()> {
+    assert!(!mail_health::sends());
+    assert_eq!(mail_check().await["status"], "warn");
+
+    Ok(())
+}
+
+#[laravel::test(app = failover_with_one_key)]
+fn a_failover_needs_only_one_mailer_that_can_send(_app: Application) {
+    assert!(mail_health::sends());
+}
+
+fn busy_ses() -> Application {
+    ses_app(
+        &fake_ses(
+            "429 Too Many Requests",
+            r#"{"__type":"TooManyRequestsException","message":"Maximum sending rate exceeded."}"#,
+        )
+        .0,
+    )
+}
+
+#[laravel::test(app = busy_ses)]
+async fn a_limit_of_ses_gets_another_try(app: Application) -> laravel::Result<()> {
+    let (_, _, organization) = workspace(Role::Admin).await?;
+    let saved = email_channel(&organization).await?;
+
+    assert_retry(&app, &saved, true).await
+}
+
+/// The framework stores the text of this error in `failed_jobs` and in the log.
+#[laravel::test(app = unverified_ses)]
+async fn no_error_of_a_send_holds_the_reply(_app: Application) -> laravel::Result<()> {
+    let error = laravel::mail::to("oncall@example.com")
+        .send(laravel::mail::Message::new().subject("Hi").text("Hi"))
+        .await
+        .unwrap_err();
+
+    for text in [format!("{error}"), format!("{error:#}"), format!("{error:?}")] {
+        assert!(!text.contains("private@example.com"), "{text}");
+        assert!(!text.contains("US-EAST-1"), "{text}");
     }
+
+    Ok(())
+}
+
+/// A server that takes the connection and never answers.
+fn silent_ses() -> Application {
+    let listener = Box::leak(Box::new(TcpListener::bind("127.0.0.1:0").unwrap()));
+
+    ses_app(&format!("http://{}", listener.local_addr().unwrap()))
+}
+
+#[laravel::test(app = silent_ses)]
+async fn a_send_ends_after_30_seconds(_app: Application) -> laravel::Result<()> {
+    // The paused clock goes to the next timer when all the tasks wait, so the test does not wait.
+    tokio::time::pause();
+    let start = tokio::time::Instant::now();
+
+    let error = laravel::mail::to("oncall@example.com")
+        .send(laravel::mail::Message::new().subject("Hi").text("Hi"))
+        .await
+        .unwrap_err();
+
+    assert!(error.to_string().contains("did not answer in 30 seconds"), "{error}");
+    assert!(start.elapsed() < std::time::Duration::from_secs(31));
+
+    Ok(())
 }

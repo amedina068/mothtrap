@@ -2,22 +2,34 @@
 
 use laravel::config::mail::MailerConfig;
 
+use crate::mail::services::direct;
+
 pub const FIX: &str = "Set MAIL_MAILER to a mailer that sends email.";
 
 /// The variables of each mailer that sends email, for the doctor and the MCP tools.
 pub const SETUP: &str = "Set MAIL_FROM_ADDRESS and one mailer. For Amazon SES, set MAIL_MAILER=ses, AWS_DEFAULT_REGION, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY. For Resend, set MAIL_MAILER=resend and RESEND_API_KEY.";
 
-/// The variable that the mailer needs and that is not set. SES can also find its keys in the role of
-/// the server, so only its region counts. The app does not start with an unknown mailer.
+/// The variable that the default mailer needs and that is not set.
 fn incomplete() -> Option<String> {
-    let mail = &laravel::config().mail;
+    let name = &laravel::config().mail.default;
 
-    match mail.mailers.get(&mail.default) {
-        Some(MailerConfig::Resend(resend)) if resend.key.trim().is_empty() => {
-            Some("The mailer is resend, but RESEND_API_KEY is not set.".to_owned())
+    missing(name).map(|variable| format!("The mailer is {name}, but {variable} is not set."))
+}
+
+/// The variable that a mailer needs and that is not set. SES can also find its keys in the role of
+/// the server, so only its region counts. A failover needs only one mailer that can send.
+fn missing(name: &str) -> Option<&'static str> {
+    let mailers = &laravel::config().mail.mailers;
+
+    match mailers.get(&direct(name)).or_else(|| mailers.get(name))? {
+        MailerConfig::Resend(resend) => resend.key.trim().is_empty().then_some("RESEND_API_KEY"),
+        MailerConfig::Ses(ses) => {
+            (ses.region.is_none() && std::env::var_os("AWS_REGION").is_none()).then_some("AWS_DEFAULT_REGION")
         }
-        Some(MailerConfig::Ses(ses)) if ses.region.is_none() && std::env::var_os("AWS_REGION").is_none() => {
-            Some("The mailer is ses, but AWS_DEFAULT_REGION is not set.".to_owned())
+        MailerConfig::Failover(failover) => {
+            let missing: Option<Vec<_>> = failover.mailers.iter().map(|name| missing(name)).collect();
+
+            missing?.first().copied()
         }
         _ => None,
     }
@@ -46,9 +58,9 @@ pub fn sends() -> bool {
     local_transport().is_none() && incomplete().is_none()
 }
 
-/// The mailer that keeps the mail on this server (`log`), or `None`. A failover mailer uses its
-/// next mailer only when a mailer fails, and the log mailer never fails, so the first mailer of a
-/// failover decides.
+/// The mailer that keeps the mail on this server (`log`, or the old name `smtp`), or `None`. A
+/// failover mailer uses its next mailer only when a mailer fails, and the log mailer never fails, so
+/// the first mailer of a failover decides.
 pub fn local_transport() -> Option<String> {
     let mail = &laravel::config().mail;
     let mut name = mail.default.clone();

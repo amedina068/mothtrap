@@ -14,7 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Removed
 
-- **The `smtp` mailer.** Mothtrap uses the mailers of the framework: Amazon SES and Resend. If you set `MAIL_MAILER=smtp`, change it before the upgrade. With this value, the new version does not start. The variables `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SCHEME`, `MAIL_ENCRYPTION` and `MAIL_EHLO_DOMAIN` have no effect.
+- **The `smtp` mailer.** Mothtrap uses the mailers of the framework: Amazon SES and Resend. With `MAIL_MAILER=smtp`, the new version starts and takes events, but it writes the emails to the log. The Channels page and `mothtrap doctor` show a warning. The variables `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SCHEME`, `MAIL_ENCRYPTION` and `MAIL_EHLO_DOMAIN` have no effect. The `failover` mailer now tries Resend, then Amazon SES.
 
 ## [0.11.0] - 2026-12-25
 
