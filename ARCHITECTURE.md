@@ -82,7 +82,7 @@ teams                         team_user
 projects
 ├── id, organization_id (FK), team_id (FK, nullable), name, slug, platform
 ├── grouping_version, scrub_defaults (bool), scrub_rules (json), scrub_allow (json), hide_emails (bool, default false)
-└── rate_limit_per_minute, issue_limit_per_minute (default 100), event_retention_days (default 90)
+└── rate_limit_per_minute, issue_limit_per_minute (default 100), event_retention_days (default 90), issues_deleted_at
 
 project_event_losses          (primary key: project_id, hour, reason; written by Rust)
 └── project_id (FK), hour, reason, count, last_at
@@ -370,6 +370,8 @@ A regression: an event for a resolved issue sets `status = unresolved` and `is_r
 The command `issues:unmute` ends a mute with a time (`actions::unmute_issues`). For the alert rules, each issue that comes back is a regression, and the signal has the reason in `mute`. The issue page and the alert say why it came back. A mute with no end sends nothing, because only a person ends it.
 
 **Delete.** An admin or an owner can delete an issue. The request changes only the issue row: it sets `deleted_at` and the status `deleted`, and it removes the two hashes. Each page and route hides the issue at once, and the next event of the error makes a new issue. The job `PurgeIssues` then deletes the rows of all the deleted issues: 500 events in each transaction, a wait as long as the transaction (on SQLite at least 100 ms), and at most 5 seconds in each run. So the ingest gets at least one half of the write time. After 5 seconds, the job queues its next run behind the waiting alerts. Each delete starts a new chain of runs, and the chain before it stops before its next step, so an alert waits for one run at most. The cache has the name of the newest chain. The daily prune starts a new chain when a deleted issue is older than one day. The server log keeps the issue id and the user id of each delete.
+
+The first delete also sets `projects.issues_deleted_at`. A project with no issue left then does not look like a new project, and the setup guide does not come back.
 
 **Discard.** "Delete and discard" also adds the hashes, the title and the culprit to `discarded_groups`, in the same transaction. They stay there until a person stops the discard. The ingest looks there only for an event that matches no issue, so a known error costs nothing more. It counts the event on the group and stores nothing. The event still uses the limits, because only the worker knows its group. The issue list says how many errors are discarded and how many events they had. Its link opens the page "Discarded errors", which has the list and one button to stop each discard.
 

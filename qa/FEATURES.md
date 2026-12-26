@@ -552,6 +552,7 @@ QA steps:
 6. Click "Stop the discard". Expected: the row goes away. Send the error again. Expected: a new issue.
 7. Select 2 issues in the list and delete them. Expected: "2 issues deleted."
 8. Open the list in 2 tabs. Delete an issue in the first tab, then delete the same issue in the second tab. Expected: a red toast, "Nothing changed. This issue was already deleted."
+9. Delete each issue of a project. Expected: the list says "No issues." and "Each issue of this project was deleted." The menu does not have "Setup guide".
 
 ### F-27 Assign an issue
 

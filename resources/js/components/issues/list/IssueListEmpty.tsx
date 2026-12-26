@@ -39,6 +39,8 @@ type IssueListEmptyProps = {
     filters: IssueFilters;
     /** Undefined when the counts did not load. */
     counts: StatusCounts | undefined;
+    /** The project had an issue one time, also when a person deleted it. */
+    hadIssue?: boolean;
     onClearFilters: () => void;
 };
 
@@ -51,6 +53,7 @@ export function IssueListEmpty({
     projectId,
     filters,
     counts,
+    hadIssue = false,
     onClearFilters,
 }: IssueListEmptyProps) {
     if (hasActiveFilters(filters)) {
@@ -94,6 +97,15 @@ export function IssueListEmpty({
     }
 
     const total = counts.unresolved + counts.resolved + counts.muted;
+
+    if (total === 0 && hadIssue) {
+        return (
+            <EmptyState
+                title="No issues."
+                description="Each issue of this project was deleted. A new error shows here within seconds."
+            />
+        );
+    }
 
     if (total === 0) {
         return (

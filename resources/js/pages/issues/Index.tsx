@@ -116,7 +116,9 @@ export default function Index({
     fresh,
 }: IssuesIndexProps) {
     // The URL owns the status, the sort, the page and the filters.
-    const urlFilters = parseIssueFilters(usePage().url);
+    const { url, props } = usePage();
+    const { workspace } = props;
+    const urlFilters = parseIssueFilters(url);
     const issuesPath = issuesIndex(project.id).url;
     // The newest list visit, until it finishes. A new visit cancels the
     // visit before it, so each change builds on the newest requested
@@ -340,6 +342,7 @@ export default function Index({
                         projectId={project.id}
                         filters={urlFilters}
                         counts={statusCounts}
+                        hadIssue={workspace?.project?.had_issue}
                         onClearFilters={clearFilters}
                     />
                 )}

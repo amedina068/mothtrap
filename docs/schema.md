@@ -67,6 +67,7 @@ Rust reads the projects into a memory cache. The cache reloads when `MAX(updated
 | `issue_limit_per_minute` | `integer` | `integer` | yes | Laravel | Rust reads it. The events of one issue and one key in one clock minute that keep their details (see "The limit of an issue"). Null means no limit. Default `100`. |
 | `event_retention_days` | `integer` | `smallint` | no | Laravel | The retention job of Laravel reads it. Default `90`. |
 | `deleted_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | The ingest does not read it. A project delete sets it and deletes the keys of the project in the same transaction. The `PurgeProject` job then deletes the rows of the project in batches, and the project row last. The dashboard hides a project with a value, and the alert dispatcher sends nothing for its signals. |
+| `issues_deleted_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | The ingest does not read it. The time of the first delete of an issue in the project. The purge removes the issue, so this column tells a project with no issue left from a new project. It does not change `updated_at`. |
 | `created_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | |
 | `updated_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | Rust reads it to reload the cache. |
 

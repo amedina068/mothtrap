@@ -148,7 +148,7 @@ The rules that put events into issues are new. There is nothing to configure, an
 
 ## From v0.10 to v0.11
 
-Back up the `/data` volume first, as for each upgrade. The section 0.11.0 of [CHANGELOG.md](../CHANGELOG.md) has all the changes. The upgrade adds three migrations, and they run in this order:
+Back up the `/data` volume first, as for each upgrade. The section 0.11.0 of [CHANGELOG.md](../CHANGELOG.md) has all the changes. The upgrade adds four migrations, and they run in this order:
 
 1. `2026_12_24_000300_add_regressions_rules` adds the alert rule "Regressions" to the projects. It adds rows only.
 2. `2026_12_24_000400_add_hide_emails` adds the column `projects.hide_emails` with the default false. It changes no old row.
@@ -202,6 +202,7 @@ Back up the `/data` volume first, as for each upgrade. The upgrade adds three mi
 1. `2026_12_26_000100_add_mute_conditions_to_issues_table` adds five empty columns to `issues`.
 2. `2026_12_26_000200_add_deleted_at_to_issues_table` adds the empty column `issues.deleted_at` and a partial index. The index has no row at the start.
 3. `2026_12_26_000300_create_discarded_groups_table` creates an empty table.
+4. `2026_12_26_000400_add_issues_deleted_at_to_projects_table` adds the empty column `projects.issues_deleted_at`.
 
 They change no old row and do not touch `events`, so they are fast on a database with millions of events. A downgrade to v0.11 is not tested. If you deleted an issue less than one hour ago, wait until its events are gone before a downgrade. v0.11 does not know the status `deleted`.
 

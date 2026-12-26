@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-The upgrade adds three migrations. They add six empty columns to `issues`, a small index, and the table `discarded_groups`. They change no old row. Back up the `/data` volume first. Read [docs/UPGRADING.md](docs/UPGRADING.md) for the new alerts of a muted issue.
+The upgrade adds four migrations. They add six empty columns to `issues`, one empty column to `projects`, a small index, and the table `discarded_groups`. They change no old row. Back up the `/data` volume first. Read [docs/UPGRADING.md](docs/UPGRADING.md) for the new alerts of a muted issue.
 
 ### Added
 

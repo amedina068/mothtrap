@@ -72,6 +72,7 @@ pub async fn delete(project: &Project, ids: &[IssueId], actor: &User, discard: b
         }
 
         if !groups.is_empty() {
+            remember_the_first_delete(project_id, now).await?;
             change_state::forget_totals_after_commit(project_id).await?;
         }
 
@@ -93,6 +94,18 @@ pub async fn delete(project: &Project, ids: &[IssueId], actor: &User, discard: b
     }
 
     Ok(deleted.len())
+}
+
+/// The purge removes the issues, so the project keeps the time of its first delete: a project with no
+/// issue left is not a new project. `updated_at` stays, because the ingest reads the projects again when
+/// it changes.
+async fn remember_the_first_delete(id: ProjectId, now: civil::DateTime) -> laravel::Result<()> {
+    db::table("projects")
+        .filter(col("id").eq(id) & col("issues_deleted_at").is_null())
+        .update(values! { issues_deleted_at: now })
+        .await?;
+
+    Ok(())
 }
 
 /// Hides the issue. The fingerprint is unique in the project and cannot be null, so the row gets a

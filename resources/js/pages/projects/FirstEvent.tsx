@@ -54,6 +54,11 @@ function LiveStatus({
     state: ErrorState['status'];
     resume: LivePoll['resume'];
 }) {
+    // A person can delete all the issues, and then the next event is not the
+    // first one.
+    const next = usePage().props.workspace?.project?.had_issue
+        ? 'next'
+        : 'first';
     let icon: ReactNode;
     let title: string;
     let body: ReactNode;
@@ -109,10 +114,10 @@ function LiveStatus({
                 <span className="relative inline-flex size-2.5 rounded-full bg-warning" />
             </span>
         );
-        title = 'Waiting for the first event';
+        title = `Waiting for the ${next} event`;
         body = (
             <p className="text-body sm:text-sm">
-                This page shows the first error when it arrives.
+                This page shows the {next} error when it arrives.
             </p>
         );
     }

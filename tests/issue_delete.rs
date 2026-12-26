@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use app::actions::issues::{self, IssueStateChange, StateChangeInput};
 use app::actions::purge_issues::Progress;
-use app::actions::{discarded_groups, prune_events, purge_issues};
+use app::actions::{create_project, discarded_groups, prune_events, purge_issues};
 use app::alerts::message::AlertMessage;
 use app::jobs::PurgeIssues;
 use app::jobs::send_alert_notification::SendAlertNotification;
@@ -403,6 +403,38 @@ async fn the_bulk_delete_takes_1_to_100_issues_of_the_project(app: Application) 
     assert_eq!(count("issues").await?, 1);
     assert!(Issue::find_live(foreign).await?.is_some());
     assert_eq!(count("discarded_groups").await?, 2);
+
+    Ok(())
+}
+
+/// The setup guide is for a project that never had an issue. A project with no issue left had one, with
+/// and without a discard, and also after the purge.
+#[laravel::test]
+async fn a_project_with_no_issue_left_does_not_look_new(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup(Role::Admin).await?;
+    let new = create_project::create_project(&s.organization, "New app", None).await?;
+    let looks_new = async |project: &Project| -> laravel::Result<bool> {
+        let page = app
+            .get(format!("/projects/{}/issues", project.id))
+            .acting_as(&s.user)
+            .await
+            .assert_inertia();
+        Ok(page.prop("workspace.project.had_issue") != Some(&json!(true)))
+    };
+    assert!(looks_new(&new).await?);
+    assert!(!looks_new(&s.project).await?);
+
+    issues::delete(&s.project, &[s.issue, s.kept], &s.user, false).await?;
+    assert!(!looks_new(&s.project).await?);
+
+    purge_issues::purge(&newest_chain(&queue), 100, Duration::MAX).await?;
+    assert_eq!(count("issues").await?, 0);
+    assert!(!looks_new(&s.project).await?);
+
+    // A delete that finds no issue does not change a new project.
+    issues::delete(&new, &[s.issue], &s.user, true).await?;
+    assert!(looks_new(&new).await?);
 
     Ok(())
 }
