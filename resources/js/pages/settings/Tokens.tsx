@@ -1,4 +1,4 @@
-import { Head, useForm } from '@inertiajs/react';
+import { Head, Link, useForm } from '@inertiajs/react';
 import { KeyRound, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 
@@ -17,6 +17,7 @@ import { useConfirmRemoval } from '@/hooks/use-confirm-removal';
 import { useSaveFailure } from '@/hooks/use-request-failure';
 import SettingsLayout from '@/layouts/SettingsLayout';
 import { ABILITY_HELP, expiryLabel } from '@/lib/api-tokens';
+import { index as agentsIndex } from '@/routes/agents';
 import { destroy, store } from '@/routes/tokens';
 
 /** One API token of the user. The props never hold its value. */
@@ -308,8 +309,19 @@ export default function Tokens({
                     </h1>
                     <p className="text-muted-foreground sm:text-sm">
                         An API token opens the REST API, the MCP server and the
-                        client CLI as you. It sees only the projects of your
-                        organizations.
+                        client CLI as you. One token opens all the projects of
+                        your organizations, and a new project appears with no
+                        change.
+                    </p>
+                    <p className="text-muted-foreground sm:text-sm">
+                        To connect Claude Code, Codex or Cursor, open{' '}
+                        <Link
+                            href={agentsIndex()}
+                            className="rounded-sm font-medium text-primary underline underline-offset-4 focus-ring"
+                        >
+                            AI agents (MCP)
+                        </Link>
+                        .
                     </p>
                 </div>
 
@@ -352,7 +364,7 @@ export default function Tokens({
                 >
                     <pre className="overflow-x-auto rounded-md bg-muted p-4 font-mono text-sm">
                         <code>
-                            {`export MOTHTRAP_URL=${mothtrapUrl}\nexport MOTHTRAP_TOKEN=<token>`}
+                            {`export MOTHTRAP_URL=${mothtrapUrl}\nexport MOTHTRAP_TOKEN='<token>'`}
                         </code>
                     </pre>
                     <p className="text-muted-foreground sm:text-sm">

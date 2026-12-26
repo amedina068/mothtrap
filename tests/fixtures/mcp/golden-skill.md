@@ -7,9 +7,9 @@ description: Read and fix the errors that a self-hosted Mothtrap instance collec
 
 Connect: http://localhost/mcp (Streamable HTTP, Bearer token in MOTHTRAP_TOKEN).
 
-    claude mcp add --transport http mothtrap http://localhost/mcp --header "Authorization: Bearer ${MOTHTRAP_TOKEN}"
+    claude mcp add --scope user --transport http mothtrap http://localhost/mcp --header "Authorization: Bearer ${MOTHTRAP_TOKEN}"
 
-Get a token: a person opens http://localhost/settings/tokens in the dashboard. The page shows the value one time. A person can also approve a device login of the client CLI on http://localhost/device.
+Get a token: a person opens http://localhost/settings/agents in the dashboard. The page makes a token for an agent and shows it one time. One token opens all the projects of the person. A person can also approve a device login of the client CLI on http://localhost/device.
 
 More: http://localhost/llms.txt
 
@@ -74,7 +74,7 @@ The CLI shows a code and the page http://localhost/device. A person signs in on 
 
 In CI, with no browser, or on Mothtrap v0.7.0, log in with an API token. auth login reads the token from stdin:
 
-    export MOTHTRAP_TOKEN=<token>
+    export MOTHTRAP_TOKEN='<token>'
     echo "$MOTHTRAP_TOKEN" | mothtrap auth login --url http://localhost --with-token
 
 Then install the agent skills:
@@ -84,7 +84,7 @@ Then install the agent skills:
 Without a login, the client CLI reads the URL of the instance and the token from the environment:
 
     export MOTHTRAP_URL=http://localhost
-    export MOTHTRAP_TOKEN=<token>
+    export MOTHTRAP_TOKEN='<token>'
 
 - `mothtrap auth login --url <url>`: Run the device login on Mothtrap v0.8.0 or later. A person approves the login in a browser, and the CLI stores the URL and the token in the user config file. With no terminal, add --device.
 - `mothtrap auth login --with-token`: Read the token from stdin, check it with the server, and store it with the URL in the user config file.

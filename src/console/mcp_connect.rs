@@ -5,8 +5,9 @@ use serde_json::{Value, json};
 
 use crate::console::envelope::{EXIT_BAD_INPUT, Output};
 use crate::console::tokens::user_or_owner;
+use crate::http::handlers::settings::agents;
 use crate::services::api_tokens::{self, AGENT};
-use crate::services::mcp_connect::{self as connect, CLIENTS, TOKEN_ENV};
+use crate::services::mcp_connect::{self as connect, CLIENTS, TOKEN_PLACE};
 use crate::support::json_text::pretty;
 
 /// Print the command or config that connects an MCP client to this instance.
@@ -83,11 +84,12 @@ fn render(output: &mut Output<'_>, data: &Value) -> laravel::Result<()> {
 
     if data["token"].is_null() && matches!(client, "claude" | "codex") {
         output.line(format!(
-            "# Set the token first. Create one on {}/settings/tokens, or run docker exec {} mothtrap token:create --name=agent.",
+            "# Set the token first. Make one on {}{}, or run docker exec {} mothtrap token:create --name=agent.",
             laravel::config().app.url.trim_end_matches('/'),
+            agents::PAGE,
             connect::container()
         ));
-        output.line(format!("export {TOKEN_ENV}=<token>"));
+        output.line(connect::env_line(TOKEN_PLACE));
     } else if let Some(env) = data["env"].as_str() {
         output.line(env);
     }
@@ -108,6 +110,11 @@ fn render(output: &mut Output<'_>, data: &Value) -> laravel::Result<()> {
         }
 
         output.line(pretty(&data["config"])?);
+    }
+
+    if let Some(note) = data["note"].as_str() {
+        output.line("");
+        output.line(format!("# {}", note.replace('`', "")));
     }
 
     output.line("");

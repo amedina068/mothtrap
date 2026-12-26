@@ -55,7 +55,7 @@ async fn mcp_connect_prints_the_line_of_each_client(app: Application) -> laravel
     assert_eq!(code, 0);
     assert_eq!(
         json["data"]["command"],
-        "claude mcp add --transport http mothtrap http://localhost/mcp --header \"Authorization: Bearer ${MOTHTRAP_TOKEN}\""
+        "claude mcp add --scope user --transport http mothtrap http://localhost/mcp --header \"Authorization: Bearer ${MOTHTRAP_TOKEN}\""
     );
     assert!(json["data"]["token"].is_null());
     assert!(
@@ -90,9 +90,9 @@ async fn mcp_connect_prints_the_line_of_each_client(app: Application) -> laravel
     app.command("mcp:connect")
         .await
         .assert_successful()
-        .assert_output_contains("export MOTHTRAP_TOKEN=<token>")
-        .assert_output_contains("Create one on http://localhost/settings/tokens, or run docker exec mothtrap mothtrap token:create --name=agent.")
-        .assert_output_contains("claude mcp add --transport http mothtrap");
+        .assert_output_contains("export MOTHTRAP_TOKEN='<token>'")
+        .assert_output_contains("Make one on http://localhost/settings/agents, or run docker exec mothtrap mothtrap token:create --name=agent.")
+        .assert_output_contains("claude mcp add --scope user --transport http mothtrap");
 
     Ok(())
 }

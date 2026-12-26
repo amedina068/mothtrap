@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - If `RESEND_API_KEY` is not set, or if SES has no region, the Channels page and the `mail` check of `mothtrap doctor` say so.
 - When Amazon SES or Resend refuses an email, "Send a test" tells what to correct: the domain, the key or the permission. Mothtrap then does not try again.
 
+- The page **AI agents (MCP)** in **Account** connects Claude Code, Codex, Cursor or another agent. It makes a token, shows the commands to copy, and shows when the agent connects. One connection opens all your projects.
 - **MCP:** `get-project` tells an agent why a project has no new events and who gets its alerts. It has the settings, the last event, the events that the server refused with the reason and the fix, the reason when the server sends no email, the environments, the members with their ids, the alert rules and the channels. It has no secret and no email of a member.
 - **MCP:** `create-alert-rule` adds an alert rule. It uses the channels of the general rules of the project, or the only channel of the organization. It never uses the channel of another project. In all other cases, a person must choose the channel in the dashboard. If the project has the rule, the tool returns that rule and changes nothing. If the rule sends no alert, `warning` says why. An environment that the project does not have is an error with the known names. It needs `projects:write` and the admin or owner role. No MCP tool changes, pauses or deletes a rule.
 - **REST API:** `GET /api/v1/projects/{project}/health`, `/members` and `/channels`, and the routes to list, create, change and delete the alert rules of a project.
@@ -20,11 +21,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- `mcp:connect` prints the Claude Code command with `--scope user`. Before, Claude Code added the server only for the folder where you ran the command. See [UPGRADING](docs/UPGRADING.md#mcp).
+- `mcp:connect` tells where the agent stores the token. With `--json`, this text is in `note`.
+- When an MCP tool needs a project, the error tells the agent to call `list-projects`.
 - The instructions of the product MCP server are shorter. The README of the client CLI has its install steps.
 - The MCP servers no longer say that they have resources and prompts, because they have none.
 
 ### Fixed
 
+- The `export MOTHTRAP_TOKEN` line of `mcp:connect`, `/llms.txt` and the API tokens page has quotes. Without them, a shell reads the `|` of the token as a pipe.
 - The admin MCP tool `invite-user` answers `email_sent: false` when the server sends no email. Before, it answered `true` with `MAIL_MAILER=log`.
 - **MCP:** `path_warning` finds more paths that leave the repository in zsh: an escaped character no longer ends the brackets of a path.
 - The OpenAPI document has the types that the server sends. `GET` and `POST` of a project give an object. `lineno`, `colno` and the count of a tag are integers. `request.data` is any JSON value. The Laravel facts are objects. The document also has the missing `422` and `429` answers.

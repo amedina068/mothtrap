@@ -447,7 +447,7 @@
             "status": 200,
             "content_type": "application/json",
             "www_authenticate": null,
-            "body": "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\n    \\\"error\\\": {\\n        \\\"code\\\": \\\"invalid_arguments\\\",\\n        \\\"message\\\": \\\"The project field is required.\\\",\\n        \\\"fix\\\": \\\"Correct the arguments and call the tool again.\\\"\\n    }\\n}\"}],\"isError\":true}}"
+            "body": "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\n    \\\"error\\\": {\\n        \\\"code\\\": \\\"invalid_arguments\\\",\\n        \\\"message\\\": \\\"The project field is required.\\\",\\n        \\\"fix\\\": \\\"Call `list-projects` to read the projects. Then call this tool again with the project. If the user named no project, call it for each project.\\\"\\n    }\\n}\"}],\"isError\":true}}"
         }
     },
     "tool_list_projects": {

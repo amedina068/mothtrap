@@ -3,7 +3,7 @@ use laravel::http::Method;
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::settings::{appearance, device_authorizations, profile, security, tokens};
+use crate::http::handlers::settings::{agents, appearance, device_authorizations, profile, security, tokens};
 use crate::http::handlers::{
     alert_rules, channels, confirm_password, dashboard, email_verification, first_event, github_apps,
     github_installations, home, integrations, invitations, issue_comments, issue_states, issue_suspects, issue_tickets,
@@ -211,6 +211,10 @@ pub fn routes(route: &mut Router) {
                         .post("/settings/tokens", tokens::store)
                         .middleware(Throttle::per_minute(10).bucket("token-create"));
                     route.delete("/settings/tokens/{token}", tokens::destroy);
+                    route.get("/settings/agents", agents::index);
+                    route
+                        .post("/settings/agents", agents::store)
+                        .middleware(Throttle::per_minute(10).bucket("token-create"));
                 });
                 // The approval page of the device login of the client CLI. A wrong user code
                 // counts in a limit of each user.

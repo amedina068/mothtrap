@@ -58,7 +58,7 @@ describe('Tokens', () => {
         expect(
             screen.getByRole('button', { name: 'Revoke token laptop' }),
         ).toBeVisible();
-        expect(screen.getByText(/MOTHTRAP_TOKEN=<token>/)).toBeVisible();
+        expect(screen.getByText(/MOTHTRAP_TOKEN='<token>'/)).toBeVisible();
     });
 
     it('says that auth login reads the token from the standard input', () => {
