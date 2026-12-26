@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `MAIL_MAILER=ses` sends the emails with Amazon SES. It needs `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Before, Mothtrap accepted this value but sent no email.
+- If `RESEND_API_KEY` is not set, or if SES has no region, the Channels page and the `mail` check of `mothtrap doctor` say so.
+- When Amazon SES or Resend refuses an email, "Send a test" tells what to correct: the domain, the key or the permission. Mothtrap then does not try again.
+
+### Removed
+
+- **The `smtp` mailer.** Mothtrap uses the mailers of the framework: Amazon SES and Resend. If you set `MAIL_MAILER=smtp`, change it before the upgrade. With this value, the new version does not start. The variables `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SCHEME`, `MAIL_ENCRYPTION` and `MAIL_EHLO_DOMAIN` have no effect.
+
 ## [0.11.0] - 2026-12-25
 
 The upgrade adds three migrations. `add_regressions_rules` adds the alert rule "Regressions" to each project whose "New issues" rule has no change and that has no rule for regressions. The rule uses the channels of "New issues", so expect an alert when a resolved issue comes back. `add_hide_emails` adds the column `projects.hide_emails` with a constant default. `add_event_clients` adds three empty columns to `events` and the table `issue_clients`. On SQLite, it also replaces an index of `events`, which takes some seconds for each million events. The migrations change no old row. Read [From v0.10 to v0.11](docs/UPGRADING.md#from-v010-to-v011) before the upgrade.

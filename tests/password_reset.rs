@@ -13,8 +13,8 @@ use laravel::testing::prelude::*;
 use support::taylor;
 
 /// A server that sends email. The default test app writes it to the log.
-fn smtp_app() -> Application {
-    app::testing::configure().with_env("MAIL_MAILER", "smtp").create()
+fn mail_app() -> Application {
+    app::testing::configure_with_mail().create()
 }
 
 /// Asks for a link and returns the token of the queued mail.
@@ -29,7 +29,7 @@ async fn reset_token(app: &Application, mail: &mail::MailFake, email: &str) -> S
     queued.last().expect("a reset mail").mailable().token.clone()
 }
 
-#[laravel::test(app = smtp_app)]
+#[laravel::test(app = mail_app)]
 async fn the_forgot_password_page_renders(app: Application) -> laravel::Result<()> {
     taylor().await?;
 
@@ -44,7 +44,7 @@ async fn the_forgot_password_page_renders(app: Application) -> laravel::Result<(
     Ok(())
 }
 
-#[laravel::test(app = smtp_app)]
+#[laravel::test(app = mail_app)]
 async fn a_reset_link_can_be_requested(app: Application) -> laravel::Result<()> {
     let user = taylor().await?;
     let mail = mail::fake();
@@ -61,7 +61,7 @@ async fn a_reset_link_can_be_requested(app: Application) -> laravel::Result<()> 
     Ok(())
 }
 
-#[laravel::test(app = smtp_app)]
+#[laravel::test(app = mail_app)]
 async fn an_unknown_email_gets_the_same_answer_and_no_mail(app: Application) -> laravel::Result<()> {
     taylor().await?;
     let mail = mail::fake();
@@ -77,7 +77,7 @@ async fn an_unknown_email_gets_the_same_answer_and_no_mail(app: Application) -> 
     Ok(())
 }
 
-#[laravel::test(app = smtp_app)]
+#[laravel::test(app = mail_app)]
 async fn a_second_request_within_a_minute_gets_the_wait_error(app: Application) -> laravel::Result<()> {
     taylor().await?;
     let mail = mail::fake();
@@ -96,7 +96,7 @@ async fn a_second_request_within_a_minute_gets_the_wait_error(app: Application) 
     Ok(())
 }
 
-#[laravel::test(app = smtp_app)]
+#[laravel::test(app = mail_app)]
 async fn the_reset_page_renders(app: Application) -> laravel::Result<()> {
     taylor().await?;
     let mail = mail::fake();
@@ -114,7 +114,7 @@ async fn the_reset_page_renders(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = smtp_app)]
+#[laravel::test(app = mail_app)]
 async fn the_password_can_be_reset_with_a_valid_token(app: Application) -> laravel::Result<()> {
     let user = taylor().await?;
     let other = create!(User::factory() { email: "other@example.com" }).await?;
@@ -163,7 +163,7 @@ async fn the_password_can_be_reset_with_a_valid_token(app: Application) -> larav
     Ok(())
 }
 
-#[laravel::test(app = smtp_app)]
+#[laravel::test(app = mail_app)]
 async fn the_password_cannot_be_reset_with_an_invalid_token(app: Application) -> laravel::Result<()> {
     taylor().await?;
 
@@ -181,7 +181,7 @@ async fn the_password_cannot_be_reset_with_an_invalid_token(app: Application) ->
     Ok(())
 }
 
-#[laravel::test(app = smtp_app)]
+#[laravel::test(app = mail_app)]
 async fn a_failed_reset_does_not_flash_the_token_or_the_passwords(app: Application) -> laravel::Result<()> {
     taylor().await?;
     let mail = mail::fake();
@@ -205,7 +205,7 @@ async fn a_failed_reset_does_not_flash_the_token_or_the_passwords(app: Applicati
     Ok(())
 }
 
-#[laravel::test(app = smtp_app)]
+#[laravel::test(app = mail_app)]
 async fn a_reset_token_expires_after_60_minutes(app: Application) -> laravel::Result<()> {
     taylor().await?;
     let mail = mail::fake();
@@ -227,7 +227,7 @@ async fn a_reset_token_expires_after_60_minutes(app: Application) -> laravel::Re
     Ok(())
 }
 
-#[laravel::test(app = smtp_app)]
+#[laravel::test(app = mail_app)]
 async fn a_logged_in_user_cannot_open_the_reset_pages(app: Application) -> laravel::Result<()> {
     let user = taylor().await?;
 
@@ -239,7 +239,7 @@ async fn a_logged_in_user_cannot_open_the_reset_pages(app: Application) -> larav
     Ok(())
 }
 
-#[laravel::test(app = smtp_app)]
+#[laravel::test(app = mail_app)]
 async fn the_reset_link_uses_app_url_and_not_the_host_of_the_request(app: Application) -> laravel::Result<()> {
     taylor().await?;
     let mail = mail::fake();

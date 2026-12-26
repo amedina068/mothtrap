@@ -707,11 +707,11 @@ async fn the_cleanup_deletes_the_expired_rows(app: Application) -> laravel::Resu
 }
 
 /// The default test app writes the mail to the log, and then the page makes no reset link.
-fn smtp_app() -> Application {
-    app::testing::configure().with_env("MAIL_MAILER", "smtp").create()
+fn mail_app() -> Application {
+    app::testing::configure_with_mail().create()
 }
 
-#[laravel::test(app = smtp_app)]
+#[laravel::test(app = mail_app)]
 async fn a_password_reset_denies_the_approved_logins_of_the_user(app: Application) -> laravel::Result<()> {
     let user = create!(User::factory() { email: "taylor@example.com" }).await?;
     let other = User::factory().create().await?;

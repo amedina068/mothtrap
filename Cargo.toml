@@ -99,8 +99,9 @@ thiserror = "2"
 workspace = true
 
 [dependencies]
-# Both drivers are on. DB_CONNECTION picks the connection at runtime.
-laravel-rust = { version = "=0.3.0", features = ["database-sqlite", "database-postgres"] }
+# Both database drivers are on. DB_CONNECTION picks the connection at runtime. `ses` is the mailer of
+# Amazon SES. MAIL_MAILER picks the mailer at runtime.
+laravel-rust = { version = "=0.3.0", features = ["database-sqlite", "database-postgres", "ses"] }
 ingest-core = { path = "crates/ingest-core" }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 base64 = "0.23"
@@ -122,8 +123,6 @@ hmac = "0.13"
 ipnet = "2.12"
 # RS256 for the JWT of the GitHub App, and the HMAC of the GitHub webhook. The version that rustls already uses.
 ring = "0.17.14"
-# The SMTP transport of the mail alerts. The framework has no SMTP transport.
-lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls-tls"] }
 mimalloc = "0.1"
 # The webhook client of the alerts: no proxy, no redirect, and the connection pinned to the checked addresses.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }

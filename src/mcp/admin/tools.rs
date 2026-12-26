@@ -722,14 +722,15 @@ async fn send_test_email(args: &Args<'_>) -> laravel::Result<ToolOutput> {
         return Ok(error_with(
             "mail_send_failed",
             &format!("The mailer did not send the email: {}", redact(&first_line)),
-            "Make sure that MAIL_HOST, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD and MAIL_FROM_ADDRESS are correct. Then call this tool again.",
+            &format!("{} Then call this tool again.", crate::services::mail_health::SETUP),
             Some(json!({ "to": to, "mailer": mailer })),
         ));
     }
 
     let note = matches!(mailer.as_str(), "log" | "array").then(|| {
         format!(
-            "The mailer is {mailer}, so the email did not leave this server. Set MAIL_MAILER=smtp with the MAIL_* variables to send real email."
+            "The mailer is {mailer}, so the email did not leave this server. {}",
+            crate::services::mail_health::SETUP
         )
     });
 

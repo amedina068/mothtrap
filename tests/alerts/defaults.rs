@@ -19,8 +19,8 @@ use serde_json::{Value, json};
 
 const SLACK_URL: &str = "https://hooks.slack.com/services/T0/B0/slack-token-123";
 
-fn smtp_app() -> Application {
-    app::testing::configure().with_env("MAIL_MAILER", "smtp").create()
+fn mail_app() -> Application {
+    app::testing::configure_with_mail().create()
 }
 
 /// The rules of the project by name, each with its channels.
@@ -285,7 +285,7 @@ async fn a_new_channel_joins_the_rules_that_have_only_a_paused_channel(app: Appl
     Ok(())
 }
 
-#[laravel::test(app = smtp_app)]
+#[laravel::test(app = mail_app)]
 async fn an_email_channel_gets_the_alerts_when_the_server_sends_mail(app: Application) -> laravel::Result<()> {
     let (user, project, _) = workspace(Role::Owner).await?;
 
@@ -591,7 +591,7 @@ async fn a_new_project_does_not_depend_on_an_email_channel_that_cannot_send(_app
     Ok(())
 }
 
-#[laravel::test(app = smtp_app)]
+#[laravel::test(app = mail_app)]
 async fn an_email_channel_counts_when_the_server_sends_mail(_app: Application) -> laravel::Result<()> {
     let agency = Agency::new().await?;
     let email = agency.channel("email", "On call").await?;

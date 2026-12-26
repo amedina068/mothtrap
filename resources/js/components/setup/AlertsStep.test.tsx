@@ -106,7 +106,7 @@ describe('AlertsStep', () => {
         expect(
             screen.getByLabelText('Slack, Discord or other webhook URL'),
         ).toBeVisible();
-        expect(screen.getByText('MAIL_MAILER=smtp')).toBeVisible();
+        expect(screen.getByText('MAIL_MAILER')).toBeVisible();
 
         add('ops@example.com');
 

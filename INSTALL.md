@@ -259,7 +259,7 @@ docker exec mothtrap mothtrap doctor --json --no-interaction
 3. If a check still has `fail`, tell the human its `message` and its `fix`.
 4. Tell the human about each `warn`. A `warn` does not stop the install.
 
-On a new instance, the `mail` check is `warn`, because the alert emails go to the log. This is correct. The human can set the `MAIL_*` variables later. In the container, `MAIL_HOST=localhost` and `127.0.0.1` are the container itself, not the server. For a mail server on the server, use an address of the server that the container can reach. For a mail container, run the installer with `MOTHTRAP_NETWORK` set to the network of the mail container, and use its container name in `MAIL_HOST`. In the first minute after the start, `queue_heartbeat` and `scheduler_heartbeat` can also be `warn`. Run the doctor again after one minute.
+On a new instance, the `mail` check is `warn`, because the alert emails go to the log. This is correct. The human can set a mailer later: Amazon SES or Resend. The `fix` of the check names the variables. In the first minute after the start, `queue_heartbeat` and `scheduler_heartbeat` can also be `warn`. Run the doctor again after one minute.
 
 For a short summary of the instance, run `docker exec mothtrap mothtrap status --json --no-interaction`.
 

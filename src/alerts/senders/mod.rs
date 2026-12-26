@@ -19,7 +19,7 @@ use serde_json::{Map, Value, json};
 use crate::alerts::message::AlertMessage;
 use crate::alerts::webhook_http::HttpFailure;
 use crate::alerts::webhook_url::Refused;
-use crate::mail::smtp::MailFailure;
+use crate::mail::failure::MailFailure;
 use crate::models::NotificationChannel;
 
 /// The fix of the mail warnings: the banner and the result of an email test.
@@ -146,7 +146,7 @@ pub enum SendError {
     Refused(Refused),
     /// The destination answered with an error, or did not answer.
     Http(HttpFailure),
-    /// The mail server refused the email.
+    /// The mail service did not take the email.
     Mail(MailFailure),
     /// The Telegram Bot API refused the message, or did not answer.
     Telegram(telegram::Failure),
@@ -159,7 +159,7 @@ impl SendError {
     /// a Telegram bot that the user blocked.
     pub fn is_permanent(&self) -> bool {
         match self {
-            Self::Mail(failure) => failure.permanent,
+            Self::Mail(failure) => failure.is_permanent(),
             Self::Telegram(failure) => failure.is_permanent(),
             _ => false,
         }

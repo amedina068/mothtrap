@@ -108,9 +108,11 @@ pub fn safe_message(error: &SendError, channel_type: &str) -> String {
         SendError::Refused(refused) => refused.to_string(),
         SendError::Telegram(failure) => failure.message(),
         SendError::Mail(failure) => {
-            let code = failure.code.map(|code| format!(" (code {code})")).unwrap_or_default();
+            let fix = failure
+                .hint
+                .unwrap_or("Check the mail settings of this instance, then try again.");
 
-            format!("The mail server refused the email{code}. Check the MAIL_* settings of this instance.")
+            format!("The mail service did not take the email. {fix}")
         }
         SendError::Other(kind) => format!("The send failed ({kind})."),
     }

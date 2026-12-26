@@ -590,7 +590,7 @@ fn the_app_url_of_the_env_file_wins_on_localhost() {
     let sandbox = Sandbox::new();
     std::fs::write(
         sandbox.path("mothtrap.env"),
-        "MAIL_HOST=mail\nAPP_URL=http://192.168.1.50:48360\n",
+        "MAIL_MAILER=ses\nAPP_URL=http://192.168.1.50:48360\n",
     )
     .unwrap();
     let env_file = format!("--env-file={}", sandbox.path("mothtrap.env").display());
