@@ -52,32 +52,35 @@ export function IssueActions({
     const shownStatus = useRef(issue.status);
     // The user clicked Undo in the toast of a change of this toolbar.
     const undoClicked = useRef(false);
+    // The button of the new state gets the focus when the request ends.
+    const focusState = useRef(false);
     const busy = processing();
     const stateKey = issue.status === 'muted' ? 'mute' : 'status';
 
     useEffect(() => {
-        if (shownStatus.current === issue.status) {
-            return;
+        if (shownStatus.current !== issue.status) {
+            shownStatus.current = issue.status;
+            const active = document.activeElement;
+            // The Undo answer can come before the clicked toast unmounts, so
+            // the focus can still be on Undo. The flag tells that focus apart
+            // from a focus that the user moved to another part of the page,
+            // which stays (B-051).
+            const fromUndo = undoClicked.current;
+            undoClicked.current = false;
+            focusState.current =
+                fromUndo ||
+                active === null ||
+                active === document.body ||
+                group.current?.contains(active) === true;
         }
 
-        shownStatus.current = issue.status;
-        const active = document.activeElement;
-        // The Undo answer can come before the clicked toast unmounts, so
-        // the focus can still be on Undo. The flag tells that focus apart
-        // from a focus that the user moved to another part of the page,
-        // which stays (B-051).
-        const fromUndo = undoClicked.current;
-        undoClicked.current = false;
-
-        if (
-            fromUndo ||
-            active === null ||
-            active === document.body ||
-            group.current?.contains(active)
-        ) {
+        // The new status comes before the end of its request. Until then, the
+        // new button can be disabled, and a disabled button takes no focus.
+        if (focusState.current && !busy) {
+            focusState.current = false;
             focusAfterToast(stateButton.current);
         }
-    }, [issue.status]);
+    }, [issue.status, busy]);
 
     if (!canUpdate) {
         return (

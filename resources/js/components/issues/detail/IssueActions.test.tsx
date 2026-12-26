@@ -132,6 +132,28 @@ describe('IssueActions', () => {
         );
     });
 
+    it('moves the focus to Resolve when the request of an unmute ends', () => {
+        const actions = (status: IssueSummary['status']) => (
+            <IssueActions
+                issue={{ ...issue, status }}
+                members={[]}
+                canUpdate
+                canDelete={false}
+            />
+        );
+        const { rerender } = render(actions('muted'));
+        screen.getByRole('button', { name: 'Unmute' }).focus();
+
+        // The new status comes before the end of the request.
+        mutation.running = 'mute';
+        rerender(actions('unresolved'));
+        expect(screen.getByRole('button', { name: 'Resolve' })).toBeDisabled();
+
+        mutation.running = null;
+        rerender(actions('unresolved'));
+        expect(screen.getByRole('button', { name: 'Resolve' })).toHaveFocus();
+    });
+
     it('mutes with no end from the menu', async () => {
         show();
         openMenu('More mute options');
