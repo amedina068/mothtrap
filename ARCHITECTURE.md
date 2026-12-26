@@ -608,7 +608,7 @@ A member creates a ticket of an issue in GitHub or Linear, or links the URL of a
 - The owner (`users.is_owner`) runs the instance. The CLI-only actions are: create the owner, promote or demote a user, rotate keys, revoke all tokens and delete data.
 - In an organization, a user has the role `owner`, `admin` or `member`. A request for a project checks that the user belongs to the organization of the project. Otherwise it answers 404.
 
-API tokens (`services::api_tokens`) have abilities: `issues:read`, `issues:write`, `projects:read`, `projects:write`, `releases:read` and `releases:write`. `releases:write` uploads and removes source maps. The `instance_admin` ability is only for the admin MCP route, and its token expires in 7 days or less. `api_tokens::AGENT` is the smaller list of `mcp:connect --token=new`: it cannot change a project or write a release.
+API tokens (`services::api_tokens`) have abilities: `issues:read`, `issues:write`, `issues:delete`, `projects:read`, `projects:write`, `releases:read` and `releases:write`. `releases:write` uploads and removes source maps. `issues:delete` deletes issues and stops a discard. `issues:write` does not give it, and `api_tokens::default_abilities` does not have it, because many tokens go to an agent and a person cannot undo a delete. The `instance_admin` ability is only for the admin MCP route, and its token expires in 7 days or less. `api_tokens::AGENT` is the smaller list of `mcp:connect --token=new`: it cannot delete an issue, change a project or write a release.
 
 ### The Text from Outside in the MCP Answers
 

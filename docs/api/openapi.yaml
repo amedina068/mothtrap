@@ -5,7 +5,7 @@ info:
   description: |-
     The Mothtrap API reads the projects, issues, events and releases of one Mothtrap instance, and changes the state of issues. Each instance has its own URL.
 
-    Send a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A person can also make a token on the **API tokens** page of the dashboard, and the client CLI gets one with the device login (`POST /auth/device` and `POST /auth/token`, with no token). A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write`, `releases:read` and `releases:write`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.
+    Send a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A person can also make a token on the **API tokens** page of the dashboard, and the client CLI gets one with the device login (`POST /auth/device` and `POST /auth/token`, with no token). A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write`, `issues:delete`, `releases:read` and `releases:write`. A write ability does not give `issues:delete`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.
 
     Each request sees only the projects of the organizations of the token user. A project or an issue of another organization answers 404.
 
@@ -54,7 +54,7 @@ paths:
         can call it. An `instance_admin` token gets 403.
         The organizations are in the order that the user joined them. `POST /projects`
         uses the first organization. `token.abilities` lists the product abilities
-        that the token can use, so a token with no list of abilities shows all six.
+        that the token can use, so a token with no list of abilities shows all of them.
         The answer never holds the secret or the hash of the token.
       summary: 'Show the user and the token'
       tags:
@@ -124,6 +124,7 @@ paths:
                               enum:
                                 - 'issues:read'
                                 - 'issues:write'
+                                - 'issues:delete'
                                 - 'projects:read'
                                 - 'projects:write'
                                 - 'releases:read'
@@ -195,7 +196,8 @@ paths:
         page. Then poll `POST /auth/token` with `device_code` every `interval`
         seconds, until the login ends or `expires_in` seconds pass.
         The token gets the product abilities of `abilities`. With no list, it
-        gets each product ability. A write ability also gives its read ability.
+        gets each product ability but `issues:delete`. A write ability also gives
+        its read ability.
         `instance_admin` is refused.
         Each client address can start 10 logins a minute.
       summary: 'Start a device login'
@@ -220,11 +222,12 @@ paths:
                     enum:
                       - 'issues:read'
                       - 'issues:write'
+                      - 'issues:delete'
                       - 'projects:read'
                       - 'projects:write'
                       - 'releases:read'
                       - 'releases:write'
-                  description: 'The product abilities of the token. Leave it out for each product ability.'
+                  description: 'The product abilities of the token. Leave it out for each product ability but `issues:delete`.'
               required:
                 - client_name
             example:
@@ -1213,8 +1216,8 @@ paths:
       description: |-
         Stops the discard of an error. The next event of the error makes a new
         issue. The events that Mothtrap discarded do not come back. The user of
-        the token must be an admin or an owner of the organization. Else the
-        answer is 403.
+        the token must be an admin or an owner of the organization, and the token
+        needs the ability `issues:delete`. Else the answer is 403.
       summary: 'Stop a discard'
       tags:
         - Issues
@@ -2288,7 +2291,8 @@ paths:
         events in small steps. Without `discard`, the next event of the error
         makes a new issue. With `discard=true`, Mothtrap counts the next events
         of the error and does not store them. The user of the token must be an
-        admin or an owner of the organization. Else the answer is 403.
+        admin or an owner of the organization, and the token needs the ability
+        `issues:delete`. Else the answer is 403.
       summary: 'Delete an issue'
       tags:
         - Issues

@@ -7,7 +7,7 @@ mod support;
 
 use app::models::{AlertRule, Environment, IssueTicket, Organization, ProjectKey, Release, Role};
 use app::services::api_tokens::{
-    self, ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ, RELEASES_WRITE,
+    self, ISSUES_DELETE, ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ, RELEASES_WRITE,
 };
 use laravel::db::{self, values};
 use laravel::http::Method;
@@ -135,6 +135,7 @@ async fn each_api_project_and_issue_route_answers_404_to_another_organization(ap
     let abilities = [
         ISSUES_READ,
         ISSUES_WRITE,
+        ISSUES_DELETE,
         PROJECTS_READ,
         PROJECTS_WRITE,
         RELEASES_READ,

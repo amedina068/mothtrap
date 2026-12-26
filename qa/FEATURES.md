@@ -722,7 +722,7 @@ QA steps:
 9. Send `{}`. Expected: 422 "Send status, assignee_id, or both."
 10. Assign the issue to the outsider id. Expected: 422 "The assignee must be a member of the organization of the project."
 11. Call `POST /api/v1/issues/<id>/comments` with a body. Expected: 201. Read `GET /api/v1/issues/<id>/comments`. Expected: the comment.
-12. Use the read-only token for a PATCH. Expected: 403 "This token does not have the issues:write ability."
+12. Use the read-only token for a PATCH. Expected: 403 "This token does not have the issues:write ability." Use the token of step 1 of F-35 for `DELETE /api/v1/issues/<id>`. Expected: 403 "This token does not have the issues:delete ability."
 13. Use the owner token on the project of "Other Corp". Expected: 404, the same as an id that does not exist.
 14. Send more than 300 requests in one minute. Expected: 429 with `Retry-After`.
 15. Compare each response with the OpenAPI file. Expected: the same fields, types and status codes.

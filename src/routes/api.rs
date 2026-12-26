@@ -11,7 +11,7 @@ use crate::http::middleware::{
     add_version_header, authenticate_token, ensure_product_ability, ensure_token_ability, throttle_token,
 };
 use crate::services::api_tokens::{
-    ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ, RELEASES_WRITE,
+    ISSUES_DELETE, ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ, RELEASES_WRITE,
 };
 use crate::services::source_maps::MAX_REQUEST_BYTES;
 
@@ -69,7 +69,7 @@ pub fn routes(route: &mut Router, rate_limit: u32) {
                     "/projects/{project}/discarded-groups/{group}",
                     discarded_groups::destroy,
                 )
-                .middleware(ensure_token_ability(ISSUES_WRITE));
+                .middleware(ensure_token_ability(ISSUES_DELETE));
             route
                 .get("/projects/{project}/events/{event}", events::show)
                 .middleware(ensure_token_ability(ISSUES_READ));
@@ -104,7 +104,7 @@ pub fn routes(route: &mut Router, rate_limit: u32) {
                 .middleware(ensure_token_ability(ISSUES_WRITE));
             route
                 .delete("/issues/{issue}", issues::destroy)
-                .middleware(ensure_token_ability(ISSUES_WRITE));
+                .middleware(ensure_token_ability(ISSUES_DELETE));
             route
                 .get("/issues/{issue}/events", issues::events)
                 .middleware(ensure_token_ability(ISSUES_READ));

@@ -1054,7 +1054,7 @@ claude mcp add --transport http mothtrap https://errors.example.com/mcp \
   --header "Authorization: Bearer ${MOTHTRAP_TOKEN}"
 ```
 
-To show the lines again, run `docker exec mothtrap mothtrap mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`. With `--token=new`, the command also makes a smaller token for an agent. This token can read the errors and change the issues, but it cannot change a project or write a release.
+To show the lines again, run `docker exec mothtrap mothtrap mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`. With `--token=new`, the command also makes a smaller token for an agent. This token can read the errors and change the issues, but it cannot delete an issue, change a project or write a release.
 
 With the MCP server, your agent can list the issues, read an issue with its latest stack trace, breadcrumbs and tags, and resolve, mute, assign or comment on an issue.
 
@@ -1270,7 +1270,7 @@ Each user can make API tokens in the dashboard. A token opens the REST API, the 
 
 1. Open **Account**, then **API tokens** (`/settings/tokens`). If you did not enter your password in the last 3 hours, Mothtrap asks for it.
 2. Enter a name, for example `laptop` or `github-actions`.
-3. Select the abilities. A write ability also gives its read ability.
+3. Select the abilities. A write ability also gives its read ability. Do not give `issues:delete` to an AI agent: a person cannot undo a delete.
 4. Select the expiry. The default is 90 days.
 5. Click **Create token**. Copy the token now. The page shows it one time.
 
@@ -1292,7 +1292,7 @@ mothtrap auth login --url https://mothtrap.example.com
 4. Select the expiry of the token. The default is 90 days.
 5. Click **Approve the login**, or **Deny the login**.
 
-The CLI polls `POST /api/v1/auth/token` every 5 seconds and gets the token one time. The page never shows the token. The codes work for 10 minutes and only one time. The device login gives product tokens only, never `instance_admin`. The token shows on the **API tokens** page, where you can revoke it. A password reset denies each approved login that has no token yet.
+With no `--abilities`, the token gets each product ability but `issues:delete`. The CLI polls `POST /api/v1/auth/token` every 5 seconds and gets the token one time. The page never shows the token. The codes work for 10 minutes and only one time. The device login gives product tokens only, never `instance_admin`. The token shows on the **API tokens** page, where you can revoke it. A password reset denies each approved login that has no token yet.
 
 To test a token, send `GET /api/v1/me`. A token with any product ability gets the user, the organizations with the roles, the token (`id`, `name`, `abilities`, `expires_at`, `last_used_at`) and the server version. The answer never holds the token value. Each answer of `/api/v1` has the header `Mothtrap-Version` with the server version, errors included.
 
@@ -1309,6 +1309,8 @@ curl -sS -X PATCH https://mothtrap.example.com/api/v1/issues/MOTH-48213 \
   -H "Authorization: Bearer $MOTHTRAP_TOKEN" -H "Content-Type: application/json" \
   -d '{"assignee_email": "dev@example.com"}'
 ```
+
+To delete an issue, send `DELETE /api/v1/issues/{issue}`. The token needs `issues:delete`, and its user must be an admin or an owner. `issues:write` is not enough. Only a token that names `issues:delete`, or a token with no list of abilities, can delete. To make one on the server, run `docker exec mothtrap mothtrap token:create --name=cleanup --abilities=issues:delete`.
 
 The path segments take these forms:
 

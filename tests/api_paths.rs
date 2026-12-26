@@ -7,7 +7,7 @@ mod support;
 
 use app::models::{Organization, OrganizationUser, Project, Release, Role, User};
 use app::services::api_tokens::{
-    self, ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ, RELEASES_WRITE,
+    self, ISSUES_DELETE, ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ, RELEASES_WRITE,
 };
 use laravel::db::{self, values};
 use laravel::http::Method;
@@ -19,6 +19,7 @@ async fn full_token(user: &User) -> String {
     let abilities = [
         ISSUES_READ,
         ISSUES_WRITE,
+        ISSUES_DELETE,
         PROJECTS_READ,
         PROJECTS_WRITE,
         RELEASES_READ,

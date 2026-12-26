@@ -210,6 +210,7 @@ They change no old row and do not touch `events`, so they are fast on a database
 - **More alerts.** When a mute with a time ends, the rules "A resolved issue comes back" send an alert. Before, the issue came back with no message. This also applies to the mutes that you have. An issue that a person muted with no end stays muted.
 - **The "Mute" button.** One click now mutes the issue until it gets clearly worse. Before, the button opened a menu. The menu is now beside the button, and "Until I unmute it" is its last item.
 - **The REST API.** `{"status": "muted"}` alone still mutes with no end. To mute as the button does, also send `"mute_condition": "worse"`.
+- **The token ability `issues:delete`.** The new REST routes that delete an issue and stop a discard need this new ability. Your tokens with a list of abilities do not get it, so an agent or a script cannot delete with them. A token with no list of abilities (`*`) gets it. A new token has it only if you select it on the page **API tokens** or name it in `token:create --abilities`. The tokens of `install --with-token`, of `mcp:connect --token=new` and of the device login of the CLI do not have it.
 - **The `issue.regression` webhook.** For an issue whose mute ended, `data` has `mute` with `condition`, `count` and `muted_at`. If a client reads `issue.regression` as "a fix did not work", ignore the messages that have `data.mute`.
 
 ### Email

@@ -375,7 +375,7 @@ async fn create_api_token_returns_a_preview_and_expires_in_90_days_by_default(
     assert_eq!(preview["confirm_required"], true);
     assert_eq!(preview["preview"]["action"], "create");
     assert_eq!(preview["preview"]["user"]["email"], "owner@example.com");
-    assert_eq!(preview["preview"]["abilities"], json!(PRODUCT));
+    assert_eq!(preview["preview"]["abilities"], json!(api_tokens::default_abilities()));
     assert_eq!(&preview["preview"]["expires_at"].as_str().unwrap()[..10], day(90));
     assert_eq!(PersonalAccessToken::query().count().await?, 0);
 
@@ -398,7 +398,7 @@ async fn token_tools_create_product_tokens_only_and_revoke_after_a_preview(_app:
     owner().await?;
 
     let data = payload("create-api-token", json!({ "name": "agent", "confirm": true })).await;
-    assert_eq!(data["token"]["abilities"], json!(PRODUCT));
+    assert_eq!(data["token"]["abilities"], json!(api_tokens::default_abilities()));
     let id = data["token"]["id"].as_i64().unwrap();
 
     let admin_token = failure(

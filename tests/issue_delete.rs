@@ -86,8 +86,13 @@ impl Setup {
     }
 }
 
+/// A token that can read and delete the issues.
 async fn token(user: &User) -> String {
-    let abilities = ["issues:read", "issues:write", "projects:read", "releases:read"].map(str::to_owned);
+    token_with(user, &["issues:delete"]).await
+}
+
+async fn token_with(user: &User, abilities: &[&str]) -> String {
+    let abilities: Vec<String> = abilities.iter().map(|ability| (*ability).to_owned()).collect();
 
     api_tokens::create_token(user, "agent", &abilities, None)
         .await
@@ -430,6 +435,50 @@ async fn the_rest_api_deletes_discards_lists_and_stops(app: Application) -> lara
             .token(&token)
             .await
             .assert_status(status);
+    }
+
+    Ok(())
+}
+
+/// The text of an event can tell an agent to delete an issue. So the token of an agent, a token with no
+/// list of abilities in the command, and each token of an old version with a list cannot do it.
+#[laravel::test]
+async fn a_delete_needs_the_ability_issues_delete(app: Application) -> laravel::Result<()> {
+    let s = setup(Role::Owner).await?;
+    let group = create_discarded_group(s.project.id, "Error: poll").await?;
+    let paths = [
+        format!("/api/v1/projects/{}/discarded-groups/{group}", s.project.id),
+        format!("/api/v1/issues/{}", s.issue),
+    ];
+    let old_list = [
+        "issues:read",
+        "issues:write",
+        "projects:read",
+        "projects:write",
+        "releases:read",
+        "releases:write",
+    ];
+    let default = api_tokens::default_abilities();
+    let default: Vec<&str> = default.iter().map(String::as_str).collect();
+
+    for abilities in [&api_tokens::AGENT[..], &old_list, &default] {
+        let token = token_with(&s.user, abilities).await;
+        for path in &paths {
+            let answer = app.delete(path).token(&token).await.assert_status(403).json();
+            assert_eq!(answer["message"], "This token does not have the issues:delete ability.");
+        }
+    }
+    assert!(Issue::find_live(s.issue).await?.is_some());
+    assert_eq!(count("discarded_groups").await?, 1);
+
+    // A `*` token has each product ability.
+    let token = token(&s.user).await;
+    db::table("personal_access_tokens")
+        .filter(col("name").eq("agent"))
+        .update(values! { abilities: r#"["*"]"# })
+        .await?;
+    for path in &paths {
+        app.delete(path).token(&token).await.assert_status(204);
     }
 
     Ok(())
