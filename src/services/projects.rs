@@ -15,8 +15,8 @@ use laravel::time::Timestamp;
 use serde_json::{Value, json};
 
 use crate::models::{
-    IssueStatus, KeyKind, KeyScope, KeyValue, Organization, OrganizationId, Project, ProjectId, ProjectKey, User,
-    UserId,
+    Issue, IssueStatus, KeyKind, KeyScope, KeyValue, Organization, OrganizationId, Project, ProjectId, ProjectKey,
+    User, UserId,
 };
 use crate::services::project_urls;
 use crate::support::utc::iso8601;
@@ -131,20 +131,20 @@ pub struct IssueTotals {
     pub last_seen: Option<Timestamp>,
 }
 
-/// The totals of each project that has an issue.
+/// The totals of each project that has an issue. A deleted issue does not count.
 pub async fn issue_totals(project_ids: &[ProjectId]) -> laravel::Result<HashMap<ProjectId, IssueTotals>> {
     if project_ids.is_empty() {
         return Ok(HashMap::new());
     }
 
-    let unresolved = IssueStatus::Unresolved.as_str();
+    let (unresolved, deleted) = (IssueStatus::Unresolved.as_str(), Issue::DELETED_STATUS);
     let project_ids = project_ids.to_vec();
 
     Ok(db::query!(
         "SELECT project_id, \
          SUM(CASE WHEN status = {unresolved} THEN 1 ELSE 0 END) AS unresolved, \
          MAX(last_seen) AS last_seen \
-         FROM issues WHERE project_id IN ({...project_ids}) GROUP BY project_id"
+         FROM issues WHERE project_id IN ({...project_ids}) AND status <> {deleted} GROUP BY project_id"
     )
     .select_as::<IssueTotals>()
     .await?

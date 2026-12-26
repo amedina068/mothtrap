@@ -10,6 +10,7 @@ pub mod alert_rules;
 pub mod deploys;
 pub mod device_authorizations;
 pub mod device_tokens;
+pub mod discarded_groups;
 pub mod events;
 pub mod issues;
 pub mod me;

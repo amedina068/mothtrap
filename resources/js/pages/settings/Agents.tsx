@@ -340,12 +340,13 @@ export default function Agents({
                                                     The token can read the
                                                     errors and change the issues
                                                     of all your projects. It
-                                                    cannot change a project. It
-                                                    works for{' '}
-                                                    {expiryLabel(expiry)}. Each
-                                                    agent has its own token, so
-                                                    you can disconnect one agent
-                                                    and keep the others.
+                                                    cannot delete an issue or
+                                                    change a project. It works
+                                                    for {expiryLabel(expiry)}.
+                                                    Each agent has its own
+                                                    token, so you can disconnect
+                                                    one agent and keep the
+                                                    others.
                                                 </p>
                                                 <Button
                                                     className="pointer-coarse:h-11"

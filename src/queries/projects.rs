@@ -28,12 +28,13 @@ struct ProjectRow {
     id: ProjectId,
 }
 
-/// The projects of the organization that have an issue. Each `EXISTS` reads one row of the
-/// `project_id` index of the issues table, so the number of the issues has no effect.
-pub async fn with_issues(organization_id: OrganizationId) -> laravel::Result<Vec<ProjectId>> {
+/// The projects of the organization that have an issue, or that had one until a person deleted it. Each
+/// `EXISTS` reads one row of the `project_id` index of the issues table, so the number of the issues has
+/// no effect.
+pub async fn with_a_first_issue(organization_id: OrganizationId) -> laravel::Result<Vec<ProjectId>> {
     let rows = db::query!(
-        "SELECT id FROM projects WHERE organization_id = {organization_id} \
-         AND EXISTS (SELECT 1 FROM issues WHERE issues.project_id = projects.id)"
+        "SELECT id FROM projects WHERE organization_id = {organization_id} AND (issues_deleted_at IS NOT NULL \
+         OR EXISTS (SELECT 1 FROM issues WHERE issues.project_id = projects.id AND issues.deleted_at IS NULL))"
     )
     .select_as::<ProjectRow>()
     .await?;

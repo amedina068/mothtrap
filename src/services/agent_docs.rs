@@ -298,7 +298,7 @@ pub fn llms_txt(site: &str) -> String {
             "- Get a token: a person opens {site}/settings/tokens in the dashboard and creates a token with product abilities. The page shows the value one time. The default expiry is 90 days. A person can also approve a device login of the client CLI on {site}/device."
         ),
         format!(
-            "- Token abilities: {}. A token sees only the tools that its abilities allow. A token with no ability list has all of them.",
+            "- Token abilities: {}. A token sees only the tools that its abilities allow. A token with no ability list has all of them. `issues:delete` deletes an issue with the REST API. No MCP tool uses it, and a new token has it only if a person selects it.",
             abilities.join(", ")
         ),
         format!(

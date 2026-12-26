@@ -6,9 +6,9 @@ use laravel::prelude::*;
 use laravel::validation::Sometimes;
 use serde_json::json;
 
-use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
+use crate::actions::issues::{self, IssueStateChange, MuteEnd, StateChangeInput};
 use crate::http::access::ProjectIssue;
-use crate::models::{IssueId, IssueStatus, User};
+use crate::models::{IssueId, IssueStatus, MuteCondition, User};
 use crate::services::project_access::ProjectMember;
 
 /// `POST /projects/{project}/issues/{issue}/status`.
@@ -41,6 +41,8 @@ pub struct BulkStateChangeInput {
     pub in_release: Option<String>,
     pub in_next_release: Sometimes<bool>,
     pub muted_until: Option<String>,
+    pub mute_condition: Option<MuteCondition>,
+    pub mute_count: Option<i64>,
     pub assignee_id: Sometimes<Option<i64>>,
 }
 
@@ -55,6 +57,8 @@ pub async fn bulk(
         in_release: input.in_release,
         in_next_release: input.in_next_release,
         muted_until: input.muted_until,
+        mute_condition: input.mute_condition,
+        mute_count: input.mute_count,
         assignee_id: input.assignee_id,
     })?;
 
@@ -64,7 +68,11 @@ pub async fn bulk(
     let message = match change.status {
         Some(IssueStatus::Resolved) => format!("{count} {noun} resolved."),
         Some(IssueStatus::Unresolved) => format!("{count} {noun} unresolved."),
-        Some(IssueStatus::Muted) => format!("{count} {noun} muted."),
+        Some(IssueStatus::Muted) => match (change.mute_end, count) {
+            (Some(MuteEnd::Worse), 1) => "1 issue muted. It comes back if it gets worse.".to_owned(),
+            (Some(MuteEnd::Worse), _) => format!("{count} issues muted. Each one comes back if it gets worse."),
+            _ => format!("{count} {noun} muted."),
+        },
         None if change.assignee_id.is_none() => format!("Assignee removed from {count} {noun}."),
         None => format!("{count} {noun} assigned."),
     };
@@ -87,6 +95,9 @@ async fn change(user: User, target: ProjectIssue, input: StateChangeInput) -> la
             Some(release) => format!("Issue resolved in {release}."),
         },
         Some(IssueStatus::Unresolved) => "Issue unresolved.".to_owned(),
+        Some(IssueStatus::Muted) if change.mute_end == Some(MuteEnd::Worse) => {
+            "Issue muted. It comes back if it gets worse.".to_owned()
+        }
         Some(IssueStatus::Muted) => "Issue muted.".to_owned(),
         None if issue.assigned_user_id.is_none() => "Assignee removed.".to_owned(),
         None => "Issue assigned.".to_owned(),

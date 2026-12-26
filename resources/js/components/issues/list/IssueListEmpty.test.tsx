@@ -104,6 +104,22 @@ describe('IssueListEmpty', () => {
         ).toHaveAttribute('href', '/projects/2/first-event');
     });
 
+    it('shows no setup guide when a person deleted all the issues', () => {
+        render(
+            <IssueListEmpty
+                projectId={2}
+                filters={filters({ status: 'unresolved' })}
+                counts={counts}
+                hadIssue
+                onClearFilters={vi.fn()}
+            />,
+        );
+
+        expect(screen.getByText('No issues.')).toBeInTheDocument();
+        expect(screen.queryByText('No errors yet.')).toBeNull();
+        expect(screen.queryByRole('link')).toBeNull();
+    });
+
     it('names the status, with no setup guide, when the counts did not load', () => {
         render(
             <IssueListEmpty

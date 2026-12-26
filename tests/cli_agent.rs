@@ -162,7 +162,9 @@ async fn mcp_connect_with_a_new_token_puts_the_token_in_the_output(app: Applicat
     );
     let token = api_tokens::authenticate(value).await?.unwrap();
     assert_eq!(token.user.id, owner.id);
-    assert!(!token.allows("projects:write") && !token.allows("releases:write"));
+    for ability in ["issues:delete", "projects:write", "releases:write"] {
+        assert!(!token.allows(ability), "{ability}");
+    }
 
     let (code, json, _) = run_json(&app, &["mcp:connect", "--token=old"]).await;
     assert_eq!(code, 2);

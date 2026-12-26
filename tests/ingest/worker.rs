@@ -1518,3 +1518,34 @@ async fn a_pair_keeps_the_day_of_its_newest_event(laravel: Application) {
         assert_eq!(texts(CLIENT_PAIRS).await, [format!("browser=curl {day}")]);
     }
 }
+
+/// The ingest reads the first index entry from a user and an issue. The collation of the database
+/// gives that order, so ids that are almost the same must stay different users.
+#[laravel::test]
+async fn the_user_count_keeps_ids_that_are_almost_the_same_apart(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    let users = [
+        "b", "B", "a", "ána", "ana", "Ana", "an-a", "an a", "10", "9", "a", "Ana", "an-a", "9",
+    ];
+    let mut events: Vec<Value> = Vec::new();
+    for (function, ids) in [("pay", &users[..]), ("refund", &["Ana", "zoe", "Ana"][..])] {
+        for id in ids {
+            let mut event = error_event(&new_id(), "UserError", function, 1);
+            event["user"]["id"] = json!(id);
+            events.push(event);
+        }
+        let mut event = error_event(&new_id(), "UserError", function, 1);
+        event.as_object_mut().unwrap().remove("user");
+        events.push(event);
+    }
+
+    // One record for each event: the ingest reads the users of the records before it.
+    for event in &events {
+        assert_eq!(send_event(&app, event).await.status, StatusCode::ACCEPTED);
+        app.process().await;
+    }
+
+    let users_seen = "SELECT users_seen FROM issues WHERE culprit LIKE";
+    assert_eq!(app.count(&format!("{users_seen} '%pay%'")).await, 10);
+    assert_eq!(app.count(&format!("{users_seen} '%refund%'")).await, 2);
+}

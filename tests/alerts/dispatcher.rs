@@ -1078,6 +1078,45 @@ async fn a_regression_that_raised_the_level_says_so(app: Application) -> laravel
     Ok(())
 }
 
+/// The alert says that the issue was muted, and why it is back.
+#[laravel::test]
+async fn an_issue_whose_mute_ended_says_why_it_is_back(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let s = setup().await?;
+    rule(&s.project, "Regressions", SignalKind::Regression, &[&s.email]).await?;
+    let issue = issue(&s.project, "Boom", Level::Error, IssueStatus::Unresolved).await?;
+    let worse = "12 times more frequent, 480 events in one hour";
+    for (mute, reason) in [
+        (json!({ "condition": "worse", "count": 480, "usual": 40 }), worse),
+        (
+            json!({ "condition": "worse", "count": 50, "usual": 0 }),
+            "50 events in one hour",
+        ),
+        (json!({ "condition": "events", "count": 100 }), "100 more events"),
+        (
+            json!({ "condition": "date", "count": 37 }),
+            "the time of the mute ended, 37 events while muted",
+        ),
+        (
+            json!({ "condition": "date", "count": 0 }),
+            "the time of the mute ended, no event while muted",
+        ),
+        (json!({ "condition": "date" }), "the time of the mute ended"),
+    ] {
+        let data = json!({ "mute": mute });
+        signal(&issue, SignalKind::Regression, None, None, Some(data.clone())).await?;
+
+        assert_eq!(dispatch_json(&app).await["notifications"], 1, "{reason}");
+        queue.assert_pushed_where::<SendAlertNotification>(|job| {
+            job.message.kind == "issue.regression"
+                && job.message.data == data
+                && job.message.headline() == format!("Muted issue came back in Checkout: {reason}")
+        });
+    }
+
+    Ok(())
+}
+
 /// After the upgrade from v0.9.2, many old issues can get worse in the same minute.
 #[laravel::test]
 async fn the_alerts_for_a_rise_use_the_window_of_the_rule(app: Application) -> laravel::Result<()> {
