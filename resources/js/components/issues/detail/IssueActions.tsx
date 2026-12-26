@@ -52,6 +52,7 @@ export function IssueActions({
     // The user clicked Undo in the toast of a change of this toolbar.
     const undoClicked = useRef(false);
     const busy = processing();
+    const stateKey = issue.status === 'muted' ? 'mute' : 'status';
 
     useEffect(() => {
         if (shownStatus.current === issue.status) {
@@ -89,7 +90,8 @@ export function IssueActions({
         undoClicked.current = true;
     };
 
-    // Only an Undo of a status change moves the focus.
+    // An unmute and an Undo also use the key of the mute, so the spinner is
+    // on the button of the change. Only an Undo of an assign keeps the focus.
     const change = (
         key: string,
         next: IssueStateChange,
@@ -97,7 +99,7 @@ export function IssueActions({
     ) =>
         changeIssueState(key, issue.project_id, [issue], next, {
             ...options,
-            onUndo: key === 'status' ? onUndo : undefined,
+            onUndo: key === 'assign' ? undefined : onUndo,
         });
 
     return (
@@ -120,7 +122,7 @@ export function IssueActions({
                                 change('status', { status: 'resolved' })
                             }
                         >
-                            {!busy && <Check />} Resolve
+                            {!processing('status') && <Check />} Resolve
                         </Button>
                         <DropdownMenu modal={false}>
                             <DropdownMenuTrigger asChild>
@@ -165,10 +167,10 @@ export function IssueActions({
 
                     <MuteButton
                         label="Mute"
-                        loading={false}
+                        loading={processing('mute')}
                         disabled={busy}
                         onMute={(next, options) =>
-                            change('status', next, options)
+                            change('mute', next, options)
                         }
                         // After a mute, Unmute replaces the button.
                         fallbackFocus={stateButton}
@@ -180,11 +182,11 @@ export function IssueActions({
                     size="sm"
                     variant="outline"
                     className={TOUCH}
-                    loading={processing('status')}
+                    loading={processing(stateKey)}
                     disabled={busy}
-                    onClick={() => change('status', { status: 'unresolved' })}
+                    onClick={() => change(stateKey, { status: 'unresolved' })}
                 >
-                    {!busy && <RotateCcw />}
+                    {!processing(stateKey) && <RotateCcw />}
                     {issue.status === 'muted' ? 'Unmute' : 'Unresolve'}
                 </Button>
             )}

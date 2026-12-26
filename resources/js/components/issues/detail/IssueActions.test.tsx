@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+    cleanup,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+} from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IssueActions } from '@/components/issues/detail/IssueActions';
@@ -31,10 +37,13 @@ const issue = {
     times_seen: 1240,
 } as unknown as IssueSummary;
 
-function show(canDelete = false): void {
+function show(
+    canDelete = false,
+    status: IssueSummary['status'] = 'unresolved',
+): void {
     render(
         <IssueActions
-            issue={issue}
+            issue={{ ...issue, status }}
             members={[]}
             canUpdate
             canDelete={canDelete}
@@ -83,6 +92,45 @@ describe('IssueActions', () => {
         });
     });
 
+    it('shows the spinner of a mute on the Mute button only', () => {
+        mutation.running = 'mute';
+        show();
+
+        expect(screen.getByRole('button', { name: 'Mute' })).toHaveAttribute(
+            'aria-busy',
+            'true',
+        );
+        expect(
+            screen.getByRole('button', { name: 'Resolve' }),
+        ).not.toHaveAttribute('aria-busy', 'true');
+    });
+
+    it('uses the key of the mute for a mute, an unmute and their undo', () => {
+        show();
+        fireEvent.click(screen.getByRole('button', { name: 'Mute' }));
+        cleanup();
+        show(false, 'muted');
+        fireEvent.click(screen.getByRole('button', { name: 'Unmute' }));
+        cleanup();
+        show(false, 'resolved');
+        fireEvent.click(screen.getByRole('button', { name: 'Unresolve' }));
+
+        const calls = mutation.changeIssueState.mock.calls;
+        expect(calls.map(([key]) => key)).toEqual(['mute', 'mute', 'status']);
+        // An Undo of each one moves the focus to the button of the new state.
+        expect(calls.every((call) => call[4].onUndo !== undefined)).toBe(true);
+    });
+
+    it('shows the spinner of the undo of a mute on Unmute', () => {
+        mutation.running = 'mute';
+        show(false, 'muted');
+
+        expect(screen.getByRole('button', { name: 'Unmute' })).toHaveAttribute(
+            'aria-busy',
+            'true',
+        );
+    });
+
     it('mutes with no end from the menu', async () => {
         show();
         openMenu('More mute options');
@@ -126,6 +174,12 @@ describe('IssueActions', () => {
         });
         expect(dialog).toHaveTextContent('1,240 events go away');
         expect(dialog).toHaveTextContent('You cannot undo this.');
+        expect(dialog).toHaveTextContent(
+            'The title and the culprit stay on the page of the discarded errors',
+        );
+        expect(dialog).toHaveTextContent(
+            'A delete with no discard removes them too.',
+        );
         expect(mutation.run).not.toHaveBeenCalled();
 
         fireEvent.click(
@@ -137,6 +191,18 @@ describe('IssueActions', () => {
             method: 'delete',
         });
         expect(options.data).toEqual({ discard: true });
+    });
+
+    it('says nothing of a discard in the dialog of a plain delete', async () => {
+        show(true);
+        openMenu('Delete');
+        fireEvent.click(
+            await screen.findByRole('menuitem', { name: /^Delete…/ }),
+        );
+
+        expect(await screen.findByRole('alertdialog')).not.toHaveTextContent(
+            'discard',
+        );
     });
 
     it('gives the focus back to the menu button after a cancel', async () => {
