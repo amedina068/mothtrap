@@ -58,6 +58,8 @@ export type EventLoss = {
     count: number;
     /** The time of the newest one. */
     last_at: string;
+    /** What to do about it. */
+    fix: string;
 };
 
 /** An environment of a project, from the `environments` prop. */

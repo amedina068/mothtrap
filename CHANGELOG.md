@@ -19,14 +19,24 @@ The upgrade adds four migrations. They add six empty columns to `issues`, one em
 - `MAIL_MAILER=ses` sends the emails with Amazon SES. It needs `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Before, Mothtrap accepted this value but sent no email.
 - If `RESEND_API_KEY` is not set, or if SES has no region, the Channels page and the `mail` check of `mothtrap doctor` say so.
 - When Amazon SES or Resend refuses an email, "Send a test" tells what to correct: the domain, the key or the permission. Mothtrap then does not try again.
+- **MCP:** `get-project` tells an agent why a project has no new events and who gets its alerts. It has the settings, the last event, the events that the server refused with the reason and the fix, the reason when the server sends no email, the environments, the members with their ids, the alert rules and the channels. It has no secret and no email of a member.
+- **MCP:** `create-alert-rule` adds an alert rule. It uses the channels of the general rules of the project, or the only channel of the organization. It never uses the channel of another project. In all other cases, a person must choose the channel in the dashboard. If the project has the rule, the tool returns that rule and changes nothing. If the rule sends no alert, `warning` says why. An environment that the project does not have is an error with the known names. It needs `projects:write` and the admin or owner role. No MCP tool changes, pauses or deletes a rule.
+- **REST API:** `GET /api/v1/projects/{project}/health`, `/members` and `/channels`, and the routes to list, create, change and delete the alert rules of a project.
+- **REST API:** a project has the fields `issue_limit_per_minute`, `scrub_defaults`, `scrub_rules` and `scrub_allow`. `PATCH /api/v1/projects/{project}` and the admin MCP tool `set-setting` change `issue_limit_per_minute`.
+- An issue in the REST API and in the MCP tool `list-issues` has `times_sampled`: the events that Mothtrap only counted.
 
 ### Changed
 
 - The end of a mute with a time sends an alert. Before, the issue came back with no message.
+- The instructions of the product MCP server are shorter. The README of the client CLI has its install steps.
+- The MCP servers no longer say that they have resources and prompts, because they have none.
 
 ### Fixed
 
 - On Postgres, the ingest stays fast when one user has nearly all the events, for example a service account. Before, the check of the user could read the full table `events` for each event.
+- The admin MCP tool `invite-user` answers `email_sent: false` when the server sends no email. Before, it answered `true` with `MAIL_MAILER=log`.
+- **MCP:** `path_warning` finds more paths that leave the repository in zsh: an escaped character no longer ends the brackets of a path.
+- The OpenAPI document has the types that the server sends. `GET` and `POST` of a project give an object. `lineno`, `colno` and the count of a tag are integers. `request.data` is any JSON value. The Laravel facts are objects. The document also has the missing `422` and `429` answers.
 
 ### Removed
 

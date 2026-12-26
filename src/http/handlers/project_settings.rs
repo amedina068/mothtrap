@@ -20,6 +20,7 @@ use crate::queries;
 use crate::services::code_links;
 use crate::services::platforms::{self, Platform};
 use crate::services::project_access::{self, ProjectMember};
+use crate::services::project_settings;
 use crate::support::utc;
 
 #[laravel::input]
@@ -97,8 +98,8 @@ pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Re
             |environment| json!({ "id": environment.id, "name": environment.name, "is_hidden": environment.is_hidden }),
         )
         .collect();
-    let scrub_rules = json_array(project.scrub_rules.as_ref());
-    let scrub_allow = json_array(project.scrub_allow.as_ref());
+    let scrub_rules = project_settings::words(project.scrub_rules.as_ref());
+    let scrub_allow = project_settings::words(project.scrub_allow.as_ref());
     let manage = role >= project_access::MANAGE;
     let project_id = project.id;
     let organization_id = project.organization_id;
@@ -127,14 +128,6 @@ pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Re
             can => json!({ "update": manage, "delete": manage }),
         },
     ))
-}
-
-/// The stored list, or an empty list.
-fn json_array(column: Option<&Value>) -> Value {
-    column
-        .filter(|value| value.is_array())
-        .cloned()
-        .unwrap_or_else(|| json!([]))
 }
 
 /// The repository link of the project and the preview of its code links. Both are null when the

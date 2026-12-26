@@ -88,6 +88,16 @@ impl ChannelType {
         }
     }
 
+    /// The destination for the REST API and the MCP tools: only the host of a URL. A person knows
+    /// which part of a path is a secret, and an agent sends the answer to other services.
+    pub fn public_target(self, config: &Value) -> String {
+        if self.uses_url() {
+            url::host_target(config)
+        } else {
+            self.target(config)
+        }
+    }
+
     /// The values of the edit form. A secret field has a null value and a `set` flag.
     pub fn editable(self, config: &Value) -> Value {
         match self {

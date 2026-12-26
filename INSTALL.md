@@ -321,7 +321,7 @@ claude mcp add mothtrap-admin -- ssh <host> docker exec -i mothtrap mothtrap mcp
 
 The first `mothtrap` after `docker exec -i` is the container name. The installer and the Compose files set it in `MOTHTRAP_CONTAINER` (default `mothtrap`). `mothtrap mcp:connect` prints this command with the name of the container.
 
-A destructive tool returns a preview first. It changes data only after a second call with `confirm: true`. Creating the owner, promoting a user, rotating keys and deleting data stay CLI-only.
+A destructive tool returns a preview first. It changes data only after a second call with `confirm: true`. To create the owner, promote a user or delete data, use the command line. To rotate a key, use the **Keys** page of the project or the command line.
 
 Keep the two MCP servers apart:
 

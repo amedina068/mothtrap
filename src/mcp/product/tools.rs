@@ -9,7 +9,7 @@ use laravel::validation::{InvalidInput, Sometimes};
 use serde_json::{Map, Value, json};
 
 use super::compact::{self, Section, Source};
-use super::{ambiguous_project, error, forbidden, issue_not_found, notice, ok, project_not_found};
+use super::{ambiguous_project, error, forbidden, issue_not_found, notice, ok, project, project_not_found};
 use crate::actions::issues::change_state::{NOT_A_MEMBER, member_by_email};
 use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
 use crate::integrations::github::paths::{self, PathRules};
@@ -79,6 +79,7 @@ pub(super) async fn run(token: &ApiToken, name: &str, arguments: &Map<String, Va
     let args = Args::new(arguments);
     let result = match name {
         "list-projects" => list_projects(token, &args).await,
+        "get-project" => project::get_project(token, &args).await,
         "list-issues" => list_issues(token, &args).await,
         "get-issue" => get_issue(token, &args).await,
         "list-events" => list_events(token, &args).await,
@@ -90,6 +91,7 @@ pub(super) async fn run(token: &ApiToken, name: &str, arguments: &Map<String, Va
         "comment-issue" => comment_issue(token, &args).await,
         "list-releases" => list_releases(token, &args).await,
         "list-deploys" => list_deploys(token, &args).await,
+        "create-alert-rule" => project::create_alert_rule(token, &args).await,
         _ => return Ok(error("unknown_tool", &format!("The tool {name} does not exist."), "")),
     };
 
@@ -131,7 +133,7 @@ async fn find_issue(token: &ApiToken, id: IssueId) -> laravel::Result<Option<(Is
 }
 
 /// The project of the `project` argument, or the error for the caller.
-async fn find_project(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Result<Project, ToolOutput>> {
+pub(super) async fn find_project(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Result<Project, ToolOutput>> {
     let reference = args.str("project").unwrap_or_default();
 
     Ok(match project_access::find_by_reference(&token.user, reference).await? {
@@ -142,7 +144,7 @@ async fn find_project(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Resu
 }
 
 /// The answer with `truncated` as its last key when the cleaner cut a text.
-fn with_truncated(mut answer: Value, cleaner: Cleaner, how: &str) -> Value {
+pub(super) fn with_truncated(mut answer: Value, cleaner: Cleaner, how: &str) -> Value {
     if cleaner.cut > 0 {
         answer["truncated"] = truncated(cleaner.cut, how);
     }
@@ -347,7 +349,6 @@ async fn event_detail(tool: &str, issue: &Issue, event: Option<Event>, args: &Ar
     }
 
     let mut detail = issue_detail::for_issue(issue, event).await?;
-    detail["issue"]["times_sampled"] = json!(issue.times_sampled);
     let event_id = detail["event"]["event_id"].as_str().map(str::to_owned);
     let rules = path_rules(issue, &detail).await?;
 

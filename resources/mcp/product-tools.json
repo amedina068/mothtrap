@@ -2,7 +2,7 @@
     {
         "name": "list-projects",
         "title": "List projects",
-        "description": "Lists the projects of your organizations: id, name, slug, platform, organization, the count of unresolved issues, the time of the last issue, the Mothtrap URL, the hint of the server key and the browser key. The server key shows only when it is new. Use the slug or the id as the project argument of list-issues and list-releases.",
+        "description": "Lists the projects of your organizations: id, name, slug, platform, organization, the count of unresolved issues, the time of the last issue, the Mothtrap URL, the hint of the server key and the browser key. The full server key never shows here: a person makes a new one on the Keys page. Use the slug or the id as the project argument of list-issues and list-releases.",
         "inputSchema": {
             "properties": {
                 "per_page": {
@@ -22,6 +22,30 @@
             "destructiveHint": false,
             "idempotentHint": true,
             "openWorldHint": false
+        }
+    },
+    {
+        "name": "get-project",
+        "title": "Get a project",
+        "description": "Returns one project: its limits and its privacy settings, its health, its environments, the members of its organization with the role, its alert rules and the notification channels. Call it when a project has no new events, when an alert did not arrive, or before assign-issue. In health, last_event_at is the time of the newest event, lost_events counts the events that the server refused in the last 24 hours with the reason and the fix, and mail_problem says why the server sends no email. A channel with is_active false or with last_error did not deliver. The answer has no member email and no secret of a channel.",
+        "inputSchema": {
+            "properties": {
+                "project": {
+                    "description": "The project id or slug from list-projects, or organization-slug/project-slug.",
+                    "type": "string"
+                }
+            },
+            "type": "object",
+            "required": [
+                "project"
+            ]
+        },
+        "annotations": {
+            "title": "Get a project",
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true
         }
     },
     {
@@ -376,7 +400,7 @@
     {
         "name": "comment-issue",
         "title": "Comment on an issue",
-        "description": "Adds a comment to an issue as the owner of the token. The team sees it on the issue page. Write what you found: the cause, the file and line of the fix, and the pull request. Each call adds a new comment. If a call times out, read the issue before you call it again.",
+        "description": "Adds a comment to an issue as the owner of the token. The team sees it on the issue page. Write what you found: the cause, the file and line of the fix, and the pull request. Each call adds a new comment. If a call times out, call get-issue and read its comments before you call it again.",
         "inputSchema": {
             "properties": {
                 "issue_id": {
@@ -469,6 +493,64 @@
         "annotations": {
             "title": "List deploys",
             "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true
+        }
+    },
+    {
+        "name": "create-alert-rule",
+        "title": "Create an alert rule",
+        "description": "Adds an alert rule to a project. The rule sends to the channels of the active rules new_issue and regression of the project that have no environment and no min_level. If there is none, it uses the only channel of the organization. In all other cases the tool answers no_channel, and a person must choose the channel. A threshold rule sends at most one alert for each issue in 60 minutes. If the project has a rule for the same events, the tool returns that rule with created false and changes nothing. If the answer has warning, the rule can send no alert now: tell the user. Your role must be admin or owner. This tool cannot change, pause or delete a rule: a person does that on the alerts page.",
+        "inputSchema": {
+            "properties": {
+                "project": {
+                    "description": "The project id or slug from list-projects, or organization-slug/project-slug.",
+                    "type": "string"
+                },
+                "trigger": {
+                    "description": "new_issue: the first event of an issue. regression: a resolved issue that comes back. threshold: count events of one issue in minutes. Each new project has the rules new_issue and regression.",
+                    "enum": [
+                        "new_issue",
+                        "regression",
+                        "threshold"
+                    ],
+                    "type": "string"
+                },
+                "count": {
+                    "description": "Only for threshold, and required there: the number of events, from 1 to 10000000.",
+                    "type": "integer"
+                },
+                "minutes": {
+                    "description": "Only for threshold, and required there: the window in minutes, from 1 to 10080.",
+                    "type": "integer"
+                },
+                "environment": {
+                    "description": "Alert only for the events of this environment, for example production. Send the exact name from get-project. The default is each environment.",
+                    "type": "string"
+                },
+                "min_level": {
+                    "description": "Alert only for this level and the higher levels. The default is each level.",
+                    "enum": [
+                        "fatal",
+                        "critical",
+                        "error",
+                        "warning",
+                        "info",
+                        "debug"
+                    ],
+                    "type": "string"
+                }
+            },
+            "type": "object",
+            "required": [
+                "project",
+                "trigger"
+            ]
+        },
+        "annotations": {
+            "title": "Create an alert rule",
+            "readOnlyHint": false,
             "destructiveHint": false,
             "idempotentHint": true,
             "openWorldHint": true

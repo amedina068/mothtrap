@@ -914,8 +914,8 @@ async fn the_list_shows_the_events_that_the_server_lost_lately(app: Application)
         .equals(
             "losses",
             json!([
-                { "reason": "project_limit", "count": 42, "last_at": "2026-12-13T09:01:30Z" },
-                { "reason": "invalid", "count": 3, "last_at": "2026-12-13T09:01:30Z" },
+                { "reason": "project_limit", "count": 42, "last_at": "2026-12-13T09:01:30Z", "fix": "Fix the errors that repeat, or increase the limit." },
+                { "reason": "invalid", "count": 3, "last_at": "2026-12-13T09:01:30Z", "fix": "Update the SDK of the app." },
             ]),
         );
 

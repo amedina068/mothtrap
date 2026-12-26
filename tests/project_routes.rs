@@ -22,7 +22,7 @@ use support::{
 const MIN_PROJECT_ROUTES: usize = 25;
 
 /// The project and issue routes of the REST API that the sweep must find.
-const MIN_API_ROUTES: usize = 10;
+const MIN_API_ROUTES: usize = 20;
 
 #[laravel::test]
 async fn each_project_route_answers_404_to_another_organization(app: Application) -> laravel::Result<()> {
@@ -155,6 +155,11 @@ async fn each_api_project_and_issue_route_answers_404_to_another_organization(ap
     })
     .await?;
     let group = create_discarded_group(project.id, "Error: poll").await?;
+    let rule = AlertRule::query()
+        .filter(AlertRule::project_id.eq(project.id))
+        .first()
+        .await?
+        .expect("a new project has an alert rule");
     let source_map = db::table("source_maps")
         .insert_get_id(
             values! {
@@ -192,6 +197,7 @@ async fn each_api_project_and_issue_route_answers_404_to_another_organization(ap
                 .replace("{issue}", &issue_form)
                 .replace("{event}", &event)
                 .replace("{release}", &release.id.to_string())
+                .replace("{rule}", &rule.id.to_string())
                 .replace("{source_map}", &source_map.to_string())
                 .replace("{group}", &group.to_string());
             assert!(

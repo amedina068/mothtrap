@@ -160,6 +160,8 @@ async fn list_users(args: &Args<'_>) -> laravel::Result<ToolOutput> {
     Ok(ok(&json!({ "users": users::describe(&found).await? })))
 }
 
+const EMAIL_NOT_SENT: &str = "The email was not sent. Give invite_url to the person.";
+
 async fn invite_user(caller: &Caller, args: &Args<'_>, arguments: &Map<String, Value>) -> laravel::Result<ToolOutput> {
     if let Err(output) = args.check(&[
         ("email", &[Rule::Required, Rule::Email, Rule::Max(255)]),
@@ -230,14 +232,13 @@ async fn invite_user(caller: &Caller, args: &Args<'_>, arguments: &Map<String, V
             })
             .await
         {
-            Ok(_) => (true, None),
+            Ok(_) if mail_health::sends() => (true, None),
+            // The log mailer writes the email to the log of the server.
+            Ok(_) => (false, Some(EMAIL_NOT_SENT)),
             Err(failure) => {
                 tracing::error!(error = %format_args!("{failure:#}"), "The invitation email was not sent.");
 
-                (
-                    false,
-                    Some("The email was not sent. Give invite_url to the person.".to_owned()),
-                )
+                (false, Some(EMAIL_NOT_SENT))
             }
         }
     } else {
@@ -464,6 +465,10 @@ async fn set_setting(args: &Args<'_>, arguments: &Map<String, Value>) -> laravel
         },
         "rate_limit_per_minute" => SettingsPatch {
             rate_limit_per_minute: Some(value.as_i64().map(|limit| limit as i32)),
+            ..SettingsPatch::default()
+        },
+        "issue_limit_per_minute" => SettingsPatch {
+            issue_limit_per_minute: Some(value.as_i64().map(|limit| limit as i32)),
             ..SettingsPatch::default()
         },
         "hide_emails" => SettingsPatch {

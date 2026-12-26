@@ -122,8 +122,7 @@ pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request
         None => None,
     };
 
-    let counts = issue_detail::page_counts(&issue);
-    let first_counts = counts.clone();
+    let counts = issue_detail::counts(&issue);
     let detail_issue = issue.clone();
     let suspects_issue = issue.clone();
     let viewer = if member.role >= project_access::MANAGE {
@@ -138,11 +137,7 @@ pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request
         "issues/Show",
         props! {
             project => json!({ "id": member.project.id, "name": member.project.name }),
-            detail => inertia::lazy(async move || {
-                let mut detail = issue_detail::for_issue(&detail_issue, event).await?;
-                detail["issue"]["times_sampled"] = first_counts["times_sampled"].clone();
-                Ok::<_, laravel::Error>(detail)
-            }),
+            detail => inertia::lazy(async move || issue_detail::for_issue(&detail_issue, event).await),
             counts => inertia::optional(async move || Ok::<_, laravel::Error>(counts)),
             chart => inertia::defer(async move || issue_charts::for_issue(issue_id).await)
                 .group("chart")

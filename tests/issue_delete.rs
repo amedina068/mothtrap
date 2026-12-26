@@ -222,6 +222,16 @@ async fn a_deleted_issue_is_hidden_at_once_on_each_surface(app: Application) -> 
         assert_eq!(listed, expected.iter().collect::<Vec<_>>(), "{status}");
     }
 
+    // The last event of the project is the one of an issue that a person can open.
+    db::table("issues")
+        .filter(col("id").eq(s.issue))
+        .update(values! { last_seen: "2031-01-01 00:00:00".parse::<laravel::time::civil::DateTime>()? })
+        .await?;
+    let reader = token_with(&s.user, &["projects:read"]).await;
+    let health = app.get(format!("{api}/health")).token(&reader).await.assert_ok().json();
+    let last = health["data"]["last_event_at"].as_str().expect("a time");
+    assert!(!last.starts_with("2031"), "{last}");
+
     let short_id = app::services::short_ids::format(s.issue);
     for path in [
         format!("/api/v1/issues/{}", s.issue),

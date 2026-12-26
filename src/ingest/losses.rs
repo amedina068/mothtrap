@@ -32,6 +32,37 @@ pub enum Reason {
 }
 
 impl Reason {
+    const ALL: [Self; 7] = [
+        Self::KeyLimit,
+        Self::ProjectLimit,
+        Self::AddressLimit,
+        Self::ServerBusy,
+        Self::TooLarge,
+        Self::Invalid,
+        Self::NotStored,
+    ];
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|reason| reason.as_str() == text)
+    }
+
+    /// What a person can do. The issue list, the REST API and the MCP tools show it.
+    pub fn fix(self) -> &'static str {
+        match self {
+            Reason::KeyLimit => "Fix the errors that repeat, or increase the limit of the key.",
+            Reason::ProjectLimit => "Fix the errors that repeat, or increase the limit.",
+            Reason::AddressLimit => {
+                "Find the issue with the most events. If a proxy is in front of the server, set TRUSTED_PROXIES. Without it, all the clients share the address of the proxy."
+            }
+            Reason::ServerBusy => "Run mothtrap status on the server to see the state of the database and the ingest.",
+            Reason::TooLarge => "Send less context data with each event.",
+            Reason::Invalid => "Update the SDK of the app.",
+            Reason::NotStored => {
+                "Run mothtrap doctor on the server, read its log, and make sure that the disk has free space."
+            }
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Reason::KeyLimit => "key_limit",

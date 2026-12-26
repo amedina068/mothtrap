@@ -1,10 +1,11 @@
-//! The events that the ingest refused or dropped, for the notice of the issue list.
-//! `ingest::losses` writes the rows.
+//! The events that the ingest refused or dropped, for the notice of the issue list, the REST API and
+//! the MCP tools. `ingest::losses` writes the rows.
 
 use laravel::db::{self, col};
 use laravel::time::Timestamp;
 use serde::{Serialize, Serializer};
 
+use crate::ingest::losses::Reason;
 use crate::models::ProjectId;
 use crate::support::utc;
 
@@ -12,13 +13,22 @@ use crate::support::utc;
 pub const HOURS: i64 = 24;
 
 /// The lost events of one reason (`ingest::losses::Reason`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, db::FromRow)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Loss {
     pub reason: String,
     pub count: i64,
     /// The time of the newest lost event.
     #[serde(serialize_with = "as_iso")]
     pub last_at: Timestamp,
+    /// What a person can do. Empty for a reason that this version does not know.
+    pub fix: &'static str,
+}
+
+#[derive(db::FromRow)]
+struct LossRow {
+    reason: String,
+    count: i64,
+    last_at: Timestamp,
 }
 
 fn as_iso<S: Serializer>(time: &Timestamp, serializer: S) -> Result<S::Ok, S::Error> {
@@ -31,7 +41,7 @@ pub async fn lately(project_id: ProjectId) -> laravel::Result<Vec<Loss>> {
     let since = utc::civil(Timestamp::from_second(
         laravel::now().timestamp().as_second() - HOURS * 3600,
     )?);
-    let mut losses: Vec<Loss> = db::table("project_event_losses")
+    let mut losses: Vec<LossRow> = db::table("project_event_losses")
         .select(["reason", "count", "last_at"])
         .filter(col("project_id").eq(project_id) & col("hour").ge(since))
         .get()
@@ -49,5 +59,13 @@ pub async fn lately(project_id: ProjectId) -> laravel::Result<Vec<Loss>> {
     });
     losses.sort_by_key(|loss| std::cmp::Reverse(loss.count));
 
-    Ok(losses)
+    Ok(losses
+        .into_iter()
+        .map(|loss| Loss {
+            fix: Reason::parse(&loss.reason).map_or("", Reason::fix),
+            reason: loss.reason,
+            count: loss.count,
+            last_at: loss.last_at,
+        })
+        .collect())
 }

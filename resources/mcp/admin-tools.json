@@ -284,7 +284,7 @@
     {
         "name": "set-setting",
         "title": "Set a project setting",
-        "description": "Changes one setting of a project from the allowlist that get-settings returns: event_retention_days (1 to 3650; a lower value lets the retention job delete older events), rate_limit_per_minute (a number, or none), scrub_defaults (true or false; false sends secrets and personal data to the database) and hide_emails (true or false; true filters the email addresses of new events). The Rust ingest reads the new value within 5 seconds. Without confirm: true, the tool returns a preview and changes nothing. Settings from the environment cannot change here.",
+        "description": "Changes one setting of a project from the allowlist that get-settings returns: event_retention_days (1 to 3650; a lower value lets the retention job delete older events), rate_limit_per_minute (a number, or none), scrub_defaults (true or false; false sends secrets and personal data to the database), hide_emails (true or false; true filters the email addresses of new events) and issue_limit_per_minute (the most events of one issue that keep their details in one minute, or none; Mothtrap only counts the others). The Rust ingest reads the new value within 5 seconds. Without confirm: true, the tool returns a preview and changes nothing. Settings from the environment cannot change here.",
         "inputSchema": {
             "properties": {
                 "project": {
@@ -297,7 +297,8 @@
                         "event_retention_days",
                         "rate_limit_per_minute",
                         "scrub_defaults",
-                        "hide_emails"
+                        "hide_emails",
+                        "issue_limit_per_minute"
                     ],
                     "type": "string"
                 },
@@ -376,7 +377,7 @@
     {
         "name": "read-recent-errors",
         "title": "Read recent errors",
-        "description": "Returns the newest error entries of the Laravel log of this instance (ERROR, CRITICAL, ALERT and EMERGENCY, plus WARNING when include_warnings is true). Each entry has the time, the level, the message and the first lines of context. The tool removes keys, tokens and passwords before it returns the text. The Docker image logs to stderr (LOG_CHANNEL=stderr), so the file list is empty there: read docker logs instead. These are the errors of Mothtrap itself, not the issues of a project.",
+        "description": "Returns the newest error entries of the log file of this instance (ERROR, CRITICAL, ALERT and EMERGENCY, plus WARNING when include_warnings is true). Each entry has the time, the level, the message and the first lines of context. The tool removes keys, tokens and passwords before it returns the text. The Docker image logs to stderr (LOG_CHANNEL=stderr), so the file list is empty there: read docker logs instead. These are the errors of Mothtrap itself, not the issues of a project.",
         "inputSchema": {
             "properties": {
                 "limit": {

@@ -15,6 +15,7 @@ pub mod issue_search;
 pub mod keyset_pages;
 pub mod members;
 pub mod project_keys;
+pub mod project_overview;
 pub mod project_stats;
 pub mod projects;
 pub mod release_summary;

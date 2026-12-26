@@ -4,8 +4,8 @@ use laravel::http::middleware::LimitUploads;
 
 use crate::actions::device_authorizations::{POLL_LIMIT, START_LIMIT};
 use crate::http::handlers::api::{
-    deploys, device_authorizations, device_tokens, discarded_groups, events, issues, me, projects, releases,
-    source_maps,
+    alert_rules, deploys, device_authorizations, device_tokens, discarded_groups, events, issues, me, projects,
+    releases, source_maps,
 };
 use crate::http::middleware::{
     add_version_header, authenticate_token, ensure_product_ability, ensure_token_ability, throttle_token,
@@ -56,6 +56,28 @@ pub fn routes(route: &mut Router, rate_limit: u32) {
                 .middleware(ensure_token_ability(PROJECTS_READ));
             route
                 .patch("/projects/{project}", projects::update)
+                .middleware(ensure_token_ability(PROJECTS_WRITE));
+
+            route
+                .get("/projects/{project}/health", projects::health)
+                .middleware(ensure_token_ability(PROJECTS_READ));
+            route
+                .get("/projects/{project}/members", projects::members)
+                .middleware(ensure_token_ability(PROJECTS_READ));
+            route
+                .get("/projects/{project}/channels", projects::channels)
+                .middleware(ensure_token_ability(PROJECTS_READ));
+            route
+                .get("/projects/{project}/alert-rules", alert_rules::index)
+                .middleware(ensure_token_ability(PROJECTS_READ));
+            route
+                .post("/projects/{project}/alert-rules", alert_rules::store)
+                .middleware(ensure_token_ability(PROJECTS_WRITE));
+            route
+                .patch("/projects/{project}/alert-rules/{rule}", alert_rules::update)
+                .middleware(ensure_token_ability(PROJECTS_WRITE));
+            route
+                .delete("/projects/{project}/alert-rules/{rule}", alert_rules::destroy)
                 .middleware(ensure_token_ability(PROJECTS_WRITE));
 
             route

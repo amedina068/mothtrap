@@ -15,7 +15,7 @@
 //!   [`ManagedChannel`] and [`ManagedInvitation`]. A channel or an invitation of another
 //!   organization answers 404. `POST /channels` can name a project in its form, so
 //!   `channels::store` checks the role itself, before it validates the form.
-//! - The REST API: [`ApiProject`], [`ApiProjectManager`], [`ApiIssue`] and
+//! - The REST API: [`ApiProject`], [`ApiProjectManager`], [`ApiAlertRule`], [`ApiIssue`] and
 //!   [`ApiOrganizationManager`], for the user of the API token.
 //! - A role below admin answers 403 where the route needs admin. The 403 message of each route
 //!   stays as it was: see [`Denial`].
@@ -30,7 +30,7 @@ use laravel::prelude::*;
 use serde::Deserialize;
 
 use crate::http::handlers::api;
-use crate::models::{Issue, IssueId, NotificationChannel, OrganizationInvitation, Project, Role, User};
+use crate::models::{AlertRule, Issue, IssueId, NotificationChannel, OrganizationInvitation, Project, Role, User};
 use crate::queries;
 use crate::services::api_tokens::ApiToken;
 use crate::services::current_organization::{self, Membership};
@@ -315,6 +315,35 @@ impl<S: Send + Sync> FromRequestParts<S> for ApiProjectManager {
         }
 
         Ok(Self(project))
+    }
+}
+
+/// The alert rule of an `/api/v1/projects/{project}/alert-rules/{rule}` route, for a token user who
+/// can manage the project. A rule of another project answers 404.
+#[derive(Debug, Clone)]
+pub struct ApiAlertRule {
+    pub project: Project,
+    pub rule: AlertRule,
+}
+
+#[derive(Deserialize)]
+struct RuleParam {
+    rule: String,
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for ApiAlertRule {
+    type Rejection = laravel::Error;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> laravel::Result<Self> {
+        let ApiProjectManager(managed) = ApiProjectManager::from_request_parts(parts, state).await?;
+        let project = managed.member.project;
+        let Params(RuleParam { rule }) = Params::<RuleParam>::from_request_parts(parts, state).await?;
+        let id = rule.parse().ok().or_abort(StatusCode::NOT_FOUND)?;
+        let rule = queries::alert_rules::find(project.id, id)
+            .await?
+            .or_abort(StatusCode::NOT_FOUND)?;
+
+        Ok(Self { project, rule })
     }
 }
 

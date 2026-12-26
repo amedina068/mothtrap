@@ -21,11 +21,13 @@ describe('LossNotice', () => {
                         reason: 'project_limit',
                         count: 1240,
                         last_at: '2026-12-12T08:30:00Z',
+                        fix: 'Fix the errors that repeat, or increase the limit.',
                     },
                     {
                         reason: 'invalid',
                         count: 1,
                         last_at: '2026-12-12T09:30:00Z',
+                        fix: 'Update the SDK of the app.',
                     },
                 ]}
                 canManage
@@ -56,11 +58,13 @@ describe('LossNotice', () => {
                         reason: 'project_limit',
                         count: 9,
                         last_at: '2026-12-12T09:30:00Z',
+                        fix: 'Fix the errors that repeat, or increase the limit.',
                     },
                     {
                         reason: 'invalid',
                         count: 1,
                         last_at: '2026-12-12T07:00:00Z',
+                        fix: 'Update the SDK of the app.',
                     },
                 ]}
                 canManage
@@ -76,20 +80,25 @@ describe('LossNotice', () => {
         );
     });
 
-    it.each([
-        ['address_limit', 'set TRUSTED_PROXIES'],
-        ['server_busy', 'Run mothtrap status on the server'],
-        ['not_stored', 'Run mothtrap doctor on the server'],
-    ] as const)('names the next action of %s', (reason, next) => {
+    it('shows the fix of the server', () => {
         render(
             <LossNotice
                 projectId={7}
-                losses={[{ reason, count: 5, last_at: '2026-12-12T09:30:00Z' }]}
+                losses={[
+                    {
+                        reason: 'server_busy',
+                        count: 5,
+                        last_at: '2026-12-12T09:30:00Z',
+                        fix: 'Do this.',
+                    },
+                ]}
                 canManage
             />,
         );
 
-        expect(screen.getByRole('status')).toHaveTextContent(next);
+        expect(screen.getByRole('status')).toHaveTextContent(
+            '5 events were refused because the server had too much work. Do this.',
+        );
     });
 
     it('tells a member to ask an admin', () => {
@@ -101,6 +110,7 @@ describe('LossNotice', () => {
                         reason: 'key_limit',
                         count: 5,
                         last_at: '2026-12-12T09:30:00Z',
+                        fix: 'Fix the errors that repeat, or increase the limit of the key.',
                     },
                 ]}
                 canManage={false}

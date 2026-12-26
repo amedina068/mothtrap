@@ -3,7 +3,7 @@
     "info": {
         "title": "Mothtrap",
         "version": "1.0.0",
-        "description": "The Mothtrap API reads the projects, issues, events and releases of one Mothtrap instance, and changes the state of issues. Each instance has its own URL.\n\nSend a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A person can also make a token on the **API tokens** page of the dashboard, and the client CLI gets one with the device login (`POST /auth/device` and `POST /auth/token`, with no token). A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write`, `issues:delete`, `releases:read` and `releases:write`. A write ability does not give `issues:delete`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.\n\nEach request sees only the projects of the organizations of the token user. A project or an issue of another organization answers 404.\n\nThe `{project}` path segment takes the project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `/projects/acme%2Fweb`. A value of digits is always an id, so a project with the slug `2024` needs the `organization-slug/2024` form. A slug that more than one organization of the user has answers 409, and the message lists each `organization-slug/project-slug`. The `{issue}` path segment takes the issue id or the short id, for example `/issues/MOTH-48213`. A short id with another prefix answers 404.\n\nEach list uses cursor pagination. The response is `{data, meta}`. `meta` has `per_page`, `total`, `next_cursor`, `prev_cursor`, `from` and `to`. A key with no value is null. Send `per_page` (1 to 100, default 25) and the `cursor` from `meta.next_cursor` or `meta.prev_cursor`. A cursor is an opaque string. Send it with the same filters and sort as the first request. A changed cursor, or a cursor of another sort, gets 422.\n\nErrors use the HTTP status code and a JSON body with `message`. A 422 response also has `errors`, with the messages for each field. Each user can send 300 requests a minute (the `MOTHTRAP_API_RATE_LIMIT` setting). A request over the limit gets 429 with a `Retry-After` header.\n\nEach answer has the `Mothtrap-Version` header with the server version, errors included. `GET /me` returns the user, the organizations and the token of a request.\n\nTimes are UTC, in the format `2026-12-11T10:00:00Z`."
+        "description": "The Mothtrap API reads the projects, issues, events and releases of one Mothtrap instance, and changes the state of issues. Each instance has its own URL.\n\nSend a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A person can also make a token on the **API tokens** page of the dashboard, and the client CLI gets one with the device login (`POST /auth/device` and `POST /auth/token`, with no token). A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write`, `issues:delete`, `releases:read` and `releases:write`. A write ability does not give `issues:delete`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.\n\nEach request sees only the projects of the organizations of the token user. A project or an issue of another organization answers 404.\n\nThe `{project}` path segment takes the project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `/projects/acme%2Fweb`. A value of digits is always an id, so a project with the slug `2024` needs the `organization-slug/2024` form. A slug that more than one organization of the user has answers 409, and the message lists each `organization-slug/project-slug`. The `{issue}` path segment takes the issue id or the short id, for example `/issues/MOTH-48213`. A short id with another prefix answers 404.\n\nEach list of projects, issues, events, releases, deploys and source maps uses cursor pagination. The response is `{data, meta}`. `meta` has `per_page`, `total`, `next_cursor`, `prev_cursor`, `from` and `to`. A key with no value is null. Send `per_page` (1 to 100, default 25) and the `cursor` from `meta.next_cursor` or `meta.prev_cursor`. A cursor is an opaque string. Send it with the same filters and sort as the first request. A changed cursor, or a cursor of another sort, gets 422. The other lists have all the rows in `data`, with no `meta`.\n\nErrors use the HTTP status code and a JSON body with `message`. A 422 response also has `errors`, with the messages for each field. Each user can send 300 requests a minute (the `MOTHTRAP_API_RATE_LIMIT` setting). A request over the limit gets 429 with a `Retry-After` header.\n\nEach answer has the `Mothtrap-Version` header with the server version, errors included. `GET /me` returns the user, the organizations and the token of a request.\n\nTimes are UTC, in the format `2026-12-11T10:00:00Z`."
     },
     "servers": [
         {
@@ -23,6 +23,10 @@
         {
             "name": "Projects",
             "description": "A project receives the errors of one app. Each project has a Mothtrap server key and a Mothtrap browser key."
+        },
+        {
+            "name": "Alerts",
+            "description": "An alert rule sends a message to notification channels, for example when an issue is new or comes back."
         },
         {
             "name": "Issues",
@@ -581,6 +585,31 @@
                                                             "null"
                                                         ]
                                                     },
+                                                    "issue_limit_per_minute": {
+                                                        "type": [
+                                                            "integer",
+                                                            "null"
+                                                        ],
+                                                        "description": "The events of one issue in one minute that keep their details. Mothtrap only counts the others. Null means no limit."
+                                                    },
+                                                    "scrub_defaults": {
+                                                        "type": "boolean",
+                                                        "description": "When true, the PII rules filter the secrets and the personal data of a new event. The default is true."
+                                                    },
+                                                    "scrub_rules": {
+                                                        "type": "array",
+                                                        "description": "The more names of keys that the PII rules filter.",
+                                                        "items": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "scrub_allow": {
+                                                        "type": "array",
+                                                        "description": "The names of keys that the PII rules do not filter.",
+                                                        "items": {
+                                                            "type": "string"
+                                                        }
+                                                    },
                                                     "hide_emails": {
                                                         "type": "boolean",
                                                         "description": "When true, the PII rules also filter each email address of a new event. The email of the user and the tags stay. The default is false."
@@ -604,6 +633,10 @@
                                                     "platform",
                                                     "event_retention_days",
                                                     "rate_limit_per_minute",
+                                                    "issue_limit_per_minute",
+                                                    "scrub_defaults",
+                                                    "scrub_rules",
+                                                    "scrub_allow",
                                                     "hide_emails",
                                                     "grouping_version",
                                                     "created_at"
@@ -683,6 +716,9 @@
                             }
                         }
                     },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
                     "401": {
                         "$ref": "#/components/responses/AuthenticationException"
                     },
@@ -749,8 +785,95 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "type": "array",
-                                            "items": {}
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "integer"
+                                                },
+                                                "organization_id": {
+                                                    "type": "integer"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                },
+                                                "slug": {
+                                                    "type": "string"
+                                                },
+                                                "platform": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "event_retention_days": {
+                                                    "type": "integer"
+                                                },
+                                                "rate_limit_per_minute": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "issue_limit_per_minute": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ],
+                                                    "description": "The events of one issue in one minute that keep their details. Mothtrap only counts the others. Null means no limit."
+                                                },
+                                                "scrub_defaults": {
+                                                    "type": "boolean",
+                                                    "description": "When true, the PII rules filter the secrets and the personal data of a new event. The default is true."
+                                                },
+                                                "scrub_rules": {
+                                                    "type": "array",
+                                                    "description": "The more names of keys that the PII rules filter.",
+                                                    "items": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "scrub_allow": {
+                                                    "type": "array",
+                                                    "description": "The names of keys that the PII rules do not filter.",
+                                                    "items": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "hide_emails": {
+                                                    "type": "boolean",
+                                                    "description": "When true, the PII rules also filter each email address of a new event. The email of the user and the tags stay. The default is false."
+                                                },
+                                                "grouping_version": {
+                                                    "type": "integer",
+                                                    "description": "The version of the grouping rules that this server uses for each new event. You cannot change it."
+                                                },
+                                                "created_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "connection": {
+                                                    "$ref": "#/components/schemas/ProjectConnection"
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "organization_id",
+                                                "name",
+                                                "slug",
+                                                "platform",
+                                                "event_retention_days",
+                                                "rate_limit_per_minute",
+                                                "issue_limit_per_minute",
+                                                "scrub_defaults",
+                                                "scrub_rules",
+                                                "scrub_allow",
+                                                "hide_emails",
+                                                "grouping_version",
+                                                "created_at",
+                                                "connection"
+                                            ]
                                         }
                                     },
                                     "required": [
@@ -828,8 +951,95 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "type": "array",
-                                            "items": {}
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "integer"
+                                                },
+                                                "organization_id": {
+                                                    "type": "integer"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                },
+                                                "slug": {
+                                                    "type": "string"
+                                                },
+                                                "platform": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "event_retention_days": {
+                                                    "type": "integer"
+                                                },
+                                                "rate_limit_per_minute": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "issue_limit_per_minute": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ],
+                                                    "description": "The events of one issue in one minute that keep their details. Mothtrap only counts the others. Null means no limit."
+                                                },
+                                                "scrub_defaults": {
+                                                    "type": "boolean",
+                                                    "description": "When true, the PII rules filter the secrets and the personal data of a new event. The default is true."
+                                                },
+                                                "scrub_rules": {
+                                                    "type": "array",
+                                                    "description": "The more names of keys that the PII rules filter.",
+                                                    "items": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "scrub_allow": {
+                                                    "type": "array",
+                                                    "description": "The names of keys that the PII rules do not filter.",
+                                                    "items": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "hide_emails": {
+                                                    "type": "boolean",
+                                                    "description": "When true, the PII rules also filter each email address of a new event. The email of the user and the tags stay. The default is false."
+                                                },
+                                                "grouping_version": {
+                                                    "type": "integer",
+                                                    "description": "The version of the grouping rules that this server uses for each new event. You cannot change it."
+                                                },
+                                                "created_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "connection": {
+                                                    "$ref": "#/components/schemas/ProjectConnection"
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "organization_id",
+                                                "name",
+                                                "slug",
+                                                "platform",
+                                                "event_retention_days",
+                                                "rate_limit_per_minute",
+                                                "issue_limit_per_minute",
+                                                "scrub_defaults",
+                                                "scrub_rules",
+                                                "scrub_allow",
+                                                "hide_emails",
+                                                "grouping_version",
+                                                "created_at",
+                                                "connection"
+                                            ]
                                         }
                                     },
                                     "required": [
@@ -882,7 +1092,7 @@
             },
             "patch": {
                 "operationId": "v1.projects.update",
-                "description": "Changes the name, the platform, the event retention or the rate limit.\nSend only the fields to change. Only an admin or an owner can do this.",
+                "description": "Changes the name, the platform, the event retention, the rate limit, the\nlimit of each issue or `hide_emails`. Send only the fields to change.\nOnly an admin or an owner can do this.",
                 "summary": "Update a project",
                 "tags": [
                     "Projects"
@@ -941,6 +1151,15 @@
                                         "minimum": 1.0,
                                         "maximum": 1000000.0
                                     },
+                                    "issue_limit_per_minute": {
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
+                                        "minimum": 1.0,
+                                        "maximum": 1000000.0,
+                                        "description": "The events of one issue in one minute that keep their details. Mothtrap only counts the others. Null means no limit."
+                                    },
                                     "hide_emails": {
                                         "type": "boolean",
                                         "description": "When true, the PII rules also filter each email address of a new event. The email of the user and the tags stay. The default is false."
@@ -992,6 +1211,31 @@
                                                         "null"
                                                     ]
                                                 },
+                                                "issue_limit_per_minute": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ],
+                                                    "description": "The events of one issue in one minute that keep their details. Mothtrap only counts the others. Null means no limit."
+                                                },
+                                                "scrub_defaults": {
+                                                    "type": "boolean",
+                                                    "description": "When true, the PII rules filter the secrets and the personal data of a new event. The default is true."
+                                                },
+                                                "scrub_rules": {
+                                                    "type": "array",
+                                                    "description": "The more names of keys that the PII rules filter.",
+                                                    "items": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "scrub_allow": {
+                                                    "type": "array",
+                                                    "description": "The names of keys that the PII rules do not filter.",
+                                                    "items": {
+                                                        "type": "string"
+                                                    }
+                                                },
                                                 "hide_emails": {
                                                     "type": "boolean",
                                                     "description": "When true, the PII rules also filter each email address of a new event. The email of the user and the tags stay. The default is false."
@@ -1015,6 +1259,10 @@
                                                 "platform",
                                                 "event_retention_days",
                                                 "rate_limit_per_minute",
+                                                "issue_limit_per_minute",
+                                                "scrub_defaults",
+                                                "scrub_rules",
+                                                "scrub_allow",
                                                 "hide_emails",
                                                 "grouping_version",
                                                 "created_at"
@@ -1073,6 +1321,451 @@
                 }
             }
         },
+        "/projects/{project}/health": {
+            "get": {
+                "operationId": "v1.projects.health",
+                "description": "Tells why a project has no new events, or why its alerts did not arrive: the\ntime of the newest event, the unresolved issues, the events that the server\nrefused in the last 24 hours, and why the server sends no email.",
+                "summary": "Get the health of a project",
+                "tags": [
+                    "Projects"
+                ],
+                "parameters": [
+                    {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/ProjectHealth"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    }
+                }
+            }
+        },
+        "/projects/{project}/members": {
+            "get": {
+                "operationId": "v1.projects.members",
+                "description": "Returns the members of the organization of the project, by name, with no\nemail. Use the `id` as the `assignee_id` of an issue. The list has no\npagination.",
+                "summary": "List the members of a project",
+                "tags": [
+                    "Projects"
+                ],
+                "parameters": [
+                    {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/ProjectMember"
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    }
+                }
+            }
+        },
+        "/projects/{project}/channels": {
+            "get": {
+                "operationId": "v1.projects.channels",
+                "description": "Returns the notification channels of the organization of the project, by\nname. The answer has no secret: a URL shows only its host. The list has no\npagination. A person adds or changes a channel in the dashboard.",
+                "summary": "List the channels of a project",
+                "tags": [
+                    "Alerts"
+                ],
+                "parameters": [
+                    {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/Channel"
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    }
+                }
+            }
+        },
+        "/projects/{project}/alert-rules": {
+            "get": {
+                "operationId": "v1.projects.alertRules.index",
+                "description": "Returns the alert rules of the project, by name. The list has no pagination.",
+                "summary": "List alert rules",
+                "tags": [
+                    "Alerts"
+                ],
+                "parameters": [
+                    {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/AlertRule"
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    }
+                }
+            },
+            "post": {
+                "operationId": "v1.projects.alertRules.store",
+                "description": "Creates an alert rule. Only an admin or an owner can do this. A rule with no\nchannel sends no alert.",
+                "summary": "Create an alert rule",
+                "tags": [
+                    "Alerts"
+                ],
+                "parameters": [
+                    {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NewAlertRule"
+                            },
+                            "example": {
+                                "name": "Errors in production",
+                                "trigger": "new_issue",
+                                "environment": "production",
+                                "min_level": "error",
+                                "channel_ids": [
+                                    1
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/AlertRule"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    }
+                }
+            }
+        },
+        "/projects/{project}/alert-rules/{rule}": {
+            "patch": {
+                "operationId": "v1.projects.alertRules.update",
+                "description": "Changes an alert rule. Send only the fields to change. `channel_ids`\nreplaces the full list. Only an admin or an owner can do this.",
+                "summary": "Update an alert rule",
+                "tags": [
+                    "Alerts"
+                ],
+                "parameters": [
+                    {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "rule",
+                        "in": "path",
+                        "required": true,
+                        "description": "The id of the alert rule. A rule of another project answers 404.",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AlertRuleChanges"
+                            },
+                            "example": {
+                                "is_active": false
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/AlertRule"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    }
+                }
+            },
+            "delete": {
+                "operationId": "v1.projects.alertRules.destroy",
+                "description": "Deletes an alert rule. Only an admin or an owner can do this.",
+                "summary": "Delete an alert rule",
+                "tags": [
+                    "Alerts"
+                ],
+                "parameters": [
+                    {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "rule",
+                        "in": "path",
+                        "required": true,
+                        "description": "The id of the alert rule. A rule of another project answers 404.",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": ""
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    }
+                }
+            }
+        },
         "/projects/{project}/issues": {
             "get": {
                 "operationId": "v1.projects.issues.index",
@@ -1104,7 +1797,7 @@
                     {
                         "name": "level",
                         "in": "query",
-                        "description": "One level: fatal, critical, error, warning, info or debug. The level of an issue is the level of its most severe event since it was new or came back.",
+                        "description": "fatal, critical, error, warning, info or debug. The level of an issue is the level of its most severe event since it was new or came back. Send level[] more than one time for the issues with one of the levels.",
                         "schema": {
                             "type": "string"
                         }
@@ -1299,6 +1992,10 @@
                                                     "users_seen": {
                                                         "type": "integer"
                                                     },
+                                                    "times_sampled": {
+                                                        "type": "integer",
+                                                        "description": "The events of `times_seen` that Mothtrap only counted, because the issue was over `issue_limit_per_minute`. Their details are not stored."
+                                                    },
                                                     "first_release": {
                                                         "type": [
                                                             "string",
@@ -1354,7 +2051,8 @@
                                                     "users_seen",
                                                     "first_release",
                                                     "last_release",
-                                                    "assignee"
+                                                    "assignee",
+                                                    "times_sampled"
                                                 ]
                                             }
                                         },
@@ -1430,6 +2128,9 @@
                                 }
                             }
                         }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
                     },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
@@ -1875,6 +2576,10 @@
                                                         "users_seen": {
                                                             "type": "integer"
                                                         },
+                                                        "times_sampled": {
+                                                            "type": "integer",
+                                                            "description": "The events of `times_seen` that Mothtrap only counted, because the issue was over `issue_limit_per_minute`. Their details are not stored."
+                                                        },
                                                         "first_release": {
                                                             "type": [
                                                                 "string",
@@ -1931,7 +2636,8 @@
                                                         "users_seen",
                                                         "first_release",
                                                         "last_release",
-                                                        "assignee"
+                                                        "assignee",
+                                                        "times_sampled"
                                                     ]
                                                 },
                                                 "event": {
@@ -2187,13 +2893,13 @@
                                                                         },
                                                                         "lineno": {
                                                                             "type": [
-                                                                                "string",
+                                                                                "integer",
                                                                                 "null"
                                                                             ]
                                                                         },
                                                                         "colno": {
                                                                             "type": [
-                                                                                "string",
+                                                                                "integer",
                                                                                 "null"
                                                                             ]
                                                                         },
@@ -2367,7 +3073,7 @@
                                                                             "type": "string"
                                                                         },
                                                                         "count": {
-                                                                            "type": "string"
+                                                                            "type": "integer"
                                                                         },
                                                                         "share": {
                                                                             "type": "number"
@@ -2448,10 +3154,7 @@
                                                             "additionalProperties": {}
                                                         },
                                                         "data": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
+                                                            "description": "The body of the request: the text, or the JSON value that the SDK sent."
                                                         },
                                                         "env": {
                                                             "type": "object",
@@ -2493,24 +3196,27 @@
                                                         },
                                                         "route": {
                                                             "type": [
-                                                                "array",
+                                                                "object",
                                                                 "null"
                                                             ],
-                                                            "items": {}
+                                                            "description": "The HTTP route: `method`, `uri`, `name`, `action` and `url`. An absent key has no value.",
+                                                            "additionalProperties": {}
                                                         },
                                                         "queue_job": {
                                                             "type": [
-                                                                "array",
+                                                                "object",
                                                                 "null"
                                                             ],
-                                                            "items": {}
+                                                            "description": "The queue job: `job`, `queue`, `connection`, `attempts`, `max_tries` and `message_id`. An absent key has no value.",
+                                                            "additionalProperties": {}
                                                         },
                                                         "command": {
                                                             "type": [
-                                                                "array",
+                                                                "object",
                                                                 "null"
                                                             ],
-                                                            "items": {}
+                                                            "description": "The Artisan command or the scheduled task: `name`, `input`, `exit_code`, `scheduled` and `expression`. An absent key has no value.",
+                                                            "additionalProperties": {}
                                                         },
                                                         "versions": {
                                                             "type": "object",
@@ -2970,6 +3676,10 @@
                                                 "users_seen": {
                                                     "type": "integer"
                                                 },
+                                                "times_sampled": {
+                                                    "type": "integer",
+                                                    "description": "The events of `times_seen` that Mothtrap only counted, because the issue was over `issue_limit_per_minute`. Their details are not stored."
+                                                },
                                                 "first_release": {
                                                     "type": [
                                                         "string",
@@ -3025,7 +3735,8 @@
                                                 "users_seen",
                                                 "first_release",
                                                 "last_release",
-                                                "assignee"
+                                                "assignee",
+                                                "times_sampled"
                                             ]
                                         }
                                     },
@@ -3318,6 +4029,9 @@
                             }
                         }
                     },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
                     },
@@ -3588,10 +4302,10 @@
                 }
             }
         },
-        "/projects/{project}/events/{eventId}": {
+        "/projects/{project}/events/{event}": {
             "get": {
                 "operationId": "v1.projects.events.show",
-                "description": "Finds an event of the project by its event id (the UUID that the SDK\nlogs) and returns its issue with this event. The shape is the same as\n\"Get an issue\".",
+                "description": "Finds an event of the project by its event id (the UUID that the SDK\nlogs) and returns its issue with this event. The answer has the fields of\n\"Get an issue\", with no `tickets` and no `suspect_commits`.",
                 "summary": "Get an event",
                 "tags": [
                     "Events"
@@ -3608,9 +4322,10 @@
                         }
                     },
                     {
-                        "name": "eventId",
+                        "name": "event",
                         "in": "path",
                         "required": true,
+                        "description": "The event id: the UUID that the SDK logs.",
                         "schema": {
                             "type": "string"
                         }
@@ -3748,6 +4463,10 @@
                                                         "users_seen": {
                                                             "type": "integer"
                                                         },
+                                                        "times_sampled": {
+                                                            "type": "integer",
+                                                            "description": "The events of `times_seen` that Mothtrap only counted, because the issue was over `issue_limit_per_minute`. Their details are not stored."
+                                                        },
                                                         "first_release": {
                                                             "type": [
                                                                 "string",
@@ -3777,6 +4496,45 @@
                                                                 "id",
                                                                 "name"
                                                             ]
+                                                        },
+                                                        "mute_ended": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "description": "Why a muted issue came back by itself. Null when a person changed the status after it.",
+                                                            "properties": {
+                                                                "condition": {
+                                                                    "type": "string",
+                                                                    "enum": [
+                                                                        "worse",
+                                                                        "events",
+                                                                        "date"
+                                                                    ],
+                                                                    "description": "`date` is the end of a mute with a time."
+                                                                },
+                                                                "count": {
+                                                                    "type": "integer",
+                                                                    "description": "The events in 60 minutes for `worse`, or the events after the mute for `events` and `date`. A `date` mute from v0.11 or before has no count."
+                                                                },
+                                                                "usual": {
+                                                                    "type": "integer",
+                                                                    "description": "The events of the busiest hour before the mute. Only for `worse`."
+                                                                },
+                                                                "muted_at": {
+                                                                    "type": "string"
+                                                                },
+                                                                "event_id": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ],
+                                                                    "description": "The event that ended the mute. For `date`, the newest event of the issue."
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "condition"
+                                                            ]
                                                         }
                                                     },
                                                     "required": [
@@ -3797,13 +4555,15 @@
                                                         "mute_condition",
                                                         "mute_count",
                                                         "mute_progress",
+                                                        "mute_ended",
                                                         "first_seen",
                                                         "last_seen",
                                                         "times_seen",
                                                         "users_seen",
                                                         "first_release",
                                                         "last_release",
-                                                        "assignee"
+                                                        "assignee",
+                                                        "times_sampled"
                                                     ]
                                                 },
                                                 "event": {
@@ -4059,13 +4819,13 @@
                                                                         },
                                                                         "lineno": {
                                                                             "type": [
-                                                                                "string",
+                                                                                "integer",
                                                                                 "null"
                                                                             ]
                                                                         },
                                                                         "colno": {
                                                                             "type": [
-                                                                                "string",
+                                                                                "integer",
                                                                                 "null"
                                                                             ]
                                                                         },
@@ -4239,7 +4999,7 @@
                                                                             "type": "string"
                                                                         },
                                                                         "count": {
-                                                                            "type": "string"
+                                                                            "type": "integer"
                                                                         },
                                                                         "share": {
                                                                             "type": "number"
@@ -4320,10 +5080,7 @@
                                                             "additionalProperties": {}
                                                         },
                                                         "data": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
+                                                            "description": "The body of the request: the text, or the JSON value that the SDK sent."
                                                         },
                                                         "env": {
                                                             "type": "object",
@@ -4365,24 +5122,27 @@
                                                         },
                                                         "route": {
                                                             "type": [
-                                                                "array",
+                                                                "object",
                                                                 "null"
                                                             ],
-                                                            "items": {}
+                                                            "description": "The HTTP route: `method`, `uri`, `name`, `action` and `url`. An absent key has no value.",
+                                                            "additionalProperties": {}
                                                         },
                                                         "queue_job": {
                                                             "type": [
-                                                                "array",
+                                                                "object",
                                                                 "null"
                                                             ],
-                                                            "items": {}
+                                                            "description": "The queue job: `job`, `queue`, `connection`, `attempts`, `max_tries` and `message_id`. An absent key has no value.",
+                                                            "additionalProperties": {}
                                                         },
                                                         "command": {
                                                             "type": [
-                                                                "array",
+                                                                "object",
                                                                 "null"
                                                             ],
-                                                            "items": {}
+                                                            "description": "The Artisan command or the scheduled task: `name`, `input`, `exit_code`, `scheduled` and `expression`. An absent key has no value.",
+                                                            "additionalProperties": {}
                                                         },
                                                         "versions": {
                                                             "type": "object",
@@ -4669,6 +5429,9 @@
                                 }
                             }
                         }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
                     },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
@@ -5201,6 +5964,9 @@
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
                     },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
                     "413": {
                         "description": "The request is larger than 50 MiB, or it has more than 20 files."
                     },
@@ -5251,6 +6017,9 @@
                 "responses": {
                     "204": {
                         "description": "The map is removed."
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
                     },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
@@ -5375,6 +6144,9 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
                     },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
@@ -5627,6 +6399,462 @@
                     "muted"
                 ],
                 "title": "IssueStatus"
+            },
+            "AlertRule": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "trigger": {
+                        "type": "string",
+                        "enum": [
+                            "new_issue",
+                            "regression",
+                            "threshold"
+                        ],
+                        "description": "`new_issue`: the first event of an issue. `regression`: a resolved issue that comes back. `threshold`: `threshold_count` events of one issue in `threshold_window_minutes`."
+                    },
+                    "threshold_count": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "description": "Required with `threshold`."
+                    },
+                    "threshold_window_minutes": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "description": "Required with `threshold`."
+                    },
+                    "environment": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "description": "Null for each environment."
+                    },
+                    "min_level": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "enum": [
+                            "fatal",
+                            "critical",
+                            "error",
+                            "warning",
+                            "info",
+                            "debug",
+                            null
+                        ],
+                        "description": "The lowest level that sends an alert. Null for each level."
+                    },
+                    "cooldown_minutes": {
+                        "type": "integer",
+                        "description": "Only a threshold rule uses it. After an alert for an issue, the rule sends no alert for this issue in this time."
+                    },
+                    "is_active": {
+                        "type": "boolean"
+                    },
+                    "last_fired_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "description": "The time of the last alert."
+                    },
+                    "channel_ids": {
+                        "type": "array",
+                        "description": "The ids of the channels, from \"List the channels of a project\".",
+                        "items": {
+                            "type": "integer"
+                        }
+                    }
+                },
+                "required": [
+                    "id",
+                    "name",
+                    "trigger",
+                    "threshold_count",
+                    "threshold_window_minutes",
+                    "environment",
+                    "min_level",
+                    "cooldown_minutes",
+                    "is_active",
+                    "last_fired_at",
+                    "channel_ids"
+                ]
+            },
+            "NewAlertRule": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "maxLength": 255.0
+                    },
+                    "trigger": {
+                        "type": "string",
+                        "enum": [
+                            "new_issue",
+                            "regression",
+                            "threshold"
+                        ],
+                        "description": "`new_issue`: the first event of an issue. `regression`: a resolved issue that comes back. `threshold`: `threshold_count` events of one issue in `threshold_window_minutes`."
+                    },
+                    "threshold_count": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "minimum": 1.0,
+                        "maximum": 10000000.0,
+                        "description": "Required with `threshold`."
+                    },
+                    "threshold_window_minutes": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "minimum": 1.0,
+                        "maximum": 10080.0,
+                        "description": "Required with `threshold`."
+                    },
+                    "environment": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 64.0,
+                        "description": "Null for each environment."
+                    },
+                    "min_level": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "enum": [
+                            "fatal",
+                            "critical",
+                            "error",
+                            "warning",
+                            "info",
+                            "debug",
+                            null
+                        ],
+                        "description": "The lowest level that sends an alert. Null for each level."
+                    },
+                    "cooldown_minutes": {
+                        "type": "integer",
+                        "minimum": 0.0,
+                        "maximum": 10080.0,
+                        "description": "Only a threshold rule uses it. After an alert for an issue, the rule sends no alert for this issue in this time.",
+                        "default": 60
+                    },
+                    "is_active": {
+                        "type": "boolean",
+                        "default": true
+                    },
+                    "channel_ids": {
+                        "type": "array",
+                        "description": "The ids of the channels, from \"List the channels of a project\".",
+                        "items": {
+                            "type": "integer"
+                        }
+                    }
+                },
+                "required": [
+                    "name",
+                    "trigger",
+                    "channel_ids"
+                ]
+            },
+            "AlertRuleChanges": {
+                "type": "object",
+                "description": "A missing field keeps its value.",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "maxLength": 255.0
+                    },
+                    "trigger": {
+                        "type": "string",
+                        "enum": [
+                            "new_issue",
+                            "regression",
+                            "threshold"
+                        ],
+                        "description": "`new_issue`: the first event of an issue. `regression`: a resolved issue that comes back. `threshold`: `threshold_count` events of one issue in `threshold_window_minutes`."
+                    },
+                    "threshold_count": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "minimum": 1.0,
+                        "maximum": 10000000.0,
+                        "description": "Required with `threshold`."
+                    },
+                    "threshold_window_minutes": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "minimum": 1.0,
+                        "maximum": 10080.0,
+                        "description": "Required with `threshold`."
+                    },
+                    "environment": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 64.0,
+                        "description": "Null for each environment."
+                    },
+                    "min_level": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "enum": [
+                            "fatal",
+                            "critical",
+                            "error",
+                            "warning",
+                            "info",
+                            "debug",
+                            null
+                        ],
+                        "description": "The lowest level that sends an alert. Null for each level."
+                    },
+                    "cooldown_minutes": {
+                        "type": "integer",
+                        "minimum": 0.0,
+                        "maximum": 10080.0,
+                        "description": "Only a threshold rule uses it. After an alert for an issue, the rule sends no alert for this issue in this time."
+                    },
+                    "is_active": {
+                        "type": "boolean"
+                    },
+                    "channel_ids": {
+                        "type": "array",
+                        "description": "The ids of the channels, from \"List the channels of a project\".",
+                        "items": {
+                            "type": "integer"
+                        }
+                    }
+                }
+            },
+            "Channel": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string",
+                        "description": "For example `slack`, `email` or `webhook`."
+                    },
+                    "target": {
+                        "type": "string",
+                        "description": "Where the alerts go, with no secret: the email address, the Telegram chat id, or the host of the URL."
+                    },
+                    "is_active": {
+                        "type": "boolean",
+                        "description": "False when a person paused the channel. Then it sends no alert."
+                    },
+                    "last_error": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "description": "The error of the last alert that did not arrive. Null after a good delivery."
+                    },
+                    "last_error_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "description": "The time of `last_error`."
+                    }
+                },
+                "required": [
+                    "id",
+                    "name",
+                    "type",
+                    "target",
+                    "is_active",
+                    "last_error",
+                    "last_error_at"
+                ]
+            },
+            "ProjectMember": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "role": {
+                        "type": "string",
+                        "enum": [
+                            "owner",
+                            "admin",
+                            "member"
+                        ]
+                    }
+                },
+                "required": [
+                    "id",
+                    "name",
+                    "role"
+                ]
+            },
+            "ProjectHealth": {
+                "type": "object",
+                "properties": {
+                    "last_event_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "description": "The time of the newest event. Null when the project never had an event."
+                    },
+                    "unresolved_issues": {
+                        "type": "integer"
+                    },
+                    "lost_events": {
+                        "type": "array",
+                        "description": "The events that the server refused in the last 24 hours, one row for each reason. The real number can be higher.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                        "key_limit",
+                                        "project_limit",
+                                        "address_limit",
+                                        "server_busy",
+                                        "too_large",
+                                        "invalid",
+                                        "not_stored"
+                                    ]
+                                },
+                                "count": {
+                                    "type": "integer"
+                                },
+                                "last_at": {
+                                    "type": "string",
+                                    "description": "The time of the newest one."
+                                },
+                                "fix": {
+                                    "type": "string",
+                                    "description": "What a person can do."
+                                }
+                            },
+                            "required": [
+                                "reason",
+                                "count",
+                                "last_at",
+                                "fix"
+                            ]
+                        }
+                    },
+                    "mail_problem": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "description": "Why the server sends no email. Null when it sends email."
+                    }
+                },
+                "required": [
+                    "last_event_at",
+                    "unresolved_issues",
+                    "lost_events",
+                    "mail_problem"
+                ]
+            },
+            "ProjectKeys": {
+                "type": "object",
+                "properties": {
+                    "url": {
+                        "type": "string"
+                    },
+                    "server_key": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "description": "The full server key, only in the answer of `POST /projects`. Else null."
+                    },
+                    "server_key_hint": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "browser_key": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "browser_key_allowed_origins": {
+                        "type": "array",
+                        "description": "An empty list accepts each origin.",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "required": [
+                    "url",
+                    "server_key",
+                    "server_key_hint",
+                    "browser_key",
+                    "browser_key_allowed_origins"
+                ]
+            },
+            "ProjectConnection": {
+                "type": "object",
+                "description": "The values that an SDK needs. `rustybar` has the same fields as `mothtrap` and stays until v1.0.0.",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "slug": {
+                        "type": "string"
+                    },
+                    "mothtrap": {
+                        "$ref": "#/components/schemas/ProjectKeys"
+                    },
+                    "rustybar": {
+                        "$ref": "#/components/schemas/ProjectKeys"
+                    }
+                },
+                "required": [
+                    "id",
+                    "name",
+                    "slug",
+                    "mothtrap",
+                    "rustybar"
+                ]
             }
         },
         "responses": {
@@ -5765,6 +6993,33 @@
                             "required": [
                                 "message"
                             ]
+                        }
+                    }
+                }
+            },
+            "TooManyRequests": {
+                "description": "Too many requests",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "message": {
+                                    "type": "string",
+                                    "description": "Error overview."
+                                }
+                            },
+                            "required": [
+                                "message"
+                            ]
+                        }
+                    }
+                },
+                "headers": {
+                    "Retry-After": {
+                        "description": "The number of seconds to wait before you send the request again.",
+                        "schema": {
+                            "type": "integer"
                         }
                     }
                 }
