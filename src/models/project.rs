@@ -28,6 +28,8 @@ pub struct Project {
     pub event_retention_days: i16,
     /// Set by a delete. The dashboard hides the project, and the `PurgeProject` job removes it.
     pub deleted_at: Option<Timestamp>,
+    /// The first delete of an issue. A project with no issue left is then not a new project.
+    pub issues_deleted_at: Option<Timestamp>,
     pub created_at: Option<Timestamp>,
     pub updated_at: Option<Timestamp>,
 

@@ -18,6 +18,7 @@ describe('ABILITY_HELP', () => {
         expect(Object.keys(ABILITY_HELP)).toEqual([
             'issues:read',
             'issues:write',
+            'issues:delete',
             'projects:read',
             'projects:write',
             'releases:read',

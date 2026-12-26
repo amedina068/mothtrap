@@ -177,14 +177,14 @@ async fn the_workspace_says_if_the_project_has_an_issue(app: Application) -> lar
     let (owner, project, _) = new_project().await?;
     let other = create_project(&Organization::query().first().await?.expect("one"), "Other", None).await?;
 
-    let has_issues = async || -> laravel::Result<serde_json::Value> {
+    let had_issue = async || -> laravel::Result<serde_json::Value> {
         let page = app.get(url(&project)).acting_as(&owner).await.assert_inertia();
-        Ok(page.prop("workspace.project.has_issues").cloned().unwrap_or_default())
+        Ok(page.prop("workspace.project.had_issue").cloned().unwrap_or_default())
     };
     issue(&other, "An issue of another project", None).await?;
-    assert_eq!(has_issues().await?, json!(false));
+    assert_eq!(had_issue().await?, json!(false));
     issue(&project, "RuntimeException", None).await?;
-    assert_eq!(has_issues().await?, json!(true));
+    assert_eq!(had_issue().await?, json!(true));
 
     Ok(())
 }

@@ -16,7 +16,7 @@ use crate::console::envelope::{EXIT_BAD_INPUT, EXIT_CONFLICT, EXIT_OK, ErrorItem
 use crate::console::projects::text;
 use crate::mcp::args::{Args, Rule};
 use crate::models::{KeyValue, Organization, Project, User};
-use crate::services::api_tokens::{self, PRODUCT};
+use crate::services::api_tokens;
 use crate::services::two_factor::random_alphanumeric;
 use crate::services::{login_link, mcp_connect, projects};
 
@@ -261,8 +261,7 @@ async fn finish(
     });
 
     if let Some(token_name) = with_token {
-        let abilities: Vec<String> = PRODUCT.iter().map(|ability| (*ability).to_owned()).collect();
-        let token = api_tokens::create_token(owner, token_name, &abilities, None)
+        let token = api_tokens::create_token(owner, token_name, &api_tokens::default_abilities(), None)
             .await?
             .map_err(|error| laravel::Error::msg(error.0))?;
         let mut described = serde_json::to_value(api_tokens::describe_with(&token.token, Some(owner)))?;

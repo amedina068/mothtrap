@@ -69,6 +69,7 @@ pub async fn resolve_in_release(
             in_release: Some(release.to_owned()),
             in_next_release: false,
             muted_until: None,
+            mute_end: None,
             changes_assignee: false,
             assignee_id: None,
         };
@@ -114,6 +115,7 @@ pub async fn resolve_in_next_release(
             in_release: None,
             in_next_release: true,
             muted_until: None,
+            mute_end: None,
             changes_assignee: false,
             assignee_id: None,
         };
@@ -150,7 +152,7 @@ pub async fn issues_of_project(project_id: ProjectId, ids: &[IssueId]) -> larave
 
     for chunk in ids.chunks(500) {
         let rows: Vec<i64> = db::table("issues")
-            .filter(col("project_id").eq(project_id))
+            .filter(col("project_id").eq(project_id) & col("deleted_at").is_null())
             .filter(col("id").is_in(chunk.to_vec()))
             .pluck::<i64>("id")
             .await?;

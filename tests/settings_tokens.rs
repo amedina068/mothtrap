@@ -285,7 +285,7 @@ async fn the_create_validates_the_name_the_abilities_and_the_expiry(app: Applica
     post(json!({ "name": "x".repeat(256), "abilities": ["issues:read"] }))
         .await
         .assert_invalid(&["name"]);
-    post(json!({ "name": "laptop", "abilities": ["issues:delete"] }))
+    post(json!({ "name": "laptop", "abilities": ["issues:remove"] }))
         .await
         .assert_invalid(&["abilities"])
         .assert_valid(&["name"]);

@@ -120,7 +120,7 @@ async fn each_page_shares_the_user_and_the_workspace(app: Application) -> larave
         )
         .equals(
             "workspace.projects",
-            json!([{ "id": project.id, "name": "Backend", "platform": null, "has_issues": false }]),
+            json!([{ "id": project.id, "name": "Backend", "platform": null, "had_issue": false }]),
         )
         .equals("workspace.project", json!(null))
         .has("mail_health");
@@ -384,7 +384,7 @@ async fn the_current_organization_is_the_first_one_joined(app: Application) -> l
         .equals("can.manage", false)
         .equals(
             "workspace.project",
-            json!({ "id": first_project.id, "name": "First app", "platform": null, "has_issues": false }),
+            json!({ "id": first_project.id, "name": "First app", "platform": null, "had_issue": false }),
         );
 
     Ok(())

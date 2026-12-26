@@ -88,8 +88,9 @@ pub enum Poll {
     Issued(Box<NewToken>),
 }
 
-/// Starts a login for a client. With no abilities, the token gets each product ability. The
-/// abilities must be product abilities: an `instance_admin` token comes only from the server CLI.
+/// Starts a login for a client. With no abilities, the token gets each product ability but
+/// `issues:delete`. The abilities must be product abilities: an `instance_admin` token comes only from
+/// the server CLI.
 pub async fn start(
     client_name: Option<&str>,
     abilities: Option<&[String]>,

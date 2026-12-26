@@ -25,7 +25,7 @@ pub async fn comment(project: &Project, issue_id: IssueId, actor: &User, body: &
 
     let id = transaction::write(async |_| {
         let found = db::table("issues")
-            .filter(col("id").eq(issue_id) & col("project_id").eq(project.id))
+            .filter(col("id").eq(issue_id) & col("project_id").eq(project.id) & col("deleted_at").is_null())
             .exists()
             .await?;
         if !found {

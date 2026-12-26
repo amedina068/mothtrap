@@ -3,7 +3,7 @@
     "info": {
         "title": "Mothtrap",
         "version": "1.0.0",
-        "description": "The Mothtrap API reads the projects, issues, events and releases of one Mothtrap instance, and changes the state of issues. Each instance has its own URL.\n\nSend a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A person can also make a token on the **API tokens** page of the dashboard, and the client CLI gets one with the device login (`POST /auth/device` and `POST /auth/token`, with no token). A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write`, `releases:read` and `releases:write`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.\n\nEach request sees only the projects of the organizations of the token user. A project or an issue of another organization answers 404.\n\nThe `{project}` path segment takes the project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `/projects/acme%2Fweb`. A value of digits is always an id, so a project with the slug `2024` needs the `organization-slug/2024` form. A slug that more than one organization of the user has answers 409, and the message lists each `organization-slug/project-slug`. The `{issue}` path segment takes the issue id or the short id, for example `/issues/MOTH-48213`. A short id with another prefix answers 404.\n\nEach list of projects, issues, events, releases, deploys and source maps uses cursor pagination. The response is `{data, meta}`. `meta` has `per_page`, `total`, `next_cursor`, `prev_cursor`, `from` and `to`. A key with no value is null. Send `per_page` (1 to 100, default 25) and the `cursor` from `meta.next_cursor` or `meta.prev_cursor`. A cursor is an opaque string. Send it with the same filters and sort as the first request. A changed cursor, or a cursor of another sort, gets 422. The other lists have all the rows in `data`, with no `meta`.\n\nErrors use the HTTP status code and a JSON body with `message`. A 422 response also has `errors`, with the messages for each field. Each user can send 300 requests a minute (the `MOTHTRAP_API_RATE_LIMIT` setting). A request over the limit gets 429 with a `Retry-After` header.\n\nEach answer has the `Mothtrap-Version` header with the server version, errors included. `GET /me` returns the user, the organizations and the token of a request.\n\nTimes are UTC, in the format `2026-12-11T10:00:00Z`."
+        "description": "The Mothtrap API reads the projects, issues, events and releases of one Mothtrap instance, and changes the state of issues. Each instance has its own URL.\n\nSend a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A person can also make a token on the **API tokens** page of the dashboard, and the client CLI gets one with the device login (`POST /auth/device` and `POST /auth/token`, with no token). A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write`, `issues:delete`, `releases:read` and `releases:write`. A write ability does not give `issues:delete`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.\n\nEach request sees only the projects of the organizations of the token user. A project or an issue of another organization answers 404.\n\nThe `{project}` path segment takes the project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `/projects/acme%2Fweb`. A value of digits is always an id, so a project with the slug `2024` needs the `organization-slug/2024` form. A slug that more than one organization of the user has answers 409, and the message lists each `organization-slug/project-slug`. The `{issue}` path segment takes the issue id or the short id, for example `/issues/MOTH-48213`. A short id with another prefix answers 404.\n\nEach list of projects, issues, events, releases, deploys and source maps uses cursor pagination. The response is `{data, meta}`. `meta` has `per_page`, `total`, `next_cursor`, `prev_cursor`, `from` and `to`. A key with no value is null. Send `per_page` (1 to 100, default 25) and the `cursor` from `meta.next_cursor` or `meta.prev_cursor`. A cursor is an opaque string. Send it with the same filters and sort as the first request. A changed cursor, or a cursor of another sort, gets 422. The other lists have all the rows in `data`, with no `meta`.\n\nErrors use the HTTP status code and a JSON body with `message`. A 422 response also has `errors`, with the messages for each field. Each user can send 300 requests a minute (the `MOTHTRAP_API_RATE_LIMIT` setting). A request over the limit gets 429 with a `Retry-After` header.\n\nEach answer has the `Mothtrap-Version` header with the server version, errors included. `GET /me` returns the user, the organizations and the token of a request.\n\nTimes are UTC, in the format `2026-12-11T10:00:00Z`."
     },
     "servers": [
         {
@@ -30,7 +30,7 @@
         },
         {
             "name": "Issues",
-            "description": "An issue is a group of events with the same fingerprint. Resolve, mute, assign and comment on issues."
+            "description": "An issue is a group of events with the same fingerprint. Resolve, mute, assign, comment on and delete issues."
         },
         {
             "name": "Events",
@@ -50,7 +50,7 @@
         "/me": {
             "get": {
                 "operationId": "v1.me.show",
-                "description": "Returns the user of the token, each organization of the user with the role,\nthe token, and the versions of the server. A token with any product ability\ncan call it. An `instance_admin` token gets 403.\nThe organizations are in the order that the user joined them. `POST /projects`\nuses the first organization. `token.abilities` lists the product abilities\nthat the token can use, so a token with no list of abilities shows all six.\nThe answer never holds the secret or the hash of the token.",
+                "description": "Returns the user of the token, each organization of the user with the role,\nthe token, and the versions of the server. A token with any product ability\ncan call it. An `instance_admin` token gets 403.\nThe organizations are in the order that the user joined them. `POST /projects`\nuses the first organization. `token.abilities` lists the product abilities\nthat the token can use, so a token with no list of abilities shows all of them.\nThe answer never holds the secret or the hash of the token.",
                 "summary": "Show the user and the token",
                 "tags": [
                     "Me"
@@ -140,6 +140,7 @@
                                                                 "enum": [
                                                                     "issues:read",
                                                                     "issues:write",
+                                                                    "issues:delete",
                                                                     "projects:read",
                                                                     "projects:write",
                                                                     "releases:read",
@@ -241,7 +242,7 @@
         "/auth/device": {
             "post": {
                 "operationId": "v1.auth.device",
-                "description": "Starts a device login of the client CLI, after the OAuth 2.0 device\nauthorization grant (RFC 8628). The route needs no token. A form body\nand a JSON body both work.\nShow `user_code` and `verification_uri` to the user, or open\n`verification_uri_complete`. A signed-in user approves the login on that\npage. Then poll `POST /auth/token` with `device_code` every `interval`\nseconds, until the login ends or `expires_in` seconds pass.\nThe token gets the product abilities of `abilities`. With no list, it\ngets each product ability. A write ability also gives its read ability.\n`instance_admin` is refused.\nEach client address can start 10 logins a minute.",
+                "description": "Starts a device login of the client CLI, after the OAuth 2.0 device\nauthorization grant (RFC 8628). The route needs no token. A form body\nand a JSON body both work.\nShow `user_code` and `verification_uri` to the user, or open\n`verification_uri_complete`. A signed-in user approves the login on that\npage. Then poll `POST /auth/token` with `device_code` every `interval`\nseconds, until the login ends or `expires_in` seconds pass.\nThe token gets the product abilities of `abilities`. With no list, it\ngets each product ability but `issues:delete`. A write ability also gives\nits read ability.\n`instance_admin` is refused.\nEach client address can start 10 logins a minute.",
                 "summary": "Start a device login",
                 "tags": [
                     "Auth"
@@ -266,13 +267,14 @@
                                             "enum": [
                                                 "issues:read",
                                                 "issues:write",
+                                                "issues:delete",
                                                 "projects:read",
                                                 "projects:write",
                                                 "releases:read",
                                                 "releases:write"
                                             ]
                                         },
-                                        "description": "The product abilities of the token. Leave it out for each product ability."
+                                        "description": "The product abilities of the token. Leave it out for each product ability but `issues:delete`."
                                     }
                                 },
                                 "required": [
@@ -741,7 +743,7 @@
                                 "properties": {
                                     "name": {
                                         "type": "string",
-                                        "maxLength": 255
+                                        "maxLength": 255.0
                                     },
                                     "platform": {
                                         "type": [
@@ -1115,7 +1117,7 @@
                                 "properties": {
                                     "name": {
                                         "type": "string",
-                                        "maxLength": 255
+                                        "maxLength": 255.0
                                     },
                                     "platform": {
                                         "type": [
@@ -1138,24 +1140,24 @@
                                     },
                                     "event_retention_days": {
                                         "type": "integer",
-                                        "minimum": 1,
-                                        "maximum": 3650
+                                        "minimum": 1.0,
+                                        "maximum": 3650.0
                                     },
                                     "rate_limit_per_minute": {
                                         "type": [
                                             "integer",
                                             "null"
                                         ],
-                                        "minimum": 1,
-                                        "maximum": 1000000
+                                        "minimum": 1.0,
+                                        "maximum": 1000000.0
                                     },
                                     "issue_limit_per_minute": {
                                         "type": [
                                             "integer",
                                             "null"
                                         ],
-                                        "minimum": 1,
-                                        "maximum": 1000000,
+                                        "minimum": 1.0,
+                                        "maximum": 1000000.0,
                                         "description": "The events of one issue in one minute that keep their details. Mothtrap only counts the others. Null means no limit."
                                     },
                                     "hide_emails": {
@@ -1946,6 +1948,32 @@
                                                             "null"
                                                         ]
                                                     },
+                                                    "mute_condition": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ],
+                                                        "enum": [
+                                                            "worse",
+                                                            "events",
+                                                            null
+                                                        ],
+                                                        "description": "The event that ends the mute. Null for a mute with a time or with no end."
+                                                    },
+                                                    "mute_count": {
+                                                        "type": [
+                                                            "integer",
+                                                            "null"
+                                                        ],
+                                                        "description": "The count that ends the mute: the events in 60 minutes for `worse`, or the events after the mute for `events`."
+                                                    },
+                                                    "mute_progress": {
+                                                        "type": [
+                                                            "integer",
+                                                            "null"
+                                                        ],
+                                                        "description": "The events after the mute, for `events`."
+                                                    },
                                                     "first_seen": {
                                                         "type": [
                                                             "string",
@@ -2014,6 +2042,9 @@
                                                     "resolved_in_release",
                                                     "resolved_in_next_release",
                                                     "muted_until",
+                                                    "mute_condition",
+                                                    "mute_count",
+                                                    "mute_progress",
                                                     "first_seen",
                                                     "last_seen",
                                                     "times_seen",
@@ -2100,6 +2131,236 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    }
+                }
+            }
+        },
+        "/projects/{project}/discarded-groups": {
+            "get": {
+                "operationId": "v1.projects.discarded-groups.index",
+                "description": "Returns the errors that a user deleted and discarded, the newest discard\nfirst. Mothtrap counts their events and does not store them. The list\nuses cursor pagination.",
+                "summary": "List discarded errors",
+                "tags": [
+                    "Issues"
+                ],
+                "parameters": [
+                    {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "per_page",
+                        "in": "query",
+                        "description": "From 1 to 100.",
+                        "schema": {
+                            "type": "integer",
+                            "default": 25
+                        }
+                    },
+                    {
+                        "name": "cursor",
+                        "in": "query",
+                        "description": "The `meta.next_cursor` or `meta.prev_cursor` value of another page.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "id": {
+                                                        "type": "integer"
+                                                    },
+                                                    "title": {
+                                                        "type": "string"
+                                                    },
+                                                    "culprit": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "level": {
+                                                        "type": "string",
+                                                        "enum": [
+                                                            "fatal",
+                                                            "critical",
+                                                            "error",
+                                                            "warning",
+                                                            "info",
+                                                            "debug"
+                                                        ]
+                                                    },
+                                                    "events": {
+                                                        "type": "integer",
+                                                        "description": "The events that Mothtrap counted and did not store."
+                                                    },
+                                                    "last_event_at": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "discarded_by": {
+                                                        "type": [
+                                                            "object",
+                                                            "null"
+                                                        ],
+                                                        "description": "The user who discarded the error. Null when the user is deleted.",
+                                                        "properties": {
+                                                            "id": {
+                                                                "type": "integer"
+                                                            },
+                                                            "name": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "id",
+                                                            "name"
+                                                        ]
+                                                    },
+                                                    "discarded_at": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "id",
+                                                    "title",
+                                                    "culprit",
+                                                    "level",
+                                                    "events",
+                                                    "last_event_at",
+                                                    "discarded_by",
+                                                    "discarded_at"
+                                                ]
+                                            }
+                                        },
+                                        "meta": {
+                                            "type": "object",
+                                            "properties": {
+                                                "per_page": {
+                                                    "type": "integer"
+                                                },
+                                                "total": {
+                                                    "type": "null"
+                                                },
+                                                "next_cursor": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "prev_cursor": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "from": {
+                                                    "type": "null"
+                                                },
+                                                "to": {
+                                                    "type": "null"
+                                                }
+                                            },
+                                            "required": [
+                                                "per_page",
+                                                "total",
+                                                "next_cursor",
+                                                "prev_cursor",
+                                                "from",
+                                                "to"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data",
+                                        "meta"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/AmbiguousProjectSlug"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    }
+                }
+            }
+        },
+        "/projects/{project}/discarded-groups/{group}": {
+            "delete": {
+                "operationId": "v1.projects.discarded-groups.destroy",
+                "description": "Stops the discard of an error. The next event of the error makes a new\nissue. The events that Mothtrap discarded do not come back. The user of\nthe token must be an admin or an owner of the organization, and the token\nneeds the ability `issues:delete`. Else the answer is 403.",
+                "summary": "Stop a discard",
+                "tags": [
+                    "Issues"
+                ],
+                "parameters": [
+                    {
+                        "name": "project",
+                        "in": "path",
+                        "required": true,
+                        "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.",
+                        "example": "1",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "group",
+                        "in": "path",
+                        "required": true,
+                        "description": "The `id` from the list of the discarded errors.",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The discard stopped."
                     },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
@@ -2232,6 +2493,71 @@
                                                                 "null"
                                                             ]
                                                         },
+                                                        "mute_condition": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ],
+                                                            "enum": [
+                                                                "worse",
+                                                                "events",
+                                                                null
+                                                            ],
+                                                            "description": "The event that ends the mute. Null for a mute with a time or with no end."
+                                                        },
+                                                        "mute_count": {
+                                                            "type": [
+                                                                "integer",
+                                                                "null"
+                                                            ],
+                                                            "description": "The count that ends the mute: the events in 60 minutes for `worse`, or the events after the mute for `events`."
+                                                        },
+                                                        "mute_progress": {
+                                                            "type": [
+                                                                "integer",
+                                                                "null"
+                                                            ],
+                                                            "description": "The events after the mute, for `events`."
+                                                        },
+                                                        "mute_ended": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "description": "Why a muted issue came back by itself. Null when a person changed the status after it.",
+                                                            "properties": {
+                                                                "condition": {
+                                                                    "type": "string",
+                                                                    "enum": [
+                                                                        "worse",
+                                                                        "events",
+                                                                        "date"
+                                                                    ],
+                                                                    "description": "`date` is the end of a mute with a time."
+                                                                },
+                                                                "count": {
+                                                                    "type": "integer",
+                                                                    "description": "The events in 60 minutes for `worse`, or the events after the mute for `events` and `date`. A `date` mute from v0.11 or before has no count."
+                                                                },
+                                                                "usual": {
+                                                                    "type": "integer",
+                                                                    "description": "The events of the busiest hour before the mute. Only for `worse`."
+                                                                },
+                                                                "muted_at": {
+                                                                    "type": "string"
+                                                                },
+                                                                "event_id": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ],
+                                                                    "description": "The event that ended the mute. For `date`, the newest event of the issue."
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "condition"
+                                                            ]
+                                                        },
                                                         "first_seen": {
                                                             "type": [
                                                                 "string",
@@ -2300,6 +2626,10 @@
                                                         "resolved_in_release",
                                                         "resolved_in_next_release",
                                                         "muted_until",
+                                                        "mute_condition",
+                                                        "mute_count",
+                                                        "mute_progress",
+                                                        "mute_ended",
                                                         "first_seen",
                                                         "last_seen",
                                                         "times_seen",
@@ -3188,7 +3518,7 @@
             },
             "patch": {
                 "operationId": "v1.issues.update",
-                "description": "Changes the status or the assignee. Send `status` with `resolved`,\n`unresolved` or `muted`. With `resolved`, send `in_release` to resolve\nthe issue in a release, or `in_next_release: true` when the fix ships\nin a release after the latest release of the issue. Send only one of\nthe two. `in_release` with\n`in_next_release: false` gets a 422, so send `in_next_release` only\nwhen it is true. With `muted`, `muted_until` is optional and must be in\nthe future. Send `assignee_id` (the id of a member of the organization,\nor null) to change the assignee. Or send `assignee_email` (the email of\na member of the organization, in any case). Send only one of the two.\nA null or empty `assignee_email` removes the assignee, as\n`assignee_id: null` does. An email that is not the email of a member\ngets a 422 on `assignee_email`. An unknown email gets the same 422, so\nthe answer does not show which emails exist. The dashboard and the MCP\ntools use the same rules.",
+                "description": "Changes the status or the assignee. Send `status` with `resolved`,\n`unresolved` or `muted`. With `resolved`, send `in_release` to resolve\nthe issue in a release, or `in_next_release: true` when the fix ships\nin a release after the latest release of the issue. Send only one of\nthe two. `in_release` with\n`in_next_release: false` gets a 422, so send `in_next_release` only\nwhen it is true. With `muted`, select one end of the mute.\n`mute_condition: worse` is the mute of the dashboard button: the issue\ncomes back when 60 minutes have 10 times the events of its busiest hour\nbefore the mute, and at least 50 events. `mute_condition: events` with\n`mute_count` ends the mute after this many more events. `muted_until`\nis a time in the future. With none of them, the mute has no end. Send\n`assignee_id` (the id of a member of the organization,\nor null) to change the assignee. Or send `assignee_email` (the email of\na member of the organization, in any case). Send only one of the two.\nA null or empty `assignee_email` removes the assignee, as\n`assignee_id: null` does. An email that is not the email of a member\ngets a 422 on `assignee_email`. An unknown email gets the same 422, so\nthe answer does not show which emails exist. The dashboard and the MCP\ntools use the same rules.",
                 "summary": "Update an issue",
                 "tags": [
                     "Issues"
@@ -3302,6 +3632,32 @@
                                                         "null"
                                                     ]
                                                 },
+                                                "mute_condition": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ],
+                                                    "enum": [
+                                                        "worse",
+                                                        "events",
+                                                        null
+                                                    ],
+                                                    "description": "The event that ends the mute. Null for a mute with a time or with no end."
+                                                },
+                                                "mute_count": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ],
+                                                    "description": "The count that ends the mute: the events in 60 minutes for `worse`, or the events after the mute for `events`."
+                                                },
+                                                "mute_progress": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ],
+                                                    "description": "The events after the mute, for `events`."
+                                                },
                                                 "first_seen": {
                                                     "type": [
                                                         "string",
@@ -3370,6 +3726,9 @@
                                                 "resolved_in_release",
                                                 "resolved_in_next_release",
                                                 "muted_until",
+                                                "mute_condition",
+                                                "mute_count",
+                                                "mute_progress",
                                                 "first_seen",
                                                 "last_seen",
                                                 "times_seen",
@@ -3423,6 +3782,52 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    }
+                }
+            },
+            "delete": {
+                "operationId": "v1.issues.destroy",
+                "description": "Deletes the issue with its events, comments and activity. You cannot\nundo a delete. The answer comes at once, and a job then deletes the\nevents in small steps. Without `discard`, the next event of the error\nmakes a new issue. With `discard=true`, Mothtrap counts the next events\nof the error and does not store them. The title and the culprit then\nstay in the list of the discarded errors, until you stop the discard. A\ndelete without `discard` removes them too. The user of the token must be\nan admin or an owner of the organization, and the token needs the\nability `issues:delete`. Else the answer is 403.",
+                "summary": "Delete an issue",
+                "tags": [
+                    "Issues"
+                ],
+                "parameters": [
+                    {
+                        "name": "issue",
+                        "in": "path",
+                        "required": true,
+                        "description": "The issue id or the short id, for example `48213` or `MOTH-48213`. The prefix is the `MOTHTRAP_ISSUE_PREFIX` setting of the instance, and its case does not matter. A short id with another prefix answers 404.",
+                        "example": "MOTH-1",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "discard",
+                        "in": "query",
+                        "description": "True to also discard the next events of the error. A value that is not a boolean gets a 422, and the issue stays.",
+                        "schema": {
+                            "type": "boolean",
+                            "default": false
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The issue is deleted."
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
                     },
                     "403": {
                         "$ref": "#/components/responses/AuthorizationException"
@@ -3785,7 +4190,7 @@
                                 "properties": {
                                     "body": {
                                         "type": "string",
-                                        "maxLength": 10000
+                                        "maxLength": 10000.0
                                     }
                                 },
                                 "required": [
@@ -4014,6 +4419,32 @@
                                                                 "null"
                                                             ]
                                                         },
+                                                        "mute_condition": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ],
+                                                            "enum": [
+                                                                "worse",
+                                                                "events",
+                                                                null
+                                                            ],
+                                                            "description": "The event that ends the mute. Null for a mute with a time or with no end."
+                                                        },
+                                                        "mute_count": {
+                                                            "type": [
+                                                                "integer",
+                                                                "null"
+                                                            ],
+                                                            "description": "The count that ends the mute: the events in 60 minutes for `worse`, or the events after the mute for `events`."
+                                                        },
+                                                        "mute_progress": {
+                                                            "type": [
+                                                                "integer",
+                                                                "null"
+                                                            ],
+                                                            "description": "The events after the mute, for `events`."
+                                                        },
                                                         "first_seen": {
                                                             "type": [
                                                                 "string",
@@ -4065,6 +4496,45 @@
                                                                 "id",
                                                                 "name"
                                                             ]
+                                                        },
+                                                        "mute_ended": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "description": "Why a muted issue came back by itself. Null when a person changed the status after it.",
+                                                            "properties": {
+                                                                "condition": {
+                                                                    "type": "string",
+                                                                    "enum": [
+                                                                        "worse",
+                                                                        "events",
+                                                                        "date"
+                                                                    ],
+                                                                    "description": "`date` is the end of a mute with a time."
+                                                                },
+                                                                "count": {
+                                                                    "type": "integer",
+                                                                    "description": "The events in 60 minutes for `worse`, or the events after the mute for `events` and `date`. A `date` mute from v0.11 or before has no count."
+                                                                },
+                                                                "usual": {
+                                                                    "type": "integer",
+                                                                    "description": "The events of the busiest hour before the mute. Only for `worse`."
+                                                                },
+                                                                "muted_at": {
+                                                                    "type": "string"
+                                                                },
+                                                                "event_id": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ],
+                                                                    "description": "The event that ended the mute. For `date`, the newest event of the issue."
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "condition"
+                                                            ]
                                                         }
                                                     },
                                                     "required": [
@@ -4082,6 +4552,10 @@
                                                         "resolved_in_release",
                                                         "resolved_in_next_release",
                                                         "muted_until",
+                                                        "mute_condition",
+                                                        "mute_count",
+                                                        "mute_progress",
+                                                        "mute_ended",
                                                         "first_seen",
                                                         "last_seen",
                                                         "times_seen",
@@ -6108,7 +6582,7 @@
                             "string",
                             "null"
                         ],
-                        "maxLength": 200
+                        "maxLength": 200.0
                     },
                     "in_next_release": {
                         "type": "boolean"
@@ -6119,6 +6593,27 @@
                             "null"
                         ],
                         "format": "date-time"
+                    },
+                    "mute_condition": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "enum": [
+                            "worse",
+                            "events",
+                            null
+                        ],
+                        "description": "The event that ends the mute. Do not send it with `muted_until`."
+                    },
+                    "mute_count": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "minimum": 1,
+                        "maximum": 1000000,
+                        "description": "The number of events for `mute_condition: events`. The condition `worse` has no count."
                     },
                     "assignee_id": {
                         "type": [
@@ -6131,7 +6626,7 @@
                             "string",
                             "null"
                         ],
-                        "maxLength": 255,
+                        "maxLength": 255.0,
                         "description": "The email of a member of the organization of the issue, in any case. Send it or `assignee_id`, not both. Null or empty text removes the assignee.",
                         "example": "dev@example.com"
                     }
@@ -6244,7 +6739,7 @@
                 "properties": {
                     "name": {
                         "type": "string",
-                        "maxLength": 255
+                        "maxLength": 255.0
                     },
                     "trigger": {
                         "type": "string",
@@ -6260,8 +6755,8 @@
                             "integer",
                             "null"
                         ],
-                        "minimum": 1,
-                        "maximum": 10000000,
+                        "minimum": 1.0,
+                        "maximum": 10000000.0,
                         "description": "Required with `threshold`."
                     },
                     "threshold_window_minutes": {
@@ -6269,8 +6764,8 @@
                             "integer",
                             "null"
                         ],
-                        "minimum": 1,
-                        "maximum": 10080,
+                        "minimum": 1.0,
+                        "maximum": 10080.0,
                         "description": "Required with `threshold`."
                     },
                     "environment": {
@@ -6278,7 +6773,7 @@
                             "string",
                             "null"
                         ],
-                        "maxLength": 64,
+                        "maxLength": 64.0,
                         "description": "Null for each environment."
                     },
                     "min_level": {
@@ -6299,8 +6794,8 @@
                     },
                     "cooldown_minutes": {
                         "type": "integer",
-                        "minimum": 0,
-                        "maximum": 10080,
+                        "minimum": 0.0,
+                        "maximum": 10080.0,
                         "description": "Only a threshold rule uses it. After an alert for an issue, the rule sends no alert for this issue in this time.",
                         "default": 60
                     },
@@ -6328,7 +6823,7 @@
                 "properties": {
                     "name": {
                         "type": "string",
-                        "maxLength": 255
+                        "maxLength": 255.0
                     },
                     "trigger": {
                         "type": "string",
@@ -6344,8 +6839,8 @@
                             "integer",
                             "null"
                         ],
-                        "minimum": 1,
-                        "maximum": 10000000,
+                        "minimum": 1.0,
+                        "maximum": 10000000.0,
                         "description": "Required with `threshold`."
                     },
                     "threshold_window_minutes": {
@@ -6353,8 +6848,8 @@
                             "integer",
                             "null"
                         ],
-                        "minimum": 1,
-                        "maximum": 10080,
+                        "minimum": 1.0,
+                        "maximum": 10080.0,
                         "description": "Required with `threshold`."
                     },
                     "environment": {
@@ -6362,7 +6857,7 @@
                             "string",
                             "null"
                         ],
-                        "maxLength": 64,
+                        "maxLength": 64.0,
                         "description": "Null for each environment."
                     },
                     "min_level": {
@@ -6383,8 +6878,8 @@
                     },
                     "cooldown_minutes": {
                         "type": "integer",
-                        "minimum": 0,
-                        "maximum": 10080,
+                        "minimum": 0.0,
+                        "maximum": 10080.0,
                         "description": "Only a threshold rule uses it. After an alert for an issue, the rule sends no alert for this issue in this time."
                     },
                     "is_active": {

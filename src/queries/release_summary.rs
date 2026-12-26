@@ -65,7 +65,8 @@ pub async fn new_issue_counts(project_id: ProjectId, versions: Vec<String>) -> l
 
     let rows = db::query!(
         "SELECT first_release, COUNT(*) AS total FROM issues \
-         WHERE project_id = {project_id} AND first_release IN ({...versions}) GROUP BY first_release"
+         WHERE project_id = {project_id} AND first_release IN ({...versions}) AND deleted_at IS NULL \
+         GROUP BY first_release"
     )
     .select_as::<IssueTotal>()
     .await?;

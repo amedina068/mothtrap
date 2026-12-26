@@ -16,7 +16,7 @@ pub async fn mcp_connect(
     #[arg(long, default_value = "claude")]
     client: String,
     /// Give "new" to create a token and put it in the output. The token can read the errors and
-    /// change the issues. It cannot change a project or write a release.
+    /// change the issues. It cannot delete an issue, change a project or write a release.
     #[arg(long)]
     token: Option<String>,
     /// The email of the user for --token=new. The default is the first owner.
