@@ -2,16 +2,22 @@
 
 use laravel::config::mail::MailerConfig;
 
-use crate::mail::services::direct;
+use crate::mail::services::{REMOVED, direct};
 
 pub const FIX: &str = "Set MAIL_MAILER to a mailer that sends email.";
 
 /// The variables of each mailer that sends email, for the doctor and the MCP tools.
 pub const SETUP: &str = "Set MAIL_FROM_ADDRESS and one mailer. For Amazon SES, set MAIL_MAILER=ses, AWS_DEFAULT_REGION, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY. For Resend, set MAIL_MAILER=resend and RESEND_API_KEY.";
 
-/// The variable that the default mailer needs and that is not set.
+/// Why the default mailer cannot send: a removed mailer, or a variable that is not set.
 fn incomplete() -> Option<String> {
     let name = &laravel::config().mail.default;
+
+    if name == REMOVED {
+        return Some(format!(
+            "Mail is set to {REMOVED}, and Mothtrap no longer sends with SMTP. Set MAIL_MAILER to ses or resend."
+        ));
+    }
 
     missing(name).map(|variable| format!("The mailer is {name}, but {variable} is not set."))
 }
@@ -58,9 +64,9 @@ pub fn sends() -> bool {
     local_transport().is_none() && incomplete().is_none()
 }
 
-/// The mailer that keeps the mail on this server (`log`, or the old name `smtp`), or `None`. A
-/// failover mailer uses its next mailer only when a mailer fails, and the log mailer never fails, so
-/// the first mailer of a failover decides.
+/// The mailer that keeps the mail on this server (`log`), or `None`. A failover mailer uses its
+/// next mailer only when a mailer fails, and the log mailer never fails, so the first mailer of a
+/// failover decides.
 pub fn local_transport() -> Option<String> {
     let mail = &laravel::config().mail;
     let mut name = mail.default.clone();

@@ -16,7 +16,7 @@ pub struct SendAlertNotification {
 }
 
 /// Three tries, 10 s, 60 s and 300 s apart. The limits of a mail service and of a webhook
-/// are 30 s and 10 s, so a send ends before the 60-second job limit.
+/// are 25 s and 10 s, so a send ends before the 60-second job limit.
 ///
 /// The job name is stored in each queued job, so it keeps the name of v0.4.0. A job that waits in
 /// the queue during the upgrade still runs.

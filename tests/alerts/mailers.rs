@@ -213,8 +213,20 @@ async fn the_app_starts_with_the_removed_mailer_and_says_that_no_email_leaves(
     let check = mail_check().await;
 
     assert_eq!(check["status"], "warn");
-    assert!(check["message"].as_str().unwrap().contains("Mail is set to smtp."));
+    assert!(
+        check["message"]
+            .as_str()
+            .unwrap()
+            .contains("Mail is set to smtp, and Mothtrap no longer sends")
+    );
     assert!(!mail_health::sends());
+
+    // The email can hold a link that lets a person in, so the log must not get it.
+    let error = laravel::mail::to("ana@example.com")
+        .send(laravel::mail::Message::new().subject("Hi").text("Hi"))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("no longer sends with SMTP"), "{error}");
 
     Ok(())
 }
@@ -284,7 +296,7 @@ fn silent_ses() -> Application {
 }
 
 #[laravel::test(app = silent_ses)]
-async fn a_send_ends_after_30_seconds(_app: Application) -> laravel::Result<()> {
+async fn a_send_ends_after_25_seconds(_app: Application) -> laravel::Result<()> {
     // The paused clock goes to the next timer when all the tasks wait, so the test does not wait.
     tokio::time::pause();
     let start = tokio::time::Instant::now();
@@ -294,8 +306,8 @@ async fn a_send_ends_after_30_seconds(_app: Application) -> laravel::Result<()> 
         .await
         .unwrap_err();
 
-    assert!(error.to_string().contains("did not answer in 30 seconds"), "{error}");
-    assert!(start.elapsed() < std::time::Duration::from_secs(31));
+    assert!(error.to_string().contains("did not answer in 25 seconds"), "{error}");
+    assert!(start.elapsed() < std::time::Duration::from_secs(26));
 
     Ok(())
 }

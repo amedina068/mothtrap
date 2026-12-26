@@ -21,8 +21,13 @@ const UNKNOWN: MailFailure = MailFailure {
 };
 
 pub const TIMEOUT: MailFailure = MailFailure {
-    fix: "It did not answer in 30 seconds. Try again later.",
+    fix: "It did not answer in 25 seconds. Try again later.",
     permanent: false,
+};
+
+pub const REMOVED: MailFailure = MailFailure {
+    fix: "Mothtrap no longer sends with SMTP. Set MAIL_MAILER to ses or resend.",
+    permanent: true,
 };
 
 /// What to correct for each known text in a reply. Only these causes are permanent: a limit, a
