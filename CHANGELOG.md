@@ -33,6 +33,7 @@ The upgrade adds four migrations. They add six empty columns to `issues`, one em
 - The commands for Codex and Cursor read `MOTHTRAP_CODEX_TOKEN` and `MOTHTRAP_CURSOR_TOKEN`. A permanent `MOTHTRAP_TOKEN` replaces the login of the client CLI. A config that has `MOTHTRAP_TOKEN` continues to work.
 - With no `--token`, `mcp:connect` tells you to run it with `--token=new`. Before, it named `token:create`, which makes a token that can also change projects and write releases, with no expiry.
 - `mcp:connect` starts the instance-admin server in its own Claude Code session. In a session that also has the product server, the text of an error can ask the agent to use an admin tool.
+- **MCP:** `list-issues` with no `project` lists the issues of all your projects, in the same order. Before, `project` was required, and an agent called the tool one time for each project. Each issue has its `project` (id, slug and name).
 - When an MCP tool needs a project, the error tells the agent to call `list-projects`.
 - The end of a mute with a time sends an alert. Before, the issue came back with no message.
 - The instructions of the product MCP server are shorter. The README of the client CLI has its install steps.

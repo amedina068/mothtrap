@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 
-use laravel::db::{self, Builder, col};
+use laravel::db::{self, Builder, Driver, IntoExpr, col};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -93,6 +93,14 @@ pub enum StatusFilter {
 
 impl StatusFilter {
     pub const VALUES: [&str; 4] = ["unresolved", "resolved", "muted", "all"];
+
+    /// The values of `issues.status` that the filter shows.
+    fn statuses(self) -> &'static [&'static str] {
+        match self {
+            Self::All => &Self::VALUES[..Self::All as usize],
+            one => std::slice::from_ref(&Self::VALUES[one as usize]),
+        }
+    }
 
     fn parse(value: &str) -> Option<Self> {
         match value {
@@ -252,15 +260,86 @@ impl IssueFilters {
 /// The issues of the project that match the filters, with no order and no columns. A deleted issue
 /// matches nothing.
 pub fn search(project_id: ProjectId, filters: &IssueFilters) -> Builder {
-    let mut query = db::table("issues").filter(col("issues.project_id").eq(project_id));
+    let query = db::table("issues").filter(col("issues.project_id").eq(project_id));
 
     // The index (project_id, status, last_seen) answers both filters, so a count reads no issue row.
-    query = if filters.status == StatusFilter::All {
+    let query = if filters.status == StatusFilter::All {
         query.filter(col("issues.status").ne(Issue::DELETED_STATUS))
     } else {
         query.filter(col("issues.status").eq(filters.status.as_str()))
     };
 
+    matching(query, filters, |table| pairs_of(table, project_id))
+}
+
+/// The most queries that one page joins on Postgres. More queries need more time to plan than they
+/// save.
+const MAX_BRANCHES: usize = 300;
+
+/// The queries of one page of the issues of many projects, for `Keyset::paginate_all`. The index
+/// `(project_id, status, last_seen)` has the order of the page only inside one project and one status.
+///
+/// SQLite reads the projects one after the other, and it stops in each project at the first issue
+/// that is too old for the page. So the page has one query for each status. With two or more statuses
+/// in one query, SQLite can read each issue of the projects.
+///
+/// Postgres does not stop early. So the page has one query for each project and status. A text search
+/// and the other sorts must read each issue, and one query then reads them faster.
+pub fn search_projects(project_ids: &[ProjectId], filters: &IssueFilters) -> laravel::Result<Vec<Builder>> {
+    let statuses = filters.status.statuses();
+
+    if db::default_connection()?.driver() != Driver::Postgres {
+        return Ok(statuses
+            .iter()
+            .map(|status| {
+                let query = db::table("issues")
+                    .filter(col("issues.project_id").is_in(project_ids))
+                    .filter(col("issues.status").eq(*status));
+
+                // SQLite makes a join of an `exists` with no limit, and it then does not stop early.
+                matching(query, filters, |table| {
+                    pairs_of(table, col("issues.project_id")).limit(1)
+                })
+            })
+            .collect());
+    }
+
+    let ordered_by_index = filters.sort == Sort::LastSeen && filters.query.is_none();
+
+    if ordered_by_index && project_ids.len() * statuses.len() <= MAX_BRANCHES {
+        return Ok(project_ids
+            .iter()
+            .flat_map(|project_id| {
+                statuses.iter().map(move |status| {
+                    let query = db::table("issues")
+                        .filter(col("issues.project_id").eq(*project_id))
+                        .filter(col("issues.status").eq(*status));
+
+                    matching(query, filters, |table| pairs_of(table, *project_id))
+                })
+            })
+            .collect());
+    }
+
+    let query = db::table("issues")
+        .filter(col("issues.project_id").is_in(project_ids))
+        .filter(col("issues.status").is_in(statuses.iter().copied()));
+
+    Ok(vec![matching(query, filters, |table| {
+        pairs_of(table, col("issues.project_id"))
+    })])
+}
+
+/// The rows of a pair table, for example `issue_environments`, for the issue of the outer query.
+fn pairs_of(table: &str, project_id: impl IntoExpr) -> Builder {
+    db::table(table)
+        .filter(col(format!("{table}.issue_id")).eq(col("issues.id")))
+        .filter(col(format!("{table}.project_id")).eq(project_id))
+}
+
+/// Adds the filters after the project and the status. `pairs` gives the rows of a pair table for the
+/// issue.
+fn matching(mut query: Builder, filters: &IssueFilters, pairs: impl Fn(&str) -> Builder) -> Builder {
     if !filters.levels.is_empty() {
         query = query.filter(col("issues.level").is_in(&filters.levels));
     }
@@ -273,10 +352,7 @@ pub fn search(project_id: ProjectId, filters: &IssueFilters) -> Builder {
     ] {
         if let Some(value) = value {
             query = query.filter(db::exists(
-                db::table(table)
-                    .filter(col(format!("{table}.issue_id")).eq(col("issues.id")))
-                    .filter(col(format!("{table}.project_id")).eq(project_id))
-                    .filter(col(format!("{table}.{column}")).eq(value.as_str())),
+                pairs(table).filter(col(format!("{table}.{column}")).eq(value.as_str())),
             ));
         }
     }
@@ -289,9 +365,7 @@ pub fn search(project_id: ProjectId, filters: &IssueFilters) -> Builder {
     for (key, value) in &filters.tags {
         let has = |table: &str| {
             db::exists(
-                db::table(table)
-                    .filter(col(format!("{table}.issue_id")).eq(col("issues.id")))
-                    .filter(col(format!("{table}.project_id")).eq(project_id))
+                pairs(table)
                     .filter(col(format!("{table}.key")).eq(key.as_str()))
                     .filter(col(format!("{table}.value")).eq(value.as_str())),
             )

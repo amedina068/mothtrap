@@ -51,11 +51,11 @@
     {
         "name": "list-issues",
         "title": "List issues",
-        "description": "Lists the issues of one project, with the same filters as the dashboard. An issue is a group of events with the same error. The default is the unresolved issues, the most recent first. Each issue has its id, title, culprit (the function or route where the error starts), level, status, counts and releases. A title or a culprit longer than 300 characters ends in …, and truncated counts these texts. Then call get-issue with the id to read the stack trace and go to the code.",
+        "description": "Lists the issues of one project or, with no project, of all your projects, with the same filters as the dashboard. An issue is a group of events with the same error. The default is the unresolved issues, the most recent first. Each issue has its project, id, title, culprit (the function or route where the error starts), level, status, counts and releases. A title or a culprit longer than 300 characters ends in …, and truncated counts these texts. Then call get-issue with the id to read the stack trace and go to the code.",
         "inputSchema": {
             "properties": {
                 "project": {
-                    "description": "The project id or slug from list-projects, or organization-slug/project-slug.",
+                    "description": "The project id or slug from list-projects, or organization-slug/project-slug. With no project, the list has the issues of all your projects.",
                     "type": "string"
                 },
                 "status": {
@@ -119,10 +119,7 @@
                     "type": "string"
                 }
             },
-            "type": "object",
-            "required": [
-                "project"
-            ]
+            "type": "object"
         },
         "annotations": {
             "title": "List issues",

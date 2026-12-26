@@ -246,6 +246,48 @@ async fn the_default_page_reads_the_status_index_and_needs_no_sort_on_sqlite(_ap
     Ok(())
 }
 
+/// The list of many projects uses the order of the index in each project and status. No query has
+/// two statuses, because SQLite then reads each issue of the projects.
+#[laravel::test]
+async fn the_page_of_many_projects_reads_the_status_index_of_each_project(_app: Application) -> laravel::Result<()> {
+    let projects = [seed().await?, workspace(Role::Owner).await?.2.id];
+    let postgres = is_postgres()?;
+
+    for (query, statuses) in [("", 1), ("status=all", 3), ("level=error&environment=production", 1)] {
+        let filters = filters(query);
+        let queries = issue_search::search_projects(&projects, &filters)?;
+        assert_eq!(queries.len(), if postgres { 2 * statuses } else { statuses }, "{query}");
+
+        for analyzed in STATISTICS {
+            set_statistics(analyzed).await?;
+
+            for one in &queries {
+                let page = issue_search::ordered(one.clone(), filters.sort)
+                    .select(["issues.id"])
+                    .limit(PER_PAGE + 1);
+                let plan = plan(page).await?;
+
+                if postgres {
+                    assert!(!plan.contains("Seq Scan on issues"), "{query}: {plan}");
+                    continue;
+                }
+
+                assert!(plan.contains("(project_id=? AND status=?)"), "{query}: {plan}");
+                // A join does not stop early in a project.
+                assert!(!plan.contains("issue_environments EXISTS"), "{query}: {plan}");
+            }
+        }
+    }
+
+    // On Postgres, these must read each issue, and one query is then faster.
+    for query in ["sort=events&status=all", "query=invoice&status=all"] {
+        let queries = issue_search::search_projects(&projects, &filters(query))?;
+        assert_eq!(queries.len(), if postgres { 1 } else { 3 }, "{query}");
+    }
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn a_common_tag_probes_the_issue_tag_index_for_each_issue(_app: Application) -> laravel::Result<()> {
     let project_id = seed().await?;

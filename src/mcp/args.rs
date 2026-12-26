@@ -15,7 +15,7 @@ const NO_PROJECT: &str = "The project field is required.";
 
 /// The error result of arguments that are not valid, for the product and the admin tools.
 pub fn invalid_arguments(message: &str) -> ToolOutput {
-    // A person often names no project, for example "show the last errors".
+    // A person often names no project, for example "show the last releases".
     let fix = if message.contains(NO_PROJECT) {
         "Call `list-projects` to read the projects. Then call this tool again with the project. If the user named no project, call it for each project."
     } else {
