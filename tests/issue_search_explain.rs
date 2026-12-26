@@ -285,8 +285,8 @@ async fn the_page_of_many_projects_reads_the_status_index_of_each_project(_app: 
         assert_eq!(queries.len(), if postgres { 1 } else { 3 }, "{query}");
     }
 
-    // Above the limit, the plan costs more than the queries save. SQLite has no such limit, because
-    // its count of queries does not grow with the projects.
+    // Above the limit, one query is faster when the projects have few issues. SQLite has no such
+    // limit, because its count of queries does not grow with the projects.
     let many: Vec<ProjectId> = (1..).map(ProjectId::new).take(MAX_BRANCHES + 1).collect();
 
     for (projects, on_postgres) in [(&many[..MAX_BRANCHES], MAX_BRANCHES), (&many[..], 1)] {
