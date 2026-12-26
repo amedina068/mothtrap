@@ -1,7 +1,7 @@
 //! The mutes that the ingest ends: "until it gets worse" and "until N more events".
 
 use app::actions::issues::{self, IssueStateChange, StateChangeInput};
-use app::models::{IssueId, IssueStatus, MuteCondition};
+use app::models::{IssueId, IssueStatus, MuteCondition, Project, User};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel::validation::Sometimes;
@@ -329,6 +329,23 @@ async fn an_event_that_ends_the_mute_and_raises_the_level_writes_one_signal(lara
     );
 }
 
+/// Mutes the issue as the "Mute" button does, and returns the number of events that ends the mute.
+async fn click_mute(app: &TestApp, user: &User, project: &Project) -> laravel::Result<i64> {
+    let mute = IssueStateChange::from_input(&StateChangeInput {
+        status: Sometimes::Present(IssueStatus::Muted),
+        in_release: None,
+        in_next_release: Sometimes::Missing,
+        muted_until: None,
+        mute_condition: Some(MuteCondition::Worse),
+        mute_count: None,
+        assignee_id: Sometimes::Missing,
+    })?;
+    let id = IssueId::new(app.count("SELECT id FROM issues").await);
+    issues::change_one(project, id, user, &mute).await?;
+
+    Ok(app.count("SELECT mute_target FROM issues").await)
+}
+
 /// Sends 15 events each minute, mutes the issue at `age` seconds until it gets worse, and sends the
 /// same rate for one more hour. Then the rate is not worse, so the mute must stay.
 async fn mute_a_steady_error(laravel: &Application, age: i64) -> laravel::Result<()> {
@@ -346,18 +363,7 @@ async fn mute_a_steady_error(laravel: &Application, age: i64) -> laravel::Result
         set_time(&app, second);
         send(&mut app, &noise(1, 1)).await;
     }
-    let mute = IssueStateChange::from_input(&StateChangeInput {
-        status: Sometimes::Present(IssueStatus::Muted),
-        in_release: None,
-        in_next_release: Sometimes::Missing,
-        muted_until: None,
-        mute_condition: Some(MuteCondition::Worse),
-        mute_count: None,
-        assignee_id: Sometimes::Missing,
-    })?;
-    let id = IssueId::new(app.count("SELECT id FROM issues").await);
-    issues::change_one(&project, id, &user, &mute).await?;
-    let target = app.count("SELECT mute_target FROM issues").await;
+    let target = click_mute(&app, &user, &project).await?;
 
     for minute in 1..=61 {
         set_time(&app, age + minute * 60);
@@ -385,4 +391,67 @@ async fn a_steady_error_of_2_minutes_stays_muted(laravel: Application) -> larave
 #[laravel::test]
 async fn a_steady_error_of_9_minutes_stays_muted(laravel: Application) -> laravel::Result<()> {
     mute_a_steady_error(&laravel, 540).await
+}
+
+/// An error with one event each hour starts a storm. A person mutes it after `age` seconds, and the
+/// storm continues for `minutes` at the same rate. The last rare event is some minutes before the
+/// storm, so it must not make the rate of the storm smaller.
+async fn mute_a_storm_of_an_old_error(
+    laravel: &Application,
+    per_minute: usize,
+    age: i64,
+    minutes: i64,
+) -> laravel::Result<()> {
+    let mut app = TestApp::new(laravel).await;
+    let (user, project) = owner().await?;
+    let start: Timestamp = T0.parse()?;
+    let set_time = |app: &TestApp, second: i64| {
+        let at = start + second.seconds();
+        laravel.travel_to(at);
+        app.set_time(&at.to_string());
+    };
+
+    for hour in 0..5 {
+        set_time(&app, hour * 3600);
+        send(&mut app, &noise(1, 1)).await;
+    }
+    let storm = 4 * 3600 + 8 * 60;
+    let step = 4;
+    for second in (0..age).step_by(step) {
+        set_time(&app, storm + second);
+        send(&mut app, &noise(per_minute * step / 60, 1)).await;
+    }
+    set_time(&app, storm + age);
+    let target = click_mute(&app, &user, &project).await?;
+
+    for minute in 1..=minutes {
+        set_time(&app, storm + age + minute * 60);
+        send(&mut app, &noise(per_minute, 1)).await;
+        assert_eq!(status(&app).await, "muted", "minute {minute}, target {target}");
+    }
+
+    // The mute promises 10 times the usual hour. A storm of less than one minute has a smaller count.
+    let promise = i64::try_from(per_minute * 60 * 10).expect("a small count");
+    assert!(
+        (promise / 2..=promise * 5 / 4).contains(&target),
+        "{target}, not {promise}"
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_new_storm_of_an_old_error_stays_muted(laravel: Application) -> laravel::Result<()> {
+    mute_a_storm_of_an_old_error(&laravel, 75, 40, 61).await
+}
+
+/// The limit of the issue stores 100 events of each minute and only counts the others.
+#[laravel::test]
+async fn a_new_storm_over_the_limit_of_the_issue_stays_muted(laravel: Application) -> laravel::Result<()> {
+    mute_a_storm_of_an_old_error(&laravel, 240, 40, 0).await
+}
+
+#[laravel::test]
+async fn a_slower_storm_of_some_minutes_keeps_the_promise_of_the_mute(laravel: Application) -> laravel::Result<()> {
+    mute_a_storm_of_an_old_error(&laravel, 30, 120, 0).await
 }

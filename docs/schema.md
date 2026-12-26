@@ -119,7 +119,7 @@ On a regression, Rust sets `status = 'unresolved'`, `resolved_at = NULL`, `is_re
 
 The end of a mute: a mute ends in one of four ways.
 
-- `mute_condition = 'worse'` is the mute of the "Mute" button. At the mute, Laravel reads the busiest hour of the issue in the last 30 days (`issue_hourly_counts`) and the rate of its last 10 minutes as events of one hour. For an issue of less than 10 minutes, the rate reads the time since `first_seen`, and at least one minute. The larger number is `mute_usual`. `mute_target` is 10 times that number, and at least 50. Rust ends the mute when the events of the last 60 minutes and after the mute reach `mute_target`.
+- `mute_condition = 'worse'` is the mute of the "Mute" button. At the mute, Laravel reads the busiest hour of the issue in the last 30 days (`issue_hourly_counts`) and its rate now as events of one hour. The rate is the highest one of the last 1, 2, 5 and 10 minutes, with the events that Rust only counted. The last 10 minutes always count, and the shorter times count only with 50 events or more. For an issue of less than 10 minutes, the last 10 minutes are the time since `first_seen`, and at least one minute. The larger number is `mute_usual`. `mute_target` is 10 times that number, and at least 50. Rust ends the mute when the events of the last 60 minutes and after the mute reach `mute_target`.
 - `mute_condition = 'events'`: Rust ends the mute when `times_seen - mute_baseline` reaches `mute_target`.
 - `muted_until`: the command `issues:unmute` ends the mute at that time. `mute_baseline` and `muted_at` then give the events of the mute.
 - With none of these columns, only a user ends the mute.

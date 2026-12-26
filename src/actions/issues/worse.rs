@@ -13,7 +13,7 @@
 //!   6%. The minimum of 100 did not see the outage of 60 events each hour.
 
 use laravel::db;
-use laravel::time::{Timestamp, ToSpan};
+use laravel::time::{Timestamp, ToSpan, civil};
 
 use crate::models::IssueId;
 use crate::support::utc;
@@ -27,9 +27,12 @@ const MIN_EVENTS: i64 = 50;
 /// The hourly counts that the rule reads. A job of each month is in them.
 const HISTORY_DAYS: i64 = 30;
 
-/// A person often mutes an issue that started some minutes before. Its hour is not full, so the last
-/// minutes give the events of a full hour.
-const RECENT_MINUTES: i64 = 10;
+/// A person often mutes an error some minutes after its start, or after the start of a storm of an old
+/// error. The hour of the storm is not full, so these last minutes give the events of a full hour.
+const RECENT_MINUTES: [i64; 4] = [1, 2, 5, 10];
+
+/// The ingest counts the events with no details in steps of this many seconds.
+const BUCKET_SECONDS: i64 = 10;
 
 /// The most stored events that the rule counts in the last minutes, so a project with no limit for
 /// each issue does not wait.
@@ -40,12 +43,12 @@ pub fn target(usual: i64) -> i64 {
     usual.saturating_mul(TIMES).max(MIN_EVENTS)
 }
 
-/// The events of the busiest hour of the issue until now. `first_seen` is the time of its first event.
+/// The events of the busiest hour of the issue until now, or of a full hour at its rate now when that is
+/// more. `first_seen` is the time of its first event.
 pub async fn usual_events(issue_id: IssueId, first_seen: Timestamp) -> laravel::Result<i64> {
     let now = utc::now();
     let age = laravel::now().timestamp().as_second() - first_seen.as_second();
     let first_hour = now.checked_sub(HISTORY_DAYS.days())?;
-    let recent = now.checked_sub(RECENT_MINUTES.minutes())?;
 
     let busiest = db::query!(
         "SELECT CAST(COALESCE(MAX(count), 0) AS BIGINT) FROM issue_hourly_counts \
@@ -54,37 +57,79 @@ pub async fn usual_events(issue_id: IssueId, first_seen: Timestamp) -> laravel::
     .scalar::<i64>()
     .await?
     .unwrap_or_default();
-    let stored = db::query!(
-        "SELECT COUNT(*) FROM (SELECT 1 FROM events \
-         WHERE issue_id = {issue_id} AND received_at >= {recent} LIMIT {MAX_RECENT_ROWS}) AS recent"
-    )
-    .scalar::<i64>()
-    .await?
-    .unwrap_or_default();
-    let sampled = db::query!(
-        "SELECT CAST(COALESCE(SUM(count), 0) AS BIGINT) FROM issue_sampled_counts \
-         WHERE issue_id = {issue_id} AND bucket >= {recent}"
-    )
-    .scalar::<i64>()
-    .await?
-    .unwrap_or_default();
 
-    Ok(busiest.max(events_of_an_hour(stored.saturating_add(sampled), age)))
+    Ok(busiest.max(rate_now(recent_events(issue_id, now).await?, age)))
 }
 
-/// The events of a full hour at the rate of the last minutes. An issue of less than `RECENT_MINUTES`
-/// has events only in the seconds of its age. A part of an event counts as one, so the target is not
-/// too low. The first events of an issue often come together, so an age of less than one minute counts
-/// as one minute.
-fn events_of_an_hour(recent: i64, age_seconds: i64) -> i64 {
-    let seconds = age_seconds.clamp(60, RECENT_MINUTES * 60);
+/// The events of the issue in each of `RECENT_MINUTES`. Each query reads one part of an index.
+async fn recent_events(issue_id: IssueId, now: civil::DateTime) -> laravel::Result<[i64; 4]> {
+    let [one, two, five, ten] = RECENT_MINUTES;
+    let since = |minutes: i64| now.checked_sub(minutes.minutes());
+    let (first, second, third, last) = (since(one)?, since(two)?, since(five)?, since(ten)?);
+    // The newest events first, so the limit cannot remove the events of the last minute.
+    let stored = db::query!(
+        "SELECT CAST(COALESCE(SUM(CASE WHEN received_at >= {first} THEN 1 ELSE 0 END), 0) AS BIGINT), \
+         CAST(COALESCE(SUM(CASE WHEN received_at >= {second} THEN 1 ELSE 0 END), 0) AS BIGINT), \
+         CAST(COALESCE(SUM(CASE WHEN received_at >= {third} THEN 1 ELSE 0 END), 0) AS BIGINT), \
+         COUNT(*) FROM (SELECT received_at FROM events \
+         WHERE issue_id = {issue_id} AND received_at >= {last} \
+         ORDER BY received_at DESC LIMIT {MAX_RECENT_ROWS}) AS recent"
+    )
+    .select_as::<(i64, i64, i64, i64)>()
+    .await?;
+
+    // A step that started before the minutes can have events in them, so it counts.
+    let since = |minutes: i64| now.checked_sub((minutes * 60 + BUCKET_SECONDS).seconds());
+    let (first, second, third, last) = (since(one)?, since(two)?, since(five)?, since(ten)?);
+    let counted = db::query!(
+        "SELECT CAST(COALESCE(SUM(CASE WHEN bucket > {first} THEN count ELSE 0 END), 0) AS BIGINT), \
+         CAST(COALESCE(SUM(CASE WHEN bucket > {second} THEN count ELSE 0 END), 0) AS BIGINT), \
+         CAST(COALESCE(SUM(CASE WHEN bucket > {third} THEN count ELSE 0 END), 0) AS BIGINT), \
+         CAST(COALESCE(SUM(count), 0) AS BIGINT) FROM issue_sampled_counts \
+         WHERE issue_id = {issue_id} AND bucket > {last}"
+    )
+    .select_as::<(i64, i64, i64, i64)>()
+    .await?;
+
+    let mut events = [0_i64; 4];
+    for (a, b, c, d) in stored.into_iter().chain(counted) {
+        for (sum, count) in events.iter_mut().zip([a, b, c, d]) {
+            *sum = sum.saturating_add(count);
+        }
+    }
+
+    Ok(events)
+}
+
+/// The events of a full hour at the rate of now: the highest rate of `RECENT_MINUTES`.
+///
+/// The last 10 minutes always count. The shorter times count only with `MIN_EVENTS` events, so some
+/// retries of a rare error do not look like a storm. The time of the first recent event cannot give the
+/// start of a storm, because a rare error often has one event some minutes before it.
+fn rate_now(events: [i64; 4], age_seconds: i64) -> i64 {
+    let [.., all] = events;
+
+    RECENT_MINUTES
+        .into_iter()
+        .zip(events)
+        .filter(|(_, count)| *count >= MIN_EVENTS)
+        .map(|(minutes, count)| events_of_an_hour(count, minutes * 60))
+        .fold(events_of_an_hour(all, age_seconds), i64::max)
+}
+
+/// The events of a full hour when `seconds` have `recent` events. A part of an event counts as one, so
+/// the target is not too low. An issue of less than 10 minutes has events only in the seconds of its age.
+/// The first events of an issue often come together, so less than one minute counts as one minute.
+fn events_of_an_hour(recent: i64, seconds: i64) -> i64 {
+    let [shortest, .., longest] = RECENT_MINUTES;
+    let seconds = seconds.clamp(shortest * 60, longest * 60);
 
     recent.saturating_mul(3600).saturating_add(seconds - 1) / seconds
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{events_of_an_hour, target};
+    use super::{events_of_an_hour, rate_now, target};
 
     #[test]
     fn the_target_is_ten_times_the_busiest_hour_and_at_least_50() {
@@ -103,5 +148,23 @@ mod tests {
         assert_eq!(events_of_an_hour(67, -5), 4020);
         assert_eq!(events_of_an_hour(1, 570), 7);
         assert_eq!(events_of_an_hour(0, 40), 0);
+    }
+
+    #[test]
+    fn a_new_storm_of_an_old_issue_gives_its_own_rate() {
+        const OLD: i64 = 86_400;
+        // 100 events each minute for 40 s, 2 min and 9 min, after one event 9 minutes before.
+        assert_eq!(rate_now([67, 67, 67, 68], OLD), 4020);
+        assert_eq!(rate_now([100, 200, 200, 201], OLD), 6000);
+        assert_eq!(rate_now([100, 200, 500, 900], OLD), 6000);
+        // 30 events each minute for 2 minutes: the last minute has too few events to be a storm.
+        assert_eq!(rate_now([30, 60, 60, 60], OLD), 1800);
+        // Some retries of a rare error use the last 10 minutes.
+        assert_eq!(rate_now([30, 30, 30, 30], OLD), 180);
+        assert_eq!(rate_now([1, 1, 1, 1], OLD), 6);
+        // A new issue uses its age.
+        assert_eq!(rate_now([10, 10, 10, 10], 40), 600);
+        assert_eq!(rate_now([0; 4], OLD), 0);
+        assert_eq!(rate_now([i64::MAX; 4], OLD), i64::MAX / 60);
     }
 }

@@ -432,7 +432,7 @@ async fn mute_until_it_gets_worse(app: Application) -> laravel::Result<()> {
 async fn a_mute_of_a_new_loop_uses_the_last_minutes(app: Application) -> laravel::Result<()> {
     let s = setup(&app).await?;
     let now = utc::now();
-    let bucket = now.checked_sub(5.minutes())?;
+    let bucket = now.checked_sub(6.minutes())?;
     let old = now.checked_sub(11.minutes())?;
     db::table("issues")
         .filter(col("id").eq(s.issue))

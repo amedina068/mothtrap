@@ -9,6 +9,7 @@ mod support;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use app::actions::issues::worse;
 use app::actions::{optimize_database, prune_events, purge_issues};
 use app::ingest::store::{self, sql};
 use app::models::{Issue, IssueId, ProjectId, Role};
@@ -349,6 +350,97 @@ async fn the_newest_events_of_an_issue_need_no_sort(_app: Application) -> larave
             by_time(postgres),
             postgres,
         );
+    }
+
+    Ok(())
+}
+
+/// "Mute until it gets worse" reads the last minutes of the issue, which can have millions of events.
+#[laravel::test]
+async fn a_mute_reads_the_last_minutes_of_an_issue_by_index(_app: Application) -> laravel::Result<()> {
+    let seeded = seed_events(8_000).await?;
+    let postgres = is_postgres()?;
+    add_sampled_counts(seeded.project_id, seeded.issue.id).await?;
+    let sent = record();
+    worse::usual_events(seeded.issue.id, seeded.issue.first_seen).await?;
+    let stored = find(&sent, &["FROM events"]);
+    let counted = find(&sent, &["issue_sampled_counts"]);
+    let issue = Int(seeded.issue.id.get());
+    let primary = if postgres {
+        "issue_sampled_counts_pkey"
+    } else {
+        "sqlite_autoindex_issue_sampled_counts_1 (issue_id=? AND bucket>?)"
+    };
+
+    for analyzed in [false, true] {
+        if analyzed {
+            analyze().await?;
+        }
+
+        let plan_of_stored = plan(&stored, &[Time, Time, Time, issue, Time, Int(10_000)]).await?;
+        assert_uses(&plan_of_stored, by_time(postgres), postgres);
+        assert!(!plan_of_stored.contains("Sort"), "{plan_of_stored}");
+        let plan_of_counted = plan(&counted, &[Time, Time, Time, issue, Time]).await?;
+        assert!(plan_of_counted.contains(primary), "{plan_of_counted}");
+    }
+
+    if !postgres {
+        return Ok(());
+    }
+
+    // A prepared statement can get a plan that does not know the values.
+    let database = db::default_connection()?;
+    for statement in [
+        "SET LOCAL enable_seqscan = on".to_owned(),
+        "SET LOCAL plan_cache_mode = force_generic_plan".to_owned(),
+        format!("PREPARE stored AS {stored}"),
+        format!("PREPARE counted AS {counted}"),
+    ] {
+        database.query(db::AssertSqlSafe(statement)).statement().await?;
+    }
+    let (now, id) = (utc::now(), seeded.issue.id);
+    for (call, index) in [
+        (
+            format!("stored ('{now}', '{now}', '{now}', {id}, '{now}', 10000)"),
+            by_time(postgres),
+        ),
+        (format!("counted ('{now}', '{now}', '{now}', {id}, '{now}')"), primary),
+    ] {
+        let plan = database
+            .query(db::AssertSqlSafe(format!("EXPLAIN EXECUTE {call}")))
+            .select_as::<String>()
+            .await?
+            .join("\n");
+        assert!(plan.contains(index) && !plan.contains("Seq Scan"), "{plan}");
+    }
+    database.query("DEALLOCATE ALL").statement().await?;
+
+    Ok(())
+}
+
+/// One day of counts for the issue, and one hour of counts for each of 20 other issues.
+async fn add_sampled_counts(project: ProjectId, issue: IssueId) -> laravel::Result<()> {
+    let mut issues = vec![(issue, 8_640)];
+    for _ in 0..20 {
+        issues.push((create_issue(project, NewIssue::default()).await?, 360));
+    }
+
+    let now = utc::now();
+    for (issue, buckets) in issues {
+        for chunk in (0..buckets).collect::<Vec<i64>>().chunks(500) {
+            let rows = chunk
+                .iter()
+                .map(|n| {
+                    Ok(Values::new()
+                        .set("issue_id", issue)
+                        .set("bucket", now.checked_sub((n * 10).seconds())?)
+                        .set("level", "error")
+                        .set("environment", "production")
+                        .set("count", 5))
+                })
+                .collect::<laravel::Result<Vec<Values>>>()?;
+            db::table("issue_sampled_counts").insert(rows).await?;
+        }
     }
 
     Ok(())
