@@ -876,13 +876,7 @@ async fn write_event<'a>(
             // The count of the users reads the stored events, so an event with no row cannot count
             // its user: the next event of the same user would count again.
             let new_user = match &event.user_id {
-                Some(user_id) if !over_limit => q(tx, pg, ISSUE_SAW_USER)
-                    .bind(event.project_id)
-                    .bind(user_id.as_str())
-                    .bind(issue.id)
-                    .select_one()
-                    .await?
-                    .is_none(),
+                Some(user_id) if !over_limit => !issue_saw_user(tx, pg, event.project_id, user_id, issue.id).await?,
                 _ => false,
             };
             let regression = issue.status == "resolved"
@@ -1143,8 +1137,38 @@ fn issue_state(row: &Row) -> laravel::Result<IssueState> {
 }
 
 /// The query that asks if an issue saw a user before. It reads one entry of the index of
-/// `(project_id, user_id, issue_id)`. It runs for each event with a user.
-pub const ISSUE_SAW_USER: &str = "SELECT 1 FROM events WHERE project_id = ? AND user_id = ? AND issue_id = ? LIMIT 1";
+/// `(project_id, user_id, issue_id)`: the first one from this user and issue. It runs for each event
+/// with a user.
+///
+/// `user_id = ? AND issue_id = ?` is not enough for Postgres. When one user has nearly all the events,
+/// the plan of the prepared statement expects a match in the first rows, and it reads the table. For an
+/// issue that did not see the user, that is the full table. The order makes the index the only cheap
+/// plan.
+pub const ISSUE_SAW_USER: &str = "SELECT user_id, issue_id FROM events \
+     WHERE project_id = ? AND (user_id, issue_id) >= (?, ?) ORDER BY user_id, issue_id LIMIT 1";
+
+/// True when a stored event of the issue has the user. In each collation of the database, no entry
+/// comes between the values and an entry with the same bytes. So the first entry is that one, or the
+/// index has none. A row with no user is never `>=`.
+async fn issue_saw_user(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    project_id: i64,
+    user_id: &str,
+    issue_id: i64,
+) -> laravel::Result<bool> {
+    let first = q(tx, pg, ISSUE_SAW_USER)
+        .bind(project_id)
+        .bind(user_id)
+        .bind(issue_id)
+        .select_one()
+        .await?;
+
+    Ok(match first {
+        Some(row) => row.try_get::<String>(0)? == user_id && row.try_get::<i64>(1)? == issue_id,
+        None => false,
+    })
+}
 
 /// The query that finds an issue by its fingerprint. It reads the unique index of
 /// `(project_id, fingerprint)`.

@@ -23,6 +23,10 @@ The upgrade adds three migrations. They add six empty columns to `issues`, a sma
 
 - The end of a mute with a time sends an alert. Before, the issue came back with no message.
 
+### Fixed
+
+- On Postgres, the ingest stays fast when one user has nearly all the events, for example a service account. Before, the check of the user could read the full table `events` for each event.
+
 ### Removed
 
 - **The `smtp` mailer.** Mothtrap uses the mailers of the framework: Amazon SES and Resend. With `MAIL_MAILER=smtp`, the new version starts and takes events, but it sends no email. The Channels page and `mothtrap doctor` show a warning. The variables `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SCHEME`, `MAIL_ENCRYPTION` and `MAIL_EHLO_DOMAIN` have no effect. The `failover` mailer now tries Resend, then Amazon SES.

@@ -370,9 +370,55 @@ async fn the_ingest_reads_one_index_entry_for_the_user_of_an_issue(_app: Applica
         let plan = plan(&sql, &[project, Text("service"), issue]).await?;
         assert_uses(&plan, "events_project_id_user_id_issue_id_index", postgres);
         if !postgres {
-            assert!(plan.contains("user_id=? AND issue_id=?"), "{plan}");
+            assert!(plan.contains("COVERING INDEX"), "{plan}");
+            assert!(plan.contains("(project_id=? AND (user_id,issue_id)>(?,?))"), "{plan}");
         }
     }
+
+    Ok(())
+}
+
+/// The ingest sends a prepared statement, and Postgres can select a plan that does not know the
+/// values. With one user in nearly all the events, that plan read the full table for each event.
+#[laravel::test]
+async fn the_user_of_an_issue_uses_the_index_when_postgres_does_not_know_the_values(
+    _app: Application,
+) -> laravel::Result<()> {
+    if !is_postgres()? {
+        return Ok(());
+    }
+
+    let (_, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let (project_id, now) = (project.id, utc::now());
+    db::query!(
+        "INSERT INTO events (project_id, issue_id, event_id, received_at, level, user_id, payload, payload_size) \
+         SELECT {project_id}, {issue}, gen_random_uuid(), {now}, 'error', 'service', '', 0 \
+         FROM generate_series(1, 5000)"
+    )
+    .statement()
+    .await?;
+    analyze().await?;
+
+    let database = db::default_connection()?;
+    let sql = sql::convert(store::ISSUE_SAW_USER, true);
+    for statement in [
+        "SET LOCAL plan_cache_mode = force_generic_plan".to_owned(),
+        format!("PREPARE saw_user (bigint, text, bigint) AS {sql}"),
+    ] {
+        database.query(db::AssertSqlSafe(statement)).statement().await?;
+    }
+    let plan = database
+        .query(db::AssertSqlSafe(format!(
+            "EXPLAIN EXECUTE saw_user ({project_id}, 'service', {issue})"
+        )))
+        .select_as::<String>()
+        .await?
+        .join("\n");
+    database.query("DEALLOCATE saw_user").statement().await?;
+
+    assert!(plan.contains("events_project_id_user_id_issue_id_index"), "{plan}");
+    assert!(!plan.contains("Seq Scan") && !plan.contains("Sort"), "{plan}");
 
     Ok(())
 }
