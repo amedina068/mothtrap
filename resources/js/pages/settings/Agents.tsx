@@ -1,6 +1,13 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { CircleCheck, KeyRound } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useRef,
+    useState,
+    type ReactNode,
+} from 'react';
 
 import { Time } from '@/components/common/Time';
 import { Section } from '@/components/projects/settings/Section';
@@ -55,15 +62,20 @@ const POLL_ONLY = ['agents'];
 const POLL_MS = 3000;
 /** After this time, the page also shows what to do. */
 const HELP_MS = 60_000;
-/** After this time, the page stops its checks. */
+/** After this time, the page does a last check and stops. */
 const STOP_MS = 5 * 60_000;
 
 /**
  * - `waiting`: the token is new, and the page checks for its first use.
  * - `late`: as `waiting`, but the page also shows what to do.
- * - `stopped`: the page checks nothing until the person asks.
+ * - `checking`: the page does its last check.
+ * - `stopped`: the last check found no use. The page checks again when the
+ *   person asks or comes back to the tab.
+ * - `failed`: as `stopped`, but the last check got no answer.
  */
-type Wait = 'waiting' | 'late' | 'stopped';
+type Wait = 'waiting' | 'late' | 'checking' | 'stopped' | 'failed';
+
+const ENDED: Wait[] = ['stopped', 'failed'];
 
 /** One numbered step: a text, and what to copy or to click. */
 function StepItem({
@@ -93,6 +105,43 @@ function StepItem({
     );
 }
 
+/** The button leaves the page after a click or a check. */
+function CheckAgainButton({
+    onClick,
+    onFocusLost,
+}: {
+    onClick: () => void;
+    /** The button had the focus when it left the page. */
+    onFocusLost: () => void;
+}) {
+    const button = useRef<HTMLButtonElement>(null);
+    const focusLost = useRef(onFocusLost);
+
+    // React runs this cleanup before it removes the button.
+    useLayoutEffect(() => {
+        const element = button.current;
+        const report = focusLost.current;
+
+        return () => {
+            if (element && document.activeElement === element) {
+                report();
+            }
+        };
+    }, []);
+
+    return (
+        <Button
+            ref={button}
+            variant="outline"
+            size="sm"
+            className="pointer-coarse:h-11"
+            onClick={onClick}
+        >
+            Check again
+        </Button>
+    );
+}
+
 /**
  * Says whether the agent used the new token. The element stays in place, so
  * a screen reader announces the change.
@@ -112,8 +161,11 @@ function ConnectionStatus({
     live: LivePoll;
     onCheckAgain: () => void;
 }) {
+    const status = useRef<HTMLDivElement>(null);
     const waits = token !== null && lastUsedAt === null;
-    const failed = live.status === 'error';
+    const failed =
+        wait === 'failed' ||
+        (live.status === 'error' && (wait === 'waiting' || wait === 'late'));
     let content: ReactNode = null;
 
     if (token && lastUsedAt) {
@@ -158,8 +210,10 @@ function ConnectionStatus({
     return (
         <>
             <div
+                ref={status}
                 role="status"
-                className="flex flex-col gap-3 text-body sm:text-sm"
+                tabIndex={-1}
+                className="flex flex-col gap-3 text-body outline-none sm:text-sm"
             >
                 {content}
                 {waits && wait !== 'waiting' && (
@@ -169,14 +223,10 @@ function ConnectionStatus({
                 )}
             </div>
             {waits && (failed || wait === 'stopped') && (
-                <Button
-                    variant="outline"
-                    size="sm"
-                    className="pointer-coarse:h-11"
+                <CheckAgainButton
                     onClick={onCheckAgain}
-                >
-                    Check again
-                </Button>
+                    onFocusLost={() => status.current?.focus()}
+                />
             )}
         </>
     );
@@ -209,8 +259,16 @@ export default function Agents({
     const live = useLivePoll({
         only: POLL_ONLY,
         intervalMs: POLL_MS,
-        enabled: token !== null && lastUsedAt === null && wait !== 'stopped',
+        enabled:
+            token !== null &&
+            lastUsedAt === null &&
+            (wait === 'waiting' || wait === 'late'),
     });
+    const latest = useRef({ agents, tokens, waits });
+
+    useEffect(() => {
+        latest.current = { agents, tokens, waits };
+    }, [agents, tokens, waits]);
 
     // The new token removes its button, so the text of the token gets the
     // focus. A change of the tab moves no focus.
@@ -226,6 +284,62 @@ export default function Agents({
         return () => Object.values(started).flat().forEach(clearTimeout);
     }, []);
 
+    /**
+     * Asks the server one time about the agents of `ids` that did not use
+     * their token. One request serves all of them, also in a hidden tab.
+     */
+    const lastCheck = useCallback((ids: string[]): void => {
+        const { agents: known, tokens: made } = latest.current;
+        const waiting = ids.filter(
+            (id) =>
+                !known.find((agent) => agent.id === made[id]?.id)?.last_used_at,
+        );
+        const change = (next: Wait) =>
+            setWaits((current) => ({
+                ...current,
+                ...Object.fromEntries(waiting.map((id) => [id, next])),
+            }));
+        const fail = (): false => {
+            change('failed');
+
+            return false;
+        };
+
+        if (waiting.length === 0) {
+            return;
+        }
+
+        change('checking');
+        router.reload({
+            only: POLL_ONLY,
+            preserveUrl: true,
+            preserveErrors: true,
+            showProgress: false,
+            onSuccess: () => change('stopped'),
+            onHttpException: fail,
+            onNetworkError: fail,
+        });
+    }, []);
+
+    // The person connects the agent in a terminal and then comes back.
+    useEffect(() => {
+        const check = (): void => {
+            if (!document.hidden) {
+                const { waits: states } = latest.current;
+
+                lastCheck(
+                    Object.keys(states).filter((id) =>
+                        ENDED.includes(states[id]),
+                    ),
+                );
+            }
+        };
+
+        document.addEventListener('visibilitychange', check);
+
+        return () => document.removeEventListener('visibilitychange', check);
+    }, [lastCheck]);
+
     /** Starts the checks for one agent, from a first or a later state. */
     function startWait(id: string, from: Wait): void {
         const change = (next: Wait) =>
@@ -233,7 +347,7 @@ export default function Agents({
 
         timers.current[id]?.forEach(clearTimeout);
         timers.current[id] = [
-            window.setTimeout(() => change('stopped'), STOP_MS),
+            window.setTimeout(() => lastCheck([id]), STOP_MS),
         ];
 
         if (from === 'waiting') {

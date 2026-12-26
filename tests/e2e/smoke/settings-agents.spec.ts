@@ -115,6 +115,7 @@ test('the page says what to do when the agent does not connect', async ({
     await expect(status).toContainText('did not use its token');
     await page.getByRole('button', { name: 'Check again' }).click();
     await expect(status).toContainText('Mothtrap waits for the agent');
+    await expect(status).toBeFocused();
 });
 
 test('the user menu and Integrations link to the agents page', async ({

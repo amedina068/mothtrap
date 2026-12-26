@@ -78,10 +78,46 @@ function openTab(name: string): void {
     fireEvent.mouseDown(screen.getByRole('tab', { name }));
 }
 
+/** Each request ends at once, with an answer or with no answer. */
+function endReloads(result: 'success' | 'network' = 'success'): void {
+    vi.mocked(router.reload).mockImplementation((options) => {
+        const end = options as {
+            onSuccess?: () => void;
+            onNetworkError?: () => void;
+            onFinish?: () => void;
+        };
+
+        if (result === 'success') {
+            end.onSuccess?.();
+        } else {
+            end.onNetworkError?.();
+        }
+
+        end.onFinish?.();
+    });
+}
+
+function setHidden(value: boolean): void {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(value);
+    act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+    });
+}
+
+/** The status block of the open tab, while the page waits. */
+function waitStatus() {
+    return screen
+        .getByText(/Mothtrap waits for the agent/)
+        .closest('[role="status"]');
+}
+
+const UNUSED = /did not use its token/;
+
 describe('Agents', () => {
     beforeEach(resetInertiaMock);
     afterEach(() => {
         vi.useRealTimers();
+        vi.restoreAllMocks();
     });
 
     it('shows the steps of the chosen agent, with no token', () => {
@@ -197,9 +233,7 @@ describe('Agents', () => {
     it('says what to do after one minute, and stops after five', () => {
         vi.useFakeTimers();
         // Each request ends at once, so the next one can start.
-        vi.mocked(router.reload).mockImplementation((options) => {
-            options.onFinish?.();
-        });
+        endReloads();
         render(<Agents {...props} />);
         makeToken('Claude Code');
         act(() => vi.advanceTimersByTime(59_000));
@@ -216,8 +250,11 @@ describe('Agents', () => {
         act(() => vi.advanceTimersByTime(60_000));
         expect(router.reload).toHaveBeenCalledTimes(calls);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+        const button = screen.getByRole('button', { name: 'Check again' });
+        button.focus();
+        fireEvent.click(button);
         expect(router.reload).toHaveBeenCalledTimes(calls + 1);
+        expect(waitStatus()).toHaveFocus();
         expect(screen.getByText('claude mcp list')).toBeInTheDocument();
         expect(
             screen.queryByRole('button', { name: 'Check again' }),
@@ -235,5 +272,71 @@ describe('Agents', () => {
         act(() => vi.advanceTimersByTime(30_000));
         expect(router.reload).not.toHaveBeenCalled();
         hidden.mockRestore();
+    });
+
+    it('checks one last time before it says that the agent is not there', () => {
+        vi.useFakeTimers();
+        const { rerender } = render(<Agents {...props} />);
+        makeToken('Claude Code');
+        openTab('Codex');
+        makeToken('Codex', 8, '8|ghijkl');
+        setHidden(true);
+
+        // Nothing answers yet, so the page makes no statement.
+        act(() => vi.advanceTimersByTime(5 * 60_000));
+        const reloads = vi.mocked(router.reload).mock.calls;
+        expect(reloads).toHaveLength(2);
+        expect(reloads[0][0]).toMatchObject({ only: ['agents'] });
+        expect(screen.queryByText(UNUSED)).toBeNull();
+
+        // Claude Code connected in the hidden tab. Codex did not.
+        rerender(<Agents {...props} agents={[used(7, 'Claude Code')]} />);
+        act(() =>
+            reloads.forEach(([options]) =>
+                (options as { onSuccess: () => void }).onSuccess(),
+            ),
+        );
+        expect(screen.getByText(UNUSED)).toBeInTheDocument();
+        openTab('Claude Code');
+        expect(screen.getByText(/^Connected\./)).toBeInTheDocument();
+        expect(screen.queryByText(UNUSED)).toBeNull();
+    });
+
+    it('checks one time when the person comes back to the tab', () => {
+        vi.useFakeTimers();
+        endReloads();
+        const { rerender } = render(<Agents {...props} />);
+        makeToken('Claude Code');
+        setHidden(true);
+        act(() => vi.advanceTimersByTime(6 * 60_000));
+        expect(router.reload).toHaveBeenCalledTimes(1);
+        expect(screen.getByText(UNUSED)).toBeInTheDocument();
+
+        vi.mocked(router.reload).mockImplementation(() => {});
+        screen.getByRole('button', { name: 'Check again' }).focus();
+        setHidden(false);
+        expect(router.reload).toHaveBeenCalledTimes(2);
+        expect(screen.queryByText(UNUSED)).toBeNull();
+        expect(waitStatus()).toHaveFocus();
+
+        rerender(<Agents {...props} agents={[used(7, 'Claude Code')]} />);
+        expect(screen.getByText(/^Connected\./)).toBeInTheDocument();
+        setHidden(true);
+        setHidden(false);
+        expect(router.reload).toHaveBeenCalledTimes(2);
+    });
+
+    it('says that the last check failed when it got no answer', () => {
+        vi.useFakeTimers();
+        endReloads('network');
+        render(<Agents {...props} />);
+        makeToken('Claude Code');
+        setHidden(true);
+        act(() => vi.advanceTimersByTime(6 * 60_000));
+        expect(screen.getByText(/The last check failed/)).toBeInTheDocument();
+        expect(screen.queryByText(UNUSED)).toBeNull();
+        expect(
+            screen.getByRole('button', { name: 'Check again' }),
+        ).toBeInTheDocument();
     });
 });
