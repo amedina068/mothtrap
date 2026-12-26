@@ -75,6 +75,11 @@ export type Frame = {
     source_url: string | null;
     /** `commit` or `branch`: what the link opens. Null with no link. */
     source_ref: 'commit' | 'branch' | null;
+    /**
+     * True when the server did not read the source map of the frame, because
+     * the maps of the event are over the limit of one event.
+     */
+    source_map_skipped?: boolean;
 };
 
 export type ExceptionValue = {

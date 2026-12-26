@@ -304,3 +304,176 @@ async fn one_batch_with_a_5_mb_map(laravel: Application) {
     assert_eq!(top_frame(&payload)["filename"], "resources/js/big.ts");
     assert_eq!(top_frame(&payload)["lineno"], 1000);
 }
+
+const DEBUG_ID: &str = "4243120c-7acc-5cbc-86b7-c8a07c9c045b";
+const SOURCE_FILE: &str = "~/build/assets/app-3f9c2a1b.js";
+
+/// Stores a map with a debug id and no release, as the upload of a build does.
+async fn upload_with_no_release(app: &TestApp, project: i64, content: &[u8], uploaded: &str) -> String {
+    let sha256 = app::services::source_maps::sha256(content);
+    let folder = app.source_map_dir().join(project.to_string());
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join(format!("{sha256}.map"));
+    std::fs::write(&path, content).unwrap();
+    app.exec(&format!(
+        "INSERT INTO source_maps (project_id, release_id, name, source_file, debug_id, sha256, size, created_at, updated_at) \
+         VALUES ({project}, NULL, '{SOURCE_FILE}.map', '{SOURCE_FILE}', '{DEBUG_ID}', '{sha256}', {}, {AT}, '{uploaded}')",
+        content.len()
+    ))
+    .await;
+    path.display().to_string()
+}
+
+/// A browser event with the debug id of its file. `None` is an event with no release.
+fn event_with_debug_id(id: &str, release: Option<&str>) -> Value {
+    let mut event = browser_event(id, "any", URL);
+    let data = event["data"].as_object_mut().unwrap();
+    match release {
+        Some(release) => data.insert("release".into(), json!(release)),
+        None => data.remove("release"),
+    };
+    data.insert(
+        "debug_meta".into(),
+        json!({ "images": [{ "type": "sourcemap", "code_file": URL, "debug_id": DEBUG_ID }] }),
+    );
+    event
+}
+
+async fn top_function(app: &TestApp, id: &str) -> Value {
+    top_frame(&app.payload(id).await)["function"].clone()
+}
+
+#[laravel::test]
+async fn a_debug_id_finds_a_map_with_no_release(laravel: Application) {
+    let mut app = with_key(&laravel).await;
+    upload_with_no_release(&app, 1, &fixture_map(), "2026-12-11 09:00:00").await;
+    let (with_release, with_none) = (new_id(), new_id());
+
+    send_batch(
+        &app,
+        &[
+            event_with_debug_id(&with_release, Some("shop@9.9.9")),
+            event_with_debug_id(&with_none, None),
+        ],
+    )
+    .await;
+    assert_eq!(app.process().await, 2);
+
+    assert_eq!(top_function(&app, &with_release).await, "chargeCard");
+    assert_eq!(top_function(&app, &with_none).await, "chargeCard");
+    let used = app
+        .count("SELECT COUNT(*) FROM source_maps WHERE last_used_at IS NOT NULL")
+        .await;
+    assert_eq!(used, 1, "the worker writes last_used_at");
+}
+
+/// The map of another release has the same debug id, so the release of the event has no part.
+#[laravel::test]
+async fn a_debug_id_finds_the_map_of_another_release(laravel: Application) {
+    let mut app = with_key(&laravel).await;
+    upload(&app, "shop@1.0.0", SOURCE_FILE, Some(DEBUG_ID), &fixture_map()).await;
+    let id = new_id();
+
+    send_batch(&app, &[event_with_debug_id(&id, Some("shop@2.0.0"))]).await;
+    assert_eq!(app.process().await, 1);
+
+    assert_eq!(top_function(&app, &id).await, "chargeCard");
+}
+
+/// The protocol: if no map has the id, the server looks for the map of the release.
+#[laravel::test]
+async fn an_unknown_debug_id_uses_the_map_of_the_release(laravel: Application) {
+    let mut app = with_key(&laravel).await;
+    upload(&app, "shop@1.0.0", SOURCE_FILE, None, &fixture_map()).await;
+    let id = new_id();
+
+    send_batch(&app, &[event_with_debug_id(&id, Some("shop@1.0.0"))]).await;
+    assert_eq!(app.process().await, 1);
+
+    assert_eq!(top_function(&app, &id).await, "chargeCard");
+}
+
+#[laravel::test]
+async fn a_debug_id_never_finds_the_map_of_another_project(laravel: Application) {
+    let mut app = with_key(&laravel).await;
+    app.exec(&format!(
+        "INSERT INTO projects (id, organization_id, name, slug, platform, event_retention_days, created_at, updated_at) \
+         SELECT 77, organization_id, 'Other', 'other-77', platform, event_retention_days, {AT}, {AT} FROM projects WHERE id = 1"
+    ))
+    .await;
+    upload_with_no_release(&app, 77, &fixture_map(), "2026-12-11 09:00:00").await;
+    let id = new_id();
+
+    send_batch(&app, &[event_with_debug_id(&id, None)]).await;
+    assert_eq!(app.process().await, 1);
+
+    assert_eq!(top_function(&app, &id).await, "e", "the frame stays minified");
+}
+
+/// A build uploads its maps after the first visitor gets the file. The rows in memory are 30 seconds
+/// old at most (`ROWS_TTL`). A restart stands for the end of that time.
+#[laravel::test]
+async fn a_map_that_arrives_after_the_first_event_serves_the_next_event(laravel: Application) {
+    let mut app = with_key(&laravel).await;
+    let (first, second) = (new_id(), new_id());
+    send_batch(&app, &[event_with_debug_id(&first, None)]).await;
+    assert_eq!(app.process().await, 1);
+    assert_eq!(top_function(&app, &first).await, "e");
+
+    upload_with_no_release(&app, 1, &fixture_map(), "2026-12-11 09:00:00").await;
+    let mut app = app.restart().await;
+    send_batch(&app, &[event_with_debug_id(&second, None)]).await;
+    assert_eq!(app.process().await, 1);
+
+    assert_eq!(top_function(&app, &second).await, "chargeCard");
+}
+
+/// A second upload changes the row of the id and its time, so the id of the row does not tell which
+/// map is the newest.
+#[laravel::test]
+async fn the_last_upload_of_a_debug_id_wins(laravel: Application) {
+    let mut app = with_key(&laravel).await;
+    upload_with_no_release(&app, 1, &fixture_map(), "2026-12-11 09:30:00").await;
+    // This row has a larger id and an older time.
+    let old = br#"{"version":3,"sources":["old.js"],"names":["old"],"mappings":"AAAAA"}"#;
+    upload(&app, "shop@1.0.0", SOURCE_FILE, Some(DEBUG_ID), old).await;
+    let id = new_id();
+
+    send_batch(&app, &[event_with_debug_id(&id, None)]).await;
+    assert_eq!(app.process().await, 1);
+
+    assert_eq!(top_function(&app, &id).await, "chargeCard");
+}
+
+/// The ids come from a public key. One hundred unknown ids in each event must not make one hundred
+/// queries for each event.
+#[laravel::test]
+async fn many_unknown_debug_ids_need_few_queries(laravel: Application) {
+    let mut app = with_key(&laravel).await;
+    let events: Vec<Value> = (0..20)
+        .map(|_| {
+            let mut event = event_with_debug_id(&new_id(), None);
+            let url = |file: usize| format!("https://shop.example.com/build/{file}.js");
+            event["data"]["exceptions"][0]["frames"] = (0..100)
+                .map(|file| json!({ "file": url(file), "abs_path": url(file), "line": 1, "column": 1 }))
+                .collect();
+            event["data"]["debug_meta"]["images"] = (0..100)
+                .map(|file| json!({ "type": "sourcemap", "code_file": url(file), "debug_id": new_id() }))
+                .collect();
+            event
+        })
+        .collect();
+    send_batch(&app, &events).await;
+    let queries = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let sink = std::sync::Arc::clone(&queries);
+    laravel::db::listen(move |query| {
+        if query.sql.contains("source_maps") {
+            sink.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
+
+    assert_eq!(app.process().await, 20);
+
+    let asked = queries.load(std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(asked, 4, "2,000 ids, with 500 ids in each query");
+}

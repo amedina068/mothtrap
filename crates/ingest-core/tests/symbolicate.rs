@@ -264,6 +264,49 @@ fn a_frame_on_a_line_with_no_mapping_stays_minified() {
     assert_eq!(symbolicate::symbolicate(&mut event, &mut maps), 0);
 }
 
+/// The worker reads a limited size of maps for one event. The other frames stay as the event sent them, and
+/// the stored event says so.
+#[test]
+fn a_frame_over_the_limit_of_the_event_says_that_its_map_was_not_read() {
+    /// The map of the bundle for the first lookups, then no map because of the limit.
+    struct Limited(Arc<SourceMap>, usize);
+    impl Maps for Limited {
+        fn map_for(&mut self, _url: &str, _debug_id: Option<&str>) -> Option<Arc<SourceMap>> {
+            self.1 = self.1.checked_sub(1)?;
+            Some(Arc::clone(&self.0))
+        }
+
+        fn over_limit(&self) -> bool {
+            self.1 == 0
+        }
+    }
+
+    let mut event = js_event(json!({}));
+    let sent = event.clone();
+    assert_eq!(symbolicate::symbolicate(&mut event, &mut Limited(map(), 2)), 2);
+
+    let skipped: Vec<bool> = frames(&event).iter().map(|frame| frame.source_map_skipped).collect();
+    assert_eq!(
+        skipped,
+        [true, true, true, true, false, false, false],
+        "the newest frames come first, and a native frame has no map"
+    );
+    assert_eq!(frames(&event)[3].function, frames(&sent)[3].function);
+    assert_eq!(frames(&event)[3].colno, frames(&sent)[3].colno);
+
+    // The limit of the first map of the stack trace: no frame changes, and the mark stays.
+    let mut event = js_event(json!({}));
+    assert_eq!(symbolicate::symbolicate(&mut event, &mut Limited(map(), 0)), 0);
+    let stored = serde_json::to_value(&event).unwrap();
+    let stored = &stored["exception"]["values"][0]["stacktrace"]["frames"];
+    assert_eq!(stored[6]["source_map_skipped"], true);
+    assert_eq!(
+        stored[4].get("source_map_skipped"),
+        None,
+        "a frame with no skipped map has no field"
+    );
+}
+
 /// A map with the name `~/app.js` serves each host. A visitor can send one frame for each host, and
 /// each frame has the scope with one read of the source.
 #[test]

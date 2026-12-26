@@ -479,7 +479,8 @@ fn raw_frames(raw_stacktrace: Option<&Value>) -> Value {
 }
 
 /// The frames with the most recent call first. The payload has the oldest frame first.
-/// `source_url` and `source_ref` are null when the frame has no code link.
+/// `source_url` and `source_ref` are null when the frame has no code link. `source_map_skipped` is only on
+/// a frame whose source map the worker did not read, because the event was over its limit.
 fn frames(frames: Option<&Value>, links: Option<&CodeLinks>) -> Vec<Value> {
     let Some(frames) = frames.and_then(Value::as_array) else {
         return Vec::new();
@@ -495,7 +496,7 @@ fn frames(frames: Option<&Value>, links: Option<&CodeLinks>) -> Vec<Value> {
             let in_app = truthy(frame.get("in_app"));
             let (source_url, source_ref) = code_links::frame_fields(links, frame, in_app);
 
-            json!({
+            let mut fields = json!({
                 "filename": field("filename"),
                 "abs_path": field("abs_path"),
                 "module": field("module"),
@@ -509,7 +510,12 @@ fn frames(frames: Option<&Value>, links: Option<&CodeLinks>) -> Vec<Value> {
                 "vars": object(frame.get("vars")),
                 "source_url": source_url,
                 "source_ref": source_ref,
-            })
+            });
+            if truthy(frame.get("source_map_skipped")) {
+                fields["source_map_skipped"] = true.into();
+            }
+
+            fields
         })
         .collect()
 }

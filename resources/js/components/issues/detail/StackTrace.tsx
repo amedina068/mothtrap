@@ -3,7 +3,10 @@ import { useState } from 'react';
 import { CopyButton } from '@/components/common/CopyButton';
 import { DeferredSection } from '@/components/issues/detail/DeferredSection';
 import { ExceptionBlock } from '@/components/issues/detail/ExceptionBlock';
-import { MinifiedHint } from '@/components/issues/detail/MinifiedHint';
+import {
+    MinifiedHint,
+    SkippedMapsHint,
+} from '@/components/issues/detail/MinifiedHint';
 import { Button } from '@/components/ui/button';
 import { isMinified } from '@/lib/minified';
 import { exceptionLink, firstFrame, traceText } from '@/lib/stack-trace';
@@ -67,13 +70,17 @@ export function StackTrace({
 
     // One hint for the whole trace: the first exception that opens in a
     // minified file. With a source map, the button shows the minified frames.
-    const minified = mapped
-        ? -1
-        : exceptions.findIndex(({ frames }) => {
-              const frame = frames[firstFrame(frames)];
+    const skipped = exceptions.findIndex(({ frames }) =>
+        frames.some((frame) => frame.source_map_skipped),
+    );
+    const minified =
+        mapped || skipped !== -1
+            ? -1
+            : exceptions.findIndex(({ frames }) => {
+                  const frame = frames[firstFrame(frames)];
 
-              return frame && isMinified(frame);
-          });
+                  return frame && isMinified(frame);
+              });
 
     return (
         <DeferredSection
@@ -158,17 +165,23 @@ export function StackTrace({
                                 toggle={toggle}
                                 heading={position === 0 ? heading : undefined}
                                 hint={
-                                    position === minified &&
-                                    projectId !== undefined && (
-                                        <MinifiedHint
-                                            frame={
-                                                exception.frames[
-                                                    firstFrame(exception.frames)
-                                                ]
-                                            }
-                                            release={release}
-                                            projectId={projectId}
-                                        />
+                                    position === skipped ? (
+                                        <SkippedMapsHint />
+                                    ) : (
+                                        position === minified &&
+                                        projectId !== undefined && (
+                                            <MinifiedHint
+                                                frame={
+                                                    exception.frames[
+                                                        firstFrame(
+                                                            exception.frames,
+                                                        )
+                                                    ]
+                                                }
+                                                release={release}
+                                                projectId={projectId}
+                                            />
+                                        )
                                     )
                                 }
                             />

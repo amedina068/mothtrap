@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, and from v0.10 to v0.11. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, from v0.10 to v0.11, and from v0.11 to v0.12. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -195,16 +195,26 @@ These changes are for the clients of the MCP servers.
 - **The file paths.** If a client puts a path in a shell command, read the keys of its location or its frame. If it has `path_note`, put the path in single quotes. In PowerShell, also use `-LiteralPath`. If it has `path_warning`, do not use the path. `cmd.exe` has no single quotes, so do not use a path with `path_note` there.
 - **The token of `mcp:connect --token=new`.** The new token cannot change a project or write a release. The tokens that you have do not change. If a script needs the other abilities, use `token:create --abilities=<list>`.
 
-## From v0.11 to the next version
+## From v0.11 to v0.12
 
-Back up the `/data` volume first, as for each upgrade. The upgrade adds three migrations, and they run in this order:
+CAUTION: Make the backup of [Backup](../README.md#backup) before the upgrade. The installer makes no backup. After an upload of source maps with no release, v0.11 cannot read the table `source_maps`. A return to v0.11 then needs this backup.
+
+The upgrade adds five migrations, and they run in this order:
 
 1. `2026_12_26_000100_add_mute_conditions_to_issues_table` adds five empty columns to `issues`.
 2. `2026_12_26_000200_add_deleted_at_to_issues_table` adds the empty column `issues.deleted_at` and a partial index. The index has no row at the start.
 3. `2026_12_26_000300_create_discarded_groups_table` creates an empty table.
 4. `2026_12_26_000400_add_issues_deleted_at_to_projects_table` adds the empty column `projects.issues_deleted_at`.
+5. `2026_12_27_000100_allow_source_maps_with_no_release` lets a source map have no release. On SQLite, it copies the table `source_maps`, which has one small row for each map. On Postgres, it changes the column and adds an index that is empty at first. If it cannot lock the table in 5 seconds, it stops and changes nothing. Then start the upgrade again.
 
-They change no old row and do not touch `events`, so they are fast on a database with millions of events. A downgrade to v0.11 is not tested. If you deleted an issue less than one hour ago, wait until its events are gone before a downgrade. v0.11 does not know the status `deleted`.
+The ingest waits for the migrations and keeps the new events in the spool. The migrations change no old row and do not touch `events`, so they are fast on a database with millions of events. A downgrade to v0.11 is not tested. If you deleted an issue less than one hour ago, wait until its events are gone before a downgrade. v0.11 does not know the status `deleted`.
+
+### Source maps
+
+- **Source maps with no release.** An event of protocol 1.4 finds its map by the debug ID of the file. The plugin `@mothtrap/vite` uploads the maps in each build. The uploads with a release continue to work, and there is no step for you.
+- **The daily prune keeps the maps longer.** A map stays for 90 days or more after its last use, and the days end at the newest build of the project. A project can thus use more disk space, up to `MOTHTRAP_SOURCE_MAP_PROJECT_MB`.
+- **A full project.** An upload now removes the oldest maps with no release to make room. It never removes a map of a release. If there is still no room, the upload gets `422`, as before.
+- **A limit for one event.** For one event, the ingest uses at most 50 MB of source maps. The first map always parses. The issue page says when some frames stay minified because of this limit.
 
 ### Mute, delete and discard
 

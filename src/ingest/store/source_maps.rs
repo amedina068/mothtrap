@@ -1,8 +1,10 @@
 //! The reads of the uploaded source maps, and `last_used_at` of a map. The app writes the rows
 //! (`actions::source_maps`).
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
-use laravel::db::Row;
+use laravel::db::{self, Row};
 
 use super::{connection, db_time, sql};
 
@@ -36,20 +38,18 @@ pub async fn release_maps(project_id: i64, version: &str) -> laravel::Result<Vec
     rows.iter().map(map_row).collect()
 }
 
-/// The newest map of the project with the debug id.
-pub async fn debug_id_map(project_id: i64, debug_id: &str) -> laravel::Result<Option<MapRow>> {
-    let (connection, pg) = connection()?;
-    let row = connection
-        .query(sql::query(
-            "SELECT id, source_file, sha256, CAST(size AS BIGINT) FROM source_maps \
-             WHERE project_id = ? AND debug_id = ? ORDER BY id DESC LIMIT 1",
-            pg,
-        ))
-        .bind(project_id)
-        .bind(debug_id)
-        .select_one()
-        .await?;
-    row.as_ref().map(map_row).transpose()
+/// The newest map of each debug id of the project, with its id. An id with no map is not in the list.
+/// The newest map is the one that a build uploaded last, in a release or with no release.
+pub async fn debug_id_maps(project_id: i64, debug_ids: &[String]) -> laravel::Result<HashMap<String, MapRow>> {
+    let rows = db::query!(
+        "SELECT id, source_file, sha256, CAST(size AS BIGINT), debug_id FROM source_maps \
+         WHERE project_id = {project_id} AND debug_id IN ({...debug_ids}) ORDER BY updated_at, id"
+    )
+    .select()
+    .await?;
+
+    // The last row of an id wins.
+    rows.iter().map(|row| Ok((row.try_get(4)?, map_row(row)?))).collect()
 }
 
 /// Sets `source_maps.last_used_at` of one map. It does not change `updated_at`.

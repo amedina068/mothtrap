@@ -67,7 +67,7 @@ The worker serializes the event as UTF-8 JSON and compresses it with gzip. It wr
 | `fingerprint` | array of strings | no | The grouping fingerprint from the SDK. `{{ default }}` keeps its meaning. |
 | `sdk` | object | no | The SDK or notifier that sent the event. |
 | `modules` | object | no | A map of package name to version. |
-| `debug_meta` | object | no | `{"images": [...]}`: the debug ids of the minified files. Each image has `type` (`sourcemap`), `code_file` (the URL of the file) and `debug_id` (a lowercase UUID). At most 100 images. Only stored events of v0.8.0 and older from the Sentry JavaScript SDKs have it. The protocol v1 has no `debug_meta`. |
+| `debug_meta` | object | no | `{"images": [...]}`: the debug ids of the minified files. Each image has `type` (`sourcemap`), `code_file` (the URL of the file) and `debug_id` (a lowercase UUID). At most 100 images. Protocol 1.4 has it. For a file with two images, the first one stays. A bad image goes, and the event stays. |
 | `source` | object | yes | The protocol and the route: `{"protocol": "rustybar", "endpoint": "batch"}` for the protocol v1. The value `rustybar` keeps the name of protocol 1.0, because the stored events have it. Stored events of v0.8.0 and older can also have `{"protocol": "sentry", "endpoint": "envelope" or "store"}` or `{"protocol": "rollbar", "endpoint": "item"}`. |
 
 If an event has no message and no exception after normalization, the worker sets `message.formatted` to `<unlabeled event>`.
@@ -125,6 +125,7 @@ The frames are oldest first. The last frame is the frame that raised the excepti
 | `context_line` | string | The source line of the frame. |
 | `post_context` | array of strings | The source lines after `context_line`. |
 | `vars` | object | The local variables. |
+| `source_map_skipped` | boolean | True when the worker did not read the source map of the frame, because of the limit of one event. See "Source maps". With no such limit, the frame does not have the field. |
 
 The worker drops the other frame keys, for example `raw_function`, `platform`, and `instruction_addr`.
 
@@ -311,10 +312,11 @@ Mothtrap v0.8.0 and older also accepted the Sentry and Rollbar SDKs. The stored 
 
 ## Source maps
 
-A CI job uploads the source maps of a release through `/api/v1` (`ARCHITECTURE.md`, "Source maps"). The worker applies them after the normalization and before the PII scrubber and the grouping.
+A build or a CI job uploads the source maps through `/api/v1` (`ARCHITECTURE.md`, "Source maps"). The worker applies them after the normalization and before the PII scrubber and the grouping.
 
 - A frame gets a lookup when its `abs_path`, else its `filename`, with no query and no fragment, ends with `.js`, `.mjs`, `.cjs` or `.jsx`.
-- The map of a frame is the map of the release of the event whose `source_file` is the full URL, then `~/` and the path of the URL.
+- If `debug_meta` has an image whose `code_file` is the URL of the frame, the worker looks for the map of the project with this debug id. The release has no part. When more maps have the id, the map of the last build wins.
+- With no such map, the map of a frame is the map of the release of the event whose `source_file` is the full URL, then `~/` and the path of the URL.
 - The worker looks up the token at `lineno - 1` and `colno - 1`. A token on another line, or with no source, gives no change.
 - A frame with a token gets the original `lineno` and `colno`. `filename` and `module` get the source path of the map with no `webpack://<name>/`, `webpack:///`, `vite://`, `./` or leading `../`. `abs_path` keeps the URL of the bundle. A path with a `node_modules` folder sets `in_app` to false.
 - `function` gets the name of the token at the call site of the caller frame (the frame before it). With no such name, the minified name stays.
@@ -322,6 +324,7 @@ A CI job uploads the source maps of a release through `/api/v1` (`ARCHITECTURE.m
 - When the map has the original source, the worker also reads the names of the functions and the classes around the line. The grouping and the culprit use them. The stored event does not have them.
 - A frame of the bundle with no token gets the module rule of JavaScript frames (see "The protocol v1 input"), so the grouping does not change with the content hash.
 - A stack trace with at least one changed frame keeps its minified frames in `raw_stacktrace`. A raw frame has only `filename`, `abs_path`, `module`, `function`, `lineno`, `colno` and `in_app`.
+- For one event, the worker uses at most 50 MB of map files. The first map always parses. Each different map of the event counts one time, also when it is in the memory of the worker. Thus the result does not depend on the memory. A frame whose map does not fit stays as the event sent it, with `source_map_skipped`.
 - With no map, the frames do not change, and the event has no `raw_stacktrace`.
 
 The grouping reads the changed frames. An issue of minified events from before the upload does not join the issue of the new events.

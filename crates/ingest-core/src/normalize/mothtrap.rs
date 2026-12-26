@@ -40,9 +40,10 @@ use crate::limits::{
     MAX_USER_EMAIL_CHARS, MAX_USER_ID_CHARS,
 };
 use crate::model::{
-    Breadcrumb, Contexts, Event, Exception, ExceptionList, Frame, FrameNotes, Level, Mechanism, Message, Object,
-    Protocol, Request, Sdk, Source, Stacktrace, TraceContext, User,
+    Breadcrumb, Contexts, DebugImage, DebugMeta, Event, Exception, ExceptionList, Frame, FrameNotes, Level, Mechanism,
+    Message, Object, Protocol, Request, Sdk, Source, Stacktrace, TraceContext, User,
 };
+use crate::symbolicate::{self, MAX_DEBUG_IMAGES, SOURCEMAP_IMAGE};
 use crate::time::{self, Time, parse_value, to_model};
 use crate::values;
 
@@ -139,7 +140,7 @@ pub fn normalize(data: &Value, batch: &Batch, received: &Received) -> Result<Eve
         fingerprint: get("fingerprint").and_then(fingerprint),
         sdk: Some(batch_sdk(batch.sdk.as_ref())),
         modules: string_map(get("modules")),
-        debug_meta: None,
+        debug_meta: get("debug_meta").and_then(debug_meta),
         source: Source {
             protocol: Protocol::Rustybar,
             endpoint: received.endpoint,
@@ -158,6 +159,38 @@ pub fn normalize(data: &Value, batch: &Batch, received: &Received) -> Result<Eve
     }
 
     Ok(event)
+}
+
+/// `debug_meta` of protocol 1.4: the source maps of the first 100 images. A bad image goes. For a file
+/// with two images, the first one stays. The name of a file has no query, because the lookup of a frame
+/// does not read it, and a query can have a secret.
+fn debug_meta(value: &Value) -> Option<DebugMeta> {
+    let sent = value.get("images")?.as_array()?;
+    let mut images: Vec<DebugImage> = Vec::new();
+    for image in sent.iter().take(MAX_DEBUG_IMAGES).filter_map(debug_image) {
+        if images.iter().all(|kept| kept.code_file != image.code_file) {
+            images.push(image);
+        }
+    }
+    (!images.is_empty()).then_some(DebugMeta { images })
+}
+
+fn debug_image(value: &Value) -> Option<DebugImage> {
+    let image = value.as_object()?;
+    if image.get("type")?.as_str()? != SOURCEMAP_IMAGE {
+        return None;
+    }
+    let sent = image.get("code_file")?.as_str()?;
+    let code_file = symbolicate::without_query(sent);
+    if code_file.is_empty() || sent.chars().nth(MAX_PATH_CHARS).is_some() {
+        return None;
+    }
+
+    Some(DebugImage {
+        ty: SOURCEMAP_IMAGE.into(),
+        code_file: code_file.to_owned(),
+        debug_id: symbolicate::debug_id(image.get("debug_id")?.as_str()?)?,
+    })
 }
 
 /// The clock correction of `docs/ingest-v1.md`, section 5: `received_at`
@@ -322,6 +355,7 @@ fn frame(map: &Map<String, Value>, platform: &str) -> Frame {
         context_line: context.and_then(|context| context_line(context.get("line"))),
         post_context: context.and_then(|context| post_context(context.get("post"))),
         vars: free_object(map.get("vars")),
+        source_map_skipped: false,
         notes: FrameNotes {
             outside_app,
             ..FrameNotes::default()

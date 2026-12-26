@@ -109,6 +109,12 @@ pub fn routes(route: &mut Router, rate_limit: u32) {
                 .get("/projects/{project}/releases/{release}/source-maps", source_maps::index)
                 .middleware(ensure_token_ability(RELEASES_READ));
             route
+                .get("/projects/{project}/source-maps", source_maps::index_with_no_release)
+                .middleware(ensure_token_ability(RELEASES_READ));
+            route
+                .post("/projects/{project}/source-maps/missing", source_maps::missing)
+                .middleware(ensure_token_ability(RELEASES_WRITE));
+            route
                 .post("/projects/{project}/source-maps", source_maps::store)
                 .middleware((
                     ensure_token_ability(RELEASES_WRITE),

@@ -154,7 +154,7 @@ The app reads these variables. To set one, put it in the file of the installer o
 |---|---|---|
 | `MOTHTRAP_ISSUE_PREFIX` | `MOTH` | The prefix of the short issue id, for example `MOTH-48213`. Use 2 to 10 capital letters or digits that start with a letter. A value that is not valid stops the start of the app. |
 | `MOTHTRAP_SOURCE_MAP_DIR` | `storage/app/source-maps` | The folder of the uploaded source maps. A relative path starts at the app folder. In the Docker image, this folder is in the `/data` volume. |
-| `MOTHTRAP_SOURCE_MAP_PROJECT_MB` | `1024` | The most megabytes of source maps that one project can hold. An upload over the limit gets `422`. |
+| `MOTHTRAP_SOURCE_MAP_PROJECT_MB` | `1024` | The most megabytes of source maps that one project can hold. An upload with no release first removes old maps with no release. An upload that does not fit gets `422`. |
 | `MOTHTRAP_SOURCE_MAP_CACHE_MB` | `256` | The most megabytes of parsed source maps that the ingest worker keeps in memory. A parsed map uses about 3 times its file size. |
 | `MOTHTRAP_BROWSER_RATE_LIMIT` | `100` | The events of one client address each minute with a browser key. `0` turns the limit off. |
 

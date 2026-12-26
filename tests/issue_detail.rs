@@ -598,6 +598,32 @@ async fn a_symbolicated_event_gives_the_minified_frames_in_raw_frames(app: Appli
     Ok(())
 }
 
+/// The page and the API say which frames stay minified because of the limit of one event.
+#[laravel::test]
+async fn a_frame_with_a_skipped_source_map_says_so(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let mut payload = fixture("message-only");
+    payload["exception"] = json!({ "values": [{
+        "type": "Error",
+        "value": "Card declined for order 7",
+        "stacktrace": { "frames": [
+            { "function": "submitOrders", "filename": "src/app.js", "lineno": 4, "in_app": true },
+            { "function": "e", "filename": "/build/old.js", "lineno": 1, "in_app": true, "source_map_skipped": true },
+        ] },
+    }] });
+    create_event(issue, payload).await?;
+
+    app.get(page_url(project.id, issue))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("detail.exceptions.0.frames.0.source_map_skipped", true)
+        .missing("detail.exceptions.0.frames.1.source_map_skipped");
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn an_event_with_no_source_map_has_null_raw_frames(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Member).await?;

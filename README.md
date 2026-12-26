@@ -56,7 +56,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP tools. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
 - **Alerts.** Email, Slack, Discord, Telegram and webhook alerts for a new issue, a regression, an issue that gets worse or a threshold rule.
 - **Releases and environments.** Mothtrap records each release and each environment that the SDKs send.
-- **Source maps.** A CI job uploads the source maps of a JavaScript build. The stack traces of minified code then show the original files, lines and functions, with a button for the minified frames (see "Upload source maps").
+- **Source maps.** A CI job uploads the source maps of a JavaScript build. With the plugin for Vite, no release and no second command are necessary. The stack traces of minified code then show the original files, lines and functions, with a button for the minified frames (see "Upload source maps").
 - **Deploys.** A deploy script sends the release, the environment and the commit, with an API token to the REST API or with the server key as a `deploy` item. The release page lists the deploys with a link to each commit, and the commit of the deploy gives the code links and the suspect commits (see "Send a deploy").
 - **PII scrubbing.** Before Mothtrap stores an event, it removes passwords, tokens, cookies, `Authorization` headers, card numbers, webhook paths, password hashes and token-like URL path parts. The cause of the error stays, for example `code: "card_declined"`. Each project can add its own rules, and can hide email addresses.
 - **Allowed origins.** A browser key can accept events only from the origins of your site (see "Limit a browser key to your site").
@@ -71,7 +71,6 @@ The screenshots show the demo data of `mothtrap demo`.
 These features are not in Mothtrap yet:
 
 - **v0.10 or later:** cron monitors (check-ins) and user feedback.
-- **Source maps:** debug ids in the ingest protocol v1, and a Vite plugin of `@mothtrap/browser` that sets the release and uploads the maps.
 - **Later:** a simple search (`is:unresolved release:1.2`), and these integrations:
   - Ticket creation in Jira.
   - Alert channels for Microsoft Teams and PagerDuty.
@@ -683,6 +682,19 @@ A deploy with a commit gives the code links and the suspect commits the exact co
 
 A minified JavaScript build has stack traces like `app-3f9c2a1b.js:1:48`. Upload the source maps of each build, and Mothtrap shows the original file, line, function and source lines. The original path, for example `resources/js/pages/Checkout.vue`, also gives the code links. Mothtrap never downloads a map from the internet.
 
+#### With Vite
+
+The plugin `@mothtrap/vite` gives each JavaScript file and its map the same debug ID, and uploads the maps in each build. An event finds its map by the debug ID. Thus the release of the event does not matter, and the event can have no release.
+
+1. Install the plugin: `npm install --save-dev @mothtrap/vite`.
+2. Add `mothtrap()` to `plugins` in `vite.config.js`.
+3. On your computer, log in one time with the client CLI: `mothtrap auth login`. In a CI job, set `MOTHTRAP_URL`, `MOTHTRAP_TOKEN` and `MOTHTRAP_PROJECT`. The token needs the `releases:write` ability.
+4. Build the app.
+
+The Releases page lists these maps under **Source maps with no release**. A map with a new debug ID serves the events after at most 5 seconds. Another new map serves them after at most 30 seconds.
+
+#### With another bundler
+
 1. Make the build write the maps, but do not serve them to the browsers. In `vite.config.ts`, set `build.sourcemap` to `'hidden'`.
 2. Give the browser SDK the release of the build, for example the commit SHA. The upload must use the same release.
 3. Make an API token with the `releases:write` ability for the CI job. Use the **API tokens** page (see [Get an API token](#get-an-api-token)), or run `docker exec mothtrap mothtrap token:create --name=ci --abilities=releases:write`.
@@ -706,14 +718,15 @@ The client CLI does steps 4 and 5 in one command, and checks each map before the
 - The name of a map is `url_prefix` and the file name, for example `~/build/assets/app-3f9c2a1b.js.map`. `~/` matches each host, so one upload serves `https://shop.example.com/build/assets/app-3f9c2a1b.js` and the same path on staging. To match one host only, use the full URL as the prefix.
 - One request holds at most 20 files and 50 MiB. A second upload of the same name in the same release replaces the map.
 - A `413` with an HTML body comes from the web server in front of Mothtrap, not from Mothtrap. Mothtrap answers `413` with JSON. Set the body limit of the web server to 50 MiB, as in [Behind nginx, Apache or Caddy](#behind-nginx-apache-or-caddy).
+- An upload with no `release` is possible when each map has a `debugId`. The project keeps one such map for each debug ID. `GET /api/v1/projects/{project}/source-maps` lists them. `POST /api/v1/projects/{project}/source-maps/missing` tells a build which maps to upload.
 - Upload the maps before the deploy. The grouping reads the original frames, so the events from before the upload make another issue.
 - The release page lists the maps. `GET /api/v1/projects/{project}/releases/{release}/source-maps` lists them too, and `DELETE /api/v1/projects/{project}/source-maps/{id}` removes one. No route serves the content of a map.
 - On the issue page, **Show minified frames** shows the frames as the browser sent them. The REST API gives them in `raw_frames`. The MCP tools `get-issue` and `get-event` give them with `section` set to `exceptions`.
-- Each project holds at most 1 GiB of maps (`MOTHTRAP_SOURCE_MAP_PROJECT_MB`). An upload over the limit gets `422` and stores nothing. `source-maps:prune` removes each day the maps that no event used in the retention period of the project.
+- Each project holds at most 1 GiB of maps (`MOTHTRAP_SOURCE_MAP_PROJECT_MB`). An upload to a full project first removes the maps with no release that nothing used for the longest time. It never removes a map of a release, or a map that a build used in the last 24 hours. If there is still no room, the upload gets `422` and stores nothing.
+- `source-maps:prune` runs each day. It removes the maps that no build and no event used for the retention period of the project, or for 90 days when the retention is shorter. The days end at the newest build of the project, so the maps of the live build stay.
 - A name must be relative or start with `~/`, `http://`, `https://` or `app://`. A name with `..`, a backslash or more than 1,024 bytes gets `422`.
+- For one event, the worker uses at most 50 MB of maps. The first map always parses. The issue page says when some frames stay minified because of this limit.
 - The worker keeps the parsed maps in memory, at most 256 MB (`MOTHTRAP_SOURCE_MAP_CACHE_MB`). The files are in `MOTHTRAP_SOURCE_MAP_DIR`, in the data volume of the Docker image.
-
-A Vite plugin of `@mothtrap/browser` that sets the release and uploads the maps is planned.
 
 ## Run in production
 
@@ -1177,7 +1190,7 @@ Each command accepts `--json` for scripts and agents. With `--json`, stdout hold
 | `user:password` | Makes a one-time link that sets a new password for a user, with no email. `--reset-two-factor` also turns off two-factor authentication. |
 | `project:create` | Creates a project and prints its Mothtrap URL, server key and browser key. The server key shows only here, one time. `project:list` and `project:keys` show the projects and their keys. |
 | `events:prune` | Removes the events that are older than the retention of each project. The scheduler runs it. |
-| `source-maps:prune` | Removes the source maps that no event used in the retention of their project, and the files that no map names. `--dry-run` only counts. The scheduler runs it. |
+| `source-maps:prune` | Removes the source maps of old builds that nothing used in the retention of their project (90 days or more), and the files that no map names. `--dry-run` only counts. The scheduler runs it. |
 | `demo` | Adds a demo organization with 2 projects and about 30 issues, with `example.com` data. |
 | `mcp:connect` | Prints the line that connects an AI agent. |
 
