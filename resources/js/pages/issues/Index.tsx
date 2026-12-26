@@ -7,6 +7,7 @@ import { ErrorState } from '@/components/common/ErrorState';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { Pagination } from '@/components/common/Pagination';
 import { BulkBar } from '@/components/issues/list/BulkBar';
+import { DiscardedNotice } from '@/components/issues/list/DiscardedNotice';
 import { FreshPill } from '@/components/issues/list/FreshPill';
 import { IssueFilters } from '@/components/issues/list/IssueFilters';
 import { IssueListEmpty } from '@/components/issues/list/IssueListEmpty';
@@ -42,7 +43,12 @@ import { index as alertsIndex } from '@/routes/projects/alerts';
 import { index as issuesIndex } from '@/routes/projects/issues';
 import type { SilentAlerts } from '@/types/channels';
 import type { ListVisit, Page } from '@/types/common';
-import type { FilterOptions, IssueRow, StatusCounts } from '@/types/issues';
+import type {
+    DiscardedTotals,
+    FilterOptions,
+    IssueRow,
+    StatusCounts,
+} from '@/types/issues';
 import type { Member } from '@/types/members';
 import type { EventLoss, ProjectRef } from '@/types/projects';
 
@@ -56,6 +62,7 @@ type IssuesIndexProps = {
     members?: Member[];
     /** The events that the server lost in the last 24 hours. */
     losses: EventLoss[];
+    discarded: DiscardedTotals | null;
     silent_alerts: SilentAlerts | null;
     can: { update: boolean; manage: boolean };
     /** The server time of the rows. The poll sends it back as `since`. */
@@ -102,6 +109,7 @@ export default function Index({
     filters_options,
     members,
     losses,
+    discarded,
     silent_alerts,
     can,
     as_of,
@@ -377,6 +385,8 @@ export default function Index({
                     canManage={can.manage}
                 />
 
+                <DiscardedNotice projectId={project.id} discarded={discarded} />
+
                 <FreshPill
                     count={fresh ?? 0}
                     live={live}
@@ -441,6 +451,7 @@ export default function Index({
                                   )
                         }
                         members={members}
+                        canDelete={can.manage}
                         onClear={() => {
                             selection.toggleAll(false);
                             document.getElementById(SELECT_ALL_ID)?.focus();

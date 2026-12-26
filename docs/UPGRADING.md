@@ -197,6 +197,21 @@ These changes are for the clients of the MCP servers.
 
 ## From v0.11 to the next version
 
+Back up the `/data` volume first, as for each upgrade. The upgrade adds three migrations, and they run in this order:
+
+1. `2026_12_26_000100_add_mute_conditions_to_issues_table` adds five empty columns to `issues`.
+2. `2026_12_26_000200_add_deleted_at_to_issues_table` adds the empty column `issues.deleted_at` and a partial index. The index has no row at the start.
+3. `2026_12_26_000300_create_discarded_groups_table` creates an empty table.
+
+They change no old row and do not touch `events`, so they are fast on a database with millions of events. A downgrade to v0.11 is not tested. If you deleted an issue less than one hour ago, wait until its events are gone before a downgrade. v0.11 does not know the status `deleted`.
+
+### Mute, delete and discard
+
+- **More alerts.** When a mute with a time ends, the rules "A resolved issue comes back" send an alert. Before, the issue came back with no message. This also applies to the mutes that you have. An issue that a person muted with no end stays muted.
+- **The "Mute" button.** One click now mutes the issue until it gets clearly worse. Before, the button opened a menu. The menu is now beside the button, and "Until I unmute it" is its last item.
+- **The REST API.** `{"status": "muted"}` alone still mutes with no end. To mute as the button does, also send `"mute_condition": "worse"`.
+- **The `issue.regression` webhook.** For an issue whose mute ended, `data` has `mute` with `condition`, `count` and `muted_at`. If a client reads `issue.regression` as "a fix did not work", ignore the messages that have `data.mute`.
+
 ### Email
 
 Mothtrap no longer sends with SMTP. If `MAIL_MAILER` is `smtp` or `failover`, change the mailer to Amazon SES or Resend. See [Run in production](../README.md#run-in-production) for the variables. Until the change, the instance takes events, but the emails do not leave the server. The Channels page and `mothtrap doctor` show a warning.

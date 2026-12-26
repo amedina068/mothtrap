@@ -6,9 +6,11 @@ import { Time } from '@/components/common/Time';
 import { ShowAll, useIsCut } from '@/components/issues/detail/LongText';
 import { LevelBadge } from '@/components/issues/LevelBadge';
 import { StatusBadge } from '@/components/issues/StatusBadge';
+import { formatNumber } from '@/lib/format';
+import { cameBackText } from '@/lib/issue-state';
 import { issueMessage, issueOrigin, issueOriginTitle } from '@/lib/issue-title';
 import { cn } from '@/lib/utils';
-import type { IssueSummary } from '@/types/issues';
+import type { IssueSummary, MuteEnded } from '@/types/issues';
 
 type IssueHeaderProps = {
     issue: IssueSummary;
@@ -21,6 +23,57 @@ type IssueHeaderProps = {
     /** The issue actions. Read-only members get a note in their place. */
     actions?: ReactNode;
 };
+
+/** The end of the mute, after the "Muted" badge. */
+function MuteEnd({ issue }: { issue: IssueSummary }) {
+    if (issue.muted_until) {
+        return (
+            <span className="text-sm text-muted-foreground">
+                until <Time value={issue.muted_until} format="local" />
+            </span>
+        );
+    }
+
+    const count = formatNumber(issue.mute_count ?? 0);
+
+    if (issue.mute_condition === 'worse') {
+        return (
+            <span className="text-sm text-muted-foreground">
+                until it gets worse: {count} events in one hour
+            </span>
+        );
+    }
+
+    if (issue.mute_condition === 'events') {
+        return (
+            <span className="text-sm text-muted-foreground">
+                until {count} more events (
+                {formatNumber(issue.mute_progress ?? 0)} until now)
+            </span>
+        );
+    }
+
+    return (
+        <span className="text-sm text-muted-foreground">
+            until you unmute it
+        </span>
+    );
+}
+
+/** Why the muted issue came back by itself. */
+function CameBack({ ended }: { ended: MuteEnded }) {
+    return (
+        <p className="text-sm text-body">
+            {ended.muted_at && (
+                <>
+                    Muted on <Time value={ended.muted_at} format="local" />
+                    .{' '}
+                </>
+            )}
+            {cameBackText(ended)}
+        </p>
+    );
+}
 
 /**
  * The message (the one h1), then the class and the place of the error. The
@@ -38,7 +91,6 @@ export function IssueHeader({
 }: IssueHeaderProps) {
     const id = useId();
     const [open, setOpen] = useState(false);
-    const mutedUntil = issue.status === 'muted' ? issue.muted_until : null;
     const message = issueMessage(issue.title, exception);
     const origin = issueOrigin(issue, exception);
     const heading = useRef<HTMLHeadingElement>(null);
@@ -63,11 +115,7 @@ export function IssueHeader({
                     resolvedInRelease={issue.resolved_in_release}
                     resolvedInNextRelease={issue.resolved_in_next_release}
                 />
-                {mutedUntil && (
-                    <span className="text-sm text-muted-foreground">
-                        until <Time value={mutedUntil} format="local" />
-                    </span>
-                )}
+                {issue.status === 'muted' && <MuteEnd issue={issue} />}
                 {tickets}
             </div>
             <div className="flex min-w-0 flex-col items-start gap-1 lg:col-span-2 lg:row-start-2">
@@ -101,6 +149,7 @@ export function IssueHeader({
                         {origin}
                     </p>
                 )}
+                {issue.mute_ended && <CameBack ended={issue.mute_ended} />}
             </div>
             {actions && (
                 <div className="min-w-0 lg:col-start-2 lg:row-start-1">

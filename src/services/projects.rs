@@ -15,8 +15,8 @@ use laravel::time::Timestamp;
 use serde_json::{Value, json};
 
 use crate::models::{
-    IssueStatus, KeyKind, KeyScope, KeyValue, Organization, OrganizationId, Project, ProjectId, ProjectKey, User,
-    UserId,
+    Issue, IssueStatus, KeyKind, KeyScope, KeyValue, Organization, OrganizationId, Project, ProjectId, ProjectKey,
+    User, UserId,
 };
 use crate::services::project_urls;
 use crate::support::utc::iso8601;
@@ -151,12 +151,12 @@ pub async fn describe_many(projects: &[Project]) -> laravel::Result<Vec<Value>> 
     let totals: HashMap<ProjectId, IssueTotals> = if ids.is_empty() {
         HashMap::new()
     } else {
-        let unresolved = IssueStatus::Unresolved.as_str();
+        let (unresolved, deleted) = (IssueStatus::Unresolved.as_str(), Issue::DELETED_STATUS);
         db::query!(
             "SELECT project_id, \
              SUM(CASE WHEN status = {unresolved} THEN 1 ELSE 0 END) AS unresolved, \
              MAX(last_seen) AS last_seen \
-             FROM issues WHERE project_id IN ({...ids}) GROUP BY project_id"
+             FROM issues WHERE project_id IN ({...ids}) AND status <> {deleted} GROUP BY project_id"
         )
         .select_as::<IssueTotals>()
         .await?

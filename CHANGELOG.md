@@ -6,11 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+The upgrade adds three migrations. They add six empty columns to `issues`, a small index, and the table `discarded_groups`. They change no old row. Back up the `/data` volume first. Read [docs/UPGRADING.md](docs/UPGRADING.md) for the new alerts of a muted issue.
+
 ### Added
 
+- "Mute" with one click: the issue is quiet until it gets clearly worse. It comes back when one hour has 10 times the events of its busiest hour before the mute, and at least 50 events. The issue page says what ends the mute. The menu beside the button has the mutes of before (for a time, until a date, and with no end) and a new one: until a number of events.
+- When a mute ends by itself, the rules "A resolved issue comes back" send an alert. The alert and the issue page say why the issue is back. The `issue.regression` webhook then has `mute` in `data`.
+- Delete an issue. An admin or an owner can delete one issue or the selected issues, after one confirmation that says what goes away. The issue goes away at once, and a job deletes its events in small steps, so a delete of a big issue does not stop the ingest.
+- Delete and discard. Mothtrap counts the next events of the error, stores nothing and sends no alert. The issue list says how many errors are discarded. The page "Discarded errors" has the count, the time of the last event and the user of each one, and one button to stop the discard.
+- REST API: `mute_condition` and `mute_count` in `PATCH /api/v1/issues/{issue}`, `DELETE /api/v1/issues/{issue}`, and `GET` and `DELETE` on `/api/v1/projects/{project}/discarded-groups`. An issue has the new keys `mute_condition`, `mute_count` and `mute_progress`, and one issue also has `mute_ended`. `{"status": "muted"}` alone still mutes with no end.
 - `MAIL_MAILER=ses` sends the emails with Amazon SES. It needs `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Before, Mothtrap accepted this value but sent no email.
 - If `RESEND_API_KEY` is not set, or if SES has no region, the Channels page and the `mail` check of `mothtrap doctor` say so.
 - When Amazon SES or Resend refuses an email, "Send a test" tells what to correct: the domain, the key or the permission. Mothtrap then does not try again.
+
+### Changed
+
+- The end of a mute with a time sends an alert. Before, the issue came back with no message.
 
 ### Removed
 

@@ -33,7 +33,7 @@ struct ProjectRow {
 pub async fn with_issues(organization_id: OrganizationId) -> laravel::Result<Vec<ProjectId>> {
     let rows = db::query!(
         "SELECT id FROM projects WHERE organization_id = {organization_id} \
-         AND EXISTS (SELECT 1 FROM issues WHERE issues.project_id = projects.id)"
+         AND EXISTS (SELECT 1 FROM issues WHERE issues.project_id = projects.id AND issues.deleted_at IS NULL)"
     )
     .select_as::<ProjectRow>()
     .await?;

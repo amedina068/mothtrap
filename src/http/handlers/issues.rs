@@ -5,7 +5,7 @@ use serde_json::json;
 use crate::http::access::ProjectIssue;
 use crate::models::{IssueCommitReference, User};
 use crate::queries::issue_search::{IssueFilters, QueryParams};
-use crate::queries::{channels, event_losses, issue_charts, issue_detail, issue_list};
+use crate::queries::{channels, discarded_groups, event_losses, issue_charts, issue_detail, issue_list};
 use crate::services::local_rate_limit::{LocalLimit, LocalRateLimits};
 use crate::services::project_access::{self, ProjectMember};
 use crate::services::suspect_commits::{self, Viewer};
@@ -82,6 +82,7 @@ pub async fn index(
                 .rescue(),
             // Not deferred: the notice is above the list, so a late notice moves the rows.
             losses => inertia::lazy(async move || event_losses::lately(project_id).await),
+            discarded => inertia::lazy(async move || discarded_groups::totals(project_id).await),
             can => json!({ "update": member.can_update_issues(), "manage": member.role >= project_access::MANAGE }),
             // The client polls `fresh` with `since` set to this `as_of`.
             as_of => issue_list::as_of(),
@@ -151,7 +152,7 @@ pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request
             suspectCommits => inertia::defer(async move || suspect_commits::for_issue(&suspects_issue, viewer).await)
                 .group("suspects")
                 .rescue(),
-            can => json!({ "update": member.can_update_issues() }),
+            can => json!({ "update": member.can_update_issues(), "manage": member.role >= project_access::MANAGE }),
             members => inertia::lazy(async move || issue_list::members(organization_id).await),
             tickets => inertia::lazy(async move || issue_tickets::fields(issue_id).await),
             // The commits whose message names the issue in a fix reference. Text only.

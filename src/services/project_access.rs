@@ -33,10 +33,10 @@ impl ProjectMember {
     }
 }
 
-/// The issue of the project. An issue of another project is 404.
+/// The issue of the project. A deleted issue and an issue of another project are 404.
 pub async fn issue(project: &Project, issue_id: IssueId) -> laravel::Result<Issue> {
     Issue::query()
-        .filter(Issue::id.eq(issue_id) & Issue::project_id.eq(project.id))
+        .filter(Issue::id.eq(issue_id) & Issue::project_id.eq(project.id) & Issue::is_live())
         .first()
         .await?
         .or_abort(404)
@@ -59,10 +59,10 @@ pub async fn view(user: &User, project: &Project) -> laravel::Result<Role> {
 }
 
 /// The issue, its project and the role of the user, when the user can see the project. `None` for
-/// an issue that does not exist, an issue of another organization and an issue of a deleted
-/// project, so the caller answers each case the same way.
+/// an issue that does not exist, a deleted issue, an issue of another organization and an issue of a
+/// deleted project, so the caller answers each case the same way.
 pub async fn find_issue(user: &User, issue_id: IssueId) -> laravel::Result<Option<(Issue, Project, Role)>> {
-    let Some(issue) = Issue::find(issue_id).await? else {
+    let Some(issue) = Issue::find_live(issue_id).await? else {
         return Ok(None);
     };
     let Some(project) = Project::find(issue.project_id).await? else {

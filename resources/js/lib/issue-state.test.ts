@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { IssueStateSnapshot } from '@/lib/issue-state';
 import {
+    cameBackText,
     issueStateRequest,
     undoErrorMessage,
     undoGroups,
@@ -168,5 +169,61 @@ describe('undoErrorMessage', () => {
         ],
     ])('gives a plain message for %o', (errors, message) => {
         expect(undoErrorMessage(errors)).toBe(message);
+    });
+});
+
+describe('undo of a mute with a condition', () => {
+    it('mutes the issue again with the same condition', () => {
+        const muted = {
+            status: 'muted' as const,
+            muted_until: null,
+        };
+
+        expect(
+            undoGroups(
+                [
+                    {
+                        ...muted,
+                        id: 1,
+                        mute_condition: 'worse',
+                        mute_count: 60,
+                    },
+                    {
+                        ...muted,
+                        id: 2,
+                        mute_condition: 'events',
+                        mute_count: 5,
+                    },
+                    { ...muted, id: 3, mute_condition: null, mute_count: null },
+                ],
+                { status: 'resolved' },
+            ),
+        ).toEqual([
+            { ids: [1], change: { status: 'muted', mute_condition: 'worse' } },
+            {
+                ids: [2],
+                change: {
+                    status: 'muted',
+                    mute_condition: 'events',
+                    mute_count: 5,
+                },
+            },
+            { ids: [3], change: { status: 'muted', muted_until: null } },
+        ]);
+    });
+});
+
+describe('cameBackText', () => {
+    it.each([
+        [
+            { condition: 'worse' as const, count: 52, usual: 0 },
+            'It came back because it had 52 events in one hour.',
+        ],
+        [
+            { condition: 'events' as const, count: 1 },
+            'It came back after 1 more event.',
+        ],
+    ])('%o', (ended, words) => {
+        expect(cameBackText(ended)).toBe(words);
     });
 });

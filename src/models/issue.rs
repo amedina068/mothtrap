@@ -1,11 +1,12 @@
+use laravel::db;
 use laravel::model::model;
 use laravel::time::Timestamp;
 
-use crate::models::{IssueId, IssueStatus, Level, ProjectId, UserId};
+use crate::models::{IssueId, IssueStatus, Level, MuteCondition, ProjectId, UserId};
 
 /// The ingest inserts issues and writes the level, the counters and the regression. The app writes
 /// the state columns: `status`, `is_regression`, `resolved_at`, `resolved_in_release`,
-/// `resolved_in_next_release`, `muted_until` and `assigned_user_id`.
+/// `resolved_in_next_release`, the mute columns, `assigned_user_id` and `deleted_at`.
 #[model]
 pub struct Issue {
     pub id: IssueId,
@@ -30,6 +31,15 @@ pub struct Issue {
     #[default]
     pub resolved_in_next_release: bool,
     pub muted_until: Option<Timestamp>,
+    /// What ends the mute. Null for a mute with a time or with no end.
+    pub mute_condition: Option<MuteCondition>,
+    /// The count that ends the mute: the events in 60 minutes, or the events after the mute.
+    pub mute_target: Option<i64>,
+    /// The events of the busiest hour before the mute, for `MuteCondition::Worse`.
+    pub mute_usual: Option<i64>,
+    /// `times_seen` at the mute.
+    pub mute_baseline: Option<i64>,
+    pub muted_at: Option<Timestamp>,
     pub assigned_user_id: Option<UserId>,
     pub first_seen: Timestamp,
     pub last_seen: Timestamp,
@@ -45,6 +55,33 @@ pub struct Issue {
     pub last_release: Option<String>,
     pub created_at: Option<Timestamp>,
     pub updated_at: Option<Timestamp>,
+    /// The time of the delete. The issue is hidden, and the `PurgeIssue` job deletes its rows.
+    pub deleted_at: Option<Timestamp>,
+}
+
+impl Issue {
+    /// The `status` of a deleted issue. It is not an `IssueStatus`: no person can set it, and no list
+    /// has it. The counts and the lists read the status in an index, so they hide the issue with no
+    /// read of its row.
+    pub const DELETED_STATUS: &'static str = "deleted";
+
+    /// The issues that no person deleted. Each read of an issue by its id uses it.
+    pub fn is_live() -> db::Condition {
+        Issue::deleted_at.is_null()
+    }
+
+    /// The issue with this id, or `None` for a deleted issue.
+    pub async fn find_live(id: IssueId) -> laravel::Result<Option<Self>> {
+        Issue::query().filter(Issue::id.eq(id) & Issue::is_live()).first().await
+    }
+
+    /// The events after the mute, for `MuteCondition::Events`. `None` for another mute.
+    pub fn mute_progress(&self) -> Option<i64> {
+        self.mute_condition
+            .filter(|condition| *condition == MuteCondition::Events)?;
+
+        Some((self.times_seen - self.mute_baseline?).max(0))
+    }
 }
 
 /// The event count of an issue in one hour (UTC). The ingest upserts the rows.
