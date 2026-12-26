@@ -4,7 +4,7 @@ use laravel::testing::prelude::*;
 
 /// The ingest waits until the `migrations` table has a row for this migration
 /// (`EXPECTED_MIGRATION` in src/ingest/store/schema.rs).
-const EXPECTED_MIGRATION: &str = "2026_12_25_000100_add_event_clients";
+const EXPECTED_MIGRATION: &str = "2026_12_27_000100_allow_source_maps_with_no_release";
 
 #[laravel::test]
 async fn the_migrations_create_the_tables_of_the_ingest(_app: Application) -> laravel::Result<()> {

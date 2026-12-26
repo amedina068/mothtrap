@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, and from v0.10 to v0.11. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, from v0.10 to v0.11, and from v0.11 to v0.12. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -210,3 +210,12 @@ Mothtrap no longer sends with SMTP. If `MAIL_MAILER` is `smtp` or `failover`, ch
 ### A generated API client
 
 The OpenAPI document had some wrong types. If you generated a client from it, generate the client again. The answers of the server keep their types.
+
+## From v0.11 to v0.12
+
+CAUTION: Make the backup of [Backup](../README.md#backup) before the upgrade. The installer makes no backup. After an upload of source maps with no release, v0.11.0 cannot read the table `source_maps`. A return to v0.11.0 then needs this backup.
+
+- **One migration of the source maps.** `2026_12_27_000100_allow_source_maps_with_no_release` lets a source map have no release. On SQLite, it copies the table `source_maps`, which has one small row for each map. On Postgres, it changes the column and adds an index that is empty at first. If it cannot lock the table in 5 seconds, it stops and changes nothing. Then start the upgrade again. The ingest waits for this migration and keeps the new events in the spool.
+- **Source maps with no release.** An event of protocol 1.4 finds its map by the debug ID of the file. The plugin `@mothtrap/vite` uploads the maps in each build. The uploads with a release continue to work, and there is no step for you.
+- **The daily prune keeps the maps longer.** A map stays for 90 days or more after its last use, and the days end at the newest upload of the project. A project can thus use more disk space, up to `MOTHTRAP_SOURCE_MAP_PROJECT_MB`.
+- **A full project.** An upload with no release removes the oldest maps with no release to make room. An upload with a release gets `422`, as before.

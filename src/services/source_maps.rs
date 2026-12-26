@@ -39,7 +39,13 @@ pub fn project_folder(project_id: ProjectId) -> PathBuf {
 
 /// The file of one map content.
 pub fn file_path(project_id: ProjectId, sha256: &str) -> PathBuf {
-    project_folder(project_id).join(format!("{sha256}.{EXTENSION}"))
+    file_in(&project_folder(project_id), sha256)
+}
+
+/// The file of one map content in the folder of its project. It reads no config, so a blocking thread
+/// can use it.
+pub fn file_in(folder: &Path, sha256: &str) -> PathBuf {
+    folder.join(format!("{sha256}.{EXTENSION}"))
 }
 
 /// The most bytes of maps that one project can hold.

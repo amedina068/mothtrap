@@ -5,6 +5,11 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { Pagination } from '@/components/common/Pagination';
 import { Time } from '@/components/common/Time';
 import { safeUrl } from '@/components/issues/detail/SafeLink';
+import {
+    SourceMapHeading,
+    SourceMapTable,
+    type SourceMaps,
+} from '@/components/releases/SourceMapTable';
 import { Button } from '@/components/ui/button';
 import {
     Table,
@@ -16,7 +21,6 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import AppLayout from '@/layouts/AppLayout';
-import { formatBytes } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { show as projectShow } from '@/routes/projects';
 import { index as issuesIndex } from '@/routes/projects/issues';
@@ -61,25 +65,6 @@ type DeployRow = {
     url: string | null;
 };
 
-/** One uploaded source map of the release. The content never leaves the server. */
-type SourceMapRow = {
-    id: number;
-    name: string;
-    source_file: string;
-    debug_id: string | null;
-    size: number;
-    created_at: string | null;
-    updated_at: string | null;
-    last_used_at: string | null;
-};
-
-/** At most 200 maps by name, with the count and the total size of all the maps. */
-type SourceMaps = {
-    data: SourceMapRow[];
-    total: number;
-    total_size: number;
-};
-
 type ShowProps = {
     project: ProjectRef;
     release: Release;
@@ -87,7 +72,7 @@ type ShowProps = {
     sourceMaps: SourceMaps;
 };
 
-// Below 640 px the deploy tool column and the debug ID column do not show.
+// Below 640 px the deploy tool column does not show.
 const WIDE = 'hidden sm:table-cell';
 
 export default function Show({
@@ -308,24 +293,15 @@ function SourceMapSection({ sourceMaps }: { sourceMaps: SourceMaps }) {
             aria-labelledby="source-maps-heading"
             className="flex flex-col gap-3"
         >
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2
-                    id="source-maps-heading"
-                    className="text-base font-semibold text-foreground"
-                >
-                    Source maps
-                </h2>
-                {sourceMaps.total > 0 && (
-                    <p className="text-sm text-muted-foreground">
-                        {sourceMaps.total}{' '}
-                        {sourceMaps.total === 1 ? 'file' : 'files'},{' '}
-                        {formatBytes(sourceMaps.total_size)}
-                    </p>
-                )}
-            </div>
+            <SourceMapHeading id="source-maps-heading" sourceMaps={sourceMaps}>
+                Source maps
+            </SourceMapHeading>
             {sourceMaps.total > 0 ? (
                 <>
-                    <SourceMapTable maps={sourceMaps.data} />
+                    <SourceMapTable
+                        maps={sourceMaps.data}
+                        caption="Source maps of the release, by name"
+                    />
                     {hidden > 0 && (
                         <p className="text-sm text-muted-foreground">
                             The page shows the first {sourceMaps.data.length}{' '}
@@ -337,59 +313,9 @@ function SourceMapSection({ sourceMaps }: { sourceMaps: SourceMaps }) {
             ) : (
                 <EmptyState
                     title="No source maps yet."
-                    description="Upload the source maps of this release from your CI job, with an API token that has the releases:write ability. Then the stack traces of minified JavaScript show the original files and lines."
+                    description="Upload the source maps of this release from your CI job, with an API token that has the releases:write ability. Then the stack traces of minified JavaScript show the original files and lines. The plugin for Vite uploads its maps with no release. They show on the Releases page."
                 />
             )}
         </section>
-    );
-}
-
-function SourceMapTable({ maps }: { maps: SourceMapRow[] }) {
-    return (
-        <Table className="table-fixed">
-            <TableCaption className="sr-only">
-                Source maps of the release, by name
-            </TableCaption>
-            <TableHeader>
-                <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead className="w-20 sm:w-24">Size</TableHead>
-                    <TableHead className={cn(WIDE, 'w-1/4')}>
-                        Debug ID
-                    </TableHead>
-                    <TableHead className="w-28 sm:w-36">Uploaded</TableHead>
-                </TableRow>
-            </TableHeader>
-            <TableBody>
-                {maps.map((map) => (
-                    <TableRow key={map.id}>
-                        <TableCell className="font-mono text-xs break-all whitespace-normal text-foreground">
-                            {map.name}
-                        </TableCell>
-                        <TableCell className="text-xs">
-                            {formatBytes(map.size)}
-                        </TableCell>
-                        <TableCell
-                            className={cn(
-                                WIDE,
-                                'font-mono text-xs break-all whitespace-normal',
-                            )}
-                        >
-                            {map.debug_id ?? (
-                                <span className="font-sans text-muted-foreground">
-                                    None
-                                </span>
-                            )}
-                        </TableCell>
-                        <TableCell>
-                            <Time
-                                value={map.updated_at ?? map.created_at}
-                                className="text-xs"
-                            />
-                        </TableCell>
-                    </TableRow>
-                ))}
-            </TableBody>
-        </Table>
     );
 }

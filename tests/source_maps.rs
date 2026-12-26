@@ -3,10 +3,11 @@
 
 mod support;
 
-use app::models::{Release, Role, SourceMap, User};
+use app::models::{Project, Release, Role, SourceMap, User};
 use app::services::{api_tokens, source_maps as store};
 use laravel::db::{self, col, values};
 use laravel::http::client::Attachment;
+use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 use support::*;
@@ -296,7 +297,7 @@ async fn the_prune_removes_old_maps_and_files_that_no_map_names(app: Application
         app::support::utc::civil(laravel::now().timestamp() - laravel::time::SignedDuration::from_hours(24 * 91));
     db::table("source_maps")
         .filter(col("name").eq("~/old.js.map"))
-        .update(values! { created_at: old_time })
+        .update(values! { created_at: old_time, updated_at: old_time })
         .await?;
     let old_file = store::file_path(project.id, &store::sha256(MAP.as_bytes()));
     let new_file = store::file_path(project.id, &store::sha256(MAP_WITH_DEBUG_ID.as_bytes()));
@@ -362,6 +363,578 @@ async fn the_release_page_lists_the_maps_of_the_release(app: Application) -> lar
         .assert_inertia()
         .has_count("sourceMaps.data", 0)
         .equals("sourceMaps.total", 0);
+
+    Ok(())
+}
+
+const ID: &str = "8b0f2c1d-3e4f-45a6-b7c8-d9e0f1a2b3c4";
+const OTHER_ID: &str = "4243120c-7acc-5cbc-86b7-c8a07c9c045b";
+
+/// The time some hours before now, as the database has it.
+fn hours_ago(hours: i64) -> laravel::time::civil::DateTime {
+    app::support::utc::civil(laravel::now().timestamp() - laravel::time::SignedDuration::from_hours(hours))
+}
+
+/// A map with the debug id. Two sources give two contents.
+fn map_of(debug_id: &str, source: &str) -> String {
+    format!(r#"{{"version":3,"sources":["{source}"],"names":[],"mappings":"AAAA","debugId":"{debug_id}"}}"#)
+}
+
+/// A row with no file on disk.
+async fn row(
+    project: &Project,
+    release: Option<i64>,
+    debug_id: &str,
+    size: i64,
+    last_used: Option<i64>,
+    uploaded: i64,
+) -> laravel::Result<i64> {
+    db::table("source_maps")
+        .insert_get_id(
+            values! {
+                project_id: project.id,
+                release_id: release,
+                name: format!("~/{debug_id}.js.map"),
+                source_file: format!("~/{debug_id}.js"),
+                debug_id: debug_id,
+                sha256: store::sha256(debug_id.as_bytes()),
+                size: size,
+                last_used_at: last_used.map(hours_ago),
+                created_at: hours_ago(uploaded),
+                updated_at: hours_ago(uploaded),
+            },
+            "id",
+        )
+        .await
+}
+
+/// A debug id that has the number.
+fn id_of(number: u32) -> String {
+    format!("{number:08x}-3e4f-45a6-b7c8-d9e0f1a2b3c4")
+}
+
+async fn debug_ids() -> laravel::Result<Vec<String>> {
+    db::table("source_maps")
+        .order_by(col("debug_id").asc())
+        .pluck("debug_id")
+        .await
+}
+
+#[laravel::test]
+async fn a_build_uploads_maps_with_no_release(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let token = token(&user, &["releases:write"]).await;
+    let url = format!("/api/v1/projects/{}/source-maps", project.id);
+
+    app.post(&url)
+        .token(&token)
+        .form([("url_prefix", "~/build/assets")])
+        .attach("files[]", map("b-1a2b.js.map", &map_of(ID, "b.ts")))
+        .attach("files[]", map("a-1a2b.js.map", &map_of(OTHER_ID, "a.ts")))
+        .await
+        .assert_status(201)
+        .assert_json_path("data.release", Value::Null)
+        .assert_json_path("data.removed", 0)
+        .assert_json_path("data.files.0.name", "~/build/assets/a-1a2b.js.map")
+        .assert_json_path("data.files.0.debug_id", OTHER_ID)
+        .assert_json_path("data.files.1.source_file", "~/build/assets/b-1a2b.js");
+
+    assert_eq!(count("releases").await?, 0, "the upload makes no release");
+    let stored = SourceMap::query().get().await?;
+    assert_eq!(stored.len(), 2);
+    assert!(stored.iter().all(|map| map.release_id.is_none()));
+    assert!(
+        stored
+            .iter()
+            .all(|map| store::file_path(project.id, &map.sha256).exists())
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_second_upload_of_a_debug_id_replaces_the_map(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let token = token(&user, &["releases:write"]).await;
+    let url = format!("/api/v1/projects/{}/source-maps", project.id);
+
+    for (name, source) in [("a.js.map", "one.ts"), ("b.js.map", "two.ts")] {
+        app.post(&url)
+            .token(&token)
+            .attach("files[]", map(name, &map_of(ID, source)))
+            .await
+            .assert_status(201);
+    }
+    // The same id in a release is another row.
+    app.post(&url)
+        .token(&token)
+        .form([("release", "1.0.0")])
+        .attach("files[]", map("a.js.map", &map_of(ID, "one.ts")))
+        .await
+        .assert_status(201);
+
+    let stored = SourceMap::query().filter(SourceMap::release_id.is_null()).get().await?;
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].name, "~/b.js.map");
+    assert_eq!(stored[0].sha256, store::sha256(map_of(ID, "two.ts").as_bytes()));
+    assert_eq!(count("source_maps").await?, 2);
+
+    Ok(())
+}
+
+/// Some tools make the debug id from the code only, so two equal chunks have the same id.
+#[laravel::test]
+async fn two_files_with_the_same_debug_id_are_one_map(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let token = token(&user, &["releases:write"]).await;
+
+    app.post(format!("/api/v1/projects/{}/source-maps", project.id))
+        .token(&token)
+        .attach("files[]", map("a.js.map", &map_of(ID, "a.ts")))
+        .attach("files[]", map("b.js.map", &map_of(ID, "b.ts")))
+        .await
+        .assert_status(201)
+        .assert_json_path("data.files.0.name", "~/b.js.map")
+        .assert_json_missing_path("data.files.1");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_upload_with_no_release_needs_a_debug_id_in_each_map(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let token = token(&user, &["releases:write"]).await;
+
+    app.post(format!("/api/v1/projects/{}/source-maps", project.id))
+        .token(&token)
+        .attach("files[]", map("a.js.map", &map_of(ID, "a.ts")))
+        .attach("files[]", map("app-1a2b.js.map", MAP))
+        .await
+        .assert_status(422)
+        .assert_json_path(
+            "errors.release.0",
+            "Give the release version. An upload with no release needs a debug id in each map, and app-1a2b.js.map has none.",
+        );
+    assert_eq!(count("source_maps").await?, 0);
+
+    Ok(())
+}
+
+async fn missing(app: &Application, token: &str, project: &Project, maps: Value) -> TestResponse {
+    app.post(format!("/api/v1/projects/{}/source-maps/missing", project.id))
+        .token(token)
+        .json(json!({ "maps": maps }))
+        .await
+}
+
+#[laravel::test]
+async fn a_build_asks_which_maps_are_missing(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let token = token(&user, &["releases:write"]).await;
+    let other = other_project().await?;
+    row(&other, None, OTHER_ID, 10, None, 1).await?;
+    let content = map_of(ID, "a.ts");
+    app.post(format!("/api/v1/projects/{}/source-maps", project.id))
+        .token(&token)
+        .attach("files[]", map("a.js.map", &content))
+        .await
+        .assert_status(201);
+    let known = store::sha256(content.as_bytes());
+
+    missing(
+        &app,
+        &token,
+        &project,
+        json!([
+            { "debug_id": ID, "sha256": known },
+            { "debug_id": OTHER_ID, "sha256": store::sha256(OTHER_ID.as_bytes()) },
+            { "debug_id": OTHER_ID, "sha256": store::sha256(OTHER_ID.as_bytes()) },
+        ]),
+    )
+    .await
+    .assert_ok()
+    .assert_exact_json(json!({ "data": { "missing": [OTHER_ID] } }));
+    // Another content of the same code: the build must upload it.
+    missing(
+        &app,
+        &token,
+        &project,
+        json!([{ "debug_id": ID, "sha256": "0".repeat(64) }]),
+    )
+    .await
+    .assert_exact_json(json!({ "data": { "missing": [ID] } }));
+    // The file is gone from the disk, for example after a restore of the database only.
+    std::fs::remove_file(store::file_path(project.id, &known))?;
+    missing(&app, &token, &project, json!([{ "debug_id": ID, "sha256": known }]))
+        .await
+        .assert_exact_json(json!({ "data": { "missing": [ID] } }));
+
+    Ok(())
+}
+
+/// The newest upload of an id is the map that an event gets, so the answer compares that one.
+#[laravel::test]
+async fn the_newest_upload_of_an_id_is_the_known_map(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let token = token(&user, &["releases:write"]).await;
+    let url = format!("/api/v1/projects/{}/source-maps", project.id);
+    let (first, second) = (map_of(ID, "one.ts"), map_of(ID, "two.ts"));
+    app.post(&url)
+        .token(&token)
+        .attach("files[]", map("a.js.map", &first))
+        .await
+        .assert_status(201);
+    app.travel(laravel::time::SignedDuration::from_mins(5));
+    app.post(&url)
+        .token(&token)
+        .form([("release", "1.0.0")])
+        .attach("files[]", map("a.js.map", &second))
+        .await
+        .assert_status(201);
+    let ask = |content: &str| json!([{ "debug_id": ID, "sha256": store::sha256(content.as_bytes()) }]);
+
+    missing(&app, &token, &project, ask(&first))
+        .await
+        .assert_exact_json(json!({ "data": { "missing": [ID] } }));
+    missing(&app, &token, &project, ask(&second))
+        .await
+        .assert_exact_json(json!({ "data": { "missing": [] } }));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_known_map_is_marked_as_used(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let token = token(&user, &["releases:write"]).await;
+    let content = map_of(ID, "a.ts");
+    app.post(format!("/api/v1/projects/{}/source-maps", project.id))
+        .token(&token)
+        .attach("files[]", map("a.js.map", &content))
+        .await
+        .assert_status(201);
+    db::table("source_maps")
+        .update(values! { last_used_at: hours_ago(24 * 200), created_at: hours_ago(24 * 200), updated_at: hours_ago(24 * 200) })
+        .await?;
+    // A new upload of the project makes the first map an old one.
+    row(&project, None, OTHER_ID, 10, None, 0).await?;
+
+    missing(
+        &app,
+        &token,
+        &project,
+        json!([{ "debug_id": ID, "sha256": store::sha256(content.as_bytes()) }]),
+    )
+    .await
+    .assert_ok();
+    app.command("source-maps:prune").await.assert_successful();
+
+    assert_eq!(
+        debug_ids().await?,
+        [OTHER_ID, ID],
+        "the prune keeps the map of a live build"
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_missing_maps_need_the_ability_the_project_and_valid_values(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let writer = token(&user, &["releases:write"]).await;
+    let reader = token(&user, &["releases:read"]).await;
+    let other = other_project().await?;
+    let sha256 = "0".repeat(64);
+    let good = json!([{ "debug_id": ID, "sha256": sha256 }]);
+
+    missing(&app, &reader, &project, good.clone()).await.assert_status(403);
+    missing(&app, &writer, &other, good).await.assert_status(404);
+    for (maps, field) in [
+        (json!([]), "maps"),
+        (json!(vec![json!({ "debug_id": ID, "sha256": sha256 }); 1_001]), "maps"),
+        (json!([{ "debug_id": "x", "sha256": sha256 }]), "maps.0.debug_id"),
+        (json!([{ "debug_id": ID, "sha256": "x" }]), "maps.0.sha256"),
+        (json!([{ "debug_id": ID }]), "maps.0.sha256"),
+    ] {
+        missing(&app, &writer, &project, maps)
+            .await
+            .assert_status(422)
+            .assert_invalid(&[field]);
+    }
+
+    Ok(())
+}
+
+/// 1,000 is the largest question of a build.
+#[laravel::test]
+async fn a_large_question_needs_few_queries(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let token = token(&user, &["releases:write"]).await;
+    let maps: Vec<Value> = (0..1_000)
+        .map(|number| json!({ "debug_id": id_of(number), "sha256": "0".repeat(64) }))
+        .collect();
+    let queries = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = std::sync::Arc::clone(&queries);
+    db::listen(move |query| sink.lock().expect("the log").push(query.sql.clone()));
+
+    let answer = missing(&app, &token, &project, json!(maps)).await;
+    answer.assert_ok();
+    assert_eq!(answer.json()["data"]["missing"].as_array().map(Vec::len), Some(1_000));
+
+    let asked = queries
+        .lock()
+        .expect("the log")
+        .iter()
+        .filter(|sql| sql.contains("source_maps"))
+        .count();
+    assert_eq!(asked, 2, "one query for each 500 ids");
+
+    Ok(())
+}
+
+/// A rare error can come from a file with no error before. The newest build stays, for any time.
+#[laravel::test]
+async fn the_prune_counts_the_days_from_the_newest_upload(app: Application) -> laravel::Result<()> {
+    let (_, _, project) = workspace(Role::Owner).await?;
+    let days = 24;
+    row(&project, None, &id_of(1), 10, None, 300 * days).await?;
+    row(&project, None, &id_of(2), 10, None, 300 * days).await?;
+    app.command("source-maps:prune").await.assert_successful();
+    assert_eq!(count("source_maps").await?, 2, "no newer build came");
+
+    row(&project, None, &id_of(3), 10, None, 200 * days).await?;
+    // An old map that an event used after its build.
+    row(&project, None, &id_of(4), 10, Some(150 * days), 300 * days).await?;
+    app.command("source-maps:prune").await.assert_successful();
+
+    assert_eq!(debug_ids().await?, [id_of(3), id_of(4)]);
+
+    Ok(())
+}
+
+/// A project that keeps its events for a week keeps its maps for 90 days.
+#[laravel::test]
+async fn the_prune_keeps_each_map_for_90_days(app: Application) -> laravel::Result<()> {
+    let (_, _, project) = workspace(Role::Owner).await?;
+    db::table("projects")
+        .filter(col("id").eq(project.id))
+        .update(values! { event_retention_days: 7 })
+        .await?;
+    row(&project, None, &id_of(1), 10, None, 89 * 24).await?;
+    row(&project, None, &id_of(2), 10, None, 91 * 24).await?;
+    row(&project, None, &id_of(3), 10, None, 0).await?;
+
+    app.command("source-maps:prune").await.assert_successful();
+
+    assert_eq!(debug_ids().await?, [id_of(1), id_of(3)]);
+
+    Ok(())
+}
+
+/// A second upload over an old row starts the days again.
+#[laravel::test]
+async fn the_prune_keeps_an_old_row_with_a_new_upload(app: Application) -> laravel::Result<()> {
+    let (_, _, project) = workspace(Role::Owner).await?;
+    let id = row(&project, None, ID, 10, Some(200 * 24), 0).await?;
+    db::table("source_maps")
+        .filter(col("id").eq(id))
+        .update(values! { created_at: hours_ago(300 * 24) })
+        .await?;
+
+    app.command("source-maps:prune").await.assert_successful();
+
+    assert_eq!(count("source_maps").await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_full_project_loses_its_oldest_maps_with_no_release(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let token = token(&user, &["releases:write"]).await;
+    let limit = i64::try_from(store::project_limit_bytes()).unwrap_or(i64::MAX);
+    let release = db::table("releases")
+        .insert_get_id(values! { project_id: project.id, version: "0.9.0" }, "id")
+        .await?;
+    row(&project, Some(release), &id_of(1), limit - 400, None, 900).await?;
+    // The oldest upload, but an event used it later than the next two.
+    row(&project, None, &id_of(2), 100, Some(30), 800).await?;
+    let oldest = row(&project, None, &id_of(3), 100, None, 700).await?;
+    row(&project, None, &id_of(4), 100, Some(500), 600).await?;
+    row(&project, None, &id_of(5), 100, None, 23).await?;
+    let file = store::file_path(project.id, &store::sha256(id_of(3).as_bytes()));
+    std::fs::create_dir_all(store::project_folder(project.id))?;
+    std::fs::write(&file, "{}")?;
+
+    let content = map_of(ID, "a.ts");
+    assert!(
+        (101..200).contains(&content.len()),
+        "the upload needs the room of two maps"
+    );
+    app.post(format!("/api/v1/projects/{}/source-maps", project.id))
+        .token(&token)
+        .attach("files[]", map("a.js.map", &content))
+        .await
+        .assert_status(201)
+        .assert_json_path("data.removed", 2);
+
+    assert_eq!(debug_ids().await?, [id_of(1), id_of(2), id_of(5), ID.to_owned()]);
+    assert!(!file.exists(), "the file of the map {oldest} goes too");
+
+    Ok(())
+}
+
+/// The server never removes a map of a release, or a map of the last 24 hours.
+#[laravel::test]
+async fn a_full_project_with_no_old_map_refuses_the_upload(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let token = token(&user, &["releases:write"]).await;
+    let limit = i64::try_from(store::project_limit_bytes()).unwrap_or(i64::MAX);
+    let release = db::table("releases")
+        .insert_get_id(values! { project_id: project.id, version: "0.9.0" }, "id")
+        .await?;
+    row(&project, Some(release), &id_of(1), limit - 210, None, 900).await?;
+    row(&project, None, &id_of(2), 100, None, 23).await?;
+    row(&project, None, &id_of(3), 100, Some(23), 800).await?;
+    row(&project, None, &id_of(4), 10, None, 800).await?;
+
+    app.post(format!("/api/v1/projects/{}/source-maps", project.id))
+        .token(&token)
+        .attach("files[]", map("a.js.map", &map_of(ID, "a.ts")))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["files"]);
+
+    assert_eq!(count("source_maps").await?, 4, "a refused upload removes nothing");
+
+    Ok(())
+}
+
+/// A person gave the name of a release, so this upload removes nothing.
+#[laravel::test]
+async fn an_upload_of_a_release_removes_no_map(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let token = token(&user, &["releases:write"]).await;
+    let limit = i64::try_from(store::project_limit_bytes()).unwrap_or(i64::MAX);
+    row(&project, None, &id_of(1), limit, None, 900).await?;
+
+    app.post(format!("/api/v1/projects/{}/source-maps", project.id))
+        .token(&token)
+        .form([("release", "1.0.0")])
+        .attach("files[]", map("a.js.map", &map_of(ID, "a.ts")))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["files"]);
+    assert_eq!(count("source_maps").await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_delete_keeps_a_file_that_another_map_has(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let token = token(&user, &["releases:write"]).await;
+    let url = format!("/api/v1/projects/{}/source-maps", project.id);
+    let content = map_of(ID, "a.ts");
+    app.post(&url)
+        .token(&token)
+        .attach("files[]", map("a.js.map", &content))
+        .await
+        .assert_status(201);
+    app.post(&url)
+        .token(&token)
+        .form([("release", "1.0.0")])
+        .attach("files[]", map("a.js.map", &content))
+        .await
+        .assert_status(201);
+    let path = store::file_path(project.id, &store::sha256(content.as_bytes()));
+    let ids: Vec<i64> = db::table("source_maps").order_by(col("id").asc()).pluck("id").await?;
+
+    app.delete(format!("{url}/{}", ids[0]))
+        .token(&token)
+        .await
+        .assert_status(204);
+    assert!(path.exists(), "the map of the release has the same content");
+    app.delete(format!("{url}/{}", ids[1]))
+        .token(&token)
+        .await
+        .assert_status(204);
+    assert!(!path.exists());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_maps_with_no_release_have_a_list(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let reader = token(&user, &["releases:read"]).await;
+    let release = db::table("releases")
+        .insert_get_id(values! { project_id: project.id, version: "0.9.0" }, "id")
+        .await?;
+    row(&project, Some(release), &id_of(1), 10, None, 1).await?;
+    row(&project, None, &id_of(3), 10, None, 1).await?;
+    row(&project, None, &id_of(2), 10, None, 1).await?;
+    row(&other_project().await?, None, &id_of(4), 10, None, 1).await?;
+
+    app.get(format!("/api/v1/projects/{}/source-maps", project.id))
+        .token(&reader)
+        .await
+        .assert_ok()
+        .assert_json_path("data.0.debug_id", id_of(2))
+        .assert_json_path("data.1.debug_id", id_of(3))
+        .assert_json_missing_path("data.2");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_releases_page_shows_the_newest_maps_with_no_release(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let page = format!("/projects/{}/releases", project.id);
+    app.get(&page)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("sourceMaps.total", 0);
+
+    for number in 1..=30 {
+        row(&project, None, &id_of(number), 10, None, i64::from(number)).await?;
+    }
+    app.get(&page)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .has_count("sourceMaps.data", 25)
+        .equals("sourceMaps.data.0.debug_id", id_of(1))
+        .equals("sourceMaps.total", 30)
+        .equals("sourceMaps.total_size", 300);
+
+    Ok(())
+}
+
+/// `missing` has the place of the map id in the path of the delete. Each method keeps its own route.
+#[laravel::test]
+async fn the_missing_route_and_the_delete_route_are_apart(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let token = token(&user, &["releases:write"]).await;
+    let id = row(&project, None, ID, 10, None, 1).await?;
+    let url = format!("/api/v1/projects/{}/source-maps", project.id);
+
+    missing(
+        &app,
+        &token,
+        &project,
+        json!([{ "debug_id": OTHER_ID, "sha256": "0".repeat(64) }]),
+    )
+    .await
+    .assert_status(200)
+    .assert_exact_json(json!({ "data": { "missing": [OTHER_ID] } }));
+    assert_eq!(count("source_maps").await?, 1, "the question removes no map");
+
+    app.delete(format!("{url}/{id}")).token(&token).await.assert_status(204);
+    assert_eq!(count("source_maps").await?, 0);
 
     Ok(())
 }

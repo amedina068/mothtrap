@@ -163,8 +163,10 @@ fn other_values(event: &Event) -> usize {
     });
     let fingerprint = event.fingerprint.as_ref().map_or(0, Vec::len);
     let tags = event.tags.as_ref().map_or(0, StringMap::len);
+    // An image has a type, a file and a debug id.
+    let images = event.debug_meta.as_ref().map_or(0, |meta| 4 * meta.images.len());
 
-    TYPED + sdk + fingerprint + tags
+    TYPED + sdk + fingerprint + tags + images
 }
 
 /// One field of the event with free data.

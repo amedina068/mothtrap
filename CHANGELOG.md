@@ -6,7 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+The upgrade changes the table `source_maps`: a map can have no release. **Back up before the upgrade** (see [From v0.11 to v0.12](docs/UPGRADING.md#from-v011-to-v012)). After an upload with no release, v0.11.0 cannot read the table.
+
 ### Added
+
+- **Source maps with no release.** Protocol 1.4 has the event field `debug_meta` with the debug ID of each JavaScript file in the stack. The server finds the source map by this ID, so the release of the event does not matter. The upload accepts maps with no `release` when each map has a debug ID. The Releases page lists them.
+- **REST API:** `POST /api/v1/projects/{project}/source-maps/missing` tells a build which maps to upload. `GET /api/v1/projects/{project}/source-maps` lists the maps with no release.
+- A minified frame on the issue page names the plugin `@mothtrap/vite` first, then the command of the client CLI.
 
 - `MAIL_MAILER=ses` sends the emails with Amazon SES. It needs `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Before, Mothtrap accepted this value but sent no email.
 - If `RESEND_API_KEY` is not set, or if SES has no region, the Channels page and the `mail` check of `mothtrap doctor` say so.
@@ -20,11 +26,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- `source-maps:prune` keeps a map for 90 days or more. It counts the days from the newest upload of the project, so the maps of the live build stay. Before, a map that no event used in the event retention went, also when the site used its build.
+- When a project reaches its limit of source maps, an upload with no release removes the oldest maps with no release first. It never removes a map of a release or a map of the last 24 hours. The answer has the number in `data.removed`.
+- When two maps of a project have the same debug ID, the last upload wins.
 - The instructions of the product MCP server are shorter. The README of the client CLI has its install steps.
 - The MCP servers no longer say that they have resources and prompts, because they have none.
 
 ### Fixed
 
+- After a delete and a new upload of the same source map, the worker reads the map again after at most 30 seconds. Before, it waited one hour.
 - The admin MCP tool `invite-user` answers `email_sent: false` when the server sends no email. Before, it answered `true` with `MAIL_MAILER=log`.
 - **MCP:** `path_warning` finds more paths that leave the repository in zsh: an escaped character no longer ends the brackets of a path.
 - The OpenAPI document has the types that the server sends. `GET` and `POST` of a project give an object. `lineno`, `colno` and the count of a tag are integers. `request.data` is any JSON value. The Laravel facts are objects. The document also has the missing `422` and `429` answers.

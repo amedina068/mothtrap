@@ -2,14 +2,16 @@
 //! before the scrubber and the grouping (`ingest_core::symbolicate`).
 //!
 //! - The rows of a release, and the row of a debug id, stay in memory for 30 seconds. A batch
-//!   reads each new (project, release) pair and each new debug id one time ([`SourceMaps::prefetch`]).
+//!   reads each new (project, release) pair one time, and up to 500 new debug ids in one query
+//!   ([`SourceMaps::prefetch`]). The rows in memory have a limit, because the releases and the ids come
+//!   from the events, and a public browser key can send any text.
 //! - The parsed maps stay in an LRU cache with a size bound: the weight of a map is 3 times the
 //!   size of its file. A map that is larger than the bound is parsed for one batch only.
 //! - The worker writes `last_used_at` of a map at most one time each hour.
 //!
 //! The maps come only from the uploads on disk. The worker never downloads a map.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -27,7 +29,14 @@ pub const ROWS_TTL: Duration = Duration::from_secs(30);
 /// The time between two writes of `last_used_at` of one map.
 pub const TOUCH_EVERY: Duration = Duration::from_secs(3600);
 
-/// The time between two warnings about the same map that does not read or parse.
+/// The most releases, and the most debug ids, whose rows stay in memory.
+const MAX_ROWS: usize = 10_000;
+
+/// The most debug ids of one query.
+const QUERY_IDS: usize = 500;
+
+/// The time between two warnings about the same map that does not read or parse. A map that does not
+/// parse waits for this time, because its content never changes.
 const WARN_EVERY: Duration = Duration::from_secs(3600);
 
 /// The weight of a parsed map, as a multiple of the size of its file.
@@ -48,13 +57,10 @@ impl Need {
         if !symbolicate::can_change(event) {
             return None;
         }
-        let mut debug_ids: Vec<String> = symbolicate::debug_ids(event).into_values().collect();
-        debug_ids.sort();
-        debug_ids.dedup();
         Some(Self {
             project_id,
             release: event.release.clone(),
-            debug_ids,
+            debug_ids: symbolicate::needed_debug_ids(event),
         })
     }
 }
@@ -77,10 +83,29 @@ struct State {
     releases: HashMap<Key, ReleaseRows>,
     debug_ids: HashMap<Key, (Instant, Option<MapRow>)>,
     parsed: Lru,
-    /// The maps that did not read or parse, with the time of the last warning.
-    broken: HashMap<String, Instant>,
+    /// The maps that did not read or parse.
+    broken: HashMap<String, Broken>,
     /// The last write of `last_used_at` of each map.
     touched: HashMap<i64, Instant>,
+}
+
+/// A map that did not read or parse.
+struct Broken {
+    since: Instant,
+    /// The time before the next try.
+    wait: Duration,
+    warned: Instant,
+}
+
+/// Makes room in the rows of a cache before a batch adds its own. The old rows go first.
+fn make_room<V>(rows: &mut HashMap<Key, V>, read_at: impl Fn(&V) -> Instant, now: Instant) {
+    if rows.len() < MAX_ROWS {
+        return;
+    }
+    rows.retain(|_, row| now.duration_since(read_at(row)) < ROWS_TTL);
+    if rows.len() >= MAX_ROWS {
+        rows.clear();
+    }
 }
 
 impl SourceMaps {
@@ -113,14 +138,20 @@ impl SourceMaps {
                 }
             }
         }
-        for (project_id, debug_id) in debug_ids {
-            match store::debug_id_map(project_id, &debug_id).await {
-                Ok(row) => {
-                    self.lock().debug_ids.insert((project_id, debug_id), (now, row));
-                }
-                Err(error) => {
-                    tracing::warn!(%error, project_id, "The worker cannot read the source map of a debug id.");
-                    return;
+        for (project_id, debug_ids) in debug_ids {
+            for ids in debug_ids.chunks(QUERY_IDS) {
+                match store::debug_id_maps(project_id, ids).await {
+                    Ok(mut rows) => {
+                        let mut state = self.lock();
+                        for id in ids {
+                            let row = rows.remove(id);
+                            state.debug_ids.insert((project_id, id.clone()), (now, row));
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, project_id, "The worker cannot read the source maps of the debug ids.");
+                        return;
+                    }
                 }
             }
         }
@@ -147,7 +178,11 @@ impl SourceMaps {
         for id in due {
             match store::touch_map(id, now).await {
                 Ok(()) => {
-                    self.lock().touched.insert(id, Instant::now());
+                    let mut state = self.lock();
+                    if state.touched.len() >= MAX_ROWS {
+                        state.touched.retain(|_, time| time.elapsed() < TOUCH_EVERY);
+                    }
+                    state.touched.insert(id, Instant::now());
                 }
                 Err(error) => {
                     tracing::warn!(%error, source_map_id = id, "The worker cannot write the last use of a source map.");
@@ -163,8 +198,12 @@ impl SourceMaps {
         (state.parsed.entries.len(), state.parsed.total)
     }
 
-    fn missing(&self, needs: &[Need], now: Instant) -> (BTreeSet<Key>, BTreeSet<Key>) {
-        let state = self.lock();
+    /// The releases, and the debug ids of each project, that the needs ask for and that are not fresh
+    /// in memory.
+    fn missing(&self, needs: &[Need], now: Instant) -> (BTreeSet<Key>, BTreeMap<i64, Vec<String>>) {
+        let mut state = self.lock();
+        make_room(&mut state.releases, |(time, _)| *time, now);
+        make_room(&mut state.debug_ids, |(time, _)| *time, now);
         let fresh = |time: &Instant| now.duration_since(*time) < ROWS_TTL;
         let mut releases = BTreeSet::new();
         let mut debug_ids = BTreeSet::new();
@@ -182,7 +221,11 @@ impl SourceMaps {
                 }
             }
         }
-        (releases, debug_ids)
+        let mut by_project: BTreeMap<i64, Vec<String>> = BTreeMap::new();
+        for (project_id, debug_id) in debug_ids {
+            by_project.entry(project_id).or_default().push(debug_id);
+        }
+        (releases, by_project)
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -216,7 +259,7 @@ impl SourceMaps {
             if state
                 .broken
                 .get(&row.sha256)
-                .is_some_and(|time| time.elapsed() < WARN_EVERY)
+                .is_some_and(|broken| broken.since.elapsed() < broken.wait)
             {
                 return None;
             }
@@ -225,17 +268,18 @@ impl SourceMaps {
             .folder
             .join(project_id.to_string())
             .join(format!("{}.map", row.sha256));
+        // A new upload can write a file that is not on the disk now, so the next try is soon.
         let parsed = std::fs::read(&path)
-            .map_err(|error| error.to_string())
-            .and_then(|bytes| symbolicate::parse(&bytes).map_err(|error| error.to_string()));
+            .map_err(|error| (error.to_string(), ROWS_TTL))
+            .and_then(|bytes| symbolicate::parse(&bytes).map_err(|error| (error.to_string(), WARN_EVERY)));
         let map = match parsed {
             Ok(map) => Arc::new(map),
-            Err(error) => {
-                tracing::warn!(%error, project_id, source_map_id = row.id, "The worker cannot use a source map.");
-                self.lock().broken.insert(row.sha256.clone(), Instant::now());
+            Err((error, wait)) => {
+                self.refuse(project_id, row, &error, wait);
                 return None;
             }
         };
+        self.lock().broken.remove(&row.sha256);
         let weight = u64::try_from(row.size)
             .unwrap_or(u64::MAX)
             .saturating_mul(WEIGHT_PER_BYTE);
@@ -245,6 +289,28 @@ impl SourceMaps {
             .insert(row.sha256.clone(), Arc::clone(&map), weight, self.cache_bytes);
 
         Some((map, cached))
+    }
+
+    /// Keeps a map that did not read or parse away for `wait`. The log gets one warning each hour.
+    fn refuse(&self, project_id: i64, row: &MapRow, error: &str, wait: Duration) {
+        let now = Instant::now();
+        let mut state = self.lock();
+        let last = state.broken.get(&row.sha256).map(|broken| broken.warned);
+        let warned = last.filter(|time| now.duration_since(*time) < WARN_EVERY);
+        if warned.is_none() {
+            tracing::warn!(%error, project_id, source_map_id = row.id, "The worker cannot use a source map.");
+        }
+        if state.broken.len() >= MAX_ROWS {
+            state.broken.retain(|_, broken| broken.since.elapsed() < broken.wait);
+        }
+        state.broken.insert(
+            row.sha256.clone(),
+            Broken {
+                since: now,
+                wait,
+                warned: warned.unwrap_or(now),
+            },
+        );
     }
 }
 
@@ -368,6 +434,44 @@ mod tests {
         assert!(lru.get("b").is_none(), "b is the least recently used map");
         assert!(lru.get("c").is_some());
         assert_eq!(lru.total, 80);
+    }
+
+    /// The keys of the rows come from the events, and a public key can send any text.
+    #[test]
+    fn the_rows_in_memory_have_a_limit() {
+        let now = Instant::now();
+        let old = now.checked_sub(ROWS_TTL).expect("a time before now");
+        let mut rows: HashMap<Key, Instant> = (0..MAX_ROWS).map(|id| ((1, id.to_string()), old)).collect();
+        rows.insert((1, "fresh".into()), now);
+        make_room(&mut rows, |time| *time, now);
+        assert_eq!(rows.len(), 1, "the old rows go first");
+
+        let mut rows: HashMap<Key, Instant> = (0..MAX_ROWS).map(|id| ((1, id.to_string()), now)).collect();
+        make_room(&mut rows, |time| *time, now);
+        assert!(rows.is_empty(), "the next batch reads its rows again");
+    }
+
+    /// A delete and a new upload of the same content write the same file again.
+    #[test]
+    fn a_missing_file_has_a_new_try_soon_and_a_bad_map_has_not() {
+        let folder = std::env::temp_dir().join(format!("mothtrap-maps-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(folder.join("1")).expect("make the folder");
+        let maps = SourceMaps::new(folder.clone(), 1_000_000);
+        let row = |sha256: &str| MapRow {
+            id: 1,
+            source_file: "~/a.js".into(),
+            sha256: sha256.into(),
+            size: 10,
+        };
+        std::fs::write(folder.join("1/bad.map"), "{").expect("write the bad map");
+
+        assert!(maps.load(1, &row("gone")).is_none());
+        assert!(maps.load(1, &row("bad")).is_none());
+
+        let wait = |sha256: &str| maps.lock().broken.get(sha256).map(|broken| broken.wait);
+        assert_eq!(wait("gone"), Some(ROWS_TTL));
+        assert_eq!(wait("bad"), Some(WARN_EVERY));
+        std::fs::remove_dir_all(folder).expect("remove the folder");
     }
 
     #[test]

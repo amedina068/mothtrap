@@ -102,15 +102,24 @@ pub async fn deploys(
     .await
 }
 
-/// The source maps of a release, by name, then id.
+/// The source maps of one list.
+#[derive(Debug, Clone, Copy)]
+pub enum MapsOf {
+    Release(i64),
+    /// The maps of the project with no release.
+    NoRelease(ProjectId),
+}
+
+/// The source maps of the list, by name, then id.
 pub async fn source_maps(
-    release_id: i64,
+    maps: MapsOf,
     per_page: u64,
     cursor: Option<&str>,
 ) -> laravel::Result<Result<CursorPage<SourceMap>, BadCursor>> {
-    let builder = db::table("source_maps")
-        .select(["source_maps.*"])
-        .filter(col("source_maps.release_id").eq(release_id));
+    let builder = db::table("source_maps").select(["source_maps.*"]).filter(match maps {
+        MapsOf::Release(id) => col("source_maps.release_id").eq(id),
+        MapsOf::NoRelease(id) => col("source_maps.project_id").eq(id) & col("source_maps.release_id").is_null(),
+    });
 
     Keyset::new([
         Order::text("source_maps.name", "name", false),

@@ -24,6 +24,7 @@ use ingest_core::model::{Endpoint, Event};
 use ingest_core::normalize::mothtrap::{self, Batch};
 use ingest_core::normalize::{self, Received};
 use ingest_core::scrub::Scrubber;
+use ingest_core::symbolicate;
 use ingest_core::time;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -39,9 +40,9 @@ fn group(event: &Event) -> Grouping {
 }
 
 /// The protocol tag that `docs/ingest-v1.md` and `docs/ingest-v1.schema.json` copy.
-const PROTOCOL_TAG: &str = "protocol-v1.3.2";
+const PROTOCOL_TAG: &str = "protocol-v1.4.0";
 /// The SHA-256 of `protocol/PROTOCOL.md` at `PROTOCOL_TAG`.
-const PROTOCOL_SHA256: &str = "b0e397312076828df03da26b03f3fb18154fc770383a695cbf07336637d6d86a";
+const PROTOCOL_SHA256: &str = "4d65c94a23352904d2411762a91c156bace364eff2edf1e939d6c16876c23b5d";
 /// The `$id` of the schema: the URL in the protocol repo.
 const SCHEMA_ID: &str = "https://github.com/amedina068/mothtrap-protocol/raw/main/protocol/ingest-v1.schema.json";
 
@@ -210,7 +211,7 @@ fn the_schema_limits_match_limits_rs() {
     let ml = "maxLength";
     let mi = "maxItems";
     let pt = "pattern";
-    let expected: [(&str, &str, usize); 51] = [
+    let expected: [(&str, &str, usize); 53] = [
         ("/properties/items", mi, limits::http::MAX_BATCH_ITEMS),
         ("/$defs/sdk/properties/name", ml, limits::v1::MAX_SDK_NAME_CHARS),
         ("/$defs/sdk/properties/version", ml, limits::v1::MAX_SDK_VERSION_CHARS),
@@ -253,6 +254,16 @@ fn the_schema_limits_match_limits_rs() {
             "/$defs/event/properties/fingerprint/items",
             ml,
             limits::v1::MAX_FINGERPRINT_PART_CHARS,
+        ),
+        (
+            "/$defs/event/properties/debug_meta/properties/images",
+            mi,
+            symbolicate::MAX_DEBUG_IMAGES,
+        ),
+        (
+            "/$defs/event/properties/debug_meta/properties/images/items/properties/code_file",
+            ml,
+            limits::MAX_PATH_CHARS,
         ),
         ("/$defs/message/properties/formatted", ml, limits::MAX_MESSAGE_CHARS),
         ("/$defs/message/properties/template", ml, limits::MAX_MESSAGE_CHARS),

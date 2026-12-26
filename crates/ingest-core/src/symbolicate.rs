@@ -4,7 +4,7 @@
 //! `docs/event-model.md`, "Source maps", gives the rules. This module does no I/O: the worker reads
 //! the files and parses them with [`parse`].
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use sourcemap::DecodedMap;
@@ -83,7 +83,7 @@ pub fn debug_id(text: &str) -> Option<String> {
 /// fragment. Only a script file has a URL.
 pub fn frame_url(frame: &Frame) -> Option<&str> {
     let url = frame.abs_path.as_deref().or(frame.filename.as_deref())?;
-    let url = url.split(['?', '#']).next().unwrap_or(url);
+    let url = without_query(url);
     SCRIPT_EXTENSIONS
         .iter()
         .any(|extension| url.ends_with(extension))
@@ -94,7 +94,7 @@ pub fn frame_url(frame: &Frame) -> Option<&str> {
 /// the path of the URL. `https://shop.example.com/build/app.js` gives
 /// `https://shop.example.com/build/app.js` and `~/build/app.js`.
 pub fn candidates(url: &str) -> Vec<String> {
-    let url = url.split(['?', '#']).next().unwrap_or(url);
+    let url = without_query(url);
     let mut names = vec![url.to_owned()];
     let path = match url.split_once("://") {
         Some((_, rest)) => rest.find('/').map(|slash| rest.get(slash..).unwrap_or_default()),
@@ -118,21 +118,36 @@ pub fn has_script_frames(event: &Event) -> bool {
 /// True when a source map can change the event: the event has a script frame, and a release or a
 /// debug id that can select a map.
 pub fn can_change(event: &Event) -> bool {
-    has_script_frames(event) && (event.release.is_some() || !debug_ids(event).is_empty())
+    has_script_frames(event) && (event.release.is_some() || !needed_debug_ids(event).is_empty())
 }
 
-/// The debug ids of `debug_meta`, by the URL of their file.
+/// The debug ids of `debug_meta`, by the URL of their file. For a file with two images, the first one
+/// wins.
 pub fn debug_ids(event: &Event) -> HashMap<String, String> {
-    event
-        .debug_meta
-        .iter()
-        .flat_map(|meta| meta.images.iter())
-        .filter(|image| image.ty == SOURCEMAP_IMAGE)
-        .map(|image| {
-            let url = image.code_file.split(['?', '#']).next().unwrap_or(&image.code_file);
-            (url.to_owned(), image.debug_id.clone())
-        })
-        .collect()
+    let mut ids = HashMap::new();
+    let images = event.debug_meta.iter().flat_map(|meta| &meta.images);
+    for image in images.filter(|image| image.ty == SOURCEMAP_IMAGE) {
+        ids.entry(without_query(&image.code_file).to_owned())
+            .or_insert_with(|| image.debug_id.clone());
+    }
+    ids
+}
+
+/// The debug ids of the files that a stack trace of the event has, in order and each one time. The
+/// other images of `debug_meta` cannot select a map.
+pub fn needed_debug_ids(event: &Event) -> Vec<String> {
+    let mut ids = debug_ids(event);
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    let urls = stacks(event).flat_map(|stack| &stack.frames).filter_map(frame_url);
+    let needed: BTreeSet<String> = urls.filter_map(|url| ids.remove(url)).collect();
+    needed.into_iter().collect()
+}
+
+/// A URL with no query and no fragment.
+pub fn without_query(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or(url)
 }
 
 /// Applies the maps to each stack trace of the event. A stack trace with at least one changed frame

@@ -1,10 +1,11 @@
-//! The writes of the source maps: the upload of a release, the delete of one map and the prune.
+//! The writes of the source maps: the upload, the maps that a build does not have to upload again, the
+//! delete of one map and the prune.
 //! `services::source_maps` has the name rules and the files on disk.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use laravel::db::{self, col, values};
+use laravel::db::{self, FromRow, col, values};
 use laravel::http::UploadedFile;
 use laravel::time::Timestamp;
 use laravel::validation::InvalidInput;
@@ -24,17 +25,32 @@ pub const BAD_RELEASE: &str =
 /// The text of the error for two files with the same name in one upload.
 pub const SAME_NAME: &str = "Two files of the upload have the same name.";
 
+/// The fewest days that a map stays with no use. A person who keeps the events for a week does not
+/// expect that the maps of the live build go after a week.
+const LEAST_DAYS: i64 = 90;
+
+/// A full project keeps each map that a build or an event used in this time.
+const KEEP_SECONDS: i64 = SECONDS_PER_DAY;
+
+/// The time between two marks of a map that the builds use, in seconds.
+const MARK_EVERY_SECONDS: i64 = 3600;
+
+/// The most ids of one query.
+const QUERY_IDS: usize = 500;
+
 /// The seconds of one day. The retention counts days of 24 hours in UTC.
 const SECONDS_PER_DAY: i64 = 86_400;
 
 /// A temporary file of an upload that stops before its rename. The prune removes it after one hour.
 const TEMPORARY_SECONDS: u64 = 3600;
 
-/// The release of an upload and its stored maps.
+/// The release of an upload, if it has one, and its stored maps.
 #[derive(Debug, Clone)]
 pub struct Uploaded {
-    pub release: Release,
+    pub release: Option<Release>,
     pub maps: Vec<SourceMap>,
+    /// The number of old maps that the upload removed, because the project was full.
+    pub removed: usize,
 }
 
 /// One file of an upload, after the checks.
@@ -47,66 +63,244 @@ struct Checked {
     path: PathBuf,
 }
 
-/// Stores the maps of an upload in the release with the version. The upload creates the release
-/// when it does not exist. A name that exists in the release gets the new content.
+/// Stores the maps of an upload.
+///
+/// With a version, the maps go into the release. The upload creates the release when it does not exist,
+/// and a name that exists in the release gets the new content.
+///
+/// With no version, each map needs a debug id. A debug id that the project has with no release gets the
+/// new content. If the project is over its limit, the upload removes old maps with no release first.
 ///
 /// # Errors
 ///
-/// Returns a validation error (422) for a bad release, a bad name, a file that is not a source map,
-/// or a project over its limit. Nothing is stored then.
+/// Returns a validation error (422) for a bad release, a bad name, a file that is not a source map, a
+/// map with no release and no debug id, or a project over its limit. Nothing is stored then.
 pub async fn upload(
     project: &Project,
-    version: &str,
+    version: Option<&str>,
     url_prefix: &str,
     files: &[UploadedFile],
 ) -> laravel::Result<Uploaded> {
-    if version.is_empty() || version.chars().count() > MAX_RELEASE_CHARS || version.chars().any(char::is_control) {
+    if version.is_some_and(|version| {
+        version.is_empty() || version.chars().count() > MAX_RELEASE_CHARS || version.chars().any(char::is_control)
+    }) {
         return Err(InvalidInput::new().with("release", BAD_RELEASE).into());
     }
 
     let checked = check_files(url_prefix, files).await?;
-    for file in &checked {
-        source_maps::write(project.id, &file.sha256, &file.path).await?;
+    if version.is_none()
+        && let Some(index) = checked.iter().position(|file| file.header.debug_id.is_none())
+    {
+        let message = format!(
+            "Give the release version. An upload with no release needs a debug id in each map, and {} has none.",
+            files[index].client_name()
+        );
+        return Err(InvalidInput::new().with("release", message).into());
     }
-    let names: Vec<String> = checked.iter().map(|file| file.name.clone()).collect();
+    write_files(project.id, &checked).await?;
 
     let project_id = project.id;
-    let version = version.to_owned();
-    let release = transaction::write(async move |_| {
-        let release = find_or_create_release(project_id, &version).await?;
-        check_project_limit(project_id, release.id, &checked).await?;
-        let now = utc::now();
-        for file in &checked {
-            db::table("source_maps")
-                .upsert(
-                    values! {
-                        project_id: project_id,
-                        release_id: release.id,
-                        name: file.name.as_str(),
-                        source_file: source_maps::source_file(&file.name, file.header.file.as_deref()),
-                        debug_id: file.header.debug_id.as_deref(),
-                        sha256: file.sha256.as_str(),
-                        size: file.size,
-                        created_at: now,
-                        updated_at: now,
-                    },
-                    ["release_id", "name"],
-                    ["source_file", "debug_id", "sha256", "size", "updated_at"],
-                )
-                .await?;
+    let (release, removed) = {
+        let (checked, version) = (checked.clone(), version.map(str::to_owned));
+        transaction::write(async move |_| store(project_id, version.as_deref(), &checked).await).await?
+    };
+    if !removed.is_empty() {
+        tracing::info!(
+            %project_id,
+            removed = removed.len(),
+            "The project reached its limit of source maps, so an upload removed the oldest maps with no release."
+        );
+        for sha256 in &removed {
+            remove_unused_file(project_id, sha256).await;
         }
+    }
+    // A delete or a prune can remove a file before the rows of the upload name it. Now they do.
+    write_files(project_id, &checked).await?;
 
-        Ok(release)
-    })
-    .await?;
-
+    let of_upload = match &release {
+        Some(release) => {
+            let names: Vec<String> = checked.iter().map(|file| file.name.clone()).collect();
+            SourceMap::release_id.eq(release.id) & SourceMap::name.is_in(names)
+        }
+        None => {
+            let ids: Vec<String> = checked.iter().filter_map(|file| file.header.debug_id.clone()).collect();
+            SourceMap::project_id.eq(project_id) & SourceMap::release_id.is_null() & SourceMap::debug_id.is_in(ids)
+        }
+    };
     let maps = SourceMap::query()
-        .filter(SourceMap::release_id.eq(release.id) & SourceMap::name.is_in(names))
+        .filter(of_upload)
         .order_by(SourceMap::name.asc())
         .get()
         .await?;
 
-    Ok(Uploaded { release, maps })
+    Ok(Uploaded {
+        release,
+        maps,
+        removed: removed.len(),
+    })
+}
+
+async fn write_files(project_id: ProjectId, files: &[Checked]) -> laravel::Result<()> {
+    for file in files {
+        source_maps::write(project_id, &file.sha256, &file.path).await?;
+    }
+
+    Ok(())
+}
+
+/// Writes the rows of an upload in a transaction. Returns the release, and the SHA-256 of each old map
+/// that made room.
+async fn store(
+    project_id: ProjectId,
+    version: Option<&str>,
+    files: &[Checked],
+) -> laravel::Result<(Option<Release>, Vec<String>)> {
+    let now = utc::now();
+    let Some(version) = version else {
+        let removed = make_room(project_id, files).await?;
+        for file in files {
+            let source_file = source_maps::source_file(&file.name, file.header.file.as_deref());
+            let (name, debug_id) = (&file.name, &file.header.debug_id);
+            let (sha256, size) = (&file.sha256, file.size);
+            // The query builder has no conflict target for a partial index.
+            db::query!(
+                "INSERT INTO source_maps \
+                 (project_id, release_id, name, source_file, debug_id, sha256, size, created_at, updated_at) \
+                 VALUES ({project_id}, NULL, {name}, {source_file}, {debug_id}, {sha256}, {size}, {now}, {now}) \
+                 ON CONFLICT (project_id, debug_id) WHERE release_id IS NULL DO UPDATE SET \
+                 name = excluded.name, source_file = excluded.source_file, sha256 = excluded.sha256, \
+                 size = excluded.size, updated_at = excluded.updated_at"
+            )
+            .insert()
+            .await?;
+        }
+        return Ok((None, removed));
+    };
+
+    let release = find_or_create_release(project_id, version).await?;
+    let names: Vec<String> = files.iter().map(|file| file.name.clone()).collect();
+    let release_id = release.id;
+    let replaced = db::query!(
+        "SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM source_maps \
+         WHERE release_id = {release_id} AND name IN ({...names})"
+    )
+    .scalar::<i64>()
+    .await?
+    .unwrap_or(0);
+    if bytes_over_limit(project_id, replaced, files).await? > 0 {
+        return Err(project_is_full());
+    }
+    for file in files {
+        db::table("source_maps")
+            .upsert(
+                values! {
+                    project_id: project_id,
+                    release_id: release_id,
+                    name: file.name.as_str(),
+                    source_file: source_maps::source_file(&file.name, file.header.file.as_deref()),
+                    debug_id: file.header.debug_id.as_deref(),
+                    sha256: file.sha256.as_str(),
+                    size: file.size,
+                    created_at: now,
+                    updated_at: now,
+                },
+                ["release_id", "name"],
+                ["source_file", "debug_id", "sha256", "size", "updated_at"],
+            )
+            .await?;
+    }
+
+    Ok((Some(release), Vec::new()))
+}
+
+/// One map of a build: its debug id and the SHA-256 of its content.
+#[derive(Debug, Clone)]
+pub struct KnownMap {
+    pub debug_id: String,
+    pub sha256: String,
+}
+
+/// The newest map of a debug id.
+#[derive(FromRow)]
+struct Newest {
+    id: i64,
+    debug_id: String,
+    sha256: String,
+}
+
+/// The debug ids that a build must upload, in the order of the build and each one time. An id is missing
+/// when the project has no map with it, when its newest map has another content, or when the file of the
+/// map is not on the disk.
+///
+/// A map that is not missing counts as used now, so the prune keeps the maps of a live build.
+///
+/// # Errors
+///
+/// Returns the error of the database.
+pub async fn missing(project_id: ProjectId, maps: &[KnownMap]) -> laravel::Result<Vec<String>> {
+    // The same id in two forms is one id.
+    let asked: Vec<(String, &KnownMap)> = maps
+        .iter()
+        .map(|map| (source_maps::debug_id(&map.debug_id).unwrap_or_default(), map))
+        .collect();
+    let ids: Vec<&str> = asked
+        .iter()
+        .map(|(id, _)| id.as_str())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+
+    let mut newest: HashMap<String, Newest> = HashMap::new();
+    for ids in ids.chunks(QUERY_IDS) {
+        // The last row of an id wins. It is the map that the ingest uses (`debug_id_maps`).
+        let rows = db::query!(
+            "SELECT id, debug_id, sha256 FROM source_maps \
+             WHERE project_id = {project_id} AND debug_id IN ({...ids}) ORDER BY updated_at, id"
+        )
+        .select_as::<Newest>()
+        .await?;
+        newest.extend(rows.into_iter().map(|row| (row.debug_id.clone(), row)));
+    }
+    let folder = source_maps::project_folder(project_id);
+    let newest = tokio::task::spawn_blocking(move || {
+        newest.retain(|_, map| source_maps::file_in(&folder, &map.sha256).exists());
+        newest
+    })
+    .await
+    .map_err(|error| laravel::Error::msg(error.to_string()))?;
+
+    let mut missing = Vec::new();
+    let mut seen = HashSet::new();
+    let mut known = BTreeSet::new();
+    for (id, map) in &asked {
+        match newest.get(id) {
+            Some(row) if row.sha256.eq_ignore_ascii_case(&map.sha256) => {
+                known.insert(row.id);
+            }
+            _ if seen.insert(id) => missing.push(map.debug_id.clone()),
+            _ => {}
+        }
+    }
+
+    let known: Vec<i64> = known.into_iter().collect();
+    let now = utc::now();
+    let marked = seconds_ago(MARK_EVERY_SECONDS)?;
+    for ids in known.chunks(QUERY_IDS) {
+        db::query!(
+            "UPDATE source_maps SET last_used_at = {now} \
+             WHERE id IN ({...ids}) AND (last_used_at IS NULL OR last_used_at < {marked})"
+        )
+        .update()
+        .await?;
+    }
+
+    Ok(missing)
+}
+
+fn seconds_ago(seconds: i64) -> laravel::Result<laravel::time::civil::DateTime> {
+    let second = laravel::now().timestamp().as_second() - seconds;
+
+    Ok(utc::civil(Timestamp::from_second(second)?))
 }
 
 /// Removes one map of the project. The file on disk goes too when no other map of the project has
@@ -142,8 +336,13 @@ pub struct Pruned {
     pub dry_run: bool,
 }
 
-/// Removes each map whose `last_used_at`, else `created_at`, is older than the event retention of
-/// its project. Then removes each file and each project folder on disk that no row names.
+/// Removes the maps of the old builds. A map goes when no upload, no build and no event used it for the
+/// event retention of its project, or for 90 days when the retention is shorter.
+///
+/// The days end at the newest upload of the project, not today. A site can run the same build for
+/// months, and the first error of a file can come late. So the maps of the newest build always stay.
+///
+/// Then the prune removes each file and each project folder on disk that no row names.
 ///
 /// # Errors
 ///
@@ -158,19 +357,25 @@ pub async fn prune(dry_run: bool) -> laravel::Result<Pruned> {
 
     let mut removed_rows: HashSet<i64> = HashSet::new();
     for project in &projects {
-        let cutoff_second = now - i64::from(project.event_retention_days) * SECONDS_PER_DAY;
-        let cutoff = utc::civil(Timestamp::from_second(cutoff_second)?);
         let project_id = project.id;
+        let newest: Option<Timestamp> = SourceMap::query()
+            .filter(SourceMap::project_id.eq(project_id) & SourceMap::updated_at.is_not_null())
+            .order_by(SourceMap::updated_at.desc())
+            .first()
+            .await?
+            .and_then(|map| map.updated_at);
+        let end = newest.map_or(now, |newest| newest.as_second().min(now));
+        let days = i64::from(project.event_retention_days).max(LEAST_DAYS);
+        let cutoff = utc::civil(Timestamp::from_second(end - days * SECONDS_PER_DAY)?);
         let ids: Vec<i64> = db::query!(
-            "SELECT id FROM source_maps WHERE project_id = {project_id} AND COALESCE(last_used_at, created_at) < {cutoff}"
+            "SELECT id FROM source_maps WHERE project_id = {project_id} \
+             AND COALESCE(last_used_at, created_at) < {cutoff} AND COALESCE(updated_at, created_at) < {cutoff}"
         )
         .select_as::<i64>()
         .await?;
         pruned.maps += ids.len() as u64;
-        if !dry_run && !ids.is_empty() {
-            db::query!("DELETE FROM source_maps WHERE id IN ({...ids})")
-                .delete()
-                .await?;
+        if !dry_run {
+            delete_rows(&ids).await?;
         }
         removed_rows.extend(ids);
     }
@@ -261,34 +466,88 @@ async fn find_or_create_release(project_id: ProjectId, version: &str) -> laravel
         .ok_or_else(|| laravel::Error::msg("the release row of the upload is missing"))
 }
 
-/// Refuses an upload that puts the project over its limit. A map that the upload replaces does not
-/// count.
-async fn check_project_limit(project_id: ProjectId, release_id: i64, files: &[Checked]) -> laravel::Result<()> {
-    let names: Vec<String> = files.iter().map(|file| file.name.clone()).collect();
-    let stored: i64 = SourceMap::query()
-        .filter(SourceMap::project_id.eq(project_id))
-        .get()
-        .await?
-        .iter()
-        .map(|map| map.size)
-        .sum();
-    let replaced: i64 = SourceMap::query()
-        .filter(SourceMap::release_id.eq(release_id) & SourceMap::name.is_in(names))
-        .get()
-        .await?
-        .iter()
-        .map(|map| map.size)
-        .sum();
+/// The bytes of the project over its limit after the upload. `replaced` is the size of the maps that the
+/// upload replaces. The number is 0 or less when the upload fits.
+async fn bytes_over_limit(project_id: ProjectId, replaced: i64, files: &[Checked]) -> laravel::Result<i64> {
+    let stored =
+        db::query!("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM source_maps WHERE project_id = {project_id}")
+            .scalar::<i64>()
+            .await?
+            .unwrap_or(0);
     let added: i64 = files.iter().map(|file| file.size).sum();
-    let total = u64::try_from(stored - replaced + added).unwrap_or(0);
-    let limit = source_maps::project_limit_bytes();
+    let limit = i64::try_from(source_maps::project_limit_bytes()).unwrap_or(i64::MAX);
 
-    if total > limit {
-        let message = format!(
-            "The upload puts the project over its limit of {} MB of source maps. Remove old maps, or increase MOTHTRAP_SOURCE_MAP_PROJECT_MB.",
-            limit / (1024 * 1024)
-        );
-        return Err(InvalidInput::new().with("files", message).into());
+    Ok((stored - replaced + added).saturating_sub(limit))
+}
+
+fn project_is_full() -> laravel::Error {
+    let message = format!(
+        "The upload puts the project over its limit of {} MB of source maps. Remove old maps, or increase MOTHTRAP_SOURCE_MAP_PROJECT_MB.",
+        source_maps::project_limit_bytes() / (1024 * 1024)
+    );
+
+    InvalidInput::new().with("files", message).into()
+}
+
+/// A map that a full project can lose.
+#[derive(FromRow)]
+struct OldMap {
+    id: i64,
+    size: i64,
+    sha256: String,
+}
+
+/// Makes room for an upload with no release: it removes the maps with no release that nothing used for
+/// the longest time, until the upload fits. A map of a release stays, because a person gave it a name. A
+/// map of the last 24 hours stays too, because it can be a part of the same build. Returns the SHA-256 of
+/// each removed map.
+async fn make_room(project_id: ProjectId, files: &[Checked]) -> laravel::Result<Vec<String>> {
+    let ids: Vec<&str> = files
+        .iter()
+        .filter_map(|file| file.header.debug_id.as_deref())
+        .collect();
+    let replaced = db::query!(
+        "SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM source_maps \
+         WHERE project_id = {project_id} AND release_id IS NULL AND debug_id IN ({...ids})"
+    )
+    .scalar::<i64>()
+    .await?
+    .unwrap_or(0);
+    let mut over = bytes_over_limit(project_id, replaced, files).await?;
+    if over <= 0 {
+        return Ok(Vec::new());
+    }
+
+    let recent = seconds_ago(KEEP_SECONDS)?;
+    let old = db::query!(
+        "SELECT id, CAST(size AS BIGINT) AS size, sha256 FROM source_maps \
+         WHERE project_id = {project_id} AND release_id IS NULL AND debug_id NOT IN ({...ids}) \
+         AND COALESCE(last_used_at, created_at) < {recent} AND COALESCE(updated_at, created_at) < {recent} \
+         ORDER BY CASE WHEN last_used_at > updated_at THEN last_used_at ELSE updated_at END, id"
+    )
+    .select_as::<OldMap>()
+    .await?;
+    let mut removed = Vec::new();
+    for map in old {
+        if over <= 0 {
+            break;
+        }
+        over -= map.size;
+        removed.push(map);
+    }
+    if over > 0 {
+        return Err(project_is_full());
+    }
+    delete_rows(&removed.iter().map(|map| map.id).collect::<Vec<_>>()).await?;
+
+    Ok(removed.into_iter().map(|map| map.sha256).collect())
+}
+
+async fn delete_rows(ids: &[i64]) -> laravel::Result<()> {
+    for ids in ids.chunks(QUERY_IDS) {
+        db::query!("DELETE FROM source_maps WHERE id IN ({...ids})")
+            .delete()
+            .await?;
     }
 
     Ok(())

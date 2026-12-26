@@ -3932,18 +3932,113 @@ paths:
         403:
           $ref: '#/components/responses/AuthorizationException'
   '/projects/{project}/source-maps':
+    get:
+      operationId: v1.projects.source-maps.index
+      description: |-
+        Returns the source maps of the project with no release, by name. A
+        build with debug ids uploads them. The list uses cursor pagination.
+        The content of a map is never in the answer.
+      summary: 'List the source maps with no release'
+      tags:
+        - Releases
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.'
+          example: '1'
+          schema:
+            type: string
+        -
+          name: per_page
+          in: query
+          description: 'From 1 to 100.'
+          schema:
+            type: integer
+            default: 25
+        -
+          name: cursor
+          in: query
+          description: 'The `meta.next_cursor` or `meta.prev_cursor` value of another page.'
+          schema:
+            type: string
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SourceMap'
+                  meta:
+                    type: object
+                    properties:
+                      per_page:
+                        type: integer
+                      total:
+                        type: 'null'
+                      next_cursor:
+                        type:
+                          - string
+                          - 'null'
+                      prev_cursor:
+                        type:
+                          - string
+                          - 'null'
+                      from:
+                        type: 'null'
+                      to:
+                        type: 'null'
+                    required:
+                      - per_page
+                      - total
+                      - next_cursor
+                      - prev_cursor
+                      - from
+                      - to
+                required:
+                  - data
+                  - meta
+        422:
+          $ref: '#/components/responses/ValidationException'
+        429:
+          $ref: '#/components/responses/TooManyRequests'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        409:
+          $ref: '#/components/responses/AmbiguousProjectSlug'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
     post:
       operationId: v1.projects.source-maps.store
       description: |-
-        Uploads the source maps of one release. A CI job sends them after the
+        Uploads the source maps of a build. A CI job sends them after the
         build and before the deploy. The ingest worker then shows the original
         file, line and source of each minified JavaScript frame. The request
         is `multipart/form-data`, at most 50 MiB and 20 files. The name of
         each map is `url_prefix` and the file name of the part, for example
         `~/build/assets/app-3f9c2a1b.js.map`. A name that exists in the release
         gets the new content. The upload creates the release when it does not
-        exist. Each member of the project can upload. Mothtrap never downloads
-        a map from the internet, and no route serves the content of a map.
+        exist.
+
+        With no `release`, each map must have a `debugId`. An event finds such
+        a map by `debug_meta`, with any release. The project has one map with
+        no release for each debug id, and a second upload replaces it. If the
+        project is over its limit of source maps, the server first removes the
+        maps with no release that nothing used for the longest time. It never
+        removes a map of a release, or a map of the last 24 hours. `removed`
+        has the number.
+
+        A new map serves the events after at most 30 seconds. Each member of
+        the project can upload. Mothtrap never downloads a map from the
+        internet, and no route serves the content of a map.
       summary: 'Upload source maps'
       tags:
         - Releases
@@ -3966,7 +4061,7 @@ paths:
                 release:
                   type: string
                   maxLength: 200
-                  description: 'The release version, exactly as the SDK sends it.'
+                  description: 'The release version, exactly as the SDK sends it. Omit it when each map has a debug id.'
                 url_prefix:
                   type: string
                   maxLength: 512
@@ -3981,7 +4076,6 @@ paths:
                     format: binary
                   description: 'The source maps (version 3). A map can have `debugId`.'
               required:
-                - release
                 - 'files[]'
             example:
               release: 'shop@1.4.0'
@@ -3999,7 +4093,10 @@ paths:
                     type: object
                     properties:
                       release:
-                        type: object
+                        description: 'Null for an upload with no release.'
+                        type:
+                          - object
+                          - 'null'
                         properties:
                           id:
                             type: integer
@@ -4012,9 +4109,13 @@ paths:
                         type: array
                         items:
                           $ref: '#/components/schemas/SourceMap'
+                      removed:
+                        type: integer
+                        description: 'The number of old maps that the server removed to make room.'
                     required:
                       - release
                       - files
+                      - removed
                 required:
                   - data
         422:
@@ -4023,6 +4124,91 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         413:
           description: 'The request is larger than 50 MiB, or it has more than 20 files.'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        409:
+          $ref: '#/components/responses/AmbiguousProjectSlug'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
+  '/projects/{project}/source-maps/missing':
+    post:
+      operationId: v1.projects.source-maps.missing
+      description: |-
+        Tells a build which source maps to upload. Send the debug id of each
+        map and the SHA-256 of its content. A debug id is missing when the
+        project has no map with it, or when its newest map has another
+        content. The other maps count as used now, so the server keeps the
+        maps of a live build.
+      summary: 'Find the missing source maps'
+      tags:
+        - Releases
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.'
+          example: '1'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                maps:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  items:
+                    type: object
+                    properties:
+                      debug_id:
+                        type: string
+                        format: uuid
+                      sha256:
+                        type: string
+                        pattern: '^[0-9A-Fa-f]{64}$'
+                        description: 'The SHA-256 of the map, as hex.'
+                    required:
+                      - debug_id
+                      - sha256
+              required:
+                - maps
+            example:
+              maps:
+                -
+                  debug_id: '4243120c-7acc-5cbc-86b7-c8a07c9c045b'
+                  sha256: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08'
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      missing:
+                        type: array
+                        items:
+                          type: string
+                          format: uuid
+                        description: 'The debug ids to upload, in the order of the request and each one time.'
+                    required:
+                      - missing
+                required:
+                  - data
+        422:
+          $ref: '#/components/responses/ValidationException'
+        429:
+          $ref: '#/components/responses/TooManyRequests'
         404:
           $ref: '#/components/responses/ModelNotFoundException'
         409:
