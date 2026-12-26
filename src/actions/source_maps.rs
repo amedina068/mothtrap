@@ -32,6 +32,9 @@ const LEAST_DAYS: i64 = 90;
 /// A full project keeps each map that a build used in this time.
 const KEEP_SECONDS: i64 = SECONDS_PER_DAY;
 
+/// How many times an upload to a full project chooses the maps that go.
+const ROOM_TRIES: u32 = 2;
+
 /// The time between two marks of a map that the builds use, in seconds.
 const MARK_EVERY_SECONDS: i64 = 3600;
 
@@ -282,22 +285,15 @@ pub async fn missing(project_id: ProjectId, maps: &[KnownMap]) -> laravel::Resul
     .await
     .map_err(|error| laravel::Error::msg(error.to_string()))?;
 
-    let mut missing = Vec::new();
-    let mut seen = HashSet::new();
-    let mut known = BTreeSet::new();
-    for (id, map) in &asked {
-        match newest.get(id) {
-            Some(row) if row.sha256.eq_ignore_ascii_case(&map.sha256) => {
-                known.insert(row.id);
-            }
-            _ if seen.insert(id) => missing.push(map.debug_id.clone()),
-            _ => {}
-        }
-    }
-
+    let same = |id: &str, map: &KnownMap| {
+        let row = newest.get(id)?;
+        row.sha256.eq_ignore_ascii_case(&map.sha256).then_some(row.id)
+    };
+    let known: BTreeSet<i64> = asked.iter().filter_map(|(id, map)| same(id, map)).collect();
     let known: Vec<i64> = known.into_iter().collect();
     let now = utc::now();
     let marked = seconds_ago(MARK_EVERY_SECONDS)?;
+    let mut stored: HashSet<i64> = HashSet::new();
     for ids in known.chunks(QUERY_IDS) {
         db::query!(
             "UPDATE source_maps SET updated_at = {now} \
@@ -305,6 +301,20 @@ pub async fn missing(project_id: ProjectId, maps: &[KnownMap]) -> laravel::Resul
         )
         .update()
         .await?;
+        // An upload to a full project can remove a map before it has the mark, and not after.
+        stored.extend(
+            db::query!("SELECT id FROM source_maps WHERE id IN ({...ids})")
+                .select_as::<i64>()
+                .await?,
+        );
+    }
+
+    let mut missing = Vec::new();
+    let mut seen = HashSet::new();
+    for (id, map) in &asked {
+        if !same(id, map).is_some_and(|row| stored.contains(&row)) && seen.insert(id) {
+            missing.push(map.debug_id.clone());
+        }
     }
 
     Ok(missing)
@@ -380,16 +390,21 @@ pub async fn prune(dry_run: bool) -> laravel::Result<Pruned> {
         let end = newest.map_or(now, |newest| newest.as_second().min(now));
         let days = i64::from(project.event_retention_days).max(LEAST_DAYS);
         let cutoff = utc::civil(Timestamp::from_second(end - days * SECONDS_PER_DAY)?);
-        let ids: Vec<i64> = db::query!(
-            "SELECT id FROM source_maps WHERE project_id = {project_id} \
-             AND COALESCE(last_used_at, created_at) < {cutoff} AND COALESCE(updated_at, created_at) < {cutoff}"
-        )
-        .select_as::<i64>()
-        .await?;
+        // One statement chooses and removes the rows, so a map that a build marks now stays.
+        let old = if dry_run {
+            db::query!(
+                "SELECT id FROM source_maps WHERE project_id = {project_id} \
+                 AND COALESCE(last_used_at, created_at) < {cutoff} AND COALESCE(updated_at, created_at) < {cutoff}"
+            )
+        } else {
+            db::query!(
+                "DELETE FROM source_maps WHERE project_id = {project_id} \
+                 AND COALESCE(last_used_at, created_at) < {cutoff} AND COALESCE(updated_at, created_at) < {cutoff} \
+                 RETURNING id"
+            )
+        };
+        let ids: Vec<i64> = old.select_as::<i64>().await?;
         pruned.maps += ids.len() as u64;
-        if !dry_run {
-            delete_rows(&ids).await?;
-        }
         removed_rows.extend(ids);
     }
 
@@ -508,6 +523,12 @@ struct OldMap {
     id: i64,
     debug_id: Option<String>,
     size: i64,
+}
+
+/// A map that a full project lost.
+#[derive(FromRow)]
+struct RemovedMap {
+    size: i64,
     sha256: String,
 }
 
@@ -518,23 +539,54 @@ struct OldMap {
 /// A map of a release stays, because a person gave it a name. A map that a build used in the last 24
 /// hours stays too, because it can be a part of the same build.
 ///
-/// First go the maps that no event used in the last 24 hours, the oldest use first. Then go the others,
-/// the oldest build first. An event cannot protect a map: the debug ids are in the public files of the
-/// site, so any person can send an event for each map and stop each new build.
+/// On Postgres, a build can use a map, or another upload can remove it, after this upload chose it. The
+/// removal then leaves the map out, and the upload chooses again one time.
 async fn make_room(
     project_id: ProjectId,
     replaced: i64,
     files: &[Checked],
     ids: &[&str],
 ) -> laravel::Result<Vec<String>> {
-    let mut over = bytes_over_limit(project_id, replaced, files).await?;
-    if over <= 0 {
-        return Ok(Vec::new());
+    let recent = seconds_ago(KEEP_SECONDS)?;
+    let mut removed = Vec::new();
+    for _ in 0..ROOM_TRIES {
+        let mut over = bytes_over_limit(project_id, replaced, files).await?;
+        if over <= 0 {
+            return Ok(removed);
+        }
+        let old = maps_to_remove(project_id, over, &recent, ids).await?;
+        for old in old.chunks(QUERY_IDS) {
+            let gone = db::query!(
+                "DELETE FROM source_maps WHERE id IN ({...old}) AND COALESCE(updated_at, created_at) < {recent} \
+                 RETURNING CAST(size AS BIGINT) AS size, sha256"
+            )
+            .select_as::<RemovedMap>()
+            .await?;
+            over -= gone.iter().map(|map| map.size).sum::<i64>();
+            removed.extend(gone.into_iter().map(|map| map.sha256));
+        }
+        if over <= 0 {
+            return Ok(removed);
+        }
     }
 
-    let recent = seconds_ago(KEEP_SECONDS)?;
+    Err(project_is_full())
+}
+
+/// The ids of the old maps with the size `over` together. If there are not enough maps, the project is
+/// full.
+///
+/// First go the maps that no event used in the last 24 hours, the oldest use first. Then go the others,
+/// the oldest build first. An event cannot protect a map: the debug ids are in the public files of the
+/// site, so any person can send an event for each map and stop each new build.
+async fn maps_to_remove(
+    project_id: ProjectId,
+    mut over: i64,
+    recent: &laravel::time::civil::DateTime,
+    ids: &[&str],
+) -> laravel::Result<Vec<i64>> {
     let old = db::query!(
-        "SELECT id, debug_id, CAST(size AS BIGINT) AS size, sha256 FROM source_maps \
+        "SELECT id, debug_id, CAST(size AS BIGINT) AS size FROM source_maps \
          WHERE project_id = {project_id} AND release_id IS NULL AND COALESCE(updated_at, created_at) < {recent} \
          ORDER BY CASE WHEN last_used_at >= {recent} THEN 1 ELSE 0 END, \
          CASE WHEN last_used_at > updated_at AND last_used_at < {recent} THEN last_used_at ELSE updated_at END, id"
@@ -542,7 +594,7 @@ async fn make_room(
     .select_as::<OldMap>()
     .await?;
     let ids: HashSet<&str> = ids.iter().copied().collect();
-    let mut removed = Vec::new();
+    let mut chosen = Vec::new();
     for map in old {
         if over <= 0 {
             break;
@@ -552,24 +604,13 @@ async fn make_room(
             continue;
         }
         over -= map.size;
-        removed.push(map);
+        chosen.push(map.id);
     }
     if over > 0 {
         return Err(project_is_full());
     }
-    delete_rows(&removed.iter().map(|map| map.id).collect::<Vec<_>>()).await?;
 
-    Ok(removed.into_iter().map(|map| map.sha256).collect())
-}
-
-async fn delete_rows(ids: &[i64]) -> laravel::Result<()> {
-    for ids in ids.chunks(QUERY_IDS) {
-        db::query!("DELETE FROM source_maps WHERE id IN ({...ids})")
-            .delete()
-            .await?;
-    }
-
-    Ok(())
+    Ok(chosen)
 }
 
 /// The files that the rows of the project name, without the rows that the prune removes.

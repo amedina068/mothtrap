@@ -324,7 +324,7 @@ A build or a CI job uploads the source maps through `/api/v1` (`ARCHITECTURE.md`
 - When the map has the original source, the worker also reads the names of the functions and the classes around the line. The grouping and the culprit use them. The stored event does not have them.
 - A frame of the bundle with no token gets the module rule of JavaScript frames (see "The protocol v1 input"), so the grouping does not change with the content hash.
 - A stack trace with at least one changed frame keeps its minified frames in `raw_stacktrace`. A raw frame has only `filename`, `abs_path`, `module`, `function`, `lineno`, `colno` and `in_app`.
-- For one event, the worker parses at most 50 MB of map files. The first map always parses, and a map in the memory of the worker does not count. A frame whose map does not fit stays as the event sent it, with `source_map_skipped`.
+- For one event, the worker uses at most 50 MB of map files. The first map always parses. Each different map of the event counts one time, also when it is in the memory of the worker. Thus the result does not depend on the memory. A frame whose map does not fit stays as the event sent it, with `source_map_skipped`.
 - With no map, the frames do not change, and the event has no `raw_stacktrace`.
 
 The grouping reads the changed frames. An issue of minified events from before the upload does not join the issue of the new events.

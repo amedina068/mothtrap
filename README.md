@@ -691,7 +691,7 @@ The plugin `@mothtrap/vite` gives each JavaScript file and its map the same debu
 3. On your computer, log in one time with the client CLI: `mothtrap auth login`. In a CI job, set `MOTHTRAP_URL`, `MOTHTRAP_TOKEN` and `MOTHTRAP_PROJECT`. The token needs the `releases:write` ability.
 4. Build the app.
 
-The Releases page lists these maps under **Source maps with no release**. A new map serves the events after at most 30 seconds.
+The Releases page lists these maps under **Source maps with no release**. A map with a new debug ID serves the events after at most 5 seconds. Another new map serves them after at most 30 seconds.
 
 #### With another bundler
 
@@ -725,7 +725,7 @@ The client CLI does steps 4 and 5 in one command, and checks each map before the
 - Each project holds at most 1 GiB of maps (`MOTHTRAP_SOURCE_MAP_PROJECT_MB`). An upload to a full project first removes the maps with no release that nothing used for the longest time. It never removes a map of a release, or a map that a build used in the last 24 hours. If there is still no room, the upload gets `422` and stores nothing.
 - `source-maps:prune` runs each day. It removes the maps that no build and no event used for the retention period of the project, or for 90 days when the retention is shorter. The days end at the newest build of the project, so the maps of the live build stay.
 - A name must be relative or start with `~/`, `http://`, `https://` or `app://`. A name with `..`, a backslash or more than 1,024 bytes gets `422`.
-- For one event, the worker parses at most 50 MB of maps that are not in memory. The first map always parses. The issue page says when some frames stay minified because of this limit.
+- For one event, the worker uses at most 50 MB of maps. The first map always parses. The issue page says when some frames stay minified because of this limit.
 - The worker keeps the parsed maps in memory, at most 256 MB (`MOTHTRAP_SOURCE_MAP_CACHE_MB`). The files are in `MOTHTRAP_SOURCE_MAP_DIR`, in the data volume of the Docker image.
 
 ## Run in production

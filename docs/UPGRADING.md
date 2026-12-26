@@ -214,7 +214,7 @@ The ingest waits for the migrations and keeps the new events in the spool. The m
 - **Source maps with no release.** An event of protocol 1.4 finds its map by the debug ID of the file. The plugin `@mothtrap/vite` uploads the maps in each build. The uploads with a release continue to work, and there is no step for you.
 - **The daily prune keeps the maps longer.** A map stays for 90 days or more after its last use, and the days end at the newest build of the project. A project can thus use more disk space, up to `MOTHTRAP_SOURCE_MAP_PROJECT_MB`.
 - **A full project.** An upload now removes the oldest maps with no release to make room. It never removes a map of a release. If there is still no room, the upload gets `422`, as before.
-- **A limit for one event.** For one event, the ingest parses at most 50 MB of source maps that are not in its memory. The first map always parses. The issue page says when some frames stay minified because of this limit.
+- **A limit for one event.** For one event, the ingest uses at most 50 MB of source maps. The first map always parses. The issue page says when some frames stay minified because of this limit.
 
 ### Mute, delete and discard
 

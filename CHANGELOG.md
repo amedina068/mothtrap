@@ -35,7 +35,7 @@ One more migration changes the table `source_maps`: a map can have no release. A
 
 - `source-maps:prune` keeps a map for 90 days or more. It counts the days from the newest build of the project, so the maps of the live build stay. Before, a map that no event used in the event retention went, also when the site used its build.
 - When a project reaches its limit of source maps, an upload removes the oldest maps with no release first. It never removes a map of a release, or a map that a build used in the last 24 hours. The answer has the number in `data.removed`.
-- For one event, the ingest parses at most 50 MB of source maps that are not in its memory. The first map always parses. A frame over the limit stays minified, and the issue page says why.
+- For one event, the ingest uses at most 50 MB of source maps. The first map always parses. A frame over the limit stays minified, and the issue page says why.
 - When two maps of a project have the same debug ID, the map of the last build wins.
 - `mcp:connect` prints the Claude Code command with `--scope user`. Before, Claude Code added the server only for the folder where you ran the command. See [UPGRADING](docs/UPGRADING.md#mcp).
 - `mcp:connect` tells where the agent stores the token. With `--json`, this text is in `note`.
@@ -49,6 +49,7 @@ One more migration changes the table `source_maps`: a map can have no release. A
 
 ### Fixed
 
+- After the upload of a map with a new debug ID, the next events use it after at most 5 seconds. This helps a server that runs the build in the live folder.
 - After a delete and a new upload of the same source map, the worker reads the map again after at most 30 seconds. Before, it waited one hour.
 - The `export MOTHTRAP_TOKEN` line of `mcp:connect`, `/llms.txt` and the API tokens page has quotes. Without them, a shell reads the `|` of the token as a pipe.
 - On Postgres, the ingest stays fast when one user has nearly all the events, for example a service account. Before, the check of the user could read the full table `events` for each event.
