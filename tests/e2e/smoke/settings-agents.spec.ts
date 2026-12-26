@@ -28,7 +28,9 @@ async function goToAgents(page: Page): Promise<void> {
 
 test('a member connects an agent with the keyboard only', async ({ page }) => {
     await page.addInitScript(() => {
-        window.__MOTHTRAP_LIVE_POLL_MS__ = 300;
+        (
+            window as Window & { __MOTHTRAP_LIVE_POLL_MS__?: number }
+        ).__MOTHTRAP_LIVE_POLL_MS__ = 300;
     });
     await logInOnce(page, fixtures().users.member);
     await goToAgents(page);
