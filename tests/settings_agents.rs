@@ -55,7 +55,18 @@ async fn the_page_has_the_commands_of_mcp_connect(app: Application) -> laravel::
     for (index, client) in mcp_connect::CLIENTS.into_iter().enumerate() {
         let guide = &clients[index];
         assert_eq!(guide["id"], client);
-        assert_eq!(guide["steps"][0]["code"], "export MOTHTRAP_TOKEN='<token>'");
+        let line = mcp_connect::token_line(client, mcp_connect::TOKEN_PLACE);
+        assert_eq!(guide["steps"][0]["code"], line);
+        for other in mcp_connect::CLIENTS {
+            // Each agent has its own variable, so no text of an agent names another one.
+            let name = mcp_connect::token_env(other);
+            assert_eq!(guide.to_string().contains(name), other == client, "{client}: {name}");
+        }
+        assert_eq!(
+            line.matches("<token>").count(),
+            1,
+            "the page puts the token there one time"
+        );
 
         let code = guide["steps"][1]["code"].as_str().expect("the code of the step");
         assert!(code.contains("http://localhost/mcp"), "{code}");
@@ -65,6 +76,8 @@ async fn the_page_has_the_commands_of_mcp_connect(app: Application) -> laravel::
         let argument = format!("--client={client}");
         let output = app.command_args(["mcp:connect", argument.as_str()]).await;
         output.assert_successful().assert_output_contains(code);
+        output.assert_output_contains(&line);
+        assert!(guide["help"].as_str().is_some_and(|help| !help.is_empty()), "{client}");
         let note = guide["steps"][1]["note"].as_str().expect("the note of the step");
         output.assert_output_contains(&note.replace('`', ""));
 
@@ -88,6 +101,9 @@ fn the_readme_and_install_md_have_the_command_of_the_app() {
     ] {
         assert!(text.replace(" \\\n  ", " ").contains(&command), "{name}");
         assert!(!text.contains("claude mcp add --transport"), "{name}");
+        // The product server is in each session, so the documents do not add the admin server.
+        assert!(text.contains("claude --strict-mcp-config --mcp-config '{"), "{name}");
+        assert!(!text.contains("claude mcp add mothtrap-admin"), "{name}");
     }
 }
 
@@ -132,6 +148,9 @@ async fn a_member_makes_one_token_for_all_the_projects_of_the_member(app: Applic
     let token = api_tokens::authenticate(&value).await?.expect("the value works");
     assert_eq!(token.user.id, user.id);
     assert_eq!(token.abilities, api_tokens::AGENT);
+    for ability in ["issues:delete", "projects:write", "releases:write"] {
+        assert!(!token.allows(ability), "{ability}");
+    }
     let expires_at = token.token.expires_at.expect("the token expires");
     let expected = laravel::now().timestamp().checked_add((90 * 24).hours())?;
     assert!((expires_at.as_second() - expected.as_second()).abs() < 60);

@@ -68,7 +68,14 @@ async fn mcp_connect_prints_the_line_of_each_client(app: Application) -> laravel
     let (_, json, _) = run_json(&app, &["mcp:connect", "--client=codex"]).await;
     assert_eq!(
         json["data"]["command"],
-        "codex mcp add mothtrap --url http://localhost/mcp --bearer-token-env-var MOTHTRAP_TOKEN"
+        "codex mcp add mothtrap --url http://localhost/mcp --bearer-token-env-var MOTHTRAP_CODEX_TOKEN"
+    );
+    assert_eq!(json["data"]["token_env"], "MOTHTRAP_CODEX_TOKEN");
+    assert!(
+        json["data"]["config_toml"]
+            .as_str()
+            .unwrap()
+            .contains("bearer_token_env_var = \"MOTHTRAP_CODEX_TOKEN\"")
     );
     assert!(
         json["data"]["config_toml"]
@@ -82,6 +89,10 @@ async fn mcp_connect_prints_the_line_of_each_client(app: Application) -> laravel
         json["data"]["config"]["mcpServers"]["mothtrap"]["url"],
         "http://localhost/mcp"
     );
+    assert_eq!(
+        json["data"]["config"]["mcpServers"]["mothtrap"]["headers"]["Authorization"],
+        "Bearer ${env:MOTHTRAP_CURSOR_TOKEN}"
+    );
 
     let (code, json, _) = run_json(&app, &["mcp:connect", "--client=vim"]).await;
     assert_eq!(code, 2);
@@ -91,8 +102,37 @@ async fn mcp_connect_prints_the_line_of_each_client(app: Application) -> laravel
         .await
         .assert_successful()
         .assert_output_contains("export MOTHTRAP_TOKEN='<token>'")
-        .assert_output_contains("Make one on http://localhost/settings/agents, or run docker exec mothtrap mothtrap token:create --name=agent.")
         .assert_output_contains("claude mcp add --scope user --transport http mothtrap");
+
+    // `token:create` makes a token with all the abilities and no expiry, so the hint does not
+    // name it.
+    for client in ["claude", "codex", "cursor", "json"] {
+        let argument = format!("--client={client}");
+        let result = app.command_args(["mcp:connect", argument.as_str()]).await;
+        result.assert_successful().assert_output_contains(&format!(
+            "To make one, open http://localhost/settings/agents, or run docker exec mothtrap mothtrap mcp:connect --client={client} --token=new."
+        ));
+        assert!(!result.output().contains("token:create"), "{client}");
+    }
+
+    Ok(())
+}
+
+/// The product server is in each Claude Code session, so the admin server needs its own session.
+#[laravel::test]
+async fn mcp_connect_keeps_the_admin_server_in_its_own_session(app: Application) -> laravel::Result<()> {
+    owner().await?;
+
+    let result = app.command("mcp:connect").await;
+    result
+        .assert_successful()
+        .assert_output_contains("Do not use mothtrap-admin in a session that has mothtrap.")
+        .assert_output_contains("claude --strict-mcp-config --mcp-config '{\"mcpServers\":{\"mothtrap-admin\":");
+    assert!(
+        !result.output().contains("claude mcp add mothtrap-admin"),
+        "{}",
+        result.output()
+    );
 
     Ok(())
 }
@@ -109,7 +149,13 @@ async fn mcp_connect_with_a_new_token_puts_the_token_in_the_output(app: Applicat
         json["data"]["config"]["mcpServers"]["mothtrap"]["headers"]["Authorization"],
         format!("Bearer {value}")
     );
-    assert_eq!(json["data"]["env"], format!("export MOTHTRAP_TOKEN='{value}'"));
+    assert_eq!(json["data"]["env"], format!("export MOTHTRAP_AGENT_TOKEN='{value}'"));
+    assert!(
+        json["data"]["save_env"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("export MOTHTRAP_AGENT_TOKEN='{value}' && printf "))
+    );
     assert_eq!(
         json["data"]["token"]["abilities"],
         serde_json::json!(["issues:read", "issues:write", "projects:read", "releases:read"])

@@ -214,7 +214,12 @@ If you added Mothtrap to Claude Code before this version, the server is only in 
 1. In the old folder, run `claude mcp remove mothtrap`.
 2. Open **Account**, then **AI agents (MCP)**, and do the steps.
 
-Codex and Cursor need no change. A script that reads the text output of `mcp:connect` gets `--scope user` in the command, quotes around `<token>`, and one more comment line. The JSON output has the new field `note`.
+Codex and Cursor need no change. A config that has the name `MOTHTRAP_TOKEN` continues to work.
+
+If a script uses the output of `mcp:connect` or `install --with-token`, change the script:
+
+- The commands for Codex, Cursor and other agents have the variables `MOTHTRAP_CODEX_TOKEN`, `MOTHTRAP_CURSOR_TOKEN` and `MOTHTRAP_AGENT_TOKEN`. Set the variable that the field `token_env` names. For `connect.codex` of the install command, run `connect.codex_env` first.
+- The text output has other comment lines, and it starts the admin server in its own Claude Code session. In the JSON output, the old fields stay, and the fields `note`, `save_env`, `admin.claude_session` and `admin.warning` are new.
 
 ### A generated API client
 

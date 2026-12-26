@@ -211,7 +211,7 @@ async fn install_with_a_token_returns_created_then_exists_and_a_working_claude_l
 
     let connect = &json["data"]["connect"];
     let keys: Vec<&str> = connect.as_object().unwrap().keys().map(String::as_str).collect();
-    assert_eq!(keys, ["mcp_url", "token_env", "env", "claude", "codex"]);
+    assert_eq!(keys, ["mcp_url", "token_env", "env", "claude", "codex", "codex_env"]);
     assert_eq!(connect["mcp_url"], "http://localhost/mcp");
     assert_eq!(
         connect["env"],
@@ -219,8 +219,12 @@ async fn install_with_a_token_returns_created_then_exists_and_a_working_claude_l
     );
     assert_eq!(
         connect["codex"],
-        "codex mcp add mothtrap --url http://localhost/mcp --bearer-token-env-var MOTHTRAP_TOKEN"
+        "codex mcp add mothtrap --url http://localhost/mcp --bearer-token-env-var MOTHTRAP_CODEX_TOKEN"
     );
+    assert!(connect["codex_env"].as_str().unwrap().starts_with(&format!(
+        "export MOTHTRAP_CODEX_TOKEN='{}' && ",
+        token["value"].as_str().unwrap()
+    )));
     tools_list_answers_for(
         &app,
         connect["claude"].as_str().unwrap(),

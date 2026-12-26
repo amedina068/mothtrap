@@ -687,16 +687,17 @@ QA steps:
 ### F-45 AI agents page
 
 - Role: each user, also a member with the lowest role.
-- Location: `<url>/settings/agents` (**Account**, then **AI agents (MCP)**). The API tokens page and the setup guide of a project with an event have a link to it.
-- Must do: connect Claude Code, Codex, Cursor or another agent with one token for all the projects of the user. Show the token one time. Show when the agent uses it.
+- Location: `<url>/settings/agents` (**Account**, then **AI agents (MCP)**). The user menu, **Integrations**, the API tokens page and the setup guide of a project with an event have a link to it.
+- Must do: connect Claude Code, Codex, Cursor or another agent to all the projects of the user. Each agent has its own token. Show the token one time. Show when the agent uses it.
 
 QA steps:
 
 1. As cleo, open the page. Expected: "Confirm password" first, then the page with no token value.
-2. Choose each agent. Expected: step 2 and step 3 change. Each command has the URL of the instance and no token.
+2. Choose each agent. Expected: step 2 and step 3 change. Each command has the URL of the instance and no token. Step 2 has no copy button.
 3. Click **Make a token for Claude Code**. Expected: step 2 has the token. The abilities are `issues:read`, `issues:write`, `projects:read` and `releases:read`, and the expiry is 90 days.
 4. Call `/mcp` with the token. Expected: in about 3 seconds, the page says "Connected", with no reload.
-5. Reload the page. Expected: no token value. "Your agents" shows the token and its last use.
+5. Choose Codex. Make a token and wait for one minute. Expected: the page says what to do. After five minutes, it stops its checks and shows **Check again**.
+6. Reload the page. Expected: no token value. "Your agents" shows the token and its last use.
 
 ### F-36 REST API
 

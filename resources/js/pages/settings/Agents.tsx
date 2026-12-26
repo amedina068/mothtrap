@@ -23,7 +23,13 @@ type Step = {
     note: string | null;
 };
 
-type Client = { id: string; name: string; steps: Step[] };
+type Client = {
+    id: string;
+    name: string;
+    steps: Step[];
+    /** What to do when the agent does not connect. */
+    help: string;
+};
 
 /** A token for an agent. The props never hold its value. */
 type Agent = { id: number; name: string; last_used_at: string | null };
@@ -47,6 +53,17 @@ const LINK_CLASS =
 const CODE_CLASS = 'w-full [&_pre]:wrap-anywhere [&_pre]:whitespace-pre-wrap';
 const POLL_ONLY = ['agents'];
 const POLL_MS = 3000;
+/** After this time, the page also shows what to do. */
+const HELP_MS = 60_000;
+/** After this time, the page stops its checks. */
+const STOP_MS = 5 * 60_000;
+
+/**
+ * - `waiting`: the token is new, and the page checks for its first use.
+ * - `late`: as `waiting`, but the page also shows what to do.
+ * - `stopped`: the page checks nothing until the person asks.
+ */
+type Wait = 'waiting' | 'late' | 'stopped';
 
 /** One numbered step: a text, and what to copy or to click. */
 function StepItem({
@@ -81,14 +98,22 @@ function StepItem({
  * a screen reader announces the change.
  */
 function ConnectionStatus({
+    client,
     token,
     lastUsedAt,
+    wait,
     live,
+    onCheckAgain,
 }: {
+    client: Client;
     token: NewToken | null;
     lastUsedAt: string | null;
+    wait: Wait;
     live: LivePoll;
+    onCheckAgain: () => void;
 }) {
+    const waits = token !== null && lastUsedAt === null;
+    const failed = live.status === 'error';
     let content: ReactNode = null;
 
     if (token && lastUsedAt) {
@@ -104,9 +129,16 @@ function ConnectionStatus({
                 </span>
             </p>
         );
-    } else if (token && live.status === 'error') {
+    } else if (token && failed) {
         content = (
             <p>The last check failed, so this page stopped its checks.</p>
+        );
+    } else if (token && wait === 'stopped') {
+        content = (
+            <p>
+                The agent did not use its token, so this page stopped its
+                checks.
+            </p>
         );
     } else if (token) {
         content = (
@@ -125,11 +157,24 @@ function ConnectionStatus({
 
     return (
         <>
-            <div role="status" className="text-body sm:text-sm">
+            <div
+                role="status"
+                className="flex flex-col gap-3 text-body sm:text-sm"
+            >
                 {content}
+                {waits && wait !== 'waiting' && (
+                    <p>
+                        <StepText text={client.help} />
+                    </p>
+                )}
             </div>
-            {token && !lastUsedAt && live.status === 'error' && (
-                <Button variant="outline" size="sm" onClick={live.resume}>
+            {waits && (failed || wait === 'stopped') && (
+                <Button
+                    variant="outline"
+                    size="sm"
+                    className="pointer-coarse:h-11"
+                    onClick={onCheckAgain}
+                >
                     Check again
                 </Button>
             )}
@@ -150,35 +195,75 @@ export default function Agents({
     agents,
 }: AgentsProps) {
     const [client, setClient] = useState(clients[0].id);
-    const [token, setToken] = useState<NewToken | null>(null);
+    // Each agent has its own token, so a person can disconnect only one.
+    const [tokens, setTokens] = useState<Record<string, NewToken>>({});
+    const [waits, setWaits] = useState<Record<string, Wait>>({});
+    const [newest, setNewest] = useState<number | null>(null);
+    const timers = useRef<Record<string, number[]>>({});
     const tokenNote = useRef<HTMLParagraphElement>(null);
     const { run, processing } = useMutation();
+    const token = tokens[client] ?? null;
+    const wait = waits[client] ?? 'waiting';
     const lastUsedAt =
         agents.find((agent) => agent.id === token?.id)?.last_used_at ?? null;
     const live = useLivePoll({
         only: POLL_ONLY,
         intervalMs: POLL_MS,
-        enabled: token !== null && lastUsedAt === null,
+        enabled: token !== null && lastUsedAt === null && wait !== 'stopped',
     });
 
     // The new token removes its button, so the text of the token gets the
-    // focus.
+    // focus. A change of the tab moves no focus.
     useEffect(() => {
-        if (token) {
+        if (newest !== null) {
             tokenNote.current?.focus();
         }
-    }, [token]);
+    }, [newest]);
+
+    useEffect(() => {
+        const started = timers.current;
+
+        return () => Object.values(started).flat().forEach(clearTimeout);
+    }, []);
+
+    /** Starts the checks for one agent, from a first or a later state. */
+    function startWait(id: string, from: Wait): void {
+        const change = (next: Wait) =>
+            setWaits((current) => ({ ...current, [id]: next }));
+
+        timers.current[id]?.forEach(clearTimeout);
+        timers.current[id] = [
+            window.setTimeout(() => change('stopped'), STOP_MS),
+        ];
+
+        if (from === 'waiting') {
+            timers.current[id].push(
+                window.setTimeout(() => change('late'), HELP_MS),
+            );
+        }
+
+        change(from);
+    }
+
+    function checkAgain(): void {
+        startWait(client, 'late');
+        live.resume();
+    }
 
     function makeToken(): void {
+        const id = client;
+
         run('make-token', store(), {
-            data: { client },
+            data: { client: id },
             preserveState: true,
             onFlash: (flash) => {
                 const created = (flash as Record<string, unknown>).api_token as
                     NewToken | undefined;
 
                 if (created) {
-                    setToken(created);
+                    setTokens((current) => ({ ...current, [id]: created }));
+                    setNewest(created.id);
+                    startWait(id, 'waiting');
                 }
             },
         });
@@ -227,10 +312,10 @@ export default function Agents({
                             ))}
                         </TabsList>
 
-                        {clients.map(({ id, name, steps }) => (
+                        {clients.map((item) => (
                             <TabsContent
-                                key={id}
-                                value={id}
+                                key={item.id}
+                                value={item.id}
                                 className="min-w-0 rounded-md focus-ring"
                             >
                                 <ol className="flex flex-col gap-8">
@@ -257,7 +342,10 @@ export default function Agents({
                                                     of all your projects. It
                                                     cannot change a project. It
                                                     works for{' '}
-                                                    {expiryLabel(expiry)}.
+                                                    {expiryLabel(expiry)}. Each
+                                                    agent has its own token, so
+                                                    you can disconnect one agent
+                                                    and keep the others.
                                                 </p>
                                                 <Button
                                                     className="pointer-coarse:h-11"
@@ -268,15 +356,15 @@ export default function Agents({
                                                 >
                                                     <KeyRound aria-hidden />
                                                     Make a token for{' '}
-                                                    {id === 'json'
+                                                    {item.id === 'json'
                                                         ? 'your agent'
-                                                        : name}
+                                                        : item.name}
                                                 </Button>
                                             </>
                                         )}
                                     </StepItem>
 
-                                    {steps.map((step, index) => (
+                                    {item.steps.map((step, index) => (
                                         <StepItem
                                             key={step.title}
                                             number={index + 2}
@@ -294,7 +382,14 @@ export default function Agents({
                                                 }
                                                 language={step.language}
                                                 label={`Code of step ${index + 2}`}
-                                                copyLabel={`Copy the code of step ${index + 2}`}
+                                                copyLabel={
+                                                    token ||
+                                                    !step.code.includes(
+                                                        tokenPlace,
+                                                    )
+                                                        ? `Copy the code of step ${index + 2}`
+                                                        : undefined
+                                                }
                                             />
                                             {step.note && (
                                                 <p className="text-body sm:text-sm">
@@ -307,7 +402,7 @@ export default function Agents({
                                     ))}
 
                                     <StepItem
-                                        number={steps.length + 2}
+                                        number={item.steps.length + 2}
                                         title="Ask your agent this:"
                                     >
                                         <CodeBlock
@@ -318,9 +413,12 @@ export default function Agents({
                                             copyLabel="Copy the first prompt"
                                         />
                                         <ConnectionStatus
+                                            client={item}
                                             token={token}
                                             lastUsedAt={lastUsedAt}
+                                            wait={wait}
                                             live={live}
+                                            onCheckAgain={checkAgain}
                                         />
                                     </StepItem>
                                 </ol>

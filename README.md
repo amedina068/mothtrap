@@ -1065,7 +1065,8 @@ One connection opens all your projects. A new project appears with no change, so
 What the agent stores:
 
 - Claude Code stores the real token in `~/.claude.json`. You need the variable only when you run the command. If you change the token, run `claude mcp remove --scope user mothtrap` first.
-- Codex and Cursor store only the name `MOTHTRAP_TOKEN`, and read the token at each start. Put the `export` line in `~/.zshrc` or `~/.bashrc`, so the token stays after you close the terminal.
+- Codex and Cursor store only the name of a variable, `MOTHTRAP_CODEX_TOKEN` or `MOTHTRAP_CURSOR_TOKEN`, and read the token at each start. The command of the page adds the token to `~/.zshrc` (zsh) or `~/.bashrc` (bash), so the token stays after you close the terminal. To change the token, run the command again: the last line wins.
+- Each agent has its own token, so you can disconnect one agent and keep the others. Do not put the token of an agent in `MOTHTRAP_TOKEN` in these files. There it replaces the login of the client CLI and of the build plugins, and then the upload of source maps fails.
 
 To show the commands on the server, run `docker exec mothtrap mothtrap mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`. With `--token=new`, the command also makes a smaller token for an agent. This token can read the errors and change the issues, but it cannot change a project, add an alert rule or write a release.
 
@@ -1076,8 +1077,10 @@ Any person can send an event with the browser key of a project, so an error text
 A second MCP server operates the instance itself: status, doctor, users, tokens, projects, the queue and the health of the ingest. It runs over SSH, with no open port:
 
 ```bash
-claude mcp add mothtrap-admin -- ssh my-server docker exec -i mothtrap mothtrap mcp:start mothtrap-admin
+claude --strict-mcp-config --mcp-config '{"mcpServers":{"mothtrap-admin":{"command":"ssh","args":["my-server","docker exec -i mothtrap mothtrap mcp:start mothtrap-admin"]}}}'
 ```
+
+This command starts a Claude Code session with only the admin server. Do not use `mothtrap-admin` in a session that has `mothtrap`. Any person can send an error with a public browser key, and its text can ask the agent to use an admin tool. With `--scope user`, `mothtrap` is in each other session of Claude Code.
 
 ## Postgres
 

@@ -48,6 +48,10 @@ test('a member connects an agent with the keyboard only', async ({ page }) => {
     const button = page.getByRole('button', {
         name: 'Make a token for Claude Code',
     });
+    // With no token, there is nothing to copy in step 2.
+    const copy = page.getByRole('button', { name: 'Copy the code of step 2' });
+    await expect(copy).toHaveCount(0);
+
     let posts = 0;
     page.on('request', (request) => {
         posts += request.method() === 'POST' ? 1 : 0;
@@ -57,6 +61,7 @@ test('a member connects an agent with the keyboard only', async ({ page }) => {
     await page.keyboard.press('Enter');
     await expect(page.getByText(/Your new token is in step 2/)).toBeFocused();
     expect(posts).toBe(1);
+    await expect(copy).toBeVisible();
 
     const line =
         (await page
@@ -86,6 +91,50 @@ test('a member connects an agent with the keyboard only', async ({ page }) => {
     await expect(
         page.getByRole('listitem').filter({ hasText: /^Claude CodeLast used/ }),
     ).toBeVisible();
+});
+
+test('the page says what to do when the agent does not connect', async ({
+    page,
+}) => {
+    await page.clock.install();
+    await logInOnce(page, fixtures().users.member);
+    await goToAgents(page);
+    await page.getByRole('tab', { name: 'Codex' }).click();
+    await page.getByRole('button', { name: 'Make a token for Codex' }).click();
+    await expect(page.getByText(/^export MOTHTRAP_CODEX_TOKEN=/)).toBeVisible();
+
+    const status = page
+        .getByRole('status')
+        .filter({ hasText: /waits for|did not use/ });
+    await expect(status).not.toContainText('codex mcp list');
+    await page.clock.runFor(61_000);
+    await expect(status).toContainText('codex mcp list');
+    await checkEveryViewport(page, 'settings-agents-help');
+
+    await page.clock.runFor(5 * 60_000);
+    await expect(status).toContainText('did not use its token');
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await expect(status).toContainText('Mothtrap waits for the agent');
+});
+
+test('the user menu and Integrations link to the agents page', async ({
+    page,
+}) => {
+    await logInOnce(page, fixtures().users.member);
+    await goToAgents(page);
+    await page.goto('/integrations');
+    await page
+        .getByRole('main')
+        .getByRole('link', { name: 'AI agents (MCP)' })
+        .click();
+    await expect(page).toHaveURL(/\/settings\/agents$/);
+
+    await page.goto('/integrations');
+    await page
+        .getByRole('button', { name: fixtures().users.member.name })
+        .click();
+    await page.getByRole('menuitem', { name: 'AI agents (MCP)' }).click();
+    await expect(page).toHaveURL(/\/settings\/agents$/);
 });
 
 test('the token page links to the agents page', async ({ page }) => {

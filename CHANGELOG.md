@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - If `RESEND_API_KEY` is not set, or if SES has no region, the Channels page and the `mail` check of `mothtrap doctor` say so.
 - When Amazon SES or Resend refuses an email, "Send a test" tells what to correct: the domain, the key or the permission. Mothtrap then does not try again.
 
-- The page **AI agents (MCP)** in **Account** connects Claude Code, Codex, Cursor or another agent. It makes a token, shows the commands to copy, and shows when the agent connects. One connection opens all your projects.
+- The page **AI agents (MCP)** in **Account** connects Claude Code, Codex, Cursor or another agent. It makes a token for each agent, shows the commands to copy, and shows when the agent connects. One connection opens all your projects. The user menu and **Integrations** have a link to the page.
 - **MCP:** `get-project` tells an agent why a project has no new events and who gets its alerts. It has the settings, the last event, the events that the server refused with the reason and the fix, the reason when the server sends no email, the environments, the members with their ids, the alert rules and the channels. It has no secret and no email of a member.
 - **MCP:** `create-alert-rule` adds an alert rule. It uses the channels of the general rules of the project, or the only channel of the organization. It never uses the channel of another project. In all other cases, a person must choose the channel in the dashboard. If the project has the rule, the tool returns that rule and changes nothing. If the rule sends no alert, `warning` says why. An environment that the project does not have is an error with the known names. It needs `projects:write` and the admin or owner role. No MCP tool changes, pauses or deletes a rule.
 - **REST API:** `GET /api/v1/projects/{project}/health`, `/members` and `/channels`, and the routes to list, create, change and delete the alert rules of a project.
@@ -23,6 +23,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `mcp:connect` prints the Claude Code command with `--scope user`. Before, Claude Code added the server only for the folder where you ran the command. See [UPGRADING](docs/UPGRADING.md#mcp).
 - `mcp:connect` tells where the agent stores the token. With `--json`, this text is in `note`.
+- The commands for Codex and Cursor read `MOTHTRAP_CODEX_TOKEN` and `MOTHTRAP_CURSOR_TOKEN`. A permanent `MOTHTRAP_TOKEN` replaces the login of the client CLI. A config that has `MOTHTRAP_TOKEN` continues to work.
+- With no `--token`, `mcp:connect` tells you to run it with `--token=new`. Before, it named `token:create`, which makes a token with all the abilities and no expiry.
+- `mcp:connect` starts the instance-admin server in its own Claude Code session. In a session that also has the product server, the text of an error can ask the agent to use an admin tool.
 - When an MCP tool needs a project, the error tells the agent to call `list-projects`.
 - The instructions of the product MCP server are shorter. The README of the client CLI has its install steps.
 - The MCP servers no longer say that they have resources and prompts, because they have none.

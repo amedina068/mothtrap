@@ -533,4 +533,18 @@ describe('the Linear section', () => {
             ),
         ).toBeInTheDocument();
     });
+
+    it('links to the page that connects an AI agent', () => {
+        render(
+            <Index
+                linear={null}
+                github={github()}
+                can={{ create_app: false, connect: false }}
+            />,
+        );
+
+        expect(
+            screen.getByRole('link', { name: 'AI agents (MCP)' }),
+        ).toHaveAttribute('href', '/settings/agents');
+    });
 });
