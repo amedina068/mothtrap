@@ -272,9 +272,11 @@ pub fn search(project_id: ProjectId, filters: &IssueFilters) -> Builder {
     matching(query, filters, |table| pairs_of(table, project_id))
 }
 
-/// The most queries that one page joins on Postgres. More queries need more time to plan than they
-/// save.
-const MAX_BRANCHES: usize = 300;
+/// The most queries that one page joins on Postgres. Postgres needs about 0.12 ms to plan each one,
+/// also when the projects have few issues. The time of one `IN` query grows with the number of
+/// issues: about 20 ms for 200,000 issues, and 300 ms for 1,000,000. With 100 queries, the plan costs
+/// about 12 ms, so a small instance loses little and a large one saves much.
+pub const MAX_BRANCHES: usize = 100;
 
 /// The queries of one page of the issues of many projects, for `Keyset::paginate_all`. The index
 /// `(project_id, status, last_seen)` has the order of the page only inside one project and one status.
