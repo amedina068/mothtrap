@@ -12,16 +12,16 @@ use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-struct Shop {
-    owner: User,
-    organization: Organization,
-    project: Project,
-    issue: IssueId,
+pub(crate) struct Shop {
+    pub(crate) owner: User,
+    pub(crate) organization: Organization,
+    pub(crate) project: Project,
+    pub(crate) issue: IssueId,
 }
 
 /// The owner "Olive Owner" of the organization "Acme" with the project "Shop" and one issue, as
 /// `CreatesOwner` in the PHP tests.
-async fn shop() -> laravel::Result<Shop> {
+pub(crate) async fn shop() -> laravel::Result<Shop> {
     let mut owner = create!(User::factory() {
         name: "Olive Owner",
         email: "owner@example.com",
@@ -51,7 +51,7 @@ async fn shop() -> laravel::Result<Shop> {
 }
 
 /// A token of the user. `*` is stored as the PHP app stored it.
-async fn token(user: &User, abilities: &[&str]) -> laravel::Result<String> {
+pub(crate) async fn token(user: &User, abilities: &[&str]) -> laravel::Result<String> {
     if abilities == ["*"] {
         let secret = format!("star-{}", laravel::str::uuid().simple());
         let row = create!(PersonalAccessToken {
@@ -86,18 +86,18 @@ async fn rpc(app: &Application, token: &str, method: &str, params: Value) -> Val
         .json()
 }
 
-struct Call {
-    is_error: bool,
-    text: String,
+pub(crate) struct Call {
+    pub(crate) is_error: bool,
+    pub(crate) text: String,
 }
 
 impl Call {
-    fn data(&self) -> Value {
+    pub(crate) fn data(&self) -> Value {
         serde_json::from_str(&self.text).expect("the tool text is JSON")
     }
 }
 
-async fn call(app: &Application, token: &str, tool: &str, arguments: Value) -> Call {
+pub(crate) async fn call(app: &Application, token: &str, tool: &str, arguments: Value) -> Call {
     let answer = rpc(
         app,
         token,
@@ -122,7 +122,7 @@ async fn call(app: &Application, token: &str, tool: &str, arguments: Value) -> C
     }
 }
 
-async fn data(app: &Application, token: &str, tool: &str, arguments: Value) -> Value {
+pub(crate) async fn data(app: &Application, token: &str, tool: &str, arguments: Value) -> Value {
     let call = call(app, token, tool, arguments).await;
     assert!(!call.is_error, "{tool}: {}", call.text);
 
@@ -152,6 +152,7 @@ async fn the_tool_list_abilities_and_annotations_are_the_contract(app: Applicati
     let tools = rpc(&app, &full, "tools/list", json!({})).await["result"].clone();
     let expected = [
         ("list-projects", true),
+        ("get-project", true),
         ("list-issues", true),
         ("get-issue", true),
         ("list-events", true),
@@ -163,6 +164,7 @@ async fn the_tool_list_abilities_and_annotations_are_the_contract(app: Applicati
         ("comment-issue", false),
         ("list-releases", true),
         ("list-deploys", true),
+        ("create-alert-rule", false),
     ];
 
     assert_eq!(listed(&tools), expected.map(|(name, _)| name));
@@ -1235,8 +1237,9 @@ async fn get_issue_accepts_the_short_id(app: Application) -> laravel::Result<()>
 fn arguments_of(tool: &str, shop: &Shop, event_id: &str) -> Value {
     match tool {
         "list-projects" => json!({}),
+        "create-alert-rule" => json!({ "project": "shop", "trigger": "regression", "environment": HOSTILE }),
         "list-issues" => json!({ "project": "shop", "status": "all" }),
-        "list-releases" => json!({ "project": "shop" }),
+        "get-project" | "list-releases" => json!({ "project": "shop" }),
         "list-deploys" => json!({ "project": "shop", "release": HOSTILE_RELEASE }),
         "get-event" => json!({ "event_id": event_id }),
         "get-issue" | "list-events" | "resolve-issue" | "unresolve-issue" | "mute-issue" => {
@@ -1266,6 +1269,14 @@ async fn hostile_shop() -> laravel::Result<(Shop, String)> {
     payload["message"] = json!({ "formatted": format!("{HOSTILE}\u{E0041} {}", "y".repeat(400)) });
     let (_, event_id) = create_event_in(shop.issue, payload, Some(HOSTILE), Some(HOSTILE_RELEASE)).await?;
     add_release(shop.project.id, HOSTILE_RELEASE).await?;
+    add_environment(shop.project.id, HOSTILE, false).await?;
+    create!(app::models::NotificationChannel {
+        organization_id: shop.organization.id,
+        channel_type: "slack",
+        name: "General",
+        config: json!({ "url": "https://hooks.slack.com/services/x" }),
+    })
+    .await?;
     let release = app::models::Release::query().first().await?.expect("the release");
     create!(app::models::Deploy {
         project_id: shop.project.id,
@@ -1304,6 +1315,8 @@ async fn each_answer_with_text_from_outside_starts_with_the_notice(app: Applicat
         // The top-level field with the text has its name in the notice.
         let names: &[&str] = match name {
             "get-issue" | "get-event" => &["untrusted_event_data"],
+            "get-project" => &["environments"],
+            "create-alert-rule" => &["environment", "known_environments"],
             "list-releases" => &["version"],
             "list-deploys" => &["release", "environment", "commit", "name", "url"],
             "list-events" => &["title", "message", "user_id", "environment", "release", "platform"],
@@ -1320,7 +1333,7 @@ async fn each_answer_with_text_from_outside_starts_with_the_notice(app: Applicat
         }
     }
 
-    assert_eq!(with_text, 10);
+    assert_eq!(with_text, 12);
 
     Ok(())
 }

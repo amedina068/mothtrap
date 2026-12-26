@@ -9,6 +9,7 @@ mod admin;
 mod memory;
 mod paths;
 mod product;
+mod projects;
 mod protocol;
 mod sizes;
 mod summary;

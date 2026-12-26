@@ -74,6 +74,11 @@ pub fn level(path: &str) -> Level {
 
 /// The path with `/` as its separator, or `None` when it is not a safe path of the repository.
 pub fn in_repository(path: &str) -> Option<String> {
+    // A path with a warning has no other form that is safe.
+    if path_level(path) == Level::Unsafe {
+        return None;
+    }
+
     let path = path.replace('\\', "/");
     let path = path.strip_prefix("./").unwrap_or(&path);
     let is_relative = !path.is_empty() && !path.starts_with('/');
@@ -301,16 +306,20 @@ fn without_items(path: &str) -> String {
 }
 
 /// The end of the `[...]` at the start of the text, which has a `]` at its end. An item can have an
-/// item: `[$y[1]]`.
+/// item: `[$y[1]]`. zsh reads the mark in `\[` and `\]` as a character of the item.
 fn item_end(text: &str) -> Option<usize> {
     if !text.starts_with('[') {
         return None;
     }
 
     let mut depth = 0_usize;
+    let mut chars = text.char_indices();
 
-    for (index, char) in text.char_indices() {
+    while let Some((index, char)) = chars.next() {
         match char {
+            '\\' => {
+                chars.next();
+            }
             '[' => depth += 1,
             ']' => depth -= 1,
             _ => {}
@@ -465,6 +474,9 @@ mod tests {
             "$x[1.5]",
             "<../x>",
             "<>",
+            // zsh reads `\\]` as a character of the item, so the item ends at the second `]`.
+            ".$x[1.5+##\\]+1]./secret",
+            "a/.$x[\\[]./secret",
         ] {
             assert_eq!(level(path), Level::Unsafe, "{path:?}");
             assert_eq!(in_repository(path), None, "{path:?}");

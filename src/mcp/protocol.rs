@@ -387,8 +387,6 @@ fn finish(server: ServerKind, request: &Request<'_>, mut message: Value) -> Valu
 fn capabilities() -> Value {
     json!({
         "tools": { "listChanged": false },
-        "resources": { "listChanged": false },
-        "prompts": { "listChanged": false },
     })
 }
 

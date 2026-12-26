@@ -65,6 +65,8 @@ pub struct SettingsPatch {
     pub event_retention_days: Option<i16>,
     /// `Some(None)` stores no project limit.
     pub rate_limit_per_minute: Option<Option<i32>>,
+    /// `Some(None)` stores no limit for each issue.
+    pub issue_limit_per_minute: Option<Option<i32>>,
     pub scrub_defaults: Option<bool>,
     pub hide_emails: Option<bool>,
 }
@@ -87,6 +89,10 @@ pub async fn patch_settings(project: &mut Project, patch: SettingsPatch) -> lara
 
     if let Some(limit) = patch.rate_limit_per_minute {
         builder = builder.rate_limit_per_minute(limit);
+    }
+
+    if let Some(limit) = patch.issue_limit_per_minute {
+        builder = builder.issue_limit_per_minute(limit);
     }
 
     if let Some(scrub) = patch.scrub_defaults {

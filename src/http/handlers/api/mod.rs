@@ -4,8 +4,9 @@
 //! A project or an issue of another organization answers the same 404 as a missing record. A role
 //! that is too low for a write answers 403 `This action is unauthorized.` The handlers get the
 //! project or the issue from the extractors of `http::access` (`ApiProject`, `ApiProjectManager`,
-//! `ApiIssue` and `ApiOrganizationManager`).
+//! `ApiAlertRule`, `ApiIssue` and `ApiOrganizationManager`).
 
+pub mod alert_rules;
 pub mod deploys;
 pub mod device_authorizations;
 pub mod device_tokens;

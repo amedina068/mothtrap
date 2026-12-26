@@ -130,21 +130,15 @@ pub async fn latest_event(issue_id: IssueId) -> laravel::Result<Option<Event>> {
 }
 
 /// The values that change with each new event. The page shows them in `issue` and polls them
-/// alone, so both use this one shape.
+/// alone, so both use this one shape. `times_sampled` is the part of `times_seen` that has no
+/// details, because the issue was over the limit of the project.
 pub fn counts(issue: &Issue) -> Value {
     json!({
         "last_seen": utc::iso(issue.last_seen),
         "times_seen": issue.times_seen,
         "users_seen": issue.users_seen,
+        "times_sampled": issue.times_sampled,
     })
-}
-
-/// `counts` for the issue page, with the events that have no details. The REST API and the MCP tools
-/// keep their shape.
-pub fn page_counts(issue: &Issue) -> Value {
-    let mut counts = counts(issue);
-    counts["times_sampled"] = json!(issue.times_sampled);
-    counts
 }
 
 /// Each comment of the issue, oldest first, with no limit. The REST API lists them.
