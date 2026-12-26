@@ -3079,7 +3079,7 @@
             },
             "delete": {
                 "operationId": "v1.issues.destroy",
-                "description": "Deletes the issue with its events, comments and activity. You cannot\nundo a delete. The answer comes at once, and a job then deletes the\nevents in small steps. Without `discard`, the next event of the error\nmakes a new issue. With `discard=true`, Mothtrap counts the next events\nof the error and does not store them. The user of the token must be an\nadmin or an owner of the organization, and the token needs the ability\n`issues:delete`. Else the answer is 403.",
+                "description": "Deletes the issue with its events, comments and activity. You cannot\nundo a delete. The answer comes at once, and a job then deletes the\nevents in small steps. Without `discard`, the next event of the error\nmakes a new issue. With `discard=true`, Mothtrap counts the next events\nof the error and does not store them. The title and the culprit then\nstay in the list of the discarded errors, until you stop the discard. A\ndelete without `discard` removes them too. The user of the token must be\nan admin or an owner of the organization, and the token needs the\nability `issues:delete`. Else the answer is 403.",
                 "summary": "Delete an issue",
                 "tags": [
                     "Issues"

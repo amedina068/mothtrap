@@ -30,7 +30,7 @@ export function deleteWords(issues: DeletedIssue[], discard: boolean) {
         description: [
             `${one ? 'The issue' : 'The issues'} and ${formatNumber(events)} ${events === 1 ? 'event' : 'events'} go away, with the comments and the activity. You cannot undo this.`,
             discard
-                ? `Mothtrap counts the next events of ${next}, but it does not store them and sends no alert. The issue list has a link to the discarded errors, where you can stop the discard.`
+                ? `Mothtrap counts the next events of ${next}, but it does not store them and sends no alert. The issue list has a link to the discarded errors, where you can stop the discard. ${one ? 'The title and the culprit stay' : 'The titles and the culprits stay'} on the page of the discarded errors until then. A delete with no discard removes them too.`
                 : `The next event of ${next} makes a new issue.`,
         ].join(' '),
         confirm: discard

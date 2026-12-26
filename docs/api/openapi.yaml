@@ -2290,9 +2290,11 @@ paths:
         undo a delete. The answer comes at once, and a job then deletes the
         events in small steps. Without `discard`, the next event of the error
         makes a new issue. With `discard=true`, Mothtrap counts the next events
-        of the error and does not store them. The user of the token must be an
-        admin or an owner of the organization, and the token needs the ability
-        `issues:delete`. Else the answer is 403.
+        of the error and does not store them. The title and the culprit then
+        stay in the list of the discarded errors, until you stop the discard. A
+        delete without `discard` removes them too. The user of the token must be
+        an admin or an owner of the organization, and the token needs the
+        ability `issues:delete`. Else the answer is 403.
       summary: 'Delete an issue'
       tags:
         - Issues

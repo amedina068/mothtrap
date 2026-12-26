@@ -269,7 +269,7 @@ If Rust refuses a request before it reads the body, the request counts as 1 even
 
 ### `discarded_groups`
 
-The errors that a user deleted with "Delete and discard". Laravel inserts the row in the transaction of the delete. When an event matches no issue, Rust looks for its group here, by the fingerprint and then by the secondary hash. When a group matches, Rust adds the event to `events` and stores nothing else. A delete of the row stops the discard. An event of an existing issue never reads this table.
+The errors that a user deleted with "Delete and discard". Laravel inserts the row in the transaction of the delete. When an event matches no issue, Rust looks for its group here, by the fingerprint and then by the secondary hash. When a group matches, Rust adds the event to `events` and stores nothing else. A delete of the row stops the discard. The row keeps the title and the culprit until then. An event of an existing issue never reads this table.
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|
