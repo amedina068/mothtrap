@@ -6,7 +6,7 @@ use laravel::db;
 use serde::Serialize;
 
 use crate::alerts::senders::ChannelType;
-use crate::models::{NotificationChannel, OrganizationId, Project, ProjectId};
+use crate::models::{AlertRule, AlertRuleChannel, NotificationChannel, OrganizationId, Project, ProjectId, SignalKind};
 use crate::services::mail_health;
 
 /// The channels of the organization, by name.
@@ -143,20 +143,82 @@ pub async fn for_new_project(organization_id: OrganizationId) -> laravel::Result
     Ok(common_channels(&projects, &delivering))
 }
 
-/// The channels for a new rule that names no channel: the channels of the general rules of the
-/// project. If none of them can deliver, the rule gets the channels of a new project.
-///
-/// `None` when no channel of the set can deliver: a person must add a channel or choose one.
-pub async fn for_new_rule(project: &Project) -> laravel::Result<Option<BTreeSet<i64>>> {
-    let mut projects = general_channels(project.organization_id).await?;
-    let delivering: BTreeSet<i64> = delivering_ids(project.organization_id).await?.into_iter().collect();
+/// Why a new rule that names no channel has none, so a person must act first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoChannel {
+    /// The organization has no channel.
+    Missing,
+    /// No channel of the project, or of the organization, can deliver.
+    Stopped {
+        of_project: bool,
+        /// Whether one of them is paused.
+        paused: bool,
+        /// Whether one of them is an email channel on a server that sends no email.
+        no_email: bool,
+    },
+    /// The project has no channel, and the organization has more than one.
+    Choose,
+}
 
-    let channels = match projects.remove(&project.id) {
-        Some(channels) if !channels.is_disjoint(&delivering) => channels,
-        _ => common_channels(&projects, &delivering),
+/// The channels of the general rules of the project (see `general_channels`), when one of them can
+/// deliver. Else the only channel of the organization.
+///
+/// It never reads the channels of another project, because such a channel can belong to another
+/// client. The errors of one client must not go to another one.
+pub async fn for_new_rule(project: &Project) -> laravel::Result<Result<Vec<i64>, NoChannel>> {
+    let channels = for_organization(project.organization_id).await?;
+    let delivering = delivering_ids(project.organization_id).await?;
+    let own_ids = general_channels_of(project.id).await?;
+    let own: Vec<&NotificationChannel> = channels
+        .iter()
+        .filter(|channel| own_ids.contains(&channel.id))
+        .collect();
+    let delivers = |channel: &NotificationChannel| delivering.contains(&channel.id);
+    let stopped = |channels: &[&NotificationChannel], of_project: bool| NoChannel::Stopped {
+        of_project,
+        paused: channels.iter().any(|channel| !channel.is_active),
+        no_email: channels.iter().any(|channel| channel.is_active && !delivers(channel)),
     };
 
-    Ok((!channels.is_disjoint(&delivering)).then_some(channels))
+    if own.iter().any(|channel| delivers(channel)) {
+        let active = own.iter().filter(|channel| channel.is_active);
+
+        return Ok(Ok(active.map(|channel| channel.id).collect()));
+    }
+
+    if !own.is_empty() {
+        return Ok(Err(stopped(&own, true)));
+    }
+
+    Ok(match channels.as_slice() {
+        [] => Err(NoChannel::Missing),
+        [only] if delivers(only) => Ok(vec![only.id]),
+        all if delivering.is_empty() => Err(stopped(&all.iter().collect::<Vec<_>>(), false)),
+        _ => Err(NoChannel::Choose),
+    })
+}
+
+/// The channels of the general rules of one project, the paused channels included.
+async fn general_channels_of(project_id: ProjectId) -> laravel::Result<Vec<i64>> {
+    let rule_ids = AlertRule::query()
+        .filter(
+            AlertRule::project_id.eq(project_id)
+                & AlertRule::is_active.eq(true)
+                & AlertRule::trigger.is_in([SignalKind::NewIssue, SignalKind::Regression])
+                & AlertRule::environment.is_null()
+                & AlertRule::min_level.is_null(),
+        )
+        .pluck(AlertRule::id)
+        .await?;
+
+    if rule_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    AlertRuleChannel::query()
+        .filter(AlertRuleChannel::alert_rule_id.is_in(rule_ids))
+        .pluck(AlertRuleChannel::notification_channel_id)
+        .await
 }
 
 fn common_channels(projects: &HashMap<ProjectId, BTreeSet<i64>>, delivering: &BTreeSet<i64>) -> BTreeSet<i64> {

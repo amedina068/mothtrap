@@ -1237,7 +1237,7 @@ async fn get_issue_accepts_the_short_id(app: Application) -> laravel::Result<()>
 fn arguments_of(tool: &str, shop: &Shop, event_id: &str) -> Value {
     match tool {
         "list-projects" => json!({}),
-        "create-alert-rule" => json!({ "project": "shop", "trigger": "regression", "min_level": "fatal" }),
+        "create-alert-rule" => json!({ "project": "shop", "trigger": "regression", "environment": HOSTILE }),
         "list-issues" => json!({ "project": "shop", "status": "all" }),
         "get-project" | "list-releases" => json!({ "project": "shop" }),
         "list-deploys" => json!({ "project": "shop", "release": HOSTILE_RELEASE }),
@@ -1316,6 +1316,7 @@ async fn each_answer_with_text_from_outside_starts_with_the_notice(app: Applicat
         let names: &[&str] = match name {
             "get-issue" | "get-event" => &["untrusted_event_data"],
             "get-project" => &["environments"],
+            "create-alert-rule" => &["environment", "known_environments"],
             "list-releases" => &["version"],
             "list-deploys" => &["release", "environment", "commit", "name", "url"],
             "list-events" => &["title", "message", "user_id", "environment", "release", "platform"],
@@ -1332,7 +1333,7 @@ async fn each_answer_with_text_from_outside_starts_with_the_notice(app: Applicat
         }
     }
 
-    assert_eq!(with_text, 11);
+    assert_eq!(with_text, 12);
 
     Ok(())
 }

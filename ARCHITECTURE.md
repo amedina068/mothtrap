@@ -286,7 +286,7 @@ The write operations.
 | `services::issue_tickets` | The ticket providers of a project, the draft of a new ticket and the `tickets` field. "Tickets" below gives the rules. |
 | `services::suspect_commits` | The state of the suspect commit lookup of an issue, the queue of `FindSuspectCommits`, the limit of 100 lookups for each project in each hour, and the `suspect_commits` value of the issue page, the REST API and the MCP server. |
 | `queries::project_overview` | The health, the members and the channels of a project, for the REST API and the MCP tool `get-project`. It has no secret and no email of a member. `ChannelType::public_target` shows only the host of a URL, because each other part of a webhook URL can be a secret. |
-| `queries::channels::for_new_rule` | The channels of a rule that an agent adds: the channels of the general rules of the project, else the channels that all the other projects share. It never uses a channel of only some projects, because that channel can belong to one client. |
+| `queries::channels::for_new_rule` | The channels of a rule that an agent adds: the channels of the general rules of the project, else the only channel of the organization. It never reads the channels of another project, because such a channel can belong to another client. In all other cases, `NoChannel` says why a person must act. |
 | `queries::*` | The read queries that do not fit one model, for example the issue list, the issue detail and the project stats. |
 
 ### Console commands (`src/console/`)

@@ -53,3 +53,42 @@ pub async fn find(project_id: ProjectId, environment_id: i64) -> laravel::Result
         .first()
         .await
 }
+
+/// What a project knows about the name of an environment. An alert rule compares the exact name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KnownName {
+    Yes,
+    /// The project has no environment, so the name can be correct.
+    NoneYet,
+    /// The project has environments, and none has this name.
+    No {
+        /// The oldest name that differs only in upper and lower case.
+        other_case: Option<String>,
+        /// The number of environments, hidden ones included.
+        total: u64,
+    },
+}
+
+/// Looks for the exact name in all the environments, hidden ones included: they also send events.
+pub async fn known_name(project_id: ProjectId, name: &str) -> laravel::Result<KnownName> {
+    let all = || Environment::query().filter(Environment::project_id.eq(project_id));
+
+    if all().filter(Environment::name.eq(name)).count().await? > 0 {
+        return Ok(KnownName::Yes);
+    }
+
+    let total = all().count().await?;
+    if total == 0 {
+        return Ok(KnownName::NoneYet);
+    }
+
+    // `LOWER` of SQLite changes only the ASCII letters.
+    let names = [name.to_lowercase(), name.to_ascii_lowercase()];
+    let other_case = db::query!(
+        "SELECT name FROM environments WHERE project_id = {project_id} AND LOWER(name) IN ({...names}) ORDER BY id LIMIT 1"
+    )
+    .scalar::<String>()
+    .await?;
+
+    Ok(KnownName::No { other_case, total })
+}

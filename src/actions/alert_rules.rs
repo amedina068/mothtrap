@@ -211,6 +211,19 @@ pub async fn create_alert_rule(project_id: ProjectId, values: RuleValues) -> lar
     transaction::write(async move |_| insert(project_id, &values).await).await
 }
 
+/// The rule of the project for the same events, an active one first.
+pub async fn find_same_rule(project_id: ProjectId, values: &RuleValues) -> laravel::Result<Option<AlertRule>> {
+    let values = values.clone().normalized();
+    let rules = AlertRule::query()
+        .filter(AlertRule::project_id.eq(project_id) & AlertRule::trigger.eq(values.trigger))
+        .order_by(AlertRule::is_active.desc())
+        .order_by(AlertRule::id.asc())
+        .get()
+        .await?;
+
+    Ok(rules.into_iter().find(|rule| values.is_for_the_events_of(rule)))
+}
+
 /// Creates the rule when the project has no rule for the same events. Else it returns the present
 /// rule and `false`, and changes nothing. Two calls at the same time make one rule.
 pub async fn create_missing_alert_rule(
@@ -226,14 +239,8 @@ pub async fn create_missing_alert_rule(
             .lock_for_update()
             .first()
             .await?;
-        let rules = AlertRule::query()
-            .filter(AlertRule::project_id.eq(project_id) & AlertRule::trigger.eq(values.trigger))
-            .order_by(AlertRule::is_active.desc())
-            .order_by(AlertRule::id.asc())
-            .get()
-            .await?;
 
-        if let Some(rule) = rules.into_iter().find(|rule| values.is_for_the_events_of(rule)) {
+        if let Some(rule) = find_same_rule(project_id, &values).await? {
             return Ok((rule, false));
         }
 

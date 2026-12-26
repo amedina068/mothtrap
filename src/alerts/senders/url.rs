@@ -75,10 +75,13 @@ pub fn host_target(config: &Value) -> String {
 }
 
 /// The scheme, the host with its port, and the text after them. The user and the password of the
-/// URL are not in a part.
+/// URL are not in a part. A web client reads `\` as `/`.
 fn split(url: &str) -> (&str, &str, &str) {
-    let (scheme, rest) = url.split_once("://").unwrap_or(("https", url));
-    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (scheme, rest) = match url.split_once(':') {
+        Some((scheme, rest)) if rest.starts_with(['/', '\\']) => (scheme, rest.trim_start_matches(['/', '\\'])),
+        _ => ("https", url),
+    };
+    let end = rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len());
     let (authority, path_and_more) = rest.split_at(end);
     let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
 
@@ -163,4 +166,40 @@ pub async fn post_checked(
     })
     .await
     .map_err(PostError::Http)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// A web client reads `\` as `/`, so a stored URL can have it before the secret.
+    #[test]
+    fn no_target_shows_the_text_after_a_backslash() {
+        for (url, host) in [
+            ("https://hooks.example.com\\SECRET", "https://hooks.example.com/…"),
+            ("https:\\\\hooks.example.com\\SECRET", "https://hooks.example.com/…"),
+            (
+                "https:\\\\hooks.example.com:8443/SECRET",
+                "https://hooks.example.com:8443/…",
+            ),
+            (
+                "https://user:SECRET@hooks.example.com\\@SECRET",
+                "https://hooks.example.com/…",
+            ),
+        ] {
+            assert_eq!(host_target(&json!({ "url": url })), host, "{url}");
+            assert_eq!(mask(url), host, "{url}");
+        }
+
+        assert_eq!(
+            mask("https://hooks.example.com/services\\SECRET"),
+            "https://hooks.example.com/…"
+        );
+        assert_eq!(
+            mask("https://hooks.example.com/services/SECRET"),
+            "https://hooks.example.com/services/…"
+        );
+    }
 }

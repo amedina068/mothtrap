@@ -501,7 +501,7 @@
     {
         "name": "create-alert-rule",
         "title": "Create an alert rule",
-        "description": "Adds an alert rule to a project. The rule sends to the channels that the general rules of the project use, and the answer names them. A threshold rule sends at most one alert for each issue in 60 minutes. If the project has a rule for the same events, the tool returns that rule with created false and changes nothing. If is_active is false in that rule, a person paused it. Your role must be admin or owner. This tool cannot change, pause or delete a rule: a person does that on the alerts page.",
+        "description": "Adds an alert rule to a project. The rule sends to the channels of the active rules new_issue and regression of the project that have no environment and no min_level. If there is none, it uses the only channel of the organization. In all other cases the tool answers no_channel, and a person must choose the channel. A threshold rule sends at most one alert for each issue in 60 minutes. If the project has a rule for the same events, the tool returns that rule with created false and changes nothing. If the answer has warning, the rule can send no alert now: tell the user. Your role must be admin or owner. This tool cannot change, pause or delete a rule: a person does that on the alerts page.",
         "inputSchema": {
             "properties": {
                 "project": {
@@ -526,7 +526,7 @@
                     "type": "integer"
                 },
                 "environment": {
-                    "description": "Alert only for the events of this environment, for example production. The default is each environment.",
+                    "description": "Alert only for the events of this environment, for example production. Send the exact name from get-project. The default is each environment.",
                     "type": "string"
                 },
                 "min_level": {
@@ -553,7 +553,7 @@
             "readOnlyHint": false,
             "destructiveHint": false,
             "idempotentHint": true,
-            "openWorldHint": false
+            "openWorldHint": true
         }
     }
 ]
