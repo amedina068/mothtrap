@@ -1,10 +1,11 @@
 import { Link, usePage } from '@inertiajs/react';
-import { KeyRound, Palette, ShieldCheck, UserRound } from 'lucide-react';
+import { Bot, KeyRound, Palette, ShieldCheck, UserRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import AppLayout from '@/layouts/AppLayout';
 import { isCurrent } from '@/lib/nav';
 import { cn } from '@/lib/utils';
+import { index as agentsIndex } from '@/routes/agents';
 import { edit as appearanceEdit } from '@/routes/appearance';
 import { edit as profileEdit } from '@/routes/profile';
 import { edit as securityEdit } from '@/routes/security';
@@ -19,6 +20,7 @@ const accountNav: NavItem[] = [
     { title: 'Profile', href: profileEdit().url, icon: UserRound },
     { title: 'Security', href: securityEdit().url, icon: ShieldCheck },
     { title: 'API tokens', href: tokensIndex().url, icon: KeyRound },
+    { title: 'AI agents (MCP)', href: agentsIndex().url, icon: Bot },
     { title: 'Appearance', href: appearanceEdit().url, icon: Palette },
 ];
 

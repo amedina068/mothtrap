@@ -78,7 +78,7 @@ async fn skill_md_is_an_agent_skill_with_the_server_workflow(app: Application) {
     assert_eq!(text, fixture("golden-skill.md"));
     assert!(text.starts_with("---\nname: mothtrap\ndescription: "));
     assert!(text.contains(app::mcp::ServerKind::Product.instructions()));
-    assert!(text.contains("claude mcp add --transport http mothtrap http://localhost/mcp"));
+    assert!(text.contains("claude mcp add --scope user --transport http mothtrap http://localhost/mcp"));
 }
 
 #[laravel::test]
@@ -97,7 +97,7 @@ async fn llms_txt_and_skill_md_have_a_server_part_and_a_client_part(app: Applica
             client.contains("export MOTHTRAP_URL=http://localhost\n"),
             "{path}: {client}"
         );
-        assert!(client.contains("export MOTHTRAP_TOKEN=<token>\n"), "{path}: {client}");
+        assert!(client.contains("export MOTHTRAP_TOKEN='<token>'\n"), "{path}: {client}");
         docs_support::assert_client_install(client, path);
         docs_support::assert_released(&text, path);
 

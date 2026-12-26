@@ -195,6 +195,10 @@ test.describe('setup guide', () => {
             'RuntimeException: Mothtrap test event',
         );
         await expect(main.getByRole('link', { name: 'Read it' })).toBeVisible();
+        await expect(
+            main.getByRole('link', { name: 'Connect an AI agent' }),
+        ).toHaveAttribute('href', '/settings/agents');
+        await expectNoAxeViolations(page);
 
         await main.getByRole('link', { name: 'Open the issue' }).click();
         await expect(page).toHaveURL(

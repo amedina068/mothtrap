@@ -24,6 +24,7 @@ One more migration changes the table `source_maps`: a map can have no release. A
 - `MAIL_MAILER=ses` sends the emails with Amazon SES. It needs `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Before, Mothtrap accepted this value but sent no email.
 - If `RESEND_API_KEY` is not set, or if SES has no region, the Channels page and the `mail` check of `mothtrap doctor` say so.
 - When Amazon SES or Resend refuses an email, "Send a test" tells what to correct: the domain, the key or the permission. Mothtrap then does not try again.
+- The page **AI agents (MCP)** in **Account** connects Claude Code, Codex, Cursor or another agent. It makes a token for each agent, shows the commands to copy, and shows when the agent connects. One connection opens all your projects. The user menu and **Integrations** have a link to the page.
 - **MCP:** `get-project` tells an agent why a project has no new events and who gets its alerts. It has the settings, the last event, the events that the server refused with the reason and the fix, the reason when the server sends no email, the environments, the members with their ids, the alert rules and the channels. It has no secret and no email of a member.
 - **MCP:** `create-alert-rule` adds an alert rule. It uses the channels of the general rules of the project, or the only channel of the organization. It never uses the channel of another project. In all other cases, a person must choose the channel in the dashboard. If the project has the rule, the tool returns that rule and changes nothing. If the rule sends no alert, `warning` says why. An environment that the project does not have is an error with the known names. It needs `projects:write` and the admin or owner role. No MCP tool changes, pauses or deletes a rule.
 - **REST API:** `GET /api/v1/projects/{project}/health`, `/members` and `/channels`, and the routes to list, create, change and delete the alert rules of a project.
@@ -36,6 +37,12 @@ One more migration changes the table `source_maps`: a map can have no release. A
 - When a project reaches its limit of source maps, an upload removes the oldest maps with no release first. It never removes a map of a release, or a map that a build used in the last 24 hours. The answer has the number in `data.removed`.
 - For one event, the ingest parses at most 50 MB of source maps that are not in its memory. The first map always parses. A frame over the limit stays minified, and the issue page says why.
 - When two maps of a project have the same debug ID, the map of the last build wins.
+- `mcp:connect` prints the Claude Code command with `--scope user`. Before, Claude Code added the server only for the folder where you ran the command. See [UPGRADING](docs/UPGRADING.md#mcp).
+- `mcp:connect` tells where the agent stores the token. With `--json`, this text is in `note`.
+- The commands for Codex and Cursor read `MOTHTRAP_CODEX_TOKEN` and `MOTHTRAP_CURSOR_TOKEN`. A permanent `MOTHTRAP_TOKEN` replaces the login of the client CLI. A config that has `MOTHTRAP_TOKEN` continues to work.
+- With no `--token`, `mcp:connect` tells you to run it with `--token=new`. Before, it named `token:create`, which makes a token that can also change projects and write releases, with no expiry.
+- `mcp:connect` starts the instance-admin server in its own Claude Code session. In a session that also has the product server, the text of an error can ask the agent to use an admin tool.
+- When an MCP tool needs a project, the error tells the agent to call `list-projects`.
 - The end of a mute with a time sends an alert. Before, the issue came back with no message.
 - The instructions of the product MCP server are shorter. The README of the client CLI has its install steps.
 - The MCP servers no longer say that they have resources and prompts, because they have none.
@@ -43,6 +50,7 @@ One more migration changes the table `source_maps`: a map can have no release. A
 ### Fixed
 
 - After a delete and a new upload of the same source map, the worker reads the map again after at most 30 seconds. Before, it waited one hour.
+- The `export MOTHTRAP_TOKEN` line of `mcp:connect`, `/llms.txt` and the API tokens page has quotes. Without them, a shell reads the `|` of the token as a pipe.
 - On Postgres, the ingest stays fast when one user has nearly all the events, for example a service account. Before, the check of the user could read the full table `events` for each event.
 - The admin MCP tool `invite-user` answers `email_sent: false` when the server sends no email. Before, it answered `true` with `MAIL_MAILER=log`.
 - **MCP:** `path_warning` finds more paths that leave the repository in zsh: an escaped character no longer ends the brackets of a path.

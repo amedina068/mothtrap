@@ -705,6 +705,21 @@ QA steps:
 8. Click **Revoke token** for `qa-page`. Then call the API with that token. Expected: 401.
 9. As cleo, send `DELETE /settings/tokens/<id>` for a token of ana. Expected: 404.
 
+### F-45 AI agents page
+
+- Role: each user, also a member with the lowest role.
+- Location: `<url>/settings/agents` (**Account**, then **AI agents (MCP)**). The user menu, **Integrations**, the API tokens page and the setup guide of a project with an event have a link to it.
+- Must do: connect Claude Code, Codex, Cursor or another agent to all the projects of the user. Each agent has its own token. Show the token one time. Show when the agent uses it.
+
+QA steps:
+
+1. As cleo, open the page. Expected: "Confirm password" first, then the page with no token value.
+2. Choose each agent. Expected: step 2 and step 3 change. Each command has the URL of the instance and no token. Step 2 has no copy button.
+3. Click **Make a token for Claude Code**. Expected: step 2 has the token. The abilities are `issues:read`, `issues:write`, `projects:read` and `releases:read`, and the expiry is 90 days.
+4. Call `/mcp` with the token. Expected: in about 3 seconds, the page says "Connected", with no reload.
+5. Choose Codex. Make a token and wait for one minute. Expected: the page says what to do. After five minutes, it stops its checks and shows **Check again**.
+6. Reload the page. Expected: no token value. "Your agents" shows the token and its last use.
+
 ### F-36 REST API
 
 - Role: a developer with a token.
@@ -737,7 +752,7 @@ QA steps:
 
 QA steps:
 
-1. Run `<cli> mcp:connect --client=claude`. Expected: the two lines of the README. The token is not in the second line.
+1. Run `<cli> mcp:connect --client=claude`. Expected: the two lines of the README, with `--scope user`. The token is not in the second line.
 2. Call `initialize`, then `tools/list`, with the owner token. Expected: the tools `list-projects`, `list-issues`, `get-issue`, `list-events`, `get-event`, `resolve-issue`, `unresolve-issue`, `mute-issue`, `assign-issue`, `comment-issue` and `list-releases`.
 3. Call `tools/list` with the read-only token. Expected: no write tools. Call `resolve-issue` with this token. Expected: `missing_ability`, and the issue does not change.
 4. Call `get-issue` for a Storefront issue. Expected: the issue, its latest event and the in-app frames, in at most 24,000 characters. Call it again with `section: exceptions`. Expected: all the frames with their variables, in parts.

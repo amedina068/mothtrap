@@ -237,9 +237,10 @@ Read these fields from `data`:
 | `project.mothtrap.server_key_hint` | The hint of the server key: `mts_`, dots and its last 4 characters. It is not a secret. |
 | `project.mothtrap.browser_key` | The browser key of the first project (`mtp_...`). It is public and goes into the front end. |
 | `token.value` | The API token for the MCP server and the REST API. |
-| `connect.env` | The `export MOTHTRAP_TOKEN=...` line. It is the only line that holds the token. |
+| `connect.env` | The `export MOTHTRAP_TOKEN=...` line. It holds the token. |
 | `connect.claude` | The `claude mcp add` command. It reads the token from `MOTHTRAP_TOKEN`. |
-| `connect.codex` | The `codex mcp add` command. It reads the token from `MOTHTRAP_TOKEN`. |
+| `connect.codex` | The `codex mcp add` command. Codex reads the token from `MOTHTRAP_CODEX_TOKEN` at each start. |
+| `connect.codex_env` | The command that sets `MOTHTRAP_CODEX_TOKEN` and adds it to `~/.zshrc` or `~/.bashrc`. |
 
 - If `status` is `exists`, the command makes no new owner. It returns a new `login_url`. With `--with-token`, it makes a new token for the existing owner.
 - If the exit code is `3` with the error code `users_without_owner`, the instance has users but no owner. Tell the human the `fix`.
@@ -282,15 +283,19 @@ curl -sS -X POST 'https://errors.example.com/api/ingest/v1/batch' \
 
 ## 7. Connect the MCP server
 
-Run these commands on the computer where the agent runs, not in the container. First run the `connect.env` line. Then run the `connect.claude` line. For Codex, run `connect.codex` instead of `connect.claude`.
+Run these commands on the computer where the agent runs, not in the container. First run the `connect.env` line. Then run the `connect.claude` line. For Codex, run `connect.codex_env`. Then run `connect.codex`.
 
 ```bash
 export MOTHTRAP_TOKEN='<token>'
-claude mcp add --transport http mothtrap https://errors.example.com/mcp \
+claude mcp add --scope user --transport http mothtrap https://errors.example.com/mcp \
   --header "Authorization: Bearer ${MOTHTRAP_TOKEN}"
 ```
 
-Codex reads `MOTHTRAP_TOKEN` each time that it starts. Keep the variable in the environment of Codex.
+One connection opens all the projects of the user of the token. A new project appears with no change. `--scope user` adds the server for all the folders of the person. Without it, Claude Code adds the server only for the current folder.
+
+- Claude Code stores the real token in `~/.claude.json`. It does not need the variable later. If Claude Code says that `mothtrap` already exists, run `claude mcp remove --scope user mothtrap` first.
+- Codex stores only the name `MOTHTRAP_CODEX_TOKEN` and reads the token at each start. The `connect.codex_env` command adds the token to `~/.zshrc` (zsh) or `~/.bashrc` (bash), so the token stays after the terminal closes.
+- Do not put the token of an agent in `MOTHTRAP_TOKEN` in these files. There it replaces the login of the client CLI and of the build plugins, and then the upload of source maps fails.
 
 To show the command again, or to make a new token:
 
@@ -307,7 +312,7 @@ CAUTION: Do not give an agent more abilities than it needs. Any person can send 
 - The token of step 4 has all the abilities but `issues:delete`, so it can also change a project and write a release. After the setup, replace it with the smaller token. Then revoke it with `docker exec mothtrap mothtrap token:revoke <id>`.
 - For an agent that only reads, run `docker exec mothtrap mothtrap token:create --name=agent --abilities=issues:read,projects:read,releases:read --json`.
 
-A person can also make a token in the dashboard, with no shell. The page is **Account**, then **API tokens** (`<app_url>/settings/tokens`). It shows the token one time.
+A person can do this step in the dashboard, with no shell on the server. The page is **Account**, then **AI agents (MCP)** (`<app_url>/settings/agents`). It makes the token, shows the commands, and shows when the agent connects.
 
 To test the connection, call the `list-issues` tool. After step 6, the list has the test event.
 
@@ -316,17 +321,17 @@ To test the connection, call the `list-issues` tool. After step 6, the list has 
 A second MCP server operates the instance: status, doctor, users, tokens, projects, the queue and the health of the ingest. It runs over SSH and `docker exec`, with no token and no open port:
 
 ```bash
-claude mcp add mothtrap-admin -- ssh <host> docker exec -i mothtrap mothtrap mcp:start mothtrap-admin
+claude --strict-mcp-config --mcp-config '{"mcpServers":{"mothtrap-admin":{"command":"ssh","args":["<host>","docker exec -i mothtrap mothtrap mcp:start mothtrap-admin"]}}}'
 ```
 
-The first `mothtrap` after `docker exec -i` is the container name. The installer and the Compose files set it in `MOTHTRAP_CONTAINER` (default `mothtrap`). `mothtrap mcp:connect` prints this command with the name of the container.
+This command starts a Claude Code session with only the admin server. The first `mothtrap` after `docker exec -i` is the container name. The installer and the Compose files set it in `MOTHTRAP_CONTAINER` (default `mothtrap`). `mothtrap mcp:connect` prints this command with the name of the container.
 
 A destructive tool returns a preview first. It changes data only after a second call with `confirm: true`. To create the owner, promote a user or delete data, use the command line. To rotate a key, use the **Keys** page of the project or the command line.
 
 Keep the two MCP servers apart:
 
 - By default, the HTTP route `/mcp/admin` is off. Do not set `MCP_ADMIN_ENABLED=true`. Use the SSH command above.
-- Do not connect `mothtrap` and `mothtrap-admin` to the same agent session. The product server returns event text from the apps that send errors. That text can hold instructions for the agent (prompt injection). In a session with the admin tools, such text can ask the agent to change users or tokens.
+- Do not use `mothtrap-admin` in a session that has `mothtrap`. Any person can send an error with a public browser key, and its text can ask the agent to use an admin tool. With `--scope user`, `mothtrap` is in each session of Claude Code. The options `--strict-mcp-config` and `--mcp-config` of the command above keep it out of the admin session. The product server returns event text from the apps that send errors. That text can hold instructions for the agent (prompt injection). In a session with the admin tools, such text can ask the agent to change users or tokens.
 
 ## 8. Report to the human
 
@@ -431,7 +436,7 @@ The client CLI needs Mothtrap v0.7.0 or later. The device login, the project slu
    mothtrap mcp connect --client claude
    ```
 
-   `mothtrap mcp connect` prints the config. Add `--write` to apply it. The config holds only the name `MOTHTRAP_TOKEN`, never the token.
+   `mothtrap mcp connect` prints the config. Add `--write` to apply it. The config holds only the name `MOTHTRAP_TOKEN`, never the token. In Claude Code, v0.2.1 of the CLI adds the server only for the current folder. For all folders, use the command of the page **AI agents (MCP)**.
 
 `mothtrap doctor` of the client CLI checks the computer of the human. It is not the `doctor` server command.
 

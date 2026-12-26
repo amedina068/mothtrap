@@ -13,6 +13,7 @@ import { useMutation } from '@/hooks/use-mutation';
 import AppLayout from '@/layouts/AppLayout';
 import { flashedServerKey } from '@/lib/server-key';
 import { cn } from '@/lib/utils';
+import { index as agentsIndex } from '@/routes/agents';
 import {
     firstEvent as firstEventRoute,
     index as projectsIndex,
@@ -285,6 +286,21 @@ export default function FirstEvent({
                         canManage={can.manageKeys}
                     />
                 </Section>
+
+                {firstEvent && (
+                    <Section
+                        title="Do you use an AI agent?"
+                        description="Claude Code, Codex or Cursor can read the errors of all your projects and help you to correct them."
+                    >
+                        <div>
+                            <Button asChild variant="outline">
+                                <Link href={agentsIndex()}>
+                                    Connect an AI agent
+                                </Link>
+                            </Button>
+                        </div>
+                    </Section>
+                )}
             </div>
         </AppLayout>
     );

@@ -9,6 +9,7 @@ use app::services::agent_docs::{
     CLIENT_FEATURES_SERVER, CLIENT_HEADING, CLIENT_INSTALL_POWERSHELL, CLIENT_INSTALL_SHELL, CLIENT_MIN_SERVER,
     CLIENT_REPOSITORY, COMMANDS, SERVER_HEADING, TOKEN_ENV,
 };
+use app::services::mcp_connect::{CLIENTS, token_env};
 
 /// The texts of the time before a release of the client CLI: the first release, and v0.2.0 with
 /// the device login. No doc has them now.
@@ -61,11 +62,13 @@ pub fn token_env_names(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// Asserts that the only token env name of `text` is `MOTHTRAP_TOKEN`.
+/// Asserts that each token env name of `text` is `MOTHTRAP_TOKEN` or the variable of an agent.
 pub fn assert_one_token_env(text: &str, doc: &str) {
     let names = token_env_names(text);
     assert!(
-        names.iter().all(|name| name == TOKEN_ENV),
+        names
+            .iter()
+            .all(|name| name == TOKEN_ENV || CLIENTS.iter().any(|client| name == token_env(client))),
         "{doc} has other token env names: {names:?}"
     );
 }

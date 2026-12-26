@@ -1063,11 +1063,26 @@ The agent installs the app, creates the owner and makes an API token. Its last s
 
 ```bash
 export MOTHTRAP_TOKEN='<token>'
-claude mcp add --transport http mothtrap https://errors.example.com/mcp \
+claude mcp add --scope user --transport http mothtrap https://errors.example.com/mcp \
   --header "Authorization: Bearer ${MOTHTRAP_TOKEN}"
 ```
 
-To show the lines again, run `docker exec mothtrap mothtrap mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`. With `--token=new`, the command also makes a smaller token for an agent. This token can read the errors and change the issues, but it cannot delete an issue, change a project, add an alert rule or write a release.
+### Connect an agent
+
+One connection opens all your projects. A new project appears with no change, so you do not need a token or an MCP server for each project.
+
+1. Open **Account**, then **AI agents (MCP)** (`/settings/agents`).
+2. Choose Claude Code, Codex, Cursor or another agent.
+3. Click the button that makes a token. The page shows the token one time.
+4. Copy the steps of the page. Then ask your agent for your projects. The page shows when the agent connects.
+
+What the agent stores:
+
+- Claude Code stores the real token in `~/.claude.json`. You need the variable only when you run the command. If you change the token, run `claude mcp remove --scope user mothtrap` first.
+- Codex and Cursor store only the name of a variable, `MOTHTRAP_CODEX_TOKEN` or `MOTHTRAP_CURSOR_TOKEN`, and read the token at each start. The command of the page adds the token to `~/.zshrc` (zsh) or `~/.bashrc` (bash), so the token stays after you close the terminal. To change the token, run the command again: the last line wins.
+- Each agent has its own token, so you can disconnect one agent and keep the others. Do not put the token of an agent in `MOTHTRAP_TOKEN` in these files. There it replaces the login of the client CLI and of the build plugins, and then the upload of source maps fails.
+
+To show the commands on the server, run `docker exec mothtrap mothtrap mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`. With `--token=new`, the command also makes a smaller token for an agent. This token can read the errors and change the issues, but it cannot delete an issue, change a project, add an alert rule or write a release.
 
 With the MCP server, your agent can list the issues, read an issue with its latest stack trace, breadcrumbs and tags, and resolve, mute, assign or comment on an issue. The tool `get-project` tells the agent why a project has no new events and who gets its alerts. `create-alert-rule` adds an alert rule with the channels of the project. If the choice of the channel is not clear, a person makes it in the dashboard. The tool needs a token with `projects:write` of an admin or an owner. No MCP tool changes, pauses or deletes a rule.
 
@@ -1076,8 +1091,10 @@ Any person can send an event with the browser key of a project, so an error text
 A second MCP server operates the instance itself: status, doctor, users, tokens, projects, the queue and the health of the ingest. It runs over SSH, with no open port:
 
 ```bash
-claude mcp add mothtrap-admin -- ssh my-server docker exec -i mothtrap mothtrap mcp:start mothtrap-admin
+claude --strict-mcp-config --mcp-config '{"mcpServers":{"mothtrap-admin":{"command":"ssh","args":["my-server","docker exec -i mothtrap mothtrap mcp:start mothtrap-admin"]}}}'
 ```
+
+This command starts a Claude Code session with only the admin server. Do not use `mothtrap-admin` in a session that has `mothtrap`. Any person can send an error with a public browser key, and its text can ask the agent to use an admin tool. With `--scope user`, `mothtrap` is in each other session of Claude Code.
 
 ## Postgres
 
@@ -1263,6 +1280,8 @@ The client CLI needs Mothtrap v0.7.0 or later. The device login, the project slu
    ```bash
    mothtrap mcp connect --client claude
    ```
+
+   In Claude Code, v0.2.1 of the CLI adds the server only for the current folder. For all folders, use the command of the page **AI agents (MCP)**.
 
 When stdout is not a terminal, or with `--json`, each command writes one JSON envelope. `mothtrap commands --json` describes each command, its flags and its exit codes.
 
