@@ -125,6 +125,7 @@ The frames are oldest first. The last frame is the frame that raised the excepti
 | `context_line` | string | The source line of the frame. |
 | `post_context` | array of strings | The source lines after `context_line`. |
 | `vars` | object | The local variables. |
+| `source_map_skipped` | boolean | True when the worker did not read the source map of the frame, because of the limit of one event. See "Source maps". With no such limit, the frame does not have the field. |
 
 The worker drops the other frame keys, for example `raw_function`, `platform`, and `instruction_addr`.
 
@@ -314,7 +315,7 @@ Mothtrap v0.8.0 and older also accepted the Sentry and Rollbar SDKs. The stored 
 A build or a CI job uploads the source maps through `/api/v1` (`ARCHITECTURE.md`, "Source maps"). The worker applies them after the normalization and before the PII scrubber and the grouping.
 
 - A frame gets a lookup when its `abs_path`, else its `filename`, with no query and no fragment, ends with `.js`, `.mjs`, `.cjs` or `.jsx`.
-- If `debug_meta` has an image whose `code_file` is the URL of the frame, the worker looks for the map of the project with this debug id. The release has no part. When more maps have the id, the last upload wins.
+- If `debug_meta` has an image whose `code_file` is the URL of the frame, the worker looks for the map of the project with this debug id. The release has no part. When more maps have the id, the map of the last build wins.
 - With no such map, the map of a frame is the map of the release of the event whose `source_file` is the full URL, then `~/` and the path of the URL.
 - The worker looks up the token at `lineno - 1` and `colno - 1`. A token on another line, or with no source, gives no change.
 - A frame with a token gets the original `lineno` and `colno`. `filename` and `module` get the source path of the map with no `webpack://<name>/`, `webpack:///`, `vite://`, `./` or leading `../`. `abs_path` keeps the URL of the bundle. A path with a `node_modules` folder sets `in_app` to false.
@@ -323,6 +324,7 @@ A build or a CI job uploads the source maps through `/api/v1` (`ARCHITECTURE.md`
 - When the map has the original source, the worker also reads the names of the functions and the classes around the line. The grouping and the culprit use them. The stored event does not have them.
 - A frame of the bundle with no token gets the module rule of JavaScript frames (see "The protocol v1 input"), so the grouping does not change with the content hash.
 - A stack trace with at least one changed frame keeps its minified frames in `raw_stacktrace`. A raw frame has only `filename`, `abs_path`, `module`, `function`, `lineno`, `colno` and `in_app`.
+- For one event, the worker parses at most 50 MB of map files. The first map always parses, and a map in the memory of the worker does not count. A frame whose map does not fit stays as the event sent it, with `source_map_skipped`.
 - With no map, the frames do not change, and the event has no `raw_stacktrace`.
 
 The grouping reads the changed frames. An issue of minified events from before the upload does not join the issue of the new events.

@@ -33,6 +33,16 @@ function Command({ value, label }: { value: string; label: string }) {
     );
 }
 
+/** Why some frames are minified when the project has their source maps. */
+export function SkippedMapsHint() {
+    return (
+        <p className="text-sm text-muted-foreground">
+            Some frames are minified because this event needs more than 50 MB of
+            source maps. Smaller files in the build correct this.
+        </p>
+    );
+}
+
 /**
  * What to do about a frame that points into a minified file. The plugin for
  * Vite is first, because it needs no release and no second command. The

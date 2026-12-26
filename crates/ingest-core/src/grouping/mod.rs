@@ -469,6 +469,7 @@ mod tests {
             context_line: None,
             post_context: None,
             vars: None,
+            source_map_skipped: false,
             notes: FrameNotes::default(),
         }
     }

@@ -29,7 +29,7 @@ pub const SAME_NAME: &str = "Two files of the upload have the same name.";
 /// expect that the maps of the live build go after a week.
 const LEAST_DAYS: i64 = 90;
 
-/// A full project keeps each map that a build or an event used in this time.
+/// A full project keeps each map that a build used in this time.
 const KEEP_SECONDS: i64 = SECONDS_PER_DAY;
 
 /// The time between two marks of a map that the builds use, in seconds.
@@ -69,7 +69,9 @@ struct Checked {
 /// and a name that exists in the release gets the new content.
 ///
 /// With no version, each map needs a debug id. A debug id that the project has with no release gets the
-/// new content. If the project is over its limit, the upload removes old maps with no release first.
+/// new content.
+///
+/// If the project is over its limit, the upload removes old maps with no release first.
 ///
 /// # Errors
 ///
@@ -157,7 +159,18 @@ async fn store(
 ) -> laravel::Result<(Option<Release>, Vec<String>)> {
     let now = utc::now();
     let Some(version) = version else {
-        let removed = make_room(project_id, files).await?;
+        let ids: Vec<&str> = files
+            .iter()
+            .filter_map(|file| file.header.debug_id.as_deref())
+            .collect();
+        let replaced = db::query!(
+            "SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM source_maps \
+             WHERE project_id = {project_id} AND release_id IS NULL AND debug_id IN ({...ids})"
+        )
+        .scalar::<i64>()
+        .await?
+        .unwrap_or(0);
+        let removed = make_room(project_id, replaced, files, &ids).await?;
         for file in files {
             let source_file = source_maps::source_file(&file.name, file.header.file.as_deref());
             let (name, debug_id) = (&file.name, &file.header.debug_id);
@@ -187,9 +200,7 @@ async fn store(
     .scalar::<i64>()
     .await?
     .unwrap_or(0);
-    if bytes_over_limit(project_id, replaced, files).await? > 0 {
-        return Err(project_is_full());
-    }
+    let removed = make_room(project_id, replaced, files, &[]).await?;
     for file in files {
         db::table("source_maps")
             .upsert(
@@ -210,7 +221,7 @@ async fn store(
             .await?;
     }
 
-    Ok((Some(release), Vec::new()))
+    Ok((Some(release), removed))
 }
 
 /// One map of a build: its debug id and the SHA-256 of its content.
@@ -232,7 +243,9 @@ struct Newest {
 /// when the project has no map with it, when its newest map has another content, or when the file of the
 /// map is not on the disk.
 ///
-/// A map that is not missing counts as used now, so the prune keeps the maps of a live build.
+/// A map that is not missing gets the mark of an upload (`updated_at`), so the prune and a full project
+/// keep the maps of a live build. The map is the newest one of its id before the mark, and it stays so.
+/// The mark is not `last_used_at`, because each person who can send an event can write that time.
 ///
 /// # Errors
 ///
@@ -287,8 +300,8 @@ pub async fn missing(project_id: ProjectId, maps: &[KnownMap]) -> laravel::Resul
     let marked = seconds_ago(MARK_EVERY_SECONDS)?;
     for ids in known.chunks(QUERY_IDS) {
         db::query!(
-            "UPDATE source_maps SET last_used_at = {now} \
-             WHERE id IN ({...ids}) AND (last_used_at IS NULL OR last_used_at < {marked})"
+            "UPDATE source_maps SET updated_at = {now} \
+             WHERE id IN ({...ids}) AND (updated_at IS NULL OR updated_at < {marked})"
         )
         .update()
         .await?;
@@ -339,7 +352,7 @@ pub struct Pruned {
 /// Removes the maps of the old builds. A map goes when no upload, no build and no event used it for the
 /// event retention of its project, or for 90 days when the retention is shorter.
 ///
-/// The days end at the newest upload of the project, not today. A site can run the same build for
+/// The days end at the newest build of the project, not today. A site can run the same build for
 /// months, and the first error of a file can come late. So the maps of the newest build always stay.
 ///
 /// Then the prune removes each file and each project folder on disk that no row names.
@@ -493,26 +506,27 @@ fn project_is_full() -> laravel::Error {
 #[derive(FromRow)]
 struct OldMap {
     id: i64,
+    debug_id: Option<String>,
     size: i64,
     sha256: String,
 }
 
-/// Makes room for an upload with no release: it removes the maps with no release that nothing used for
-/// the longest time, until the upload fits. A map of a release stays, because a person gave it a name. A
-/// map of the last 24 hours stays too, because it can be a part of the same build. Returns the SHA-256 of
-/// each removed map.
-async fn make_room(project_id: ProjectId, files: &[Checked]) -> laravel::Result<Vec<String>> {
-    let ids: Vec<&str> = files
-        .iter()
-        .filter_map(|file| file.header.debug_id.as_deref())
-        .collect();
-    let replaced = db::query!(
-        "SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM source_maps \
-         WHERE project_id = {project_id} AND release_id IS NULL AND debug_id IN ({...ids})"
-    )
-    .scalar::<i64>()
-    .await?
-    .unwrap_or(0);
+/// Makes room for an upload: it removes maps with no release until the upload fits. `replaced` is the
+/// size of the maps that the upload replaces, and `ids` are the debug ids of the maps with no release
+/// that it writes. Returns the SHA-256 of each removed map.
+///
+/// A map of a release stays, because a person gave it a name. A map that a build used in the last 24
+/// hours stays too, because it can be a part of the same build.
+///
+/// First go the maps that no event used in the last 24 hours, the oldest use first. Then go the others,
+/// the oldest build first. An event cannot protect a map: the debug ids are in the public files of the
+/// site, so any person can send an event for each map and stop each new build.
+async fn make_room(
+    project_id: ProjectId,
+    replaced: i64,
+    files: &[Checked],
+    ids: &[&str],
+) -> laravel::Result<Vec<String>> {
     let mut over = bytes_over_limit(project_id, replaced, files).await?;
     if over <= 0 {
         return Ok(Vec::new());
@@ -520,17 +534,22 @@ async fn make_room(project_id: ProjectId, files: &[Checked]) -> laravel::Result<
 
     let recent = seconds_ago(KEEP_SECONDS)?;
     let old = db::query!(
-        "SELECT id, CAST(size AS BIGINT) AS size, sha256 FROM source_maps \
-         WHERE project_id = {project_id} AND release_id IS NULL AND debug_id NOT IN ({...ids}) \
-         AND COALESCE(last_used_at, created_at) < {recent} AND COALESCE(updated_at, created_at) < {recent} \
-         ORDER BY CASE WHEN last_used_at > updated_at THEN last_used_at ELSE updated_at END, id"
+        "SELECT id, debug_id, CAST(size AS BIGINT) AS size, sha256 FROM source_maps \
+         WHERE project_id = {project_id} AND release_id IS NULL AND COALESCE(updated_at, created_at) < {recent} \
+         ORDER BY CASE WHEN last_used_at >= {recent} THEN 1 ELSE 0 END, \
+         CASE WHEN last_used_at > updated_at AND last_used_at < {recent} THEN last_used_at ELSE updated_at END, id"
     )
     .select_as::<OldMap>()
     .await?;
+    let ids: HashSet<&str> = ids.iter().copied().collect();
     let mut removed = Vec::new();
     for map in old {
         if over <= 0 {
             break;
+        }
+        // The upload replaces this map, and `replaced` has its size.
+        if map.debug_id.as_deref().is_some_and(|id| ids.contains(id)) {
+            continue;
         }
         over -= map.size;
         removed.push(map);

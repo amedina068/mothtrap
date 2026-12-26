@@ -32,9 +32,10 @@ One more migration changes the table `source_maps`: a map can have no release. A
 
 ### Changed
 
-- `source-maps:prune` keeps a map for 90 days or more. It counts the days from the newest upload of the project, so the maps of the live build stay. Before, a map that no event used in the event retention went, also when the site used its build.
-- When a project reaches its limit of source maps, an upload with no release removes the oldest maps with no release first. It never removes a map of a release or a map of the last 24 hours. The answer has the number in `data.removed`.
-- When two maps of a project have the same debug ID, the last upload wins.
+- `source-maps:prune` keeps a map for 90 days or more. It counts the days from the newest build of the project, so the maps of the live build stay. Before, a map that no event used in the event retention went, also when the site used its build.
+- When a project reaches its limit of source maps, an upload removes the oldest maps with no release first. It never removes a map of a release, or a map that a build used in the last 24 hours. The answer has the number in `data.removed`.
+- For one event, the ingest parses at most 50 MB of source maps that are not in its memory. The first map always parses. A frame over the limit stays minified, and the issue page says why.
+- When two maps of a project have the same debug ID, the map of the last build wins.
 - The end of a mute with a time sends an alert. Before, the issue came back with no message.
 - The instructions of the product MCP server are shorter. The README of the client CLI has its install steps.
 - The MCP servers no longer say that they have resources and prompts, because they have none.

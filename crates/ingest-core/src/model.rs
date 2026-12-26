@@ -319,6 +319,10 @@ pub struct Frame {
     /// The local variables.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vars: Option<Object>,
+    /// True when the frame has a source map that the worker did not read, because the maps of the event
+    /// are over the limit of one event.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub source_map_skipped: bool,
     /// The facts for the grouping. The JSON of the event does not have them.
     #[serde(skip)]
     pub notes: FrameNotes,

@@ -437,9 +437,9 @@ Laravel inserts a row for each map of a source map upload (`POST /api/v1/project
 | `debug_id` | `varchar` | `character varying(36)` | yes | Laravel | A lowercase UUID with hyphens. A row with no release always has it. When more rows of a project have the same id, Rust uses the row with the newest `updated_at`. |
 | `sha256` | `varchar` | `character varying(64)` | no | Laravel | The SHA-256 of the content, as hex: the name of the file on disk. |
 | `size` | `integer` | `bigint` | no | Laravel | The size of the content in bytes. |
-| `last_used_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel, Rust | The last time that the worker applied the map, or that a build asked for it (`POST .../source-maps/missing`). Each writer changes it at most one time each hour for each map. `source-maps:prune` reads it. |
+| `last_used_at` | `datetime` | `timestamp(0) without time zone` | yes | Rust | The last time that the worker applied the map to an event. Rust writes it at most one time each hour for each map. `source-maps:prune` and the upload to a full project read it. |
 | `created_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | |
-| `updated_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | |
+| `updated_at` | `datetime` | `timestamp(0) without time zone` | yes | Laravel | The last build that has the map: its upload, or its call of `POST .../source-maps/missing` (at most one write each hour). An upload to a full project keeps each map of the last 24 hours. Rust must not change it. |
 
 ### `environments`
 

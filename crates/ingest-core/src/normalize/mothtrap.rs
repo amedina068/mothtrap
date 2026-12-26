@@ -355,6 +355,7 @@ fn frame(map: &Map<String, Value>, platform: &str) -> Frame {
         context_line: context.and_then(|context| context_line(context.get("line"))),
         post_context: context.and_then(|context| post_context(context.get("post"))),
         vars: free_object(map.get("vars")),
+        source_map_skipped: false,
         notes: FrameNotes {
             outside_app,
             ..FrameNotes::default()

@@ -9,6 +9,7 @@ use laravel::db::{self, col, values};
 use laravel::http::client::Attachment;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 use serde_json::Value;
 use support::*;
 
@@ -408,6 +409,15 @@ async fn row(
         .await
 }
 
+async fn last_use(debug_id: &str) -> laravel::Result<Option<Timestamp>> {
+    let map = SourceMap::query()
+        .filter(SourceMap::debug_id.eq(debug_id))
+        .first()
+        .await?;
+
+    Ok(map.and_then(|map| map.last_used_at))
+}
+
 /// A debug id that has the number.
 fn id_of(number: u32) -> String {
     format!("{number:08x}-3e4f-45a6-b7c8-d9e0f1a2b3c4")
@@ -604,7 +614,7 @@ async fn the_newest_upload_of_an_id_is_the_known_map(app: Application) -> larave
 }
 
 #[laravel::test]
-async fn a_known_map_is_marked_as_used(app: Application) -> laravel::Result<()> {
+async fn a_known_map_has_the_mark_of_the_build(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Owner).await?;
     let token = token(&user, &["releases:write"]).await;
     let content = map_of(ID, "a.ts");
@@ -616,6 +626,8 @@ async fn a_known_map_is_marked_as_used(app: Application) -> laravel::Result<()> 
     db::table("source_maps")
         .update(values! { last_used_at: hours_ago(24 * 200), created_at: hours_ago(24 * 200), updated_at: hours_ago(24 * 200) })
         .await?;
+    // The mark of an event does not change.
+    let before = last_use(ID).await?;
     // A new upload of the project makes the first map an old one.
     row(&project, None, OTHER_ID, 10, None, 0).await?;
 
@@ -634,6 +646,7 @@ async fn a_known_map_is_marked_as_used(app: Application) -> laravel::Result<()> 
         [OTHER_ID, ID],
         "the prune keeps the map of a live build"
     );
+    assert_eq!(last_use(ID).await?, before, "only an event writes the last use");
 
     Ok(())
 }
@@ -795,7 +808,7 @@ async fn a_full_project_with_no_old_map_refuses_the_upload(app: Application) -> 
         .await?;
     row(&project, Some(release), &id_of(1), limit - 210, None, 900).await?;
     row(&project, None, &id_of(2), 100, None, 23).await?;
-    row(&project, None, &id_of(3), 100, Some(23), 800).await?;
+    row(&project, None, &id_of(3), 100, None, 1).await?;
     row(&project, None, &id_of(4), 10, None, 800).await?;
 
     app.post(format!("/api/v1/projects/{}/source-maps", project.id))
@@ -810,22 +823,76 @@ async fn a_full_project_with_no_old_map_refuses_the_upload(app: Application) -> 
     Ok(())
 }
 
-/// A person gave the name of a release, so this upload removes nothing.
+/// The debug ids are in the public files of the site, so any person can send an event for each map. Such
+/// an event changes the order, but it protects no map: else a person can stop each new build.
 #[laravel::test]
-async fn an_upload_of_a_release_removes_no_map(app: Application) -> laravel::Result<()> {
+async fn an_event_does_not_protect_a_map_of_a_full_project(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Owner).await?;
     let token = token(&user, &["releases:write"]).await;
     let limit = i64::try_from(store::project_limit_bytes()).unwrap_or(i64::MAX);
-    row(&project, None, &id_of(1), limit, None, 900).await?;
+    let content = map_of(ID, "a.ts");
+    let size = i64::try_from(content.len()).unwrap_or(i64::MAX);
+    // Four maps of 100 must go.
+    let release = db::table("releases")
+        .insert_get_id(values! { project_id: project.id, version: "0.9.0" }, "id")
+        .await?;
+    row(&project, Some(release), &id_of(1), limit - 200 - size, Some(900), 900).await?;
+    // No event used these three in the last 24 hours.
+    row(&project, None, &id_of(2), 100, Some(30), 800).await?;
+    row(&project, None, &id_of(3), 100, None, 700).await?;
+    row(&project, None, &id_of(4), 100, None, 300).await?;
+    // Events used these two today. The older build goes first, also when its event is the newer one.
+    row(&project, None, &id_of(5), 100, Some(1), 600).await?;
+    row(&project, None, &id_of(6), 100, Some(20), 500).await?;
+    row(&project, None, &id_of(7), 100, None, 23).await?;
 
     app.post(format!("/api/v1/projects/{}/source-maps", project.id))
         .token(&token)
-        .form([("release", "1.0.0")])
-        .attach("files[]", map("a.js.map", &map_of(ID, "a.ts")))
+        .attach("files[]", map("a.js.map", &content))
         .await
-        .assert_status(422)
-        .assert_invalid(&["files"]);
-    assert_eq!(count("source_maps").await?, 1);
+        .assert_status(201)
+        .assert_json_path("data.removed", 4);
+
+    assert_eq!(debug_ids().await?, [id_of(1), id_of(6), id_of(7), ID.to_owned()]);
+
+    Ok(())
+}
+
+/// Nobody gave a name to the maps with no release, so they also make room for a release. A map of a
+/// release never goes.
+#[laravel::test]
+async fn an_upload_of_a_release_removes_the_oldest_maps_with_no_release(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let token = token(&user, &["releases:write"]).await;
+    let limit = i64::try_from(store::project_limit_bytes()).unwrap_or(i64::MAX);
+    let release = db::table("releases")
+        .insert_get_id(values! { project_id: project.id, version: "0.9.0" }, "id")
+        .await?;
+    row(&project, Some(release), &id_of(1), 1000, None, 900).await?;
+    row(&project, None, &id_of(2), limit - 2000, None, 800).await?;
+    row(&project, None, &id_of(3), 1000, None, 700).await?;
+    let upload = || {
+        app.post(format!("/api/v1/projects/{}/source-maps", project.id))
+            .token(&token)
+            .form([("release", "1.0.0")])
+            .attach("files[]", map("a.js.map", &map_of(ID, "a.ts")))
+    };
+
+    upload()
+        .await
+        .assert_status(201)
+        .assert_json_path("data.release.version", "1.0.0")
+        .assert_json_path("data.removed", 1);
+    assert_eq!(debug_ids().await?, [id_of(1), id_of(3), ID.to_owned()]);
+
+    // The maps of a release fill the project, so the upload stores nothing.
+    db::table("source_maps")
+        .filter(col("debug_id").eq(id_of(1)))
+        .update(values! { size: limit })
+        .await?;
+    db::table("source_maps").filter(col("debug_id").eq(ID)).delete().await?;
+    upload().await.assert_status(422).assert_invalid(&["files"]);
+    assert_eq!(debug_ids().await?, [id_of(1), id_of(3)]);
 
     Ok(())
 }

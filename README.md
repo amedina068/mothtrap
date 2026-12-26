@@ -722,9 +722,10 @@ The client CLI does steps 4 and 5 in one command, and checks each map before the
 - Upload the maps before the deploy. The grouping reads the original frames, so the events from before the upload make another issue.
 - The release page lists the maps. `GET /api/v1/projects/{project}/releases/{release}/source-maps` lists them too, and `DELETE /api/v1/projects/{project}/source-maps/{id}` removes one. No route serves the content of a map.
 - On the issue page, **Show minified frames** shows the frames as the browser sent them. The REST API gives them in `raw_frames`. The MCP tools `get-issue` and `get-event` give them with `section` set to `exceptions`.
-- Each project holds at most 1 GiB of maps (`MOTHTRAP_SOURCE_MAP_PROJECT_MB`). An upload with no release first removes the maps with no release that nothing used for the longest time. It never removes a map of a release, or a map of the last 24 hours. If there is still no room, the upload gets `422` and stores nothing.
-- `source-maps:prune` runs each day. It removes the maps that no build and no event used for the retention period of the project, or for 90 days when the retention is shorter. The days end at the newest upload of the project, so the maps of the live build stay.
+- Each project holds at most 1 GiB of maps (`MOTHTRAP_SOURCE_MAP_PROJECT_MB`). An upload to a full project first removes the maps with no release that nothing used for the longest time. It never removes a map of a release, or a map that a build used in the last 24 hours. If there is still no room, the upload gets `422` and stores nothing.
+- `source-maps:prune` runs each day. It removes the maps that no build and no event used for the retention period of the project, or for 90 days when the retention is shorter. The days end at the newest build of the project, so the maps of the live build stay.
 - A name must be relative or start with `~/`, `http://`, `https://` or `app://`. A name with `..`, a backslash or more than 1,024 bytes gets `422`.
+- For one event, the worker parses at most 50 MB of maps that are not in memory. The first map always parses. The issue page says when some frames stay minified because of this limit.
 - The worker keeps the parsed maps in memory, at most 256 MB (`MOTHTRAP_SOURCE_MAP_CACHE_MB`). The files are in `MOTHTRAP_SOURCE_MAP_DIR`, in the data volume of the Docker image.
 
 ## Run in production

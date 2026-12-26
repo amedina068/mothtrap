@@ -2945,6 +2945,10 @@
                                                                                 null
                                                                             ],
                                                                             "description": "`commit` when the link opens the commit of the release. `branch` when the link opens the default branch, so the line can be different. It is null when `source_url` is null."
+                                                                        },
+                                                                        "source_map_skipped": {
+                                                                            "type": "boolean",
+                                                                            "description": "True when the ingest did not read the source map of the frame, because the maps of the event are over 50 MB. The other frames do not have this field."
                                                                         }
                                                                     },
                                                                     "required": [
@@ -4445,6 +4449,45 @@
                                                             ],
                                                             "description": "The events after the mute, for `events`."
                                                         },
+                                                        "mute_ended": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "description": "Why a muted issue came back by itself. Null when a person changed the status after it.",
+                                                            "properties": {
+                                                                "condition": {
+                                                                    "type": "string",
+                                                                    "enum": [
+                                                                        "worse",
+                                                                        "events",
+                                                                        "date"
+                                                                    ],
+                                                                    "description": "`date` is the end of a mute with a time."
+                                                                },
+                                                                "count": {
+                                                                    "type": "integer",
+                                                                    "description": "The events in 60 minutes for `worse`, or the events after the mute for `events` and `date`. A `date` mute from v0.11 or before has no count."
+                                                                },
+                                                                "usual": {
+                                                                    "type": "integer",
+                                                                    "description": "The events of the busiest hour before the mute. Only for `worse`."
+                                                                },
+                                                                "muted_at": {
+                                                                    "type": "string"
+                                                                },
+                                                                "event_id": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ],
+                                                                    "description": "The event that ended the mute. For `date`, the newest event of the issue."
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "condition"
+                                                            ]
+                                                        },
                                                         "first_seen": {
                                                             "type": [
                                                                 "string",
@@ -4495,45 +4538,6 @@
                                                             "required": [
                                                                 "id",
                                                                 "name"
-                                                            ]
-                                                        },
-                                                        "mute_ended": {
-                                                            "type": [
-                                                                "object",
-                                                                "null"
-                                                            ],
-                                                            "description": "Why a muted issue came back by itself. Null when a person changed the status after it.",
-                                                            "properties": {
-                                                                "condition": {
-                                                                    "type": "string",
-                                                                    "enum": [
-                                                                        "worse",
-                                                                        "events",
-                                                                        "date"
-                                                                    ],
-                                                                    "description": "`date` is the end of a mute with a time."
-                                                                },
-                                                                "count": {
-                                                                    "type": "integer",
-                                                                    "description": "The events in 60 minutes for `worse`, or the events after the mute for `events` and `date`. A `date` mute from v0.11 or before has no count."
-                                                                },
-                                                                "usual": {
-                                                                    "type": "integer",
-                                                                    "description": "The events of the busiest hour before the mute. Only for `worse`."
-                                                                },
-                                                                "muted_at": {
-                                                                    "type": "string"
-                                                                },
-                                                                "event_id": {
-                                                                    "type": [
-                                                                        "string",
-                                                                        "null"
-                                                                    ],
-                                                                    "description": "The event that ended the mute. For `date`, the newest event of the issue."
-                                                                }
-                                                            },
-                                                            "required": [
-                                                                "condition"
                                                             ]
                                                         }
                                                     },
@@ -4871,6 +4875,10 @@
                                                                                 null
                                                                             ],
                                                                             "description": "`commit` when the link opens the commit of the release. `branch` when the link opens the default branch, so the line can be different. It is null when `source_url` is null."
+                                                                        },
+                                                                        "source_map_skipped": {
+                                                                            "type": "boolean",
+                                                                            "description": "True when the ingest did not read the source map of the frame, because the maps of the event are over 50 MB. The other frames do not have this field."
                                                                         }
                                                                     },
                                                                     "required": [
@@ -5972,7 +5980,7 @@
             },
             "post": {
                 "operationId": "v1.projects.source-maps.store",
-                "description": "Uploads the source maps of a build. A CI job sends them after the\nbuild and before the deploy. The ingest worker then shows the original\nfile, line and source of each minified JavaScript frame. The request\nis `multipart/form-data`, at most 50 MiB and 20 files. The name of\neach map is `url_prefix` and the file name of the part, for example\n`~/build/assets/app-3f9c2a1b.js.map`. A name that exists in the release\ngets the new content. The upload creates the release when it does not\nexist.\n\nWith no `release`, each map must have a `debugId`. An event finds such\na map by `debug_meta`, with any release. The project has one map with\nno release for each debug id, and a second upload replaces it. If the\nproject is over its limit of source maps, the server first removes the\nmaps with no release that nothing used for the longest time. It never\nremoves a map of a release, or a map of the last 24 hours. `removed`\nhas the number.\n\nA new map serves the events after at most 30 seconds. Each member of\nthe project can upload. Mothtrap never downloads a map from the\ninternet, and no route serves the content of a map.",
+                "description": "Uploads the source maps of a build. A CI job sends them after the\nbuild and before the deploy. The ingest worker then shows the original\nfile, line and source of each minified JavaScript frame. The request\nis `multipart/form-data`, at most 50 MiB and 20 files. The name of\neach map is `url_prefix` and the file name of the part, for example\n`~/build/assets/app-3f9c2a1b.js.map`. A name that exists in the release\ngets the new content. The upload creates the release when it does not\nexist.\n\nWith no `release`, each map must have a `debugId`. An event finds such\na map by `debug_meta`, with any release. The project has one map with\nno release for each debug id, and a second upload replaces it.\n\nIf the project is over its limit of source maps, the server first\nremoves the maps with no release that nothing used for the longest\ntime. It never removes a map of a release, or a map that a build used\nin the last 24 hours. `removed` has the number.\n\nA new map serves the events after at most 30 seconds. Each member of\nthe project can upload. Mothtrap never downloads a map from the\ninternet, and no route serves the content of a map.",
                 "summary": "Upload source maps",
                 "tags": [
                     "Releases"
@@ -6112,7 +6120,7 @@
         "/projects/{project}/source-maps/missing": {
             "post": {
                 "operationId": "v1.projects.source-maps.missing",
-                "description": "Tells a build which source maps to upload. Send the debug id of each\nmap and the SHA-256 of its content. A debug id is missing when the\nproject has no map with it, or when its newest map has another\ncontent. The other maps count as used now, so the server keeps the\nmaps of a live build.",
+                "description": "Tells a build which source maps to upload. Send the debug id of each\nmap and the SHA-256 of its content. A debug id is missing when the\nproject has no map with it, or when its newest map has another\ncontent. The other maps get the mark of this build in `updated_at`, at\nmost one time each hour, so the server keeps the maps of a live build.",
                 "summary": "Find the missing source maps",
                 "tags": [
                     "Releases"
@@ -6449,7 +6457,7 @@
                             "string",
                             "null"
                         ],
-                        "description": "The last time that the ingest used the map."
+                        "description": "The last time that the ingest used the map for an event."
                     },
                     "created_at": {
                         "type": [
@@ -6461,7 +6469,8 @@
                         "type": [
                             "string",
                             "null"
-                        ]
+                        ],
+                        "description": "The last build that has the map: its upload, or its request for the missing maps."
                     }
                 },
                 "required": [

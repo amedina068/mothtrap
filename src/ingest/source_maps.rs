@@ -7,6 +7,8 @@
 //!   from the events, and a public browser key can send any text.
 //! - The parsed maps stay in an LRU cache with a size bound: the weight of a map is 3 times the
 //!   size of its file. A map that is larger than the bound is parsed for one batch only.
+//! - One event makes the worker parse at most 50 MB of map files ([`EVENT_BYTES`]). The first map always
+//!   parses, and a map in memory is free.
 //! - The worker writes `last_used_at` of a map at most one time each hour.
 //!
 //! The maps come only from the uploads on disk. The worker never downloads a map.
@@ -28,6 +30,10 @@ pub const ROWS_TTL: Duration = Duration::from_secs(30);
 
 /// The time between two writes of `last_used_at` of one map.
 pub const TOUCH_EVERY: Duration = Duration::from_secs(3600);
+
+/// The most bytes of map files that one event makes the worker parse. An event can name 100 maps of
+/// different builds, and a set that is larger than the cache made each event parse all of them again.
+pub const EVENT_BYTES: u64 = 50 * 1024 * 1024;
 
 /// The most releases, and the most debug ids, whose rows stay in memory.
 const MAX_ROWS: usize = 10_000;
@@ -87,6 +93,13 @@ struct State {
     broken: HashMap<String, Broken>,
     /// The last write of `last_used_at` of each map.
     touched: HashMap<i64, Instant>,
+}
+
+/// What the memory has about a map.
+enum Known {
+    Parsed(Arc<SourceMap>),
+    Broken,
+    Nothing,
 }
 
 /// A map that did not read or parse.
@@ -248,22 +261,22 @@ impl SourceMaps {
             .cloned()
     }
 
-    /// The parsed map of the row from the cache, else from its file, and true when the cache keeps
-    /// it. Runs on a blocking thread.
-    fn load(&self, project_id: i64, row: &MapRow) -> Option<(Arc<SourceMap>, bool)> {
-        {
-            let mut state = self.lock();
-            if let Some(map) = state.parsed.get(&row.sha256) {
-                return Some((map, true));
-            }
-            if state
-                .broken
-                .get(&row.sha256)
-                .is_some_and(|broken| broken.since.elapsed() < broken.wait)
-            {
-                return None;
-            }
+    /// What the memory has about the map of the row.
+    fn known(&self, row: &MapRow) -> Known {
+        let mut state = self.lock();
+        if let Some(map) = state.parsed.get(&row.sha256) {
+            return Known::Parsed(map);
         }
+        let broken = state.broken.get(&row.sha256);
+        if broken.is_some_and(|broken| broken.since.elapsed() < broken.wait) {
+            return Known::Broken;
+        }
+        Known::Nothing
+    }
+
+    /// The parsed map of the row from its file, and true when the cache keeps it. Runs on a blocking
+    /// thread.
+    fn load(&self, project_id: i64, row: &MapRow) -> Option<(Arc<SourceMap>, bool)> {
         let path = self
             .folder
             .join(project_id.to_string())
@@ -329,6 +342,8 @@ impl Batch {
             batch: self,
             project_id,
             release: release.map(str::to_owned),
+            parsed_bytes: None,
+            over_limit: false,
         }
     }
 
@@ -343,10 +358,33 @@ pub struct Resolver<'a> {
     batch: &'a mut Batch,
     project_id: i64,
     release: Option<String>,
+    /// The size of the files that the event made the worker parse. `None` before the first file.
+    parsed_bytes: Option<u64>,
+    /// True when the last lookup gave no map because of [`EVENT_BYTES`].
+    over_limit: bool,
+}
+
+impl Resolver<'_> {
+    /// Counts a file of the event. False when the file puts the event over its limit. The first file
+    /// always fits, because an app can have one large bundle.
+    fn count(&mut self, size: i64) -> bool {
+        let size = u64::try_from(size).unwrap_or(u64::MAX);
+        let total = self.parsed_bytes.map_or(size, |bytes| bytes.saturating_add(size));
+        if self.parsed_bytes.is_some() && total > EVENT_BYTES {
+            return false;
+        }
+        self.parsed_bytes = Some(total);
+        true
+    }
 }
 
 impl Maps for Resolver<'_> {
+    fn over_limit(&self) -> bool {
+        self.over_limit
+    }
+
     fn map_for(&mut self, url: &str, debug_id: Option<&str>) -> Option<Arc<SourceMap>> {
+        self.over_limit = false;
         let row = self
             .batch
             .maps
@@ -355,10 +393,21 @@ impl Maps for Resolver<'_> {
             self.batch.used.insert(row.id);
             return Some(Arc::clone(map));
         }
-        let (map, cached) = self.batch.maps.load(self.project_id, &row)?;
-        if !cached {
-            self.batch.local.insert(row.sha256.clone(), Arc::clone(&map));
-        }
+        let map = match self.batch.maps.known(&row) {
+            Known::Parsed(map) => map,
+            Known::Broken => return None,
+            Known::Nothing => {
+                if !self.count(row.size) {
+                    self.over_limit = true;
+                    return None;
+                }
+                let (map, cached) = self.batch.maps.load(self.project_id, &row)?;
+                if !cached {
+                    self.batch.local.insert(row.sha256.clone(), Arc::clone(&map));
+                }
+                map
+            }
+        };
         self.batch.used.insert(row.id);
 
         Some(map)
@@ -471,6 +520,57 @@ mod tests {
         let wait = |sha256: &str| maps.lock().broken.get(sha256).map(|broken| broken.wait);
         assert_eq!(wait("gone"), Some(ROWS_TTL));
         assert_eq!(wait("bad"), Some(WARN_EVERY));
+        std::fs::remove_dir_all(folder).expect("remove the folder");
+    }
+
+    /// An event can name 100 maps. The event parses 50 MB of files, the first file always parses, and a
+    /// map in memory is free.
+    #[test]
+    fn one_event_parses_a_limited_size_of_files() {
+        let folder = std::env::temp_dir().join(format!("mothtrap-maps-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(folder.join("1")).expect("make the folder");
+        let maps = Arc::new(SourceMaps::new(folder.clone(), 1024 * 1024 * 1024));
+        let half = i64::try_from(EVENT_BYTES / 2).expect("a size");
+        let mut rows = Vec::new();
+        for (id, size) in [("first", 3 * half), ("a", half), ("b", half), ("c", 1)] {
+            let content = r#"{"version":3,"sources":["a.js"],"names":[],"mappings":"AAAA"}"#;
+            std::fs::write(folder.join(format!("1/{id}.map")), content).expect("write the map");
+            rows.push(MapRow {
+                id: 1,
+                source_file: format!("~/{id}.js"),
+                sha256: id.into(),
+                size,
+            });
+        }
+        maps.lock()
+            .releases
+            .insert((1, "1.0".into()), (Instant::now(), Arc::new(rows)));
+
+        let mut batch = maps.batch();
+        let mut event = |names: &[&str]| -> Vec<(bool, bool)> {
+            let mut resolver = batch.resolver(1, Some("1.0"));
+            names
+                .iter()
+                .map(|name| {
+                    let found = resolver
+                        .map_for(&format!("https://a.example/{name}.js"), None)
+                        .is_some();
+                    (found, resolver.over_limit())
+                })
+                .collect()
+        };
+        let (map, skipped) = ((true, false), (false, true));
+
+        assert_eq!(
+            event(&["first", "a", "first", "none"]),
+            [map, skipped, map, (false, false)]
+        );
+        assert_eq!(event(&["first", "a", "b", "c", "a"]), [map, map, map, skipped, map]);
+        assert_eq!(
+            event(&["c", "a", "b"]),
+            [map, map, map],
+            "the next event has its own limit"
+        );
         std::fs::remove_dir_all(folder).expect("remove the folder");
     }
 

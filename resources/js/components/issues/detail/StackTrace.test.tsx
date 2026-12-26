@@ -149,6 +149,43 @@ describe('StackTrace', () => {
         expect(screen.queryByText(/^Minified code/)).not.toBeInTheDocument();
     });
 
+    it('says why some frames are minified when the project has their maps', () => {
+        const exception = symbolicated();
+        exception.frames.push(
+            frame({
+                filename:
+                    'https://shop.example.com/build/assets/old-3f9c2a1b.js',
+                colno: 4000,
+                in_app: true,
+                source_map_skipped: true,
+            }),
+        );
+        const { rerender } = render(
+            <StackTrace exceptions={[exception]} projectId={7} />,
+        );
+        expect(
+            screen.getByText(/more than 50 MB of source maps/),
+        ).toBeVisible();
+
+        // With no map at all, the page does not tell the person to upload maps.
+        rerender(
+            <StackTrace
+                exceptions={[
+                    {
+                        ...exception,
+                        frames: exception.frames.slice(1),
+                        raw_frames: null,
+                    },
+                ]}
+                projectId={7}
+            />,
+        );
+        expect(
+            screen.getByText(/more than 50 MB of source maps/),
+        ).toBeVisible();
+        expect(screen.queryByText(/@mothtrap\/vite/)).toBeNull();
+    });
+
     it('says that only the upload command needs a release', () => {
         const raw = symbolicated();
         const minified = { ...raw, frames: raw.raw_frames!, raw_frames: null };

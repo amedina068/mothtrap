@@ -79,7 +79,7 @@ export function SourceMapTable({
                     <TableHead className={cn(WIDE, 'w-1/4')}>
                         Debug ID
                     </TableHead>
-                    <TableHead className="w-28 sm:w-36">Uploaded</TableHead>
+                    <TableHead className="w-28 sm:w-36">Last build</TableHead>
                 </TableRow>
             </TableHeader>
             <TableBody>

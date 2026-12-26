@@ -30,6 +30,11 @@ pub trait Maps {
     /// The map of the minified file at `url`. `debug_id` is the debug id of the file from
     /// `debug_meta`, when the event has one. `None` when no map matches.
     fn map_for(&mut self, url: &str, debug_id: Option<&str>) -> Option<Arc<SourceMap>>;
+
+    /// True when the last `map_for` gave no map because the event is over its limit of map files.
+    fn over_limit(&self) -> bool {
+        false
+    }
 }
 
 /// No maps: each frame stays as it is.
@@ -235,9 +240,14 @@ fn symbolicate_stack(
     scopes: &mut Scopes,
 ) -> Option<(Stacktrace, usize)> {
     // The newest frame first, because the work for the scopes has a limit...
-    let newest_first = stack.frames.iter().rev();
+    let newest_first = stack.frames.iter_mut().rev();
     let mut originals: Vec<Option<Original>> = newest_first
-        .map(|frame| original(frame, debug_ids, maps, scopes))
+        .map(|frame| {
+            let mut skipped = false;
+            let original = original(frame, debug_ids, maps, scopes, &mut skipped);
+            frame.source_map_skipped = skipped;
+            original
+        })
         .collect();
     originals.reverse();
     let changed = originals.iter().filter(|original| original.is_some()).count();
@@ -273,11 +283,15 @@ fn original(
     debug_ids: &HashMap<String, String>,
     maps: &mut impl Maps,
     scopes: &mut Scopes,
+    skipped: &mut bool,
 ) -> Option<Original> {
     let url = frame_url(frame)?;
     let line = u32::try_from(frame.lineno?.checked_sub(1)?).ok()?;
     let column = u32::try_from(frame.colno.unwrap_or(1).saturating_sub(1)).ok()?;
-    let map = maps.map_for(url, debug_ids.get(url).map(String::as_str))?;
+    let Some(map) = maps.map_for(url, debug_ids.get(url).map(String::as_str)) else {
+        *skipped = maps.over_limit();
+        return None;
+    };
     let token = map.lookup_token(line, column)?;
     if token.get_dst_line() != line || !token.has_source() {
         return None;
@@ -366,6 +380,7 @@ fn raw_frame(frame: &Frame) -> Frame {
         context_line: None,
         post_context: None,
         vars: None,
+        source_map_skipped: false,
         notes: FrameNotes::default(),
     }
 }
@@ -425,6 +440,7 @@ mod tests {
             context_line: None,
             post_context: None,
             vars: None,
+            source_map_skipped: false,
             notes: FrameNotes::default(),
         };
         assert_eq!(

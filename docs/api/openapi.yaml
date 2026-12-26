@@ -2182,6 +2182,9 @@ paths:
                                       - branch
                                       - null
                                     description: '`commit` when the link opens the commit of the release. `branch` when the link opens the default branch, so the line can be different. It is null when `source_url` is null.'
+                                  source_map_skipped:
+                                    type: boolean
+                                    description: 'True when the ingest did not read the source map of the frame, because the maps of the event are over 50 MB. The other frames do not have this field.'
                                 required:
                                   - filename
                                   - abs_path
@@ -3593,6 +3596,9 @@ paths:
                                       - branch
                                       - null
                                     description: '`commit` when the link opens the commit of the release. `branch` when the link opens the default branch, so the line can be different. It is null when `source_url` is null.'
+                                  source_map_skipped:
+                                    type: boolean
+                                    description: 'True when the ingest did not read the source map of the frame, because the maps of the event are over 50 MB. The other frames do not have this field.'
                                 required:
                                   - filename
                                   - abs_path
@@ -4396,11 +4402,12 @@ paths:
 
         With no `release`, each map must have a `debugId`. An event finds such
         a map by `debug_meta`, with any release. The project has one map with
-        no release for each debug id, and a second upload replaces it. If the
-        project is over its limit of source maps, the server first removes the
-        maps with no release that nothing used for the longest time. It never
-        removes a map of a release, or a map of the last 24 hours. `removed`
-        has the number.
+        no release for each debug id, and a second upload replaces it.
+
+        If the project is over its limit of source maps, the server first
+        removes the maps with no release that nothing used for the longest
+        time. It never removes a map of a release, or a map that a build used
+        in the last 24 hours. `removed` has the number.
 
         A new map serves the events after at most 30 seconds. Each member of
         the project can upload. Mothtrap never downloads a map from the
@@ -4505,8 +4512,8 @@ paths:
         Tells a build which source maps to upload. Send the debug id of each
         map and the SHA-256 of its content. A debug id is missing when the
         project has no map with it, or when its newest map has another
-        content. The other maps count as used now, so the server keeps the
-        maps of a live build.
+        content. The other maps get the mark of this build in `updated_at`, at
+        most one time each hour, so the server keeps the maps of a live build.
       summary: 'Find the missing source maps'
       tags:
         - Releases
@@ -4746,7 +4753,7 @@ components:
           type:
             - string
             - 'null'
-          description: 'The last time that the ingest used the map.'
+          description: 'The last time that the ingest used the map for an event.'
         created_at:
           type:
             - string
@@ -4755,6 +4762,7 @@ components:
           type:
             - string
             - 'null'
+          description: 'The last build that has the map: its upload, or its request for the missing maps.'
       required:
         - id
         - name
