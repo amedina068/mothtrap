@@ -69,7 +69,8 @@ export function StackTrace({
         }));
 
     // One hint for the whole trace: the first exception that opens in a
-    // minified file. With a source map, the button shows the minified frames.
+    // minified file of the app. The code of a bundler has no source to upload.
+    // With a source map, the button shows the minified frames.
     const skipped = exceptions.findIndex(({ frames }) =>
         frames.some((frame) => frame.source_map_skipped),
     );
@@ -79,7 +80,7 @@ export function StackTrace({
             : exceptions.findIndex(({ frames }) => {
                   const frame = frames[firstFrame(frames)];
 
-                  return frame && isMinified(frame);
+                  return frame?.in_app && isMinified(frame);
               });
 
     return (

@@ -25,6 +25,10 @@ pub const SOURCEMAP_IMAGE: &str = "sourcemap";
 /// The extensions of a minified script. A frame of another file gets no lookup.
 const SCRIPT_EXTENSIONS: [&str; 4] = [".js", ".mjs", ".cjs", ".jsx"];
 
+/// The names of the files that have only code of Vite 8 and Rolldown. The bundler makes no source map for
+/// them, and it adds a content hash to the name.
+const BUNDLER_FILES: [&str; 3] = ["preload-helper", "modulepreload-polyfill", "rolldown-runtime"];
+
 /// The source maps of one event.
 pub trait Maps {
     /// The map of the minified file at `url`. `debug_id` is the debug id of the file from
@@ -227,6 +231,16 @@ struct Original {
     real_name: bool,
 }
 
+/// What the source maps say about one frame.
+enum Lookup {
+    /// The original position of the frame.
+    Original(Box<Original>),
+    /// The bundler wrote the code at this position, so no source has it.
+    Bundler,
+    /// No map, or a position that the map does not have. The frame stays as the event sent it.
+    Unknown,
+}
+
 struct Context {
     pre: Vec<String>,
     line: String,
@@ -241,29 +255,37 @@ fn symbolicate_stack(
 ) -> Option<(Stacktrace, usize)> {
     // The newest frame first, because the work for the scopes has a limit...
     let newest_first = stack.frames.iter_mut().rev();
-    let mut originals: Vec<Option<Original>> = newest_first
+    let mut lookups: Vec<Lookup> = newest_first
         .map(|frame| {
             let mut skipped = false;
-            let original = original(frame, debug_ids, maps, scopes, &mut skipped);
+            let lookup = lookup(frame, debug_ids, maps, scopes, &mut skipped);
             frame.source_map_skipped = skipped;
-            original
+            lookup
         })
         .collect();
-    originals.reverse();
-    let changed = originals.iter().filter(|original| original.is_some()).count();
-    if changed == 0 {
-        return None;
-    }
-    let raw = Stacktrace {
+    lookups.reverse();
+    let changed = lookups
+        .iter()
+        .filter(|lookup| matches!(lookup, Lookup::Original(_)))
+        .count();
+    let raw = (changed > 0).then(|| Stacktrace {
         frames: stack.frames.iter().map(raw_frame).collect(),
-    };
+    });
+    for (frame, lookup) in stack.frames.iter_mut().zip(&lookups) {
+        if matches!(lookup, Lookup::Bundler) {
+            frame.notes.bundler = true;
+            frame.notes.outside_app |= frame.in_app;
+            frame.in_app = false;
+        }
+    }
+    let raw = raw?;
 
     // The frames are oldest first, so the caller of a frame is the frame before it. The name at
     // the call site of the caller is the original name of the function of the frame...
     let mut caller_name: Option<String> = None;
-    for (frame, original) in stack.frames.iter_mut().zip(originals) {
+    for (frame, lookup) in stack.frames.iter_mut().zip(lookups) {
         let name = caller_name.take();
-        let Some(original) = original else {
+        let Lookup::Original(original) = lookup else {
             // A bundle frame with no mapping, for example the wrapper of the bundle, gets the module
             // of its URL with no content hash, so the grouping does not change with the build...
             if frame.module.is_none() {
@@ -272,29 +294,38 @@ fn symbolicate_stack(
             continue;
         };
         caller_name.clone_from(&original.name);
-        apply(frame, original, name);
+        apply(frame, *original, name);
     }
 
     Some((raw, changed))
 }
 
-fn original(
+fn lookup(
     frame: &Frame,
     debug_ids: &HashMap<String, String>,
     maps: &mut impl Maps,
     scopes: &mut Scopes,
     skipped: &mut bool,
-) -> Option<Original> {
-    let url = frame_url(frame)?;
-    let line = u32::try_from(frame.lineno?.checked_sub(1)?).ok()?;
-    let column = u32::try_from(frame.colno.unwrap_or(1).saturating_sub(1)).ok()?;
-    let Some(map) = maps.map_for(url, debug_ids.get(url).map(String::as_str)) else {
-        *skipped = maps.over_limit();
-        return None;
+) -> Lookup {
+    let Some((url, line, column)) = position(frame) else {
+        return Lookup::Unknown;
     };
-    let token = map.lookup_token(line, column)?;
-    if token.get_dst_line() != line || !token.has_source() {
-        return None;
+    let Some(map) = maps.map_for(url, debug_ids.get(url).map(String::as_str)) else {
+        if is_bundler_file(url) {
+            return Lookup::Bundler;
+        }
+        *skipped = maps.over_limit();
+        return Lookup::Unknown;
+    };
+    // A position before the first token of its line can come from a wrong map, so a person must see it.
+    let Some(token) = map
+        .lookup_token(line, column)
+        .filter(|token| token.get_dst_line() == line)
+    else {
+        return Lookup::Unknown;
+    };
+    if !token.has_source() {
+        return Lookup::Bundler;
     }
     let view = token.get_source_view();
     let (source, source_line) = (token.get_src_id(), token.get_src_line());
@@ -303,7 +334,7 @@ fn original(
         && long_name(frame.function.as_deref())
             .is_some_and(|name| view.is_none() || scopes.has_name(&map, source, source_line, name));
 
-    Some(Original {
+    Lookup::Original(Box::new(Original {
         path: token.get_source().map(source_path),
         line: token.get_src_line().saturating_add(1),
         column: token.get_src_col().saturating_add(1),
@@ -311,7 +342,28 @@ fn original(
         context: view.and_then(|view| context(view, token.get_src_line())),
         scope,
         real_name,
-    })
+    }))
+}
+
+/// The URL, the line and the column of a frame in its minified file. The line and the column start at 0.
+fn position(frame: &Frame) -> Option<(&str, u32, u32)> {
+    let url = frame_url(frame)?;
+    let line = u32::try_from(frame.lineno?.checked_sub(1)?).ok()?;
+    let column = u32::try_from(frame.colno.unwrap_or(1).saturating_sub(1)).ok()?;
+    Some((url, line, column))
+}
+
+/// True for a file of a browser that has only code of the bundler. A file with no content hash in its
+/// name can be a file of the app.
+fn is_bundler_file(url: &str) -> bool {
+    let file = url.rsplit('/').next().unwrap_or(url);
+    url.contains("://")
+        && BUNDLER_FILES.iter().any(|name| {
+            file.strip_prefix(name).is_some_and(|rest| rest.starts_with('-'))
+                && javascript_module(file)
+                    .and_then(|module| module.rsplit_once('.').map(|(stem, _)| stem == *name))
+                    .unwrap_or_default()
+        })
 }
 
 /// The last part of the name of a function, when a person possibly wrote it. A compiler keeps the

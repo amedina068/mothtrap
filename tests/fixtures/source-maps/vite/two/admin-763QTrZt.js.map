@@ -1,0 +1,1 @@
+{"version":3,"file":"admin-763QTrZt.js","names":["__vitePreloadThunk","n","module"],"sources":["../src/admin.js"],"sourcesContent":["import('./label.js').then((module) => {\n    document.title = module.label('Admin');\n});\n"],"mappings":"iDAAAA,MAAA,OAAO,sBAAa,MAAAC,KAAA,QAAOC,OAAW,CAClC,SAAS,MAAQA,EAAO,MAAM,OAAO,CACzC"}

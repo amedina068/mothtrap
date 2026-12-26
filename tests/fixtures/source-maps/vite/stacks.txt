@@ -1,0 +1,8 @@
+one: RangeError: The cart is empty
+    at Module.e (https://shop.example.com/build/cart-DFBrzpRk.js:1:41)
+    at https://shop.example.com/build/index-CaiVHSlR.js:1:2469
+    at https://shop.example.com/build/index-CaiVHSlR.js:1:2417
+two: RangeError: The cart is empty
+    at Module.e (https://shop.example.com/build/cart-DFBrzpRk.js:1:41)
+    at https://shop.example.com/build/index-CfB-9daY.js:1:194
+    at https://shop.example.com/build/preload-helper-Cz78mqem.js:1:2358

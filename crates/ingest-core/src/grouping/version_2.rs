@@ -13,12 +13,16 @@
 //! - An event with no frame of the app gives the message and all the frames of each exception. It
 //!   has no second hash, so its library frames never join it to an issue.
 //!
+//! The code of the bundler is not code of the app, and the next build can put it into another file. So
+//! its frames count only in the hash of all the frames, which finds the older issues.
+//!
 //! A repeated frame counts one time, so the depth of a recursion does not change the hash.
 //!
 //! The issues of the projects have these hashes. If a change of this file or of a file of `message/`
 //! changes a hash, it needs a new version of the grouping. `tests/grouping_pinned.rs` tests it.
 
 use std::borrow::Cow;
+use std::cell::LazyCell;
 use std::collections::HashSet;
 
 use sha2::{Digest, Sha256};
@@ -97,18 +101,25 @@ fn in_order(values: &[Exception], mut blocks: Vec<Vec<String>>) -> Vec<Vec<Strin
 
 /// The parts of one exception of an event with a frame of the app: with the frames of the app, and
 /// with all the frames. The newest frame comes first.
+///
+/// The code of the bundler was code of the app before v0.12. The hash of all the frames keeps that
+/// rule for the message, so an event finds the issue that it had before.
 fn app_error(value: &Exception) -> (Vec<String>, Vec<String>) {
     let mut app = vec![type_part(value)];
     let mut all = app.clone();
     let mut seen_app = HashSet::new();
     let mut seen = HashSet::new();
+    let mut newest_of_all = true;
+    let message = LazyCell::new(|| message_part(value));
 
     for frame in frames_of(value).iter().rev() {
         let code = Code::of(frame);
         if frame.in_app && seen_app.is_empty() && needs_message(value, frame, &code) {
-            let message = message_part(value);
             app.push(message.clone());
-            all.push(message);
+        }
+        let was_app = frame.in_app || (frame.notes.bundler && frame.notes.outside_app);
+        if was_app && std::mem::take(&mut newest_of_all) && needs_message(value, frame, &code) {
+            all.push(message.clone());
         }
         let part = frame_part(frame, &code);
         if frame.in_app && seen_app.insert(part.clone()) {
@@ -137,11 +148,13 @@ fn needs_message(value: &Exception, frame: &Frame, code: &Code<'_>) -> bool {
 
 /// The parts of one exception of an event with no frame of the app. The errors of a library often
 /// have one newest frame, for example the function that runs each query, so all the frames count. The
-/// message is in the hash, so the source line of a library adds only noise.
+/// message is in the hash, so the source line of a library adds only noise. The code of the bundler does
+/// not count, because its file changes with the build.
 fn library_error(value: &Exception) -> Vec<String> {
     let mut parts = vec![type_part(value), message_part(value)];
     let mut seen = HashSet::new();
-    for frame in frames_of(value).iter().rev().filter(|frame| place(frame).is_some()) {
+    let counts = |frame: &&Frame| !frame.notes.bundler && place(frame).is_some();
+    for frame in frames_of(value).iter().rev().filter(counts) {
         let code = match Code::of(frame) {
             Code::Line { name, .. } => Code::Line {
                 name,

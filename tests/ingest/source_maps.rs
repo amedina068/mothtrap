@@ -211,6 +211,62 @@ async fn two_builds_of_the_same_code_make_one_issue(laravel: Application) {
     assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
 }
 
+/// A real app with two builds (`tests/fixtures/source-maps/vite`). In the second build, a second page uses
+/// `import()`, so the code of Vite moves to its own file, and that file has no map.
+#[laravel::test]
+async fn an_error_stays_one_issue_when_the_code_of_the_bundler_moves_to_another_file(laravel: Application) {
+    let mut app = with_key(&laravel).await;
+    for (release, folder, files) in [
+        ("shop@1.0.0", "one", ["index-CaiVHSlR.js", "cart-DFBrzpRk.js"]),
+        ("shop@2.0.0", "two", ["index-CfB-9daY.js", "cart-DFBrzpRk.js"]),
+    ] {
+        for file in files {
+            let map = fixture(&format!("source-maps/vite/{folder}/{file}.map"));
+            upload(&app, release, &format!("~/build/{file}"), None, &map).await;
+        }
+    }
+    let event = |release: &str, message: &str, frames: [(&str, u64); 3]| {
+        let id = new_id();
+        let mut event = browser_event(&id, release, URL);
+        event["data"]["exceptions"][0]["type"] = json!("RangeError");
+        event["data"]["exceptions"][0]["message"] = json!(message);
+        event["data"]["exceptions"][0]["frames"] = frames
+            .iter()
+            .map(|(file, column)| {
+                let url = format!("https://shop.example.com/build/{file}");
+                json!({ "file": url, "abs_path": url, "line": 1, "column": column })
+            })
+            .collect();
+        (id, event)
+    };
+    let one = [
+        ("cart-DFBrzpRk.js", 41),
+        ("index-CaiVHSlR.js", 2469),
+        ("index-CaiVHSlR.js", 2417),
+    ];
+    let two = [
+        ("cart-DFBrzpRk.js", 41),
+        ("index-CfB-9daY.js", 194),
+        ("preload-helper-Cz78mqem.js", 2358),
+    ];
+    let (first, event_one) = event("shop@1.0.0", "The cart is empty", one);
+    let (second, event_two) = event("shop@2.0.0", "The cart is empty", two);
+
+    send_batch(&app, &[event_one]).await;
+    assert_eq!(app.process().await, 1);
+    send_batch(&app, &[event_two]).await;
+    assert_eq!(app.process().await, 1);
+
+    assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+    for id in [first, second] {
+        let payload = app.payload(&id).await;
+        let frames = &payload["exception"]["values"][0]["stacktrace"]["frames"];
+        assert_eq!(frames[0]["in_app"], false, "the code of Vite");
+        assert_eq!(frames[1]["filename"], "src/main.js");
+        assert_eq!(frames[2]["filename"], "src/cart.js");
+    }
+}
+
 #[laravel::test]
 async fn with_no_map_or_a_broken_map_the_frames_stay_minified(laravel: Application) {
     let mut app = with_key(&laravel).await;

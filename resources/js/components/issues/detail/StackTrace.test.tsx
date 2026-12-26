@@ -186,6 +186,32 @@ describe('StackTrace', () => {
         expect(screen.queryByText(/@mothtrap\/vite/)).toBeNull();
     });
 
+    it('has no upload hint for a frame that is not code of the app', () => {
+        const url = 'https://shop.example.com/build/index-CaiVHSlR.js';
+        const minified = (in_app: boolean): ExceptionValue => ({
+            ...symbolicated(),
+            frames: [
+                frame({
+                    filename: url,
+                    function: null,
+                    lineno: 1,
+                    colno: 2417,
+                    in_app,
+                }),
+            ],
+            raw_frames: null,
+        });
+        const { rerender } = render(
+            <StackTrace exceptions={[minified(false)]} projectId={3} />,
+        );
+
+        expect(screen.queryByText(/@mothtrap\/vite/)).toBeNull();
+        expect(document.body).toHaveTextContent('index-CaiVHSlR.js');
+
+        rerender(<StackTrace exceptions={[minified(true)]} projectId={3} />);
+        expect(screen.getByText(/@mothtrap\/vite/)).toBeInTheDocument();
+    });
+
     it('says that only the upload command needs a release', () => {
         const raw = symbolicated();
         const minified = { ...raw, frames: raw.raw_frames!, raw_frames: null };
