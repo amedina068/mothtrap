@@ -2,6 +2,8 @@
 export const ABILITY_HELP: Record<string, string> = {
     'issues:read': 'Read issues, events and comments.',
     'issues:write': 'Change, assign and comment on issues.',
+    'issues:delete':
+        'Delete issues with their events, and stop a discard. You cannot undo a delete. Do not give it to an AI agent.',
     'projects:read': 'Read projects.',
     'projects:write': 'Create and change projects.',
     'releases:read': 'Read releases, deploys and source maps.',

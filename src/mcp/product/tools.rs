@@ -581,7 +581,7 @@ async fn get_event(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOut
     let Some(event) = event else {
         return Ok(not_found());
     };
-    let Some(issue) = Issue::find(event.issue_id).await? else {
+    let Some(issue) = Issue::find_live(event.issue_id).await? else {
         return Ok(not_found());
     };
 
@@ -596,7 +596,7 @@ async fn change(token: &ApiToken, issue_id: IssueId, input: StateChangeInput) ->
     let change = IssueStateChange::from_input(&input)?;
 
     issues::change_one(&project, issue.id, &token.user, &change).await?;
-    let issue = Issue::find(issue.id).await?.or_abort(404)?;
+    let issue = Issue::find_live(issue.id).await?.or_abort(404)?;
 
     let mut fields = issue_detail::issue_fields(&issue).await?;
     let mut cleaner = Cleaner::new(LIST_TEXT_CHARS);
@@ -611,6 +611,8 @@ fn state_input(status: Option<IssueStatus>) -> StateChangeInput {
         in_release: None,
         in_next_release: Sometimes::Missing,
         muted_until: None,
+        mute_condition: None,
+        mute_count: None,
         assignee_id: Sometimes::Missing,
     }
 }

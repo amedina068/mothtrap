@@ -23,15 +23,18 @@ use crate::support::utc::iso8601;
 
 pub const ISSUES_READ: &str = "issues:read";
 pub const ISSUES_WRITE: &str = "issues:write";
+/// The delete of an issue and the stop of a discard. `issues:write` does not give it.
+pub const ISSUES_DELETE: &str = "issues:delete";
 pub const PROJECTS_READ: &str = "projects:read";
 pub const PROJECTS_WRITE: &str = "projects:write";
 pub const RELEASES_READ: &str = "releases:read";
 pub const RELEASES_WRITE: &str = "releases:write";
 
 /// The product abilities, in the order that the CLI shows them.
-pub const PRODUCT: [&str; 6] = [
+pub const PRODUCT: [&str; 7] = [
     ISSUES_READ,
     ISSUES_WRITE,
+    ISSUES_DELETE,
     PROJECTS_READ,
     PROJECTS_WRITE,
     RELEASES_READ,
@@ -39,8 +42,8 @@ pub const PRODUCT: [&str; 6] = [
 ];
 
 /// The abilities of the token that `mcp:connect --token=new` makes for an agent. The agent can read
-/// the errors and change the issues. It cannot change a project or write a release, so a hostile
-/// text in an event cannot make it do that.
+/// the errors and change the issues. It cannot delete an issue, change a project or write a release,
+/// so a hostile text in an event cannot make it do that.
 pub const AGENT: [&str; 4] = [ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, RELEASES_READ];
 
 pub const INSTANCE_ADMIN: &str = "instance_admin";
@@ -113,7 +116,7 @@ pub fn normalize(abilities: &[String]) -> Vec<String> {
         .iter()
         .filter(|ability| {
             has(ability)
-                || (**ability == ISSUES_READ && has(ISSUES_WRITE))
+                || (**ability == ISSUES_READ && (has(ISSUES_WRITE) || has(ISSUES_DELETE)))
                 || (**ability == PROJECTS_READ && has(PROJECTS_WRITE))
                 || (**ability == RELEASES_READ && has(RELEASES_WRITE))
         })
@@ -233,9 +236,14 @@ impl std::fmt::Debug for NewToken {
     }
 }
 
-/// The abilities of a new token when the caller gives none: each product ability.
+/// The abilities of a new token when the caller gives none: each product ability but `issues:delete`.
+/// A person cannot undo a delete, and many of these tokens go to an agent. So the caller must name it.
 pub fn default_abilities() -> Vec<String> {
-    PRODUCT.iter().map(|ability| (*ability).to_owned()).collect()
+    PRODUCT
+        .iter()
+        .filter(|ability| **ability != ISSUES_DELETE)
+        .map(|ability| (*ability).to_owned())
+        .collect()
 }
 
 /// The JSON of a new token for the CLI and the MCP admin tool: the fields of `describe_with`
@@ -608,6 +616,18 @@ mod tests {
                 "releases:read"
             ])
         );
+    }
+
+    #[test]
+    fn issues_delete_adds_issues_read_only_and_the_default_does_not_have_it() {
+        assert_eq!(
+            normalize(&list(&["issues:delete"])),
+            list(&["issues:read", "issues:delete"])
+        );
+        assert!(!allows(&list(&[ISSUES_WRITE]), ISSUES_DELETE));
+        assert!(allows(&[], ISSUES_DELETE));
+        assert_eq!(default_abilities().len(), PRODUCT.len() - 1);
+        assert!(!default_abilities().iter().any(|ability| ability == ISSUES_DELETE));
     }
 
     #[test]

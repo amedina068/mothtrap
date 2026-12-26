@@ -6,6 +6,7 @@ import type { ComponentType } from 'react';
 import { Toaster } from '@/components/ui/sonner';
 import { initializeFlashToast, TOASTER_OFFSETS } from '@/lib/flashToast';
 import { registerHttpErrors } from '@/lib/http-errors';
+import { reloadStaleHistory } from '@/lib/issue-history';
 import { initializeTheme, resolveAppearance } from '@/lib/theme';
 
 // The product name, not APP_NAME: a build with an old `.env` must not
@@ -22,6 +23,7 @@ const pages = import.meta.glob<{ default: ComponentType }>([
 initializeTheme();
 initializeFlashToast();
 registerHttpErrors();
+reloadStaleHistory();
 
 void createInertiaApp({
     title: (title) => (title ? `${title} - ${appName}` : appName),

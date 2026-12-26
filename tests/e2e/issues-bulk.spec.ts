@@ -160,9 +160,11 @@ test.describe('bulk actions on the issue list', () => {
         await clickUndo(page, '2 issues assigned.');
         await expect(row.getByText('Nobody')).toBeAttached();
 
-        await bar(page).getByRole('button', { name: 'Mute' }).click();
+        await bar(page)
+            .getByRole('button', { name: 'More mute options' })
+            .click();
         await expect(page.getByRole('menu')).toContainText(
-            'A muted issue sends no alert.',
+            'A muted issue sends no alert until it comes back.',
         );
         await page.getByRole('menuitem', { name: 'For 1 hour' }).click();
         await expect(checkbox(page, ids[0])).toHaveCount(0);

@@ -26,6 +26,7 @@ const props = {
     abilities: [
         'issues:read',
         'issues:write',
+        'issues:delete',
         'projects:read',
         'projects:write',
         'releases:read',
@@ -54,6 +55,11 @@ describe('Tokens', () => {
         ).toBeChecked();
         expect(
             screen.getByRole('checkbox', { name: /issues:write/ }),
+        ).not.toBeChecked();
+        expect(
+            screen.getByRole('checkbox', {
+                name: /issues:delete.*You cannot undo a delete\. Do not give it to an AI agent\./,
+            }),
         ).not.toBeChecked();
         expect(
             screen.getByRole('button', { name: 'Revoke token laptop' }),

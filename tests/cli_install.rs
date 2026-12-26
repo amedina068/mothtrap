@@ -7,7 +7,7 @@ use app::models::{
     Event, Issue, IssueStatus, KeyKind, Level, Organization, OrganizationUser, PersonalAccessToken, Project, ProjectId,
     ProjectKey, User,
 };
-use app::services::api_tokens::PRODUCT;
+use app::services::api_tokens::default_abilities;
 use app::support::event_payload;
 use cli_support::{is_mothtrap_key, run_json};
 use laravel::db::{self, col};
@@ -207,7 +207,7 @@ async fn install_with_a_token_returns_created_then_exists_and_a_working_claude_l
     assert_eq!(json["data"]["status"], "created");
     let token = json["data"]["token"].clone();
     assert_eq!(token["name"], "agent");
-    assert_eq!(token["abilities"], json!(PRODUCT));
+    assert_eq!(token["abilities"], json!(default_abilities()));
 
     let connect = &json["data"]["connect"];
     let keys: Vec<&str> = connect.as_object().unwrap().keys().map(String::as_str).collect();

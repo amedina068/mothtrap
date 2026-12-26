@@ -97,7 +97,7 @@ async fn the_worker_waits_for_another_writer_and_loses_no_event(laravel: Applica
         "UPDATE issues SET fingerprint = '{}', secondary_hash = NULL, grouping_version = 2 WHERE id = 1",
         "a".repeat(64)
     );
-    while_another_writer_holds(&mut app, &taken, &event("first")).await?;
+    Box::pin(while_another_writer_holds(&mut app, &taken, &event("first"))).await?;
     assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 3);
     assert_eq!(app.count("SELECT times_seen FROM issues WHERE id = 1").await, 1);
 
@@ -108,7 +108,7 @@ async fn the_worker_waits_for_another_writer_and_loses_no_event(laravel: Applica
          SELECT 99, project_id, '{today}', 2, title, level, status, is_regression, first_seen, last_seen, 5, \
          users_seen, created_at, updated_at FROM issues WHERE id = 2"
     );
-    while_another_writer_holds(&mut app, &made, &event("second")).await?;
+    Box::pin(while_another_writer_holds(&mut app, &made, &event("second"))).await?;
     assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 4);
     assert_eq!(app.count("SELECT times_seen FROM issues WHERE id = 99").await, 6);
     let old = "SELECT COUNT(*) FROM issues WHERE id = 2 AND times_seen = 1 AND grouping_version = 1";

@@ -8,7 +8,7 @@ use laravel::prelude::*;
 use laravel::time::{Timestamp, civil, tz};
 use serde::Serialize;
 
-use crate::models::ProjectId;
+use crate::models::{Issue, ProjectId};
 
 /// The hours in a sparkline.
 const HOURS: usize = 24;
@@ -43,11 +43,12 @@ pub async fn for_projects(project_ids: Vec<ProjectId>) -> laravel::Result<Vec<Pr
         return Ok(Vec::new());
     }
 
+    let deleted = Issue::DELETED_STATUS;
     let totals: HashMap<ProjectId, IssueTotals> = db::query!(
         "SELECT project_id, \
          SUM(CASE WHEN status = 'unresolved' THEN 1 ELSE 0 END) AS unresolved, \
          MAX(last_seen) AS last_seen \
-         FROM issues WHERE project_id IN ({...project_ids}) GROUP BY project_id"
+         FROM issues WHERE project_id IN ({...project_ids}) AND status <> {deleted} GROUP BY project_id"
     )
     .select_as::<IssueTotals>()
     .await?

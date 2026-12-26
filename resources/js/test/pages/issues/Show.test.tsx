@@ -83,6 +83,10 @@ function detail(overrides: Partial<IssueDetail> = {}): IssueDetail {
             resolved_in_release: null,
             resolved_in_next_release: false,
             muted_until: null,
+            mute_condition: null,
+            mute_count: null,
+            mute_progress: null,
+            mute_ended: null,
             first_seen: '2026-12-01T10:00:00Z',
             last_seen: '2026-12-12T09:30:00Z',
             times_seen: 12,
@@ -177,7 +181,7 @@ function renderPage(
         <Show
             project={{ id: 2, name: 'Shop' }}
             detail={data}
-            can={{ update: true }}
+            can={{ update: true, manage: false }}
             members={[]}
             activity={[]}
             tickets={[]}
@@ -309,7 +313,7 @@ describe('issues/Show', () => {
         const props = {
             project: { id: 2, name: 'Shop' },
             detail: detail(),
-            can: { update: true },
+            can: { update: true, manage: false },
             members: [],
             activity: [],
             tickets: [],
@@ -340,7 +344,7 @@ describe('issues/Show', () => {
             <Show
                 project={{ id: 2, name: 'Shop' }}
                 detail={{ ...data, event }}
-                can={{ update: true }}
+                can={{ update: true, manage: false }}
                 members={[]}
                 activity={[]}
                 tickets={[]}

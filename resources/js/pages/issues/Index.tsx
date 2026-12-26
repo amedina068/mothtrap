@@ -7,6 +7,7 @@ import { ErrorState } from '@/components/common/ErrorState';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { Pagination } from '@/components/common/Pagination';
 import { BulkBar } from '@/components/issues/list/BulkBar';
+import { DiscardedNotice } from '@/components/issues/list/DiscardedNotice';
 import { FreshPill } from '@/components/issues/list/FreshPill';
 import { IssueFilters } from '@/components/issues/list/IssueFilters';
 import { IssueListEmpty } from '@/components/issues/list/IssueListEmpty';
@@ -37,12 +38,18 @@ import {
     withIssueFilters,
     withoutFilters,
 } from '@/lib/issue-filters';
+import { rememberIssueList } from '@/lib/issue-history';
 import { show as projectShow } from '@/routes/projects';
 import { index as alertsIndex } from '@/routes/projects/alerts';
 import { index as issuesIndex } from '@/routes/projects/issues';
 import type { SilentAlerts } from '@/types/channels';
 import type { ListVisit, Page } from '@/types/common';
-import type { FilterOptions, IssueRow, StatusCounts } from '@/types/issues';
+import type {
+    DiscardedTotals,
+    FilterOptions,
+    IssueRow,
+    StatusCounts,
+} from '@/types/issues';
 import type { Member } from '@/types/members';
 import type { EventLoss, ProjectRef } from '@/types/projects';
 
@@ -56,6 +63,7 @@ type IssuesIndexProps = {
     members?: Member[];
     /** The events that the server lost in the last 24 hours. */
     losses: EventLoss[];
+    discarded: DiscardedTotals | null;
     silent_alerts: SilentAlerts | null;
     can: { update: boolean; manage: boolean };
     /** The server time of the rows. The poll sends it back as `since`. */
@@ -102,14 +110,24 @@ export default function Index({
     filters_options,
     members,
     losses,
+    discarded,
     silent_alerts,
     can,
     as_of,
     fresh,
 }: IssuesIndexProps) {
     // The URL owns the status, the sort, the page and the filters.
-    const urlFilters = parseIssueFilters(usePage().url);
+    const { url, props } = usePage();
+    const { workspace } = props;
+    const urlFilters = parseIssueFilters(url);
     const issuesPath = issuesIndex(project.id).url;
+    const listQuery = serializeIssueFilters(urlFilters);
+
+    // The delete on the issue page comes back to this list.
+    useEffect(() => {
+        rememberIssueList(project.id, listQuery);
+    }, [project.id, listQuery]);
+
     // The newest list visit, until it finishes. A new visit cancels the
     // visit before it, so each change builds on the newest requested
     // filters, not on the URL of the last finished visit. Then two
@@ -332,6 +350,7 @@ export default function Index({
                         projectId={project.id}
                         filters={urlFilters}
                         counts={statusCounts}
+                        hadIssue={workspace?.project?.had_issue}
                         onClearFilters={clearFilters}
                     />
                 )}
@@ -376,6 +395,8 @@ export default function Index({
                     losses={losses}
                     canManage={can.manage}
                 />
+
+                <DiscardedNotice projectId={project.id} discarded={discarded} />
 
                 <FreshPill
                     count={fresh ?? 0}
@@ -441,6 +462,7 @@ export default function Index({
                                   )
                         }
                         members={members}
+                        canDelete={can.manage}
                         onClear={() => {
                             selection.toggleAll(false);
                             document.getElementById(SELECT_ALL_ID)?.focus();

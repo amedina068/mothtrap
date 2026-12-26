@@ -465,7 +465,7 @@ async fn the_device_request_refuses_instance_admin_and_unknown_abilities(app: Ap
     for abilities in [
         json!([INSTANCE_ADMIN]),
         json!([INSTANCE_ADMIN, "issues:read"]),
-        json!(["issues:delete"]),
+        json!(["issues:remove"]),
         json!(["*"]),
         json!([]),
     ] {
@@ -512,7 +512,7 @@ async fn an_owner_gets_only_product_abilities(app: Application) -> laravel::Resu
 }
 
 #[laravel::test]
-async fn the_abilities_default_to_each_product_ability(app: Application) -> laravel::Result<()> {
+async fn the_abilities_default_to_each_product_ability_but_the_delete(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let response = app.post(DEVICE).json(json!({ "client_name": "ci runner" })).await;
     response.assert_ok();
@@ -525,12 +525,12 @@ async fn the_abilities_default_to_each_product_ability(app: Application) -> lara
         .with_session(confirmed())
         .await
         .assert_inertia()
-        .equals("authorization.abilities", json!(api_tokens::PRODUCT));
+        .equals("authorization.abilities", json!(api_tokens::default_abilities()));
 
     approve(&app, &user, user_code, "never").await;
     let (status, body) = poll(&app, device_code).await;
     assert_eq!(status, 200, "{body}");
-    assert_eq!(body["token"]["abilities"], json!(api_tokens::PRODUCT));
+    assert_eq!(body["token"]["abilities"], json!(api_tokens::default_abilities()));
     assert_eq!(body["token"]["expires_at"], json!(null));
     assert!(body.get("expires_in").is_none(), "{body}");
     assert_eq!(tokens_of(&user).await?[0].expires_at, None);

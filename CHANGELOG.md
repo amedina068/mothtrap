@@ -6,12 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+The upgrade adds four migrations. They add six empty columns to `issues`, one empty column to `projects`, a small index, and the table `discarded_groups`. They change no old row. Back up the `/data` volume first. Read [docs/UPGRADING.md](docs/UPGRADING.md) for the new alerts of a muted issue.
+
 ### Added
 
+- "Mute" with one click: the issue is quiet until it gets clearly worse. It comes back when one hour has 10 times the events of its busiest hour before the mute, and at least 50 events. The issue page says what ends the mute. The menu beside the button has the mutes of before (for a time, until a date, and with no end) and a new one: until a number of events.
+- When a mute ends by itself, the rules "A resolved issue comes back" send an alert. The alert and the issue page say why the issue is back. The `issue.regression` webhook then has `mute` in `data`.
+- Delete an issue. An admin or an owner can delete one issue or the selected issues, after one confirmation that says what goes away. The issue goes away at once, and a job deletes its events in small steps, so a delete of a big issue does not stop the ingest or hold the alerts.
+- Delete and discard. Mothtrap counts the next events of the error, stores nothing and sends no alert. The issue list says how many errors are discarded. The page "Discarded errors" has the count, the time of the last event and the user of each one, and one button to stop the discard. The title and the culprit stay on that page until then, and a delete with no discard removes them too.
+- REST API: `mute_condition` and `mute_count` in `PATCH /api/v1/issues/{issue}`, `DELETE /api/v1/issues/{issue}`, and `GET` and `DELETE` on `/api/v1/projects/{project}/discarded-groups`. An issue has the new keys `mute_condition`, `mute_count` and `mute_progress`, and one issue also has `mute_ended`. `{"status": "muted"}` alone still mutes with no end.
+- The token ability `issues:delete`, for the delete of an issue and the stop of a discard with the REST API. `issues:write` does not give it, and the tokens that you have with a list of abilities do not get it. So the text of an event cannot make an AI agent delete an issue. A new token has it only if a person selects it.
 - `MAIL_MAILER=ses` sends the emails with Amazon SES. It needs `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Before, Mothtrap accepted this value but sent no email.
 - If `RESEND_API_KEY` is not set, or if SES has no region, the Channels page and the `mail` check of `mothtrap doctor` say so.
 - When Amazon SES or Resend refuses an email, "Send a test" tells what to correct: the domain, the key or the permission. Mothtrap then does not try again.
-
 - **MCP:** `get-project` tells an agent why a project has no new events and who gets its alerts. It has the settings, the last event, the events that the server refused with the reason and the fix, the reason when the server sends no email, the environments, the members with their ids, the alert rules and the channels. It has no secret and no email of a member.
 - **MCP:** `create-alert-rule` adds an alert rule. It uses the channels of the general rules of the project, or the only channel of the organization. It never uses the channel of another project. In all other cases, a person must choose the channel in the dashboard. If the project has the rule, the tool returns that rule and changes nothing. If the rule sends no alert, `warning` says why. An environment that the project does not have is an error with the known names. It needs `projects:write` and the admin or owner role. No MCP tool changes, pauses or deletes a rule.
 - **REST API:** `GET /api/v1/projects/{project}/health`, `/members` and `/channels`, and the routes to list, create, change and delete the alert rules of a project.
@@ -20,11 +27,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- The end of a mute with a time sends an alert. Before, the issue came back with no message.
 - The instructions of the product MCP server are shorter. The README of the client CLI has its install steps.
 - The MCP servers no longer say that they have resources and prompts, because they have none.
 
 ### Fixed
 
+- On Postgres, the ingest stays fast when one user has nearly all the events, for example a service account. Before, the check of the user could read the full table `events` for each event.
 - The admin MCP tool `invite-user` answers `email_sent: false` when the server sends no email. Before, it answered `true` with `MAIL_MAILER=log`.
 - **MCP:** `path_warning` finds more paths that leave the repository in zsh: an escaped character no longer ends the brackets of a path.
 - The OpenAPI document has the types that the server sends. `GET` and `POST` of a project give an object. `lineno`, `colno` and the count of a tag are integers. `request.data` is any JSON value. The Laravel facts are objects. The document also has the missing `422` and `429` answers.

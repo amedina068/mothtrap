@@ -1,23 +1,16 @@
-import { BellOff, Check, ChevronDown, RotateCcw, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Check, RotateCcw, X } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 
+import { DeleteIssuesMenu } from '@/components/issues/DeleteIssuesMenu';
 import { BulkAssignMenu } from '@/components/issues/list/BulkAssignMenu';
-import { MuteMenuItems } from '@/components/issues/MuteMenuItems';
-import {
-    MuteUntilDialog,
-    muteUntilError,
-} from '@/components/issues/MuteUntilDialog';
+import { MuteButton } from '@/components/issues/MuteButton';
 import { Button } from '@/components/ui/button';
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { useMutation, type IssueStateOptions } from '@/hooks/use-mutation';
 import { TOAST_LIFT } from '@/lib/flashToast';
 import type { IssueStatusFilter } from '@/lib/issue-filters';
 import type { IssueStateChange } from '@/lib/issue-state';
 import { TOUCH } from '@/lib/touch';
+import { destroyMany } from '@/routes/projects/issues';
 import type { IssueRow } from '@/types/issues';
 import type { Member } from '@/types/members';
 
@@ -29,6 +22,8 @@ type BulkBarProps = {
     issues: IssueRow[];
     /** The deferred `members` prop. Undefined until it loads. */
     members: Member[] | undefined;
+    /** True for an admin and an owner. */
+    canDelete: boolean;
     onClear: () => void;
     /** Runs after a change lands, with the ids that it changed. */
     onChanged: (ids: number[]) => void;
@@ -51,14 +46,12 @@ export function BulkBar({
     status,
     issues,
     members,
+    canDelete,
     onClear,
     onChanged,
     onUndo,
 }: BulkBarProps) {
     const { processing, changeIssueState } = useMutation();
-    const muteButton = useRef<HTMLButtonElement>(null);
-    const [dateOpen, setDateOpen] = useState(false);
-    const [dateError, setDateError] = useState<string>();
     const busy = processing();
     const count = issueCount(issues.length);
     const section = useRef<HTMLElement>(null);
@@ -102,9 +95,6 @@ export function BulkBar({
         });
     };
 
-    const mute = (mutedUntil: string | null) =>
-        change('mute', { status: 'muted', muted_until: mutedUntil });
-
     const unresolve = (
         <Button
             size="sm"
@@ -143,30 +133,14 @@ export function BulkBar({
                             >
                                 {!busy && <Check />} Resolve {count}
                             </Button>
-                            <DropdownMenu modal={false}>
-                                <DropdownMenuTrigger asChild>
-                                    <Button
-                                        ref={muteButton}
-                                        size="sm"
-                                        variant="outline"
-                                        className={TOUCH}
-                                        loading={processing('mute')}
-                                        disabled={busy}
-                                    >
-                                        {!busy && <BellOff />} Mute
-                                        <ChevronDown />
-                                    </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="start">
-                                    <MuteMenuItems
-                                        onMute={mute}
-                                        onPickDate={() => {
-                                            setDateError(undefined);
-                                            setDateOpen(true);
-                                        }}
-                                    />
-                                </DropdownMenuContent>
-                            </DropdownMenu>
+                            <MuteButton
+                                label="Mute"
+                                loading={processing('mute')}
+                                disabled={busy}
+                                onMute={(next, options) =>
+                                    change('mute', next, options)
+                                }
+                            />
                         </>
                     )}
                     {status !== 'unresolved' && unresolve}
@@ -176,6 +150,15 @@ export function BulkBar({
                         disabled={busy}
                         onAssign={(id) => change('assign', { assignee_id: id })}
                     />
+                    {canDelete && (
+                        <DeleteIssuesMenu
+                            bulk
+                            issues={issues}
+                            route={destroyMany(projectId)}
+                            disabled={busy}
+                            onDeleted={onChanged}
+                        />
+                    )}
                     <Button
                         size="icon-sm"
                         variant="ghost"
@@ -188,29 +171,6 @@ export function BulkBar({
                     </Button>
                 </section>
             )}
-            <MuteUntilDialog
-                open={dateOpen}
-                onOpenChange={setDateOpen}
-                processing={busy}
-                error={dateError}
-                onSubmit={(mutedUntil) =>
-                    change(
-                        'mute',
-                        { status: 'muted', muted_until: mutedUntil },
-                        {
-                            onSuccess: () => setDateOpen(false),
-                            onError: (errors) =>
-                                setDateError(muteUntilError(errors)),
-                        },
-                    )
-                }
-                onCloseAutoFocus={(event) => {
-                    // After a mute, the rows can leave the page with the
-                    // bar. The page then moves the focus to the next row.
-                    event.preventDefault();
-                    muteButton.current?.focus();
-                }}
-            />
         </>
     );
 }

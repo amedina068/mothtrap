@@ -148,7 +148,7 @@ The rules that put events into issues are new. There is nothing to configure, an
 
 ## From v0.10 to v0.11
 
-Back up the `/data` volume first, as for each upgrade. The section 0.11.0 of [CHANGELOG.md](../CHANGELOG.md) has all the changes. The upgrade adds three migrations, and they run in this order:
+Back up the `/data` volume first, as for each upgrade. The section 0.11.0 of [CHANGELOG.md](../CHANGELOG.md) has all the changes. The upgrade adds four migrations, and they run in this order:
 
 1. `2026_12_24_000300_add_regressions_rules` adds the alert rule "Regressions" to the projects. It adds rows only.
 2. `2026_12_24_000400_add_hide_emails` adds the column `projects.hide_emails` with the default false. It changes no old row.
@@ -196,6 +196,23 @@ These changes are for the clients of the MCP servers.
 - **The token of `mcp:connect --token=new`.** The new token cannot change a project or write a release. The tokens that you have do not change. If a script needs the other abilities, use `token:create --abilities=<list>`.
 
 ## From v0.11 to the next version
+
+Back up the `/data` volume first, as for each upgrade. The upgrade adds three migrations, and they run in this order:
+
+1. `2026_12_26_000100_add_mute_conditions_to_issues_table` adds five empty columns to `issues`.
+2. `2026_12_26_000200_add_deleted_at_to_issues_table` adds the empty column `issues.deleted_at` and a partial index. The index has no row at the start.
+3. `2026_12_26_000300_create_discarded_groups_table` creates an empty table.
+4. `2026_12_26_000400_add_issues_deleted_at_to_projects_table` adds the empty column `projects.issues_deleted_at`.
+
+They change no old row and do not touch `events`, so they are fast on a database with millions of events. A downgrade to v0.11 is not tested. If you deleted an issue less than one hour ago, wait until its events are gone before a downgrade. v0.11 does not know the status `deleted`.
+
+### Mute, delete and discard
+
+- **More alerts.** When a mute with a time ends, the rules "A resolved issue comes back" send an alert. Before, the issue came back with no message. This also applies to the mutes that you have. An issue that a person muted with no end stays muted.
+- **The "Mute" button.** One click now mutes the issue until it gets clearly worse. Before, the button opened a menu. The menu is now beside the button, and "Until I unmute it" is its last item.
+- **The REST API.** `{"status": "muted"}` alone still mutes with no end. To mute as the button does, also send `"mute_condition": "worse"`.
+- **The token ability `issues:delete`.** The new REST routes that delete an issue and stop a discard need this new ability. Your tokens with a list of abilities do not get it, so an agent or a script cannot delete with them. A token with no list of abilities (`*`) gets it. A new token has it only if you select it on the page **API tokens** or name it in `token:create --abilities`. The tokens of `install --with-token`, of `mcp:connect --token=new` and of the device login of the CLI do not have it.
+- **The `issue.regression` webhook.** For an issue whose mute ended, `data` has `mute` with `condition`, `count` and `muted_at`. If a client reads `issue.regression` as "a fix did not work", ignore the messages that have `data.mute`.
 
 ### Email
 
