@@ -545,7 +545,7 @@ QA steps:
 QA steps:
 
 1. Click "Delete", then "Delete…". Expected: a dialog that names the issue and the number of its events. The focus is on "Cancel".
-2. Confirm. Expected: the issue list with "Issue deleted." The issue is not in the list, the search, the REST API or the MCP tools. Its URL answers 404.
+2. Confirm. Expected: the issue list with "Issue deleted." and with the filters that it had before. Click Back in the browser. Expected: the deleted issue does not show. The issue is not in the list, the search, the REST API or the MCP tools. Its URL answers 404.
 3. Send the same error. Expected: a new issue with one event.
 4. Click "Delete", then "Delete and discard…". Expected: the dialog says that the title and the culprit stay on the page of the discarded errors. Confirm. Expected: the issue list says "1 discarded error is not in this list." Send the same error 3 times. Expected: no new issue and no alert.
 5. Click "1 discarded error". Expected: the error with 3 events, the time of the last one and your name.

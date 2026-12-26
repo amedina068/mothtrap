@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useMutation, type MutationOptions } from '@/hooks/use-mutation';
 import { focusAfterToast } from '@/lib/focus';
+import { lastIssueList } from '@/lib/issue-history';
 import type { IssueStateChange } from '@/lib/issue-state';
 import { shortRelease } from '@/lib/release';
 import { TOUCH } from '@/lib/touch';
@@ -228,6 +229,7 @@ export function IssueActions({
             {canDelete && (
                 <DeleteIssuesMenu
                     issues={[issue]}
+                    list={() => lastIssueList(issue.project_id)}
                     route={destroy({
                         project: issue.project_id,
                         issue: issue.id,

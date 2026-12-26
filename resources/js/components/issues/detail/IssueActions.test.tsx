@@ -8,6 +8,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IssueActions } from '@/components/issues/detail/IssueActions';
+import { rememberIssueList } from '@/lib/issue-history';
 import type { IssueSummary } from '@/types/issues';
 
 const mutation = vi.hoisted(() => ({
@@ -161,6 +162,7 @@ describe('IssueActions', () => {
     });
 
     it('asks before a delete and says what goes away', async () => {
+        rememberIssueList(2, 'status=all&page=2');
         show(true);
         openMenu('Delete');
         fireEvent.click(
@@ -190,7 +192,11 @@ describe('IssueActions', () => {
             url: '/projects/2/issues/7',
             method: 'delete',
         });
-        expect(options.data).toEqual({ discard: true });
+        expect(options.data).toEqual({
+            discard: true,
+            list: 'status=all&page=2',
+        });
+        expect(options.replace).toBe(true);
     });
 
     it('says nothing of a discard in the dialog of a plain delete', async () => {

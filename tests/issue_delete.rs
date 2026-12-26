@@ -439,6 +439,39 @@ async fn a_project_with_no_issue_left_does_not_look_new(app: Application) -> lar
     Ok(())
 }
 
+/// The issue page sends the filters of the list that the user came from.
+#[laravel::test]
+async fn a_delete_goes_back_to_the_filtered_list(app: Application) -> laravel::Result<()> {
+    let s = setup(Role::Admin).await?;
+    let plain = s.list();
+    let filtered = format!("{plain}?status=all&tag[]=plan:pro&page=2");
+    for (list, target) in [
+        (json!("status=all&tag[]=plan:pro&page=2"), &filtered),
+        (json!(null), &plain),
+        (json!(""), &plain),
+        // A text that is not a query string changes nothing, and it does not stop the delete.
+        (json!("a=1\r\nSet-Cookie: x=1"), &plain),
+        (json!("a".repeat(5000)), &plain),
+    ] {
+        let issue = create_issue(s.project.id, NewIssue::default()).await?;
+        app.delete(format!("{plain}/{issue}"))
+            .acting_as(&s.user)
+            .json(json!({ "list": list }))
+            .await
+            .assert_redirect_to(target);
+        assert!(Issue::find_live(issue).await?.is_none());
+    }
+
+    // The history of the browser has the issue, so the next page clears it.
+    app.delete(s.page())
+        .acting_as(&s.user)
+        .follow_redirects()
+        .await
+        .assert_see_html(r#""clearHistory":true"#);
+
+    Ok(())
+}
+
 /// The rows of the browser can be old: another person deleted some of the issues, or all of them.
 #[laravel::test]
 async fn the_bulk_delete_says_which_issues_were_already_deleted(app: Application) -> laravel::Result<()> {

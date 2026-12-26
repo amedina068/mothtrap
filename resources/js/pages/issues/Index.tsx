@@ -38,6 +38,7 @@ import {
     withIssueFilters,
     withoutFilters,
 } from '@/lib/issue-filters';
+import { rememberIssueList } from '@/lib/issue-history';
 import { show as projectShow } from '@/routes/projects';
 import { index as alertsIndex } from '@/routes/projects/alerts';
 import { index as issuesIndex } from '@/routes/projects/issues';
@@ -120,6 +121,13 @@ export default function Index({
     const { workspace } = props;
     const urlFilters = parseIssueFilters(url);
     const issuesPath = issuesIndex(project.id).url;
+    const listQuery = serializeIssueFilters(urlFilters);
+
+    // The delete on the issue page comes back to this list.
+    useEffect(() => {
+        rememberIssueList(project.id, listQuery);
+    }, [project.id, listQuery]);
+
     // The newest list visit, until it finishes. A new visit cancels the
     // visit before it, so each change builds on the newest requested
     // filters, not on the URL of the last finished visit. Then two

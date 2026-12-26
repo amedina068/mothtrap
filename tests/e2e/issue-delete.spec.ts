@@ -110,6 +110,41 @@ test.describe('delete an issue', () => {
         await expectNoAxeViolations(page);
     });
 
+    test('goes back to the filtered list, and Back does not show the issue', async ({
+        page,
+    }) => {
+        await logInOnce(page, fixtures().users.owner);
+        const filtered = `${projectPath()}/issues?status=all&sort=first_seen`;
+        await page.goto(filtered);
+        const links = issueLinks(page);
+        await expect(links.first()).toBeVisible();
+        const href = (await links.first().getAttribute('href')) ?? '';
+        const id = /issues\/(\d+)/.exec(href)?.[1] ?? '';
+        const deleted = page
+            .getByRole('main')
+            .locator(`a[href*="/issues/${id}"]`);
+        await links.first().click();
+        const actions = page.getByRole('group', { name: 'Issue actions' });
+        await expect(actions).toBeVisible();
+        await actions.getByRole('button', { name: 'Delete' }).click();
+        await page.getByRole('menuitem', { name: /^Delete…/ }).click();
+        await page.getByRole('button', { name: 'Delete the issue' }).click();
+
+        const heading = page.getByRole('heading', { level: 1, name: 'Issues' });
+        await expect(heading).toBeVisible();
+        await expect(page).toHaveURL(filtered);
+        await expect(links.first()).toBeVisible();
+        await expect(deleted).toHaveCount(0);
+
+        // Back gives the list of the server, not the one in the history.
+        await page.goBack();
+        await expect(heading).toBeVisible();
+        await expect(page).toHaveURL(filtered);
+        await expect(links.first()).toBeVisible();
+        await expect(deleted).toHaveCount(0);
+        await expect(actions).toHaveCount(0);
+    });
+
     test('deletes the selected issues of the list', async ({ page }) => {
         await logInOnce(page, fixtures().users.owner);
         await openList(page);

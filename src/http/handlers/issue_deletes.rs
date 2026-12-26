@@ -1,13 +1,20 @@
 //! The delete of an issue, and of the selected issues of the list. An admin or an owner can delete.
 //! With `discard`, the ingest also discards the next events of each group.
+//!
+//! The history of the browser has the pages of the issue. Each delete clears it, so Back asks the server.
+//! The history of a page with no HTTPS is not encrypted, and `issue-history.ts` does it there.
 
+use laravel::inertia;
 use laravel::prelude::*;
 
 use crate::actions::issues;
 use crate::http::access::ProjectIssue;
 use crate::http::{toast_error, toast_success};
-use crate::models::{IssueId, User};
+use crate::models::{IssueId, ProjectId, User};
 use crate::services::project_access::ProjectMember;
+
+/// The longest query string of the list that a delete keeps.
+const MAX_LIST_QUERY: usize = 4000;
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -15,9 +22,12 @@ pub struct DeleteInput {
     /// True to discard the next events of the group.
     #[serde(default)]
     pub discard: bool,
+    /// The query string of the list that the user came from: the filters, the sort and the page.
+    pub list: Option<String>,
 }
 
-/// `DELETE /projects/{project}/issues/{issue}`. The issue page is gone, so the answer is the list.
+/// `DELETE /projects/{project}/issues/{issue}`. The issue page is gone, so the answer is the list, with
+/// the filters of the user.
 pub async fn destroy(
     Authenticated(user): Authenticated<User>,
     target: ProjectIssue,
@@ -26,8 +36,23 @@ pub async fn destroy(
     let project = target.member.project;
     let count = issues::delete(&project, &[target.issue.id], &user, input.discard).await?;
     toast(1, count, input.discard)?;
+    inertia::clear_history()?;
 
-    Ok(Redirect::to(format!("/projects/{}/issues", project.id)))
+    Ok(Redirect::to(list_url(project.id, input.list.as_deref())))
+}
+
+/// The path is always the list of the project, so the text of the browser cannot send the user to
+/// another page. A text that is not a query string must not stop the delete, so it changes nothing.
+fn list_url(project_id: ProjectId, query: Option<&str>) -> String {
+    let path = format!("/projects/{project_id}/issues");
+    let query = query.filter(|query| {
+        !query.is_empty() && query.len() <= MAX_LIST_QUERY && query.bytes().all(|b| b.is_ascii_graphic())
+    });
+
+    match query {
+        Some(query) => format!("{path}?{query}"),
+        None => path,
+    }
 }
 
 #[laravel::input]
@@ -50,6 +75,7 @@ pub async fn bulk(
     ids.dedup();
     let count = issues::delete(&member.project, &ids, &user, input.discard).await?;
     toast(ids.len(), count, input.discard)?;
+    inertia::clear_history()?;
 
     Ok(Redirect::back())
 }

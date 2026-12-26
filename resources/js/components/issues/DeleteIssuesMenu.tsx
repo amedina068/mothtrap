@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useMutation } from '@/hooks/use-mutation';
 import { formatNumber } from '@/lib/format';
+import { rememberDelete } from '@/lib/issue-history';
 import { TOUCH } from '@/lib/touch';
 
 type DeletedIssue = { id: number; short_id: string; times_seen: number };
@@ -46,6 +47,8 @@ type DeleteIssuesMenuProps = {
     route: UrlMethodPair;
     /** True when the route takes the ids of the issues. */
     bulk?: boolean;
+    /** The query string of the list to go to, for the delete on the issue page. */
+    list?: () => string;
     /** Another request of the toolbar runs. */
     disabled: boolean;
     onDeleted?: (ids: number[]) => void;
@@ -58,6 +61,7 @@ export function DeleteIssuesMenu({
     issues,
     route,
     bulk = false,
+    list,
     disabled,
     onDeleted,
     fallbackFocus,
@@ -77,9 +81,12 @@ export function DeleteIssuesMenu({
         const ids = issues.map((issue) => issue.id);
 
         run('delete', route, {
-            data: bulk ? { ids, discard } : { discard },
+            data: bulk ? { ids, discard } : { discard, list: list?.() },
             preserveState: bulk,
+            // The list replaces the page of the deleted issue in the history.
+            replace: true,
             onSuccess: () => {
+                rememberDelete();
                 setOpen(false);
                 onDeleted?.(ids);
             },
