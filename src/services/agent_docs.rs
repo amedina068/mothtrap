@@ -362,9 +362,10 @@ pub fn llms_txt(site: &str) -> String {
         ]
         .map(str::to_owned),
     );
-    out.push(format!(
+    out.push(
         "data.project.mothtrap has the URL and the keys. The server key shows only in the run that creates the owner. For Claude Code, run the lines in data.connect.env and data.connect.claude. For Codex, run the lines in data.connect.codex_env and data.connect.codex."
-    ));
+            .to_owned(),
+    );
     out.extend(
         [
             "A second run creates no second owner. It returns \"status\": \"exists\" and exits 0.",
