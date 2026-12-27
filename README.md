@@ -65,7 +65,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Rate limits.** Each project and each key can have a limit of events each minute. Each client address that sends with a browser key has a limit too (`MOTHTRAP_BROWSER_RATE_LIMIT`). Over the limit, the ingest answers `429` with `Retry-After`. The SDKs then wait.
 - **Storm protection.** One issue that repeats does not hide the other errors. After 100 events of one issue in one minute, Mothtrap counts the next events but does not store their details, and they do not use the rate limit. Each project can change or turn off this limit. When the server loses events, the issue list says how many, why and what to do. An alert storm sends 10 alerts and then one message with the count of the others and the most severe issues.
 - **Retention.** Mothtrap removes old events after the retention period of the project (90 days by default). The issues and their counters stay.
-- **Roles.** Organizations, the owner, admin and member roles, and API tokens. There is no public sign-up. New users join by invitation (see "Add users").
+- **Roles.** One organization with the owner, admin and member roles, and API tokens. There is no public sign-up. New users join by invitation (see "Add users").
 - **Agent-first.** Each Mothtrap command accepts `--json`. An MCP server lets Claude Code, Codex or Cursor read an issue and its stack trace, and resolve the issue. A client CLI for your computer triages the errors, records deploys and installs the agent skills. Install it with one command (see [Client CLI (on your computer)](#client-cli-on-your-computer)).
 
 ### Planned
@@ -73,8 +73,10 @@ The screenshots show the demo data of `mothtrap demo`.
 Mothtrap does not have these features:
 
 - Cron monitors (check-ins) and user feedback.
-- Ticket creation in Jira.
+- Ticket creation in Jira and GitLab.
 - Alert channels for Microsoft Teams and PagerDuty.
+- Access to projects by team. Each member of the organization sees all its projects.
+- An audit log of the dashboard, and a rule that makes two-factor login necessary for all members.
 - Notification settings for each user, and a digest email.
 - Tracing, log storage, uptime checks and SSO.
 
@@ -1045,7 +1047,7 @@ If Telegram refuses a message, the channel shows the cause and the fix, for exam
 
 ## Connect GitHub
 
-[docs/integrations/github.md](docs/integrations/github.md) is the full guide. It has the setup, the path prefixes, the two ways to resolve by commit, the notes for GitHub Enterprise Server and a troubleshooting table.
+[docs/integrations/github.md](docs/integrations/github.md) is the full guide. It has the setup, the path prefixes, the two ways to resolve by commit, the notes for GitHub Enterprise Server and a troubleshooting table. No test ran against a real GitHub Enterprise Server yet.
 
 - **Code links.** Link the GitHub repository of a project in **Settings**, section **Repository**. Then each app frame of a stack trace opens its file and line on GitHub. A link needs no GitHub token.
 - **The GitHub App.** The instance owner creates the app from **Integrations**, which shows each step and the next one. An admin of each organization installs it, then picks the repository of a project from a list.
@@ -1177,7 +1179,7 @@ docker start mothtrap
 While the container is stopped, the SDKs cannot send events.
 
 > [!CAUTION]
-> Do not lose the `/data` volume. It holds `APP_KEY`. Mothtrap encrypts the sessions and the notification settings with `APP_KEY`. Without it, all sessions and setup links stop working.
+> Do not lose the `/data` volume. It holds `APP_KEY`. Mothtrap encrypts these values with `APP_KEY`: the sessions, the alert channels, the two-factor secrets of the users, the GitHub App credentials and the Linear API key. Without the key, nobody can read these values again. Then all sessions and setup links stop working, and users with two-factor login cannot log in. You must also set up the channels, GitHub and Linear again.
 
 With Postgres, also back up the database with `pg_dump`.
 
