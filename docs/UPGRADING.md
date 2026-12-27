@@ -217,7 +217,7 @@ The ingest waits for the migrations and keeps the new events in the spool. The m
 - **A limit for one event.** For one event, the ingest uses at most 50 MB of source maps. The first map always parses. The issue page says when some frames stay minified because of this limit.
 - **The code of a bundler.** A frame in the helper code of Vite 8 or Rolldown is no longer code of the app. This can change the group of an error only for browser apps that have such a frame. An app that you build with Vite 8 and that uses `import()` is the usual case. The issues and the events that you have do not change.
   - Most errors stay in their issue, because the next event finds it by all its frames.
-  - An error whose only app frames were this helper code opens a new issue one time. An example is a CSS file that did not load for an `import()`.
+  - An error whose only app frames were in the files `preload-helper`, `modulepreload-polyfill` or `rolldown-runtime` of a build opens a new issue one time.
   - If a build after the upgrade moves the helper code to another file, an error with an older issue opens a new issue one time. After that, a move of the helper code does not change the issue.
 
 ### Mute, delete and discard

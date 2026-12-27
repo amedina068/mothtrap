@@ -237,7 +237,7 @@ impl<'a> Code<'a> {
 }
 
 /// True for a function that has no name in the code, and for the code outside each function.
-pub(super) fn has_no_name(name: &str) -> bool {
+pub(crate) fn has_no_name(name: &str) -> bool {
     // `Timeout._onTimeout` is the callback of each `setTimeout`. Firefox ends the name of a function
     // with no name with `/<`. Python writes `<lambda>` and `<module>`.
     matches!(name, "" | "?" | "Timeout._onTimeout")

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use sourcemap::DecodedMap;
 pub use sourcemap::SourceMap;
 
+use crate::grouping::has_no_name;
 use crate::limits::{MAX_CONTEXT_LINE_CHARS, MAX_CONTEXT_LINES, MAX_PATH_CHARS, MAX_SYMBOL_CHARS};
 use crate::model::{Event, Frame, FrameNotes, Stacktrace};
 use crate::normalize::cut;
@@ -235,8 +236,11 @@ struct Original {
 enum Lookup {
     /// The original position of the frame.
     Original(Box<Original>),
-    /// The bundler wrote the code at this position, so no source has it.
+    /// The bundler wrote the code of the file, and it makes no map for it.
     Bundler,
+    /// The token of the position has no source. It is the code that the bundler puts between the
+    /// modules, or a module of the app whose plugin gave no map.
+    NoSource,
     /// No map, or a position that the map does not have. The frame stays as the event sent it.
     Unknown,
 }
@@ -253,6 +257,10 @@ fn symbolicate_stack(
     maps: &mut impl Maps,
     scopes: &mut Scopes,
 ) -> Option<(Stacktrace, usize)> {
+    // True after a frame of the app with a source. The code around an `import()` always has such a
+    // newer frame. A frame of a library is no proof: a module with no map can call a library too, and
+    // the event then had no frame of the app.
+    let mut newer_source = false;
     // The newest frame first, because the work for the scopes has a limit...
     let newest_first = stack.frames.iter_mut().rev();
     let mut lookups: Vec<Lookup> = newest_first
@@ -260,7 +268,16 @@ fn symbolicate_stack(
             let mut skipped = false;
             let lookup = lookup(frame, debug_ids, maps, scopes, &mut skipped);
             frame.source_map_skipped = skipped;
-            lookup
+            match lookup {
+                Lookup::NoSource if newer_source && has_no_name(frame.function.as_deref().unwrap_or("")) => {
+                    Lookup::Bundler
+                }
+                Lookup::Original(original) => {
+                    newer_source |= frame.in_app && !original.path.as_deref().is_some_and(is_library);
+                    Lookup::Original(original)
+                }
+                other => other,
+            }
         })
         .collect();
     lookups.reverse();
@@ -325,7 +342,7 @@ fn lookup(
         return Lookup::Unknown;
     };
     if !token.has_source() {
-        return Lookup::Bundler;
+        return Lookup::NoSource;
     }
     let view = token.get_source_view();
     let (source, source_line) = (token.get_src_id(), token.get_src_line());
@@ -397,7 +414,7 @@ fn apply(frame: &mut Frame, original: Original, caller_name: Option<String>) {
     frame.lineno = Some(u64::from(original.line));
     frame.colno = Some(u64::from(original.column));
     if let Some(path) = original.path.filter(|path| !path.is_empty()) {
-        if path.split('/').any(|segment| segment == "node_modules") {
+        if is_library(&path) {
             frame.in_app = false;
         }
         frame.module = Some(cut(&path, MAX_SYMBOL_CHARS));
@@ -416,6 +433,11 @@ fn apply(frame: &mut Frame, original: Original, caller_name: Option<String>) {
     frame.pre_context = pre.filter(|lines| !lines.is_empty());
     frame.context_line = line;
     frame.post_context = post.filter(|lines| !lines.is_empty());
+}
+
+/// True for the source of a package.
+fn is_library(path: &str) -> bool {
+    path.split('/').any(|segment| segment == "node_modules")
 }
 
 /// The minified frame with only the position fields.
