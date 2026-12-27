@@ -27,10 +27,12 @@ const project: ProjectSettings = {
 function renderPage(
     update = true,
     changes: Partial<ProjectSettings> = {},
+    defaultRateLimit: number | null = 1000,
 ): void {
     render(
         <Settings
             project={{ ...project, ...changes }}
+            default_rate_limit={defaultRateLimit}
             platforms={[{ value: 'laravel', label: 'Laravel' }]}
             environments={[]}
             omitted_environments={0}
@@ -126,6 +128,31 @@ describe('project settings page', () => {
         const text = advanced().querySelector('summary')!.textContent!;
         expect(text.slice(text.indexOf('each issue. ') + 12)).toBe(expected);
     });
+
+    it.each([
+        [1000, 'At most 1,000 events each minute.', '1,000 (default)'],
+        [250, 'At most 250 events each minute.', '250 (default)'],
+        [null, 'No rate limit.', 'No limit'],
+    ])(
+        'shows the limit that applies when the field is empty and the default is %s',
+        (defaultRateLimit, sentence, placeholder) => {
+            renderPage(true, { rate_limit_per_minute: null }, defaultRateLimit);
+
+            expect(advanced().querySelector('summary')).toHaveTextContent(
+                sentence,
+            );
+            const field = screen.getByLabelText(
+                'Rate limit (events each minute)',
+            );
+            expect(field).toHaveValue(null);
+            expect(field).toHaveAttribute('placeholder', placeholder);
+            expect(field).toHaveAccessibleDescription(
+                defaultRateLimit === null
+                    ? 'Over the limit, the SDK gets 429 with Retry-After.'
+                    : 'To accept more events, type a higher number. Over the limit, the SDK gets 429 with Retry-After.',
+            );
+        },
+    );
 
     it('saves the name and keeps the saved advanced settings', () => {
         renderPage();

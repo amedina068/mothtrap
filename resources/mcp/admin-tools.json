@@ -284,7 +284,7 @@
     {
         "name": "set-setting",
         "title": "Set a project setting",
-        "description": "Changes one setting of a project from the allowlist that get-settings returns: event_retention_days (1 to 3650; a lower value lets the retention job delete older events), rate_limit_per_minute (a number, or none), scrub_defaults (true or false; false sends secrets and personal data to the database), hide_emails (true or false; true filters the email addresses of new events) and issue_limit_per_minute (the most events of one issue that keep their details in one minute, or none; Mothtrap only counts the others). The Rust ingest reads the new value within 5 seconds. Without confirm: true, the tool returns a preview and changes nothing. Settings from the environment cannot change here.",
+        "description": "Changes one setting of a project from the allowlist that get-settings returns: event_retention_days (1 to 3650; a lower value lets the retention job delete older events), rate_limit_per_minute (a number, or none for the default limit of the server), scrub_defaults (true or false; false sends secrets and personal data to the database), hide_emails (true or false; true filters the email addresses of new events) and issue_limit_per_minute (the most events of one issue that keep their details in one minute, or none; Mothtrap only counts the others). The Rust ingest reads the new value within 5 seconds. Without confirm: true, the tool returns a preview and changes nothing. Settings from the environment cannot change here.",
         "inputSchema": {
             "properties": {
                 "project": {

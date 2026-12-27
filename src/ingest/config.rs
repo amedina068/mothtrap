@@ -77,6 +77,18 @@ impl IngestConfig {
         present(self.spool_dir.as_ref()).is_some()
     }
 
+    /// The default rate limit that the dashboard shows. It is the value that the ingest uses, and
+    /// `None` means no limit. A page reads it here and not from `Ingest`, because `Ingest` locks
+    /// the spool folder: a page must open also when the ingest cannot start. With a wrong value
+    /// the ingest does not start, and the page shows the built-in default.
+    pub fn page_rate_limit(&self) -> Option<i64> {
+        let limit = present(self.default_rate_limit.as_ref())
+            .and_then(parse_rate_limit)
+            .unwrap_or(DEFAULT_RATE_LIMIT);
+
+        (limit > 0).then_some(limit)
+    }
+
     /// The checked settings, or the text of the first wrong variable. A relative spool folder
     /// starts at `base_path`.
     pub fn settings(&self, base_path: &std::path::Path) -> Result<Settings, String> {
@@ -99,6 +111,11 @@ impl IngestConfig {
             settings
         })
     }
+}
+
+/// `None` is a wrong value, and 0 is no limit.
+fn parse_rate_limit(value: &str) -> Option<i64> {
+    value.parse().ok().filter(|limit| *limit >= 0)
 }
 
 fn present(value: Option<&String>) -> Option<&str> {
@@ -188,7 +205,7 @@ impl Settings {
             })?;
         }
         if let Some(value) = var("MOTHTRAP_DEFAULT_RATE_LIMIT") {
-            let limit: i64 = value.parse().ok().filter(|n| *n >= 0).ok_or_else(|| {
+            let limit = parse_rate_limit(&value).ok_or_else(|| {
                 format!(
                     "MOTHTRAP_DEFAULT_RATE_LIMIT is \"{value}\". Use the events of a project each minute, for example 1000. Use 0 for no default limit."
                 )
@@ -218,6 +235,32 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_shows_the_default_rate_limit_that_the_ingest_uses() {
+        for (value, expected) in [
+            (None, Some(1000)),
+            (Some(" "), Some(1000)),
+            (Some("250"), Some(250)),
+            (Some("0"), None),
+            // The ingest does not start with a wrong value, but the page opens.
+            (Some("many"), Some(1000)),
+        ] {
+            let config = IngestConfig {
+                spool_dir: None,
+                spool_max_mb: None,
+                batch: None,
+                default_rate_limit: value.map(Into::into),
+                spool_project_max_percent: None,
+                browser_rate_limit: None,
+            };
+            assert_eq!(config.page_rate_limit(), expected, "{value:?}");
+
+            if let Ok(settings) = config.settings(std::path::Path::new("/")) {
+                assert_eq!(settings.default_rate_limit, expected, "{value:?}");
+            }
+        }
+    }
 
     #[test]
     fn the_abuse_settings_read_the_environment() {
