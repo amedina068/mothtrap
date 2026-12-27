@@ -21,10 +21,13 @@
 //!
 //! An empty value is no filter. A bad value is an `InvalidFilter` that names the filter.
 //!
-//! **The index.** `user`, `url` and `tag` read `issue_terms`, which has the distinct values of each
-//! issue. The job `IndexOldEvents` adds the values of the events from before an upgrade. Until it
-//! ends, `tag` reads `event_tags` and `user` also reads `events.user_id`, and `url` finds only the
-//! newer events.
+//! **The index.** `user` and `url` read `issue_terms`, which has the distinct values of each issue.
+//! The job `IndexOldEvents` adds the values of the events from before an upgrade. Until it ends,
+//! `user` also reads `events.user_id`, and `url` finds only the newer events.
+//!
+//! `tag` reads `issue_terms` on SQLite, after the job ends, and `event_tags` on Postgres. SQLite
+//! needed tens of seconds to test the tags of the events of a large project. Postgres does not, and
+//! it reads a tag of many issues faster from `event_tags`.
 
 use std::collections::BTreeMap;
 
@@ -675,7 +678,8 @@ struct Lookups {
     since: Option<civil::DateTime>,
     user: Option<Condition>,
     path: Option<Condition>,
-    /// The condition of `issue_terms` for each tag filter. `None` until the old events are there.
+    /// The condition of `issue_terms` for each tag filter. `None` when the filter reads
+    /// `event_tags`: on Postgres, and on SQLite until the old events are in `issue_terms`.
     tags: Vec<Option<Condition>>,
     /// True when one filter lists its issues by id, so no more than `LISTED_ISSUES` can match.
     few: bool,
@@ -732,7 +736,7 @@ impl Lookups {
             lookups.path = Some(matches);
         }
 
-        if indexed {
+        if indexed && terms.sqlite {
             for ((key, value), tag) in filters.tags.iter().zip(&mut lookups.tags) {
                 let (matches, listed) = terms.equals(format!("{TAG_PREFIX}{key}"), value, value).await?;
                 // A client name also matches the rows of `issue_clients`.
@@ -760,12 +764,25 @@ impl Terms {
             return Ok((db::raw!("1 = 0").into(), true));
         }
 
-        let ids = db::query!(
-            "SELECT DISTINCT issue_id FROM issue_terms WHERE project_id IN ({...projects}) AND kind = {kind} \
-             AND value IN ({first}, {second}) LIMIT {LISTED_ISSUES_AND_ONE}"
-        )
-        .select_as::<i64>()
-        .await?;
+        // One value has one row for each issue, so the read needs no `DISTINCT` and stops at the
+        // limit. With `DISTINCT`, Postgres first reads all the rows of a common value.
+        let mut values = vec![first];
+        let ids = if first == second {
+            db::query!(
+                "SELECT issue_id FROM issue_terms WHERE project_id IN ({...projects}) AND kind = {kind} \
+                 AND value = {first} LIMIT {LISTED_ISSUES_AND_ONE}"
+            )
+            .select_as::<i64>()
+            .await?
+        } else {
+            values.push(second);
+            db::query!(
+                "SELECT DISTINCT issue_id FROM issue_terms WHERE project_id IN ({...projects}) AND kind = {kind} \
+                 AND value IN ({first}, {second}) LIMIT {LISTED_ISSUES_AND_ONE}"
+            )
+            .select_as::<i64>()
+            .await?
+        };
 
         if let Some(listed) = listed(ids) {
             return Ok((listed, true));
@@ -774,13 +791,13 @@ impl Terms {
         let matches = if self.sqlite {
             db::raw!(
                 "+issues.id IN (SELECT issue_id FROM issue_terms WHERE project_id IN ({...projects}) \
-                 AND kind = {kind} AND value IN ({first}, {second}))"
+                 AND kind = {kind} AND value IN ({...values}))"
             )
             .into()
         } else {
             db::raw!(
                 "issues.id IN (SELECT issue_id FROM issue_terms WHERE project_id IN ({...projects}) \
-                 AND kind = {kind} AND value IN ({first}, {second}))"
+                 AND kind = {kind} AND value IN ({...values}))"
             )
             .into()
         };

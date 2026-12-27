@@ -30,7 +30,8 @@ pub const USER: &str = "user";
 /// The kind of the path of the request.
 pub const PATH: &str = "path";
 
-/// The kind of a tag: this prefix and the key.
+/// The kind of a tag: this prefix and the key. Only SQLite has these rows, because the tag filter
+/// of Postgres reads `event_tags`.
 pub const TAG_PREFIX: &str = "t:";
 
 /// The most values of one lookup or one insert. Each one has 5 parameters, so a statement has at most
@@ -133,6 +134,7 @@ impl<'a> IssueTerms<'a> {
         let rows: Vec<_> = self
             .0
             .iter()
+            .filter(|((_, kind, _), _)| !(pg && kind.starts_with(TAG_PREFIX)))
             .filter(|(name, (_, day))| {
                 let hash = hash(name, day);
                 !known.has(hash) && written.insert(hash)
@@ -402,14 +404,19 @@ async fn old_events(first: i64, before: i64, limit: i64) -> laravel::Result<(i64
     let Some(next) = rows.last().map(|row| row.0) else {
         return Ok((first, 0, Vec::new()));
     };
-    let ids: Vec<i64> = rows.iter().map(|row| row.0).collect();
     let mut tags: HashMap<i64, Vec<(String, String)>> = HashMap::new();
 
-    for (event_id, key, value) in db::query!("SELECT event_id, key, value FROM event_tags WHERE event_id IN ({...ids})")
-        .select_as::<(i64, String, String)>()
-        .await?
-    {
-        tags.entry(event_id).or_default().push((key, value));
+    // Postgres has no tag row in `issue_terms`.
+    if db::default_connection()?.driver() == Driver::Sqlite {
+        let ids: Vec<i64> = rows.iter().map(|row| row.0).collect();
+
+        for (event_id, key, value) in
+            db::query!("SELECT event_id, key, value FROM event_tags WHERE event_id IN ({...ids})")
+                .select_as::<(i64, String, String)>()
+                .await?
+        {
+            tags.entry(event_id).or_default().push((key, value));
+        }
     }
 
     let hidden: HashSet<i64> = db::query!(

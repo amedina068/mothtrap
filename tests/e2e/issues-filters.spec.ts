@@ -95,7 +95,7 @@ test.describe('issue filters', () => {
         // QA-non-technical-1 and QA-non-technical-6.
         await expect(searchBox(page)).toHaveAttribute(
             'placeholder',
-            'Search the title and the culprit (the function or file of the error)',
+            'Search errors, user:, url: or key:value',
         );
 
         const reload = page.waitForRequest(
@@ -244,6 +244,47 @@ test.describe('issue filters', () => {
                 name: 'Remove the tag filter server_name: no-such-server',
             }),
         ).toBeVisible();
+    });
+
+    test('takes a tag and a user from the search field with the keyboard', async ({
+        page,
+    }) => {
+        test.slow();
+        await openIssues(page);
+        await page.keyboard.press('/');
+        await expect(searchBox(page)).toBeFocused();
+
+        await searchBox(page).pressSequentially('server_name:web-1');
+        await expect(page.getByText('Press Enter to filter.')).toBeVisible();
+        await searchBox(page).press('Enter');
+
+        await expect(
+            page.getByRole('button', {
+                name: 'Remove the tag filter server_name: web-1',
+            }),
+        ).toBeVisible();
+        await expect(searchBox(page)).toHaveValue('');
+        await expect(page.getByRole('table')).toBeVisible();
+
+        await searchBox(page).fill('user:nobody@example.com');
+        await searchBox(page).press('Enter');
+
+        await expect(page).toHaveURL(/user=nobody(%40|@)example\.com/);
+        await expect(
+            page.getByText(/^No error has the user nobody@example\.com\./),
+        ).toBeVisible();
+
+        await page
+            .getByRole('button', {
+                name: 'Remove the filter user: nobody@example.com',
+            })
+            .click();
+        await page.getByLabel('Assignee', { exact: true }).selectOption('none');
+        await expect(page).toHaveURL(/assignee=none/);
+        await page.getByLabel('Last seen', { exact: true }).selectOption('14d');
+        await expect(page).toHaveURL(/seen=14d/);
+
+        await checkEveryViewport(page, 'issues-search');
     });
 
     test('shows a toast that names a filter that is not valid', async ({

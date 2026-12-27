@@ -220,9 +220,9 @@ An event has at most 200 rows (`ingest_core::limits::MAX_TAGS`). An event from b
 
 The tag summary of the issue page counts in the database. It starts at the newest event of the issue, and stops after 5,000 events or 50,000 tags. It reads at most 200 tags of each event. It gives at most 100 keys with 5 values each, and `omitted_tags` has the number of the other keys. The keys `environment`, `release`, `browser`, `os` and `device` come first, then the keys of the most events. If an issue has more than 10 tags for each event, the summary can count fewer than 5,000 events. The page then says "Newest events, at most 5,000". The counts of `environment`, `release`, `browser`, `os` and `device` from the columns of `events` always have the 5,000 events.
 
-The tag filter of the issue list (`tag=key:value`) reads this table. The filter trims the key and the value. The ingest stores a tag value as sent. It cuts the value to 200 characters, but it does not trim it. So a value with a space at the start or at the end cannot be a filter. For the keys `browser`, `os` and `device`, the filter also reads `issue_clients`.
+The tag filter of the issue list (`tag=key:value`) reads this table on Postgres. On SQLite, it reads `issue_terms`, and it reads this table until the job `IndexOldEvents` ends. The filter trims the key and the value. The ingest stores a tag value as sent. It cuts the value to 200 characters, but it does not trim it. So a value with a space at the start or at the end cannot be a filter. For the keys `browser`, `os` and `device`, the filter also reads `issue_clients`.
 
-The indexes are `(issue_id, key, value)` and `(event_id)`. Postgres also has `(project_id, key, value)`, and it starts there for a rare tag. SQLite does not have this index: SQLite used it for each issue of the list, and read each tag row with that value.
+The indexes are `(issue_id, key, value)` and `(event_id)`. Postgres also has `(project_id, key, value)`, and it starts there for a rare tag. SQLite does not have this index: SQLite used it for each issue of the list, and read each tag row with that value. SQLite needed tens of seconds to test the tags of a large project with this table, so it reads `issue_terms`.
 
 Known limit: for a common tag, Postgres walks the issues of the current status in list order and probes `(issue_id, key, value)` for each issue. Postgres estimates the frequency of a tag over all statuses. So a tag that only issues of another status have looks common, and Postgres walks every issue of the current status. At 800,000 unresolved issues, this took 540 ms. If this limit becomes a problem, create a covering index `(project_id, key, value, issue_id)` with `CREATE INDEX CONCURRENTLY`. Then drop the index `(project_id, key, value)`, because the new index starts with the same columns.
 
@@ -358,7 +358,7 @@ One row for each distinct value of an issue that the issue search finds. Rust wr
 |---|---|
 | `user` | The id, the username or the email of the user of the app. One row for each one that the event has. The username and the email are in lower case. A value that the PII rules filtered gets no row. With `projects.hide_emails`, an email address gets no row. |
 | `path` | The path of `request.url`, with no domain and no query, in lower case. A segment that is a number, a UUID or a hex text of 16 characters or more is `{id}`. |
-| `t:` and the key | The value of a tag. |
+| `t:` and the key | The value of a tag. Only SQLite has these rows. The tag filter of Postgres reads `event_tags`. |
 
 - The key of a user is its id, else its username, else its email. `issues.users_seen` gets one more when the issue gets a new key.
 - An issue has at most 100 paths. The users and the tags have no limit.

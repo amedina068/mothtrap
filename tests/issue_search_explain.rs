@@ -179,13 +179,16 @@ fn assert_reads_terms_by_index(plan: &str, postgres: bool) {
     assert!(
         !plan
             .lines()
-            .any(|line| line.contains(" events ") || line.ends_with(" events") || line.contains("event_tags")),
+            .any(|line| line.contains(" events ") || line.ends_with(" events")),
         "{plan}"
     );
 
+    // The tag filter of Postgres reads the tags of the events.
     if postgres {
         assert!(!plan.contains("Seq Scan on issue_terms"), "{plan}");
+        assert!(!plan.contains("Seq Scan on event_tags"), "{plan}");
     } else {
+        assert!(!plan.contains("event_tags"), "{plan}");
         assert!(!plan.contains("SCAN issue_terms"), "{plan}");
     }
 }

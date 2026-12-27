@@ -1584,11 +1584,12 @@ async fn the_worker_stores_the_users_and_the_path_of_each_issue(laravel: Applica
                 .as_deref(),
             Some("/orders/{id}")
         );
+        // The tag filter of Postgres reads `event_tags`, so the table has no tag there.
         assert_eq!(
             app.text("SELECT value FROM issue_terms WHERE kind = 't:tenant'")
                 .await
                 .as_deref(),
-            Some("acme")
+            (app.backend != Backend::Postgres).then_some("acme")
         );
 
         // A project that hides email addresses keeps them out of the search.

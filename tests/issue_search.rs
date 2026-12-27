@@ -8,7 +8,7 @@ use app::actions::update_project::remove_email_terms;
 use app::ingest::store::index_old_events;
 use app::models::{IssueId, ProjectId, Role, User};
 use app::services::api_tokens;
-use laravel::db::{self, col, values};
+use laravel::db::{self, Driver, col, values};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use serde_json::{Value, json};
@@ -86,7 +86,9 @@ async fn the_search_finds_issues_by_user_url_tag_and_assignee(app: Application) 
         term(project.id, issue, "user", "42").await?;
         term(project.id, issue, "user", "ana@example.com").await?;
         term(project.id, issue, "path", "/checkout/pay").await?;
-        term(project.id, issue, "t:tenant", "acme").await?;
+        // The tag filter of Postgres reads the tags of the events, and SQLite reads the terms.
+        let (event, _) = create_event(issue, json!({})).await?;
+        add_tag(event, "tenant", "acme").await?;
     }
     term(project.id, list, "user", "7").await?;
     term(project.id, list, "path", "/users/{id}").await?;
@@ -257,7 +259,13 @@ async fn the_job_adds_the_old_events_to_the_search(app: Application) -> laravel:
 
     assert_eq!(values_of("user").await?, ["9", "ana@example.com", "bo@example.com"]);
     assert_eq!(values_of("path").await?, ["/checkout/{id}"]);
-    assert_eq!(values_of("t:tenant").await?, ["acme"]);
+    // The tag filter of Postgres reads `event_tags`, so the table has no tag there.
+    let tags: &[&str] = if db::default_connection()?.driver() == Driver::Postgres {
+        &[]
+    } else {
+        &["acme"]
+    };
+    assert_eq!(values_of("t:tenant").await?, tags);
     let users: i64 = db::table("issues")
         .filter(col("id").eq(issue))
         .value("users_seen")

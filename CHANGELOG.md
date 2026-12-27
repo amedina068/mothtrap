@@ -35,7 +35,8 @@ One migration adds two tables for the issue search. After the upgrade, a job add
 
 ### Changed
 
-- The tag filter reads a table with the distinct tags of each issue, so it is much faster on a large database. After the upgrade, a job adds the old events to this table.
+- On SQLite, the tag filter reads a table with the distinct tags of each issue, so it is much faster on a large database. After the upgrade, a job adds the old events to this table. Postgres reads the tags of the events, as before.
+- The issue list of one project with all statuses reads each status by its index, so it is faster on a large project.
 - `users_seen` counts a user with only a username or an email. Before, it counted only a user with an `id`.
 - **REST API:** the issue list answers `422` for a query parameter that it does not have.
 - The environment choices of the issue list are the oldest 100 environments, and the release choices have the releases with a deploy or a source map first. So invented names from a public browser key do not hide the real ones. The release control takes a release that is not in the list.
