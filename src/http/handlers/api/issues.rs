@@ -35,7 +35,7 @@ pub async fn index(ApiProject { token, member }: ApiProject, request: Request) -
         .map_err(|invalid| laravel::Error::from(InvalidInput::new().with(invalid.filter, invalid.message)))?
         .for_viewer(token.user.id);
     let page = keyset_pages::issues(
-        project.id,
+        &[project.id],
         &filters,
         page::per_page(params.text("per_page")),
         params.text("cursor"),

@@ -26,9 +26,9 @@ impl UserValues {
         let mut values = Self::default();
 
         for value in [
-            id.and_then(|id| term(id.to_owned())),
-            username.and_then(|name| term(name.to_lowercase())),
-            email.and_then(|email| term(email.to_lowercase())),
+            id.and_then(term),
+            username.and_then(|name| term(&name.to_lowercase())),
+            email.and_then(|email| term(&email.to_lowercase())),
         ]
         .into_iter()
         .flatten()
@@ -45,7 +45,7 @@ impl UserValues {
 }
 
 /// The value with no spaces around it, cut to the column, or `None` for no value.
-fn term(value: String) -> Option<String> {
+fn term(value: &str) -> Option<String> {
     let value = value.trim();
 
     if value.is_empty() || value.to_lowercase().contains(FILTERED) {
@@ -154,7 +154,7 @@ mod tests {
 
         let email = UserValues::new(Some(""), None, Some("ana@example.com"));
         assert_eq!(email.key.as_deref(), Some("ana@example.com"));
-        assert!(email.others.is_empty());
+        assert_eq!(email.others.len(), 0);
 
         // The same text as id and username is one value.
         let same = UserValues::new(Some("ana"), Some("Ana"), None);

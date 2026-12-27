@@ -99,7 +99,8 @@ mod keyset {
         Text,
     }
 
-    /// One ordered column: the column of the SQL, the key in the cursor, and the direction.
+    /// One ordered column: the column of the SQL, the key in the cursor, and the direction. The key
+    /// is also the name of the column in the row.
     #[derive(Debug, Clone, Copy)]
     pub struct Order {
         column: &'static str,
@@ -256,6 +257,19 @@ mod keyset {
             cursor: Option<&str>,
             values: impl Fn(&T) -> Vec<CursorValue>,
         ) -> laravel::Result<Result<CursorPage<T>, BadCursor>> {
+            self.paginate_all(vec![query], per_page, cursor, values).await
+        }
+
+        /// One page of the rows of all the `queries`, in one statement. No row can be in two of the
+        /// queries. Each query gets the cursor, the order and the limit, so the database reads at
+        /// most one page of each query from its index.
+        pub async fn paginate_all<T: FromRow + Send + 'static>(
+            &self,
+            queries: Vec<Builder>,
+            per_page: u64,
+            cursor: Option<&str>,
+            values: impl Fn(&T) -> Vec<CursorValue>,
+        ) -> laravel::Result<Result<CursorPage<T>, BadCursor>> {
             let cursor = match cursor.filter(|cursor| !cursor.is_empty()) {
                 None => None,
                 Some(text) => match self.decode(text) {
@@ -264,22 +278,25 @@ mod keyset {
                 },
             };
             let backwards = cursor.as_ref().is_some_and(|cursor| !cursor.points_to_next);
-            let mut query = query;
+            let mut pages: Vec<Builder> = queries
+                .into_iter()
+                .map(|query| {
+                    let query = query.when_some(cursor.as_ref(), |query, cursor| {
+                        query.filter(self.after(&cursor.values, backwards))
+                    });
 
-            if let Some(cursor) = &cursor {
-                query = query.filter(self.after(&cursor.values, backwards));
-            }
-
-            for order in &self.orders {
-                let descending = order.descending != backwards;
-                query = query.order_by(if descending {
-                    col(order.column).desc()
-                } else {
-                    col(order.column).asc()
-                });
-            }
-
-            let mut items: Vec<T> = query.limit(per_page + 1).get().await?;
+                    self.ordered(query, backwards, |order| order.column).limit(per_page + 1)
+                })
+                .collect();
+            let query = match pages.len() {
+                0 => return Ok(Ok(CursorPage::empty(per_page))),
+                1 => pages.remove(0),
+                // The union has no table name, so its order has the names of the row.
+                _ => self
+                    .ordered(db::union_all(pages), backwards, |order| order.key)
+                    .limit(per_page + 1),
+            };
+            let mut items: Vec<T> = query.get().await?;
             let has_more = items.len() as u64 > per_page;
             items.truncate(per_page as usize);
 
@@ -301,6 +318,19 @@ mod keyset {
                 items,
                 per_page,
             }))
+        }
+
+        /// The query in the order of the list, or in the opposite order when `backwards`.
+        fn ordered(&self, query: Builder, backwards: bool, name: impl Fn(&Order) -> &'static str) -> Builder {
+            self.orders.iter().fold(query, |query, order| {
+                let column = col(name(order));
+
+                query.order_by(if order.descending == backwards {
+                    column.asc()
+                } else {
+                    column.desc()
+                })
+            })
         }
 
         /// The rows after the cursor row in the order of the list, or before it when `backwards`:

@@ -460,17 +460,15 @@ fn new_event(
 /// The users and the path that the issue search finds, after the PII rules. The user fields that the
 /// app gives stay in the event. A project that hides email addresses keeps them out of the search.
 fn search_values(event: &Event, hide_emails: bool) -> SearchValues {
-    fn shown(value: &Option<String>, hide_emails: bool) -> Option<&str> {
-        value
-            .as_deref()
-            .filter(|value| !(hide_emails && store::is_email(value)))
+    fn shown(value: Option<&str>, hide_emails: bool) -> Option<&str> {
+        value.filter(|value| !(hide_emails && store::is_email(value)))
     }
 
     let users = event.user.as_ref().map_or_else(UserValues::default, |user| {
         UserValues::new(
-            shown(&user.id, hide_emails),
-            shown(&user.username, hide_emails),
-            shown(&user.email, hide_emails),
+            shown(user.id.as_deref(), hide_emails),
+            shown(user.username.as_deref(), hide_emails),
+            shown(user.email.as_deref(), hide_emails),
         )
     });
     let path = event

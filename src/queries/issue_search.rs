@@ -29,7 +29,7 @@
 use std::collections::BTreeMap;
 
 use ingest_core::search;
-use laravel::db::{self, Builder, Condition, Driver, col};
+use laravel::db::{self, Builder, Condition, Driver, IntoExpr, col};
 use laravel::time::{Timestamp, civil};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -122,6 +122,14 @@ pub enum StatusFilter {
 
 impl StatusFilter {
     pub const VALUES: [&str; 4] = ["unresolved", "resolved", "muted", "all"];
+
+    /// The values of `issues.status` that the filter shows.
+    fn statuses(self) -> &'static [&'static str] {
+        match self {
+            Self::All => &Self::VALUES[..Self::All as usize],
+            one => std::slice::from_ref(&Self::VALUES[one as usize]),
+        }
+    }
 
     fn parse(value: &str) -> Option<Self> {
         match value {
@@ -427,15 +435,144 @@ impl IssueFilters {
 /// The issues of the project that match the filters, with no order and no columns. A deleted issue
 /// matches nothing.
 pub async fn search(project_id: ProjectId, filters: &IssueFilters) -> laravel::Result<Builder> {
-    let mut query = db::table("issues").filter(col("issues.project_id").eq(project_id));
-
-    // The index (project_id, status, last_seen) answers both filters, so a count reads no issue row.
-    query = if filters.status == StatusFilter::All {
-        query.filter(col("issues.status").ne(Issue::DELETED_STATUS))
+    let lookups = Lookups::of(&[project_id], filters).await?;
+    // The ids of a rare value and the issues of one person are few. With no statistics, SQLite
+    // prefers each index of `project_id` to them, so the plus keeps those indexes out.
+    let few = (lookups.few || matches!(filters.assignee, Some(Assignee::Member(_))))
+        && db::default_connection()?.driver() == Driver::Sqlite;
+    let id = project_id.get();
+    let query = if few {
+        db::table("issues").filter(db::raw!("+issues.project_id = {id}"))
     } else {
-        query.filter(col("issues.status").eq(filters.status.as_str()))
+        db::table("issues").filter(col("issues.project_id").eq(project_id))
     };
 
+    // The index (project_id, status, last_seen) answers both filters, so a count reads no issue row.
+    let status = filters.status.as_str();
+    let query = if filters.status == StatusFilter::All {
+        query.filter(col("issues.status").ne(Issue::DELETED_STATUS))
+    } else if few {
+        query.filter(db::raw!("+issues.status = {status}"))
+    } else {
+        query.filter(col("issues.status").eq(status))
+    };
+
+    Ok(matching(query, filters, &lookups, |table| pairs_of(table, project_id)))
+}
+
+/// True when the page of one project joins one query for each status, as `search_projects` does.
+///
+/// The index `(project_id, status, last_seen)` has the order of the page only inside one status. One
+/// query with `status <> 'deleted'` reads and sorts each issue of the project. The other sorts, a
+/// text search and the issues of one person read all their issues, and one query does that faster.
+pub fn reads_by_status(filters: &IssueFilters) -> bool {
+    filters.status == StatusFilter::All
+        && filters.sort == Sort::LastSeen
+        && filters.query.is_none()
+        && !matches!(filters.assignee, Some(Assignee::Member(_)))
+}
+
+/// One page of the issues of the project in the order of the sort, with the `columns`.
+pub async fn page<const N: usize>(
+    project_id: ProjectId,
+    filters: &IssueFilters,
+    columns: [&'static str; N],
+    limit: u64,
+    offset: u64,
+) -> laravel::Result<Builder> {
+    if !reads_by_status(filters) {
+        let query = search(project_id, filters).await?.select(columns);
+
+        return Ok(ordered(query, filters.sort).limit(limit).offset(offset));
+    }
+
+    let branches = search_projects(&[project_id], filters)
+        .await?
+        .into_iter()
+        .map(|query| ordered(query.select(columns), filters.sort).limit(offset + limit));
+    // The union has no table name, so its order has the names of the row.
+    let sort = filters.sort.column().trim_start_matches("issues.");
+
+    Ok(db::union_all(branches)
+        .order_by(col(sort).desc())
+        .order_by(col("id").desc())
+        .limit(limit)
+        .offset(offset))
+}
+
+/// The most queries that one page joins on Postgres. Postgres needs about 0.12 ms to plan each one,
+/// also when the projects have few issues. The time of one `IN` query grows with the number of
+/// issues. With 200,000 issues, 150 queries and one `IN` query need about the same time (18 to 24 ms).
+/// With 1,000,000 issues, 150 queries need 32 ms, and one `IN` query needs 394 ms.
+pub const MAX_BRANCHES: usize = 150;
+
+/// The queries of one page of the issues of many projects, for `Keyset::paginate_all`. The index
+/// `(project_id, status, last_seen)` has the order of the page only inside one project and one status.
+///
+/// SQLite reads the projects one after the other, and it stops in each project at the first issue
+/// that is too old for the page. So the page has one query for each status. With two or more statuses
+/// in one query, SQLite can read each issue of the projects.
+///
+/// Postgres does not stop early. So the page has one query for each project and status. A text search
+/// and the other sorts must read each issue, and one query then reads them faster.
+pub async fn search_projects(project_ids: &[ProjectId], filters: &IssueFilters) -> laravel::Result<Vec<Builder>> {
+    let statuses = filters.status.statuses();
+    let lookups = Lookups::of(project_ids, filters).await?;
+
+    if db::default_connection()?.driver() != Driver::Postgres {
+        return Ok(statuses
+            .iter()
+            .map(|status| {
+                let query = db::table("issues")
+                    .filter(col("issues.project_id").is_in(project_ids))
+                    .filter(col("issues.status").eq(*status));
+
+                // SQLite makes a join of an `exists` with no limit, and it then does not stop early.
+                matching(query, filters, &lookups, |table| {
+                    pairs_of(table, col("issues.project_id")).limit(1)
+                })
+            })
+            .collect());
+    }
+
+    let ordered_by_index = filters.sort == Sort::LastSeen && filters.query.is_none();
+
+    if ordered_by_index && project_ids.len() * statuses.len() <= MAX_BRANCHES {
+        return Ok(project_ids
+            .iter()
+            .flat_map(|project_id| {
+                let lookups = &lookups;
+
+                statuses.iter().map(move |status| {
+                    let query = db::table("issues")
+                        .filter(col("issues.project_id").eq(*project_id))
+                        .filter(col("issues.status").eq(*status));
+
+                    matching(query, filters, lookups, |table| pairs_of(table, *project_id))
+                })
+            })
+            .collect());
+    }
+
+    let query = db::table("issues")
+        .filter(col("issues.project_id").is_in(project_ids))
+        .filter(col("issues.status").is_in(statuses.iter().copied()));
+
+    Ok(vec![matching(query, filters, &lookups, |table| {
+        pairs_of(table, col("issues.project_id"))
+    })])
+}
+
+/// The rows of a pair table, for example `issue_environments`, for the issue of the outer query.
+fn pairs_of(table: &str, project_id: impl IntoExpr) -> Builder {
+    db::table(table)
+        .filter(col(format!("{table}.issue_id")).eq(col("issues.id")))
+        .filter(col(format!("{table}.project_id")).eq(project_id))
+}
+
+/// Adds the filters after the project and the status. `pairs` gives the rows of a pair table for the
+/// issue.
+fn matching(mut query: Builder, filters: &IssueFilters, lookups: &Lookups, pairs: impl Fn(&str) -> Builder) -> Builder {
     if !filters.levels.is_empty() {
         query = query.filter(col("issues.level").is_in(&filters.levels));
     }
@@ -448,10 +585,7 @@ pub async fn search(project_id: ProjectId, filters: &IssueFilters) -> laravel::R
     ] {
         if let Some(value) = value {
             query = query.filter(db::exists(
-                db::table(table)
-                    .filter(col(format!("{table}.issue_id")).eq(col("issues.id")))
-                    .filter(col(format!("{table}.project_id")).eq(project_id))
-                    .filter(col(format!("{table}.{column}")).eq(value.as_str())),
+                pairs(table).filter(col(format!("{table}.{column}")).eq(value.as_str())),
             ));
         }
     }
@@ -465,17 +599,33 @@ pub async fn search(project_id: ProjectId, filters: &IssueFilters) -> laravel::R
         None => {}
     }
 
-    if let Some(seen) = filters.seen {
-        let since = utc::civil(Timestamp::from_second(
-            laravel::now().timestamp().as_second() - seen.seconds(),
-        )?);
+    if let Some(since) = lookups.since {
         query = query.filter(db::raw!("issues.last_seen >= {since}"));
     }
 
     query = in_range(query, filters.from, filters.to);
 
-    if filters.user.is_some() || filters.path.is_some() || !filters.tags.is_empty() {
-        query = with_terms(query, project_id, filters).await?;
+    for condition in [&lookups.user, &lookups.path].into_iter().flatten() {
+        query = query.filter(condition.clone());
+    }
+
+    // An exact match, so % and _ are text. The names from the user agent are in `issue_clients`, not
+    // in the tags.
+    for ((key, value), term) in filters.tags.iter().zip(&lookups.tags) {
+        let has = |table: &str| {
+            db::exists(
+                pairs(table)
+                    .filter(col(format!("{table}.key")).eq(key.as_str()))
+                    .filter(col(format!("{table}.value")).eq(value.as_str())),
+            )
+        };
+        // Until the old events are in `issue_terms`, the events have the tags.
+        let tag = term.clone().unwrap_or_else(|| has("event_tags"));
+        query = query.filter(if CLIENT_KEYS.contains(&key.as_str()) {
+            has("issue_clients") | tag
+        } else {
+            tag
+        });
     }
 
     if let Some(text) = &filters.query {
@@ -491,7 +641,7 @@ pub async fn search(project_id: ProjectId, filters: &IssueFilters) -> laravel::R
         query = query.filter(matches);
     }
 
-    Ok(query)
+    query
 }
 
 /// The issues with an event between `from` and `to`. An open range needs only the first or the last
@@ -518,116 +668,161 @@ fn in_range(mut query: Builder, from: Option<civil::DateTime>, to: Option<civil:
     query
 }
 
-/// The filters of `issue_terms`: the user, the path and the tags.
-async fn with_terms(mut query: Builder, project_id: ProjectId, filters: &IssueFilters) -> laravel::Result<Builder> {
-    let sqlite = db::default_connection()?.driver() == Driver::Sqlite;
-    let indexed = db::query!("SELECT 1 FROM search_backfill WHERE finished_at IS NULL")
-        .select_one()
-        .await?
-        .is_none();
-    let terms = Terms { project_id, sqlite };
-
-    if let Some(user) = &filters.user {
-        let lower = user.to_lowercase();
-        let mut matches = terms.equals(USER.to_owned(), user, &lower).await?;
-
-        if !indexed {
-            matches |= Condition::from(db::raw!(
-                "issues.id IN (SELECT issue_id FROM events WHERE project_id = {project_id} AND user_id = {user})"
-            ));
-        }
-
-        query = query.filter(matches);
-    }
-
-    if let Some(path) = &filters.path {
-        query = query.filter(terms.starts_with(PATH, path).await?);
-    }
-
-    // An exact match, so % and _ are text. The names from the user agent are in `issue_clients`, not
-    // in the tags.
-    for (key, value) in &filters.tags {
-        let has = |table: &str| {
-            db::exists(
-                db::table(table)
-                    .filter(col(format!("{table}.issue_id")).eq(col("issues.id")))
-                    .filter(col(format!("{table}.project_id")).eq(project_id))
-                    .filter(col(format!("{table}.key")).eq(key.as_str()))
-                    .filter(col(format!("{table}.value")).eq(value.as_str())),
-            )
-        };
-        // Until the old events are in `issue_terms`, the events have the tags.
-        let tag = if indexed {
-            terms.equals(format!("{TAG_PREFIX}{key}"), value, value).await?
-        } else {
-            has("event_tags").into()
-        };
-        query = query.filter(if CLIENT_KEYS.contains(&key.as_str()) {
-            Condition::from(has("issue_clients")) | tag
-        } else {
-            tag
-        });
-    }
-
-    Ok(query)
+/// The values that the conditions of one search need. `search` and `search_projects` read them one
+/// time for all their queries.
+struct Lookups {
+    /// The oldest `last_seen` of `seen`.
+    since: Option<civil::DateTime>,
+    user: Option<Condition>,
+    path: Option<Condition>,
+    /// The condition of `issue_terms` for each tag filter. `None` until the old events are there.
+    tags: Vec<Option<Condition>>,
+    /// True when one filter lists its issues by id, so no more than `LISTED_ISSUES` can match.
+    few: bool,
 }
 
-/// The lookups of `issue_terms` in one project.
+impl Lookups {
+    async fn of(project_ids: &[ProjectId], filters: &IssueFilters) -> laravel::Result<Self> {
+        let since = match filters.seen {
+            Some(seen) => Some(utc::civil(Timestamp::from_second(
+                laravel::now().timestamp().as_second() - seen.seconds(),
+            )?)),
+            None => None,
+        };
+        let mut lookups = Self {
+            since,
+            user: None,
+            path: None,
+            tags: vec![None; filters.tags.len()],
+            few: false,
+        };
+
+        if filters.user.is_none() && filters.path.is_none() && filters.tags.is_empty() {
+            return Ok(lookups);
+        }
+
+        let indexed = db::query!("SELECT 1 FROM search_backfill WHERE finished_at IS NULL")
+            .select_one()
+            .await?
+            .is_none();
+        let terms = Terms {
+            projects: project_ids.iter().map(|id| id.get()).collect(),
+            sqlite: db::default_connection()?.driver() == Driver::Sqlite,
+        };
+
+        if let Some(user) = &filters.user {
+            let lower = user.to_lowercase();
+            let (mut matches, listed) = terms.equals(USER.to_owned(), user, &lower).await?;
+            // The ids of the events are a second list, and it has no limit.
+            lookups.few |= listed && indexed;
+            let projects = &terms.projects;
+
+            if !indexed && !projects.is_empty() {
+                matches |= Condition::from(db::raw!(
+                    "issues.id IN (SELECT issue_id FROM events WHERE project_id IN ({...projects}) AND user_id = {user})"
+                ));
+            }
+
+            lookups.user = Some(matches);
+        }
+
+        if let Some(path) = &filters.path {
+            let (matches, listed) = terms.starts_with(PATH, path).await?;
+            lookups.few |= listed;
+            lookups.path = Some(matches);
+        }
+
+        if indexed {
+            for ((key, value), tag) in filters.tags.iter().zip(&mut lookups.tags) {
+                let (matches, listed) = terms.equals(format!("{TAG_PREFIX}{key}"), value, value).await?;
+                // A client name also matches the rows of `issue_clients`.
+                lookups.few |= listed && !CLIENT_KEYS.contains(&key.as_str());
+                *tag = Some(matches);
+            }
+        }
+
+        Ok(lookups)
+    }
+}
+
+/// The reads of `issue_terms` in the projects.
 struct Terms {
-    project_id: ProjectId,
+    projects: Vec<i64>,
     sqlite: bool,
 }
 
 impl Terms {
     /// The issues with the value `first` or `second`.
-    async fn equals(&self, kind: String, first: &str, second: &str) -> laravel::Result<Condition> {
-        let project_id = self.project_id;
+    async fn equals(&self, kind: String, first: &str, second: &str) -> laravel::Result<(Condition, bool)> {
+        let projects = &self.projects;
+
+        if projects.is_empty() {
+            return Ok((db::raw!("1 = 0").into(), true));
+        }
+
         let ids = db::query!(
-            "SELECT DISTINCT issue_id FROM issue_terms WHERE project_id = {project_id} AND kind = {kind} \
+            "SELECT DISTINCT issue_id FROM issue_terms WHERE project_id IN ({...projects}) AND kind = {kind} \
              AND value IN ({first}, {second}) LIMIT {LISTED_ISSUES_AND_ONE}"
         )
         .select_as::<i64>()
         .await?;
 
-        Ok(match listed(ids) {
-            Some(listed) => listed,
-            None if self.sqlite => db::raw!(
-                "+issues.id IN (SELECT issue_id FROM issue_terms WHERE project_id = {project_id} \
+        if let Some(listed) = listed(ids) {
+            return Ok((listed, true));
+        }
+
+        let matches = if self.sqlite {
+            db::raw!(
+                "+issues.id IN (SELECT issue_id FROM issue_terms WHERE project_id IN ({...projects}) \
                  AND kind = {kind} AND value IN ({first}, {second}))"
             )
-            .into(),
-            None => db::raw!(
-                "issues.id IN (SELECT issue_id FROM issue_terms WHERE project_id = {project_id} \
+            .into()
+        } else {
+            db::raw!(
+                "issues.id IN (SELECT issue_id FROM issue_terms WHERE project_id IN ({...projects}) \
                  AND kind = {kind} AND value IN ({first}, {second}))"
             )
-            .into(),
-        })
+            .into()
+        };
+
+        Ok((matches, false))
     }
 
     /// The issues with a value that starts with `start`. The index gives it as one range.
-    async fn starts_with(&self, kind: &'static str, start: &str) -> laravel::Result<Condition> {
-        let project_id = self.project_id;
+    async fn starts_with(&self, kind: &'static str, start: &str) -> laravel::Result<(Condition, bool)> {
+        let projects = &self.projects;
+
+        if projects.is_empty() {
+            return Ok((db::raw!("1 = 0").into(), true));
+        }
+
         let end = format!("{start}{}", char::MAX);
         let ids = db::query!(
-            "SELECT DISTINCT issue_id FROM issue_terms WHERE project_id = {project_id} AND kind = {kind} \
+            "SELECT DISTINCT issue_id FROM issue_terms WHERE project_id IN ({...projects}) AND kind = {kind} \
              AND value >= {start} AND value < {end} LIMIT {LISTED_ISSUES_AND_ONE}"
         )
         .select_as::<i64>()
         .await?;
 
-        Ok(match listed(ids) {
-            Some(listed) => listed,
-            None if self.sqlite => db::raw!(
-                "+issues.id IN (SELECT issue_id FROM issue_terms WHERE project_id = {project_id} \
+        if let Some(listed) = listed(ids) {
+            return Ok((listed, true));
+        }
+
+        let matches = if self.sqlite {
+            db::raw!(
+                "+issues.id IN (SELECT issue_id FROM issue_terms WHERE project_id IN ({...projects}) \
                  AND kind = {kind} AND value >= {start} AND value < {end})"
             )
-            .into(),
-            None => db::raw!(
-                "issues.id IN (SELECT issue_id FROM issue_terms WHERE project_id = {project_id} \
+            .into()
+        } else {
+            db::raw!(
+                "issues.id IN (SELECT issue_id FROM issue_terms WHERE project_id IN ({...projects}) \
                  AND kind = {kind} AND value >= {start} AND value < {end})"
             )
-            .into(),
-        })
+            .into()
+        };
+
+        Ok((matches, false))
     }
 }
 

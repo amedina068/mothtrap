@@ -86,7 +86,7 @@ impl<'a> IssueTerms<'a> {
         let (_, newest) = self.0.entry(name).or_insert_with(|| (project_id, day.to_owned()));
 
         if newest.as_str() < day {
-            *newest = day.to_owned();
+            day.clone_into(newest);
         }
     }
 

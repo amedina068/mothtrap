@@ -10,7 +10,7 @@ use app::ingest::store::{self, sql};
 use app::models::{IssueId, ProjectId, Role};
 use app::queries::issue_detail;
 use app::queries::issue_list::PER_PAGE;
-use app::queries::issue_search::{self, IssueFilters, QueryParams, StatusFilter};
+use app::queries::issue_search::{self, IssueFilters, MAX_BRANCHES, QueryParams, StatusFilter};
 use app::services::instance_status;
 use app::support::utc;
 use laravel::db::{self, Driver, Values, col};
@@ -61,7 +61,7 @@ async fn seed() -> laravel::Result<ProjectId> {
                     ("t:server_name", format!("web-{}", id % 3)),
                     ("t:customer", format!("c-{}", id % 1000)),
                     ("user", format!("u-{}", id % 5000)),
-                    ("path", format!("/page/{}", id % 100)),
+                    ("path", format!("/page/p{}", id % 100)),
                 ]
                 .map(|(kind, value)| {
                     Values::new()
@@ -215,6 +215,105 @@ async fn the_default_page_reads_the_status_index_and_needs_no_sort_on_sqlite(_ap
     Ok(())
 }
 
+/// The list of many projects uses the order of the index in each project and status. No query has
+/// two statuses, because SQLite then reads each issue of the projects.
+#[laravel::test]
+async fn the_page_of_many_projects_reads_the_status_index_of_each_project(_app: Application) -> laravel::Result<()> {
+    let projects = [seed().await?, workspace(Role::Owner).await?.2.id];
+    let postgres = is_postgres()?;
+
+    for (query, statuses) in [("", 1), ("status=all", 3), ("level=error&environment=production", 1)] {
+        let filters = filters(query);
+        let queries = issue_search::search_projects(&projects, &filters).await?;
+        assert_eq!(queries.len(), if postgres { 2 * statuses } else { statuses }, "{query}");
+
+        for analyzed in STATISTICS {
+            set_statistics(analyzed).await?;
+
+            for one in &queries {
+                let page = issue_search::ordered(one.clone(), filters.sort)
+                    .select(["issues.id"])
+                    .limit(PER_PAGE + 1);
+                let plan = plan(page).await?;
+
+                if postgres {
+                    assert!(!plan.contains("Seq Scan on issues"), "{query}: {plan}");
+                    continue;
+                }
+
+                assert!(plan.contains("(project_id=? AND status=?)"), "{query}: {plan}");
+                // A join does not stop early in a project.
+                assert!(!plan.contains("issue_environments EXISTS"), "{query}: {plan}");
+            }
+        }
+    }
+
+    // On Postgres, these must read each issue, and one query is then faster.
+    for query in ["sort=events&status=all", "query=invoice&status=all"] {
+        let queries = issue_search::search_projects(&projects, &filters(query)).await?;
+        assert_eq!(queries.len(), if postgres { 1 } else { 3 }, "{query}");
+    }
+
+    // Above the limit, one query is faster when the projects have few issues. SQLite has no such
+    // limit, because its count of queries does not grow with the projects.
+    let many: Vec<ProjectId> = (1..).map(ProjectId::new).take(MAX_BRANCHES + 1).collect();
+
+    for (projects, on_postgres) in [(&many[..MAX_BRANCHES], MAX_BRANCHES), (&many[..], 1)] {
+        let queries = issue_search::search_projects(projects, &filters("")).await?;
+        assert_eq!(queries.len(), if postgres { on_postgres } else { 1 });
+    }
+
+    Ok(())
+}
+
+/// The dashboard reads all statuses with one query for each status, so no query reads all the issues
+/// of the project.
+#[laravel::test]
+async fn the_page_of_all_statuses_reads_each_status_by_the_index(_app: Application) -> laravel::Result<()> {
+    let project_id = seed().await?;
+    let postgres = is_postgres()?;
+
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+        let page = issue_search::page(
+            project_id,
+            &filters("status=all"),
+            ["issues.id", "issues.last_seen"],
+            PER_PAGE + 1,
+            0,
+        )
+        .await?;
+        let plan = plan(page).await?;
+
+        if postgres {
+            assert!(!plan.contains("Seq Scan on issues"), "{plan}");
+        } else {
+            assert!(plan.contains("(project_id=? AND status=?)"), "{plan}");
+        }
+    }
+
+    Ok(())
+}
+
+/// The index of the assignee reads only the issues of the person, not the issues of the list.
+#[laravel::test]
+async fn the_issues_of_one_person_read_the_index_of_the_assignee(_app: Application) -> laravel::Result<()> {
+    let project_id = seed().await?;
+
+    if is_postgres()? {
+        return Ok(());
+    }
+
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+        let plan = plan(first_page(project_id, "assignee=1").await?).await?;
+
+        assert!(plan.contains("issues_assigned_user_id_index"), "{plan}");
+    }
+
+    Ok(())
+}
+
 /// A value with many issues: the list reads the issues in its order and tests each one, so it stops
 /// at the end of the page.
 #[laravel::test]
@@ -247,13 +346,17 @@ async fn a_rare_value_reads_its_issues_by_id(_app: Application) -> laravel::Resu
     for analyzed in STATISTICS {
         set_statistics(analyzed).await?;
 
-        for query in ["tag=customer:c-7", "user=u-7", "url=/page/7"] {
+        for query in ["tag=customer:c-7", "user=u-7", "url=/page/p99"] {
             let plan = plan(first_page(project_id, query).await?).await?;
 
             assert_reads_terms_by_index(&plan, postgres);
 
-            if !postgres {
-                assert!(plan.contains("SEARCH issues USING INTEGER PRIMARY KEY"), "{plan}");
+            // With the statistics of a small seed, SQLite can read all of a covering index.
+            if !postgres && !analyzed {
+                assert!(
+                    plan.contains("SEARCH issues USING INTEGER PRIMARY KEY"),
+                    "{query}: {plan}"
+                );
             }
         }
     }

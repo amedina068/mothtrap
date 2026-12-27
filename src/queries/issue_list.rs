@@ -75,28 +75,27 @@ pub fn page_number(params: &QueryParams) -> u64 {
 /// One page of rows in the page shape `{data, meta}`, with no total.
 pub async fn rows(project_id: ProjectId, filters: &IssueFilters, page: u64) -> laravel::Result<Value> {
     let offset = (page - 1) * PER_PAGE;
-    let mut rows: Vec<IssueRow> = issue_search::ordered(issue_search::search(project_id, filters).await?, filters.sort)
-        .select([
-            "issues.id",
-            "issues.title",
-            "issues.culprit",
-            "issues.level",
-            "issues.status",
-            "issues.is_regression",
-            "issues.resolved_in_release",
-            "issues.resolved_in_next_release",
-            "issues.muted_until",
-            "issues.mute_condition",
-            "issues.mute_target",
-            "issues.times_seen",
-            "issues.times_sampled",
-            "issues.users_seen",
-            "issues.first_seen",
-            "issues.last_seen",
-            "issues.assigned_user_id",
-        ])
-        .limit(PER_PAGE + 1)
-        .offset(offset)
+    let columns = [
+        "issues.id",
+        "issues.title",
+        "issues.culprit",
+        "issues.level",
+        "issues.status",
+        "issues.is_regression",
+        "issues.resolved_in_release",
+        "issues.resolved_in_next_release",
+        "issues.muted_until",
+        "issues.mute_condition",
+        "issues.mute_target",
+        "issues.times_seen",
+        "issues.times_sampled",
+        "issues.users_seen",
+        "issues.first_seen",
+        "issues.last_seen",
+        "issues.assigned_user_id",
+    ];
+    let mut rows: Vec<IssueRow> = issue_search::page(project_id, filters, columns, PER_PAGE + 1, offset)
+        .await?
         .get()
         .await?;
 
