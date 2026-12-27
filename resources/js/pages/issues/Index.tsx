@@ -399,7 +399,8 @@ export default function Index({
                         Issues
                     </h1>
                     <p className="wrap-anywhere text-muted-foreground sm:text-sm">
-                        The errors of {project.name}, grouped by fingerprint.
+                        Find the errors of {project.name} by title, user, URL or
+                        tag.
                     </p>
                 </header>
 
