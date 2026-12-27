@@ -6,7 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-The upgrade adds six migrations. Four of them add six empty columns to `issues`, one empty column to `projects`, a small index, and the table `discarded_groups`. They change no old row. Back up the `/data` volume first. Read [docs/UPGRADING.md](docs/UPGRADING.md) for the new alerts of a muted issue.
+## [0.12.0] - 2026-12-27
+
+The upgrade adds six migrations. Four of them add six empty columns to `issues`, one empty column to `projects`, a small index, and the table `discarded_groups`. They change no old row. Back up the `/data` volume first. Read [From v0.11 to v0.12](docs/UPGRADING.md#from-v011-to-v012) before the upgrade.
 
 One migration adds two tables for the issue search. After the upgrade, a job adds the old events to the search. One more migration changes the table `source_maps`: a map can have no release. After an upload with no release, v0.11.0 cannot read the table, so a return to v0.11.0 needs the backup.
 
@@ -1271,7 +1273,9 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/amedina068/mothtrap/compare/v0.11.0...v0.12.0
+[0.11.0]: https://github.com/amedina068/mothtrap/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/amedina068/mothtrap/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/amedina068/mothtrap/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/amedina068/mothtrap/compare/v0.9.0...v0.9.1
