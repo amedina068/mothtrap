@@ -436,7 +436,7 @@ The client CLI needs Mothtrap v0.7.0 or later. The device login, the project slu
    mothtrap mcp connect --client claude
    ```
 
-   `mothtrap mcp connect` prints the config. Add `--write` to apply it. The config holds only the name `MOTHTRAP_TOKEN`, never the token. In Claude Code, v0.2.1 of the CLI adds the server only for the current folder. For all folders, use the command of the page **AI agents (MCP)**.
+   `mothtrap mcp connect` prints the config. Add `--write` to apply it. The config holds only the name of a variable, never the token. In Claude Code, the CLI v0.3.0 or later adds the server for all your folders. An older version adds it only for the current folder.
 
 `mothtrap doctor` of the client CLI checks the computer of the human. It is not the `doctor` server command.
 
@@ -462,6 +462,8 @@ The load tests of [docs/benchmarks.md](docs/benchmarks.md) give these sizes. Eac
 - One client address can send 100 events each minute with a browser key (`mtp_`). A browser key is public, so this limit stops one client before it uses the limit of the whole project. An IPv6 address counts with its /64 network. To change the limit, set `MOTHTRAP_BROWSER_RATE_LIMIT` in the file of the installer option `--env-file`, or in `.env` of the Compose stack. `0` turns the limit off.
 - If a reverse proxy on the host sends the requests to Mothtrap, set `TRUSTED_PROXIES`. Without it, all clients have the address of the proxy, and they share the limit of one client address. `mothtrap doctor` warns about this case.
 - The app container used less than 800 MB of memory in all tests. With the 1 GB limit, it used less than 700 MB.
+- The smallest tested size is one container with 1 vCPU and 1 GB of memory, with no swap.
+- The image of v0.11.0 uses about 155 MB of disk. The download is 43 MB.
 
 ### Disk
 
@@ -506,10 +508,6 @@ SQLite is the default. Use it unless one of these conditions applies:
 - The database must be on another server than the app, for example a managed Postgres.
 
 Postgres does not increase the ingest limit. In the tests, Postgres wrote about 700 events each second, and SQLite about 800. Postgres needs its own CPU and memory. In the tests, it had the same limits as the app. At the ingest limit, it used 28 % of one CPU on average and at most 210 MB of memory.
-
-### Compared with Sentry self-hosted
-
-[Sentry self-hosted](https://develop.sentry.dev/self-hosted/#required-minimum-system-resources) asks for at least 4 CPU cores, 16 GB of RAM plus 16 GB of swap, and 20 GB of free disk. Mothtrap runs as one container. The smallest tested size is 1 vCPU and 1 GB of RAM, with no swap. The image is 157 MB.
 
 ## Common failures
 

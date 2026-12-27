@@ -9,7 +9,7 @@ pub const ALLOWED: [(&str, &str); 5] = [
     ("event_retention_days", "An integer from 1 to 3650."),
     (
         "rate_limit_per_minute",
-        "An integer from 1 to 1000000, or none for no project limit.",
+        "An integer from 1 to 1000000, or none for the default limit of the server.",
     ),
     (
         "issue_limit_per_minute",

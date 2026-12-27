@@ -5,7 +5,7 @@ import { CopyField } from '@/components/common/CopyButton';
 import { Time } from '@/components/common/Time';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { formatTime } from '@/lib/format';
+import { formatNumber, formatTime } from '@/lib/format';
 import { keyPhrase } from '@/lib/key-names';
 import type { KeyAction, ProjectKey } from '@/types/projects';
 
@@ -15,6 +15,10 @@ const KEY_BUTTON_CLASS = 'pointer-coarse:h-11';
 type KeyListProps = {
     keys: ProjectKey[];
     canManage: boolean;
+    /** The limit of the project in events each minute, or null. */
+    projectRateLimit: number | null;
+    /** The limit when the key and the project have none. Null is no limit. */
+    defaultRateLimit: number | null;
     onRotate: (key: ProjectKey) => void;
     onEdit: (key: ProjectKey) => void;
     onToggle: (key: ProjectKey) => void;
@@ -137,9 +141,33 @@ function showsScope({ scope, name }: ProjectKey): boolean {
     return Boolean(scope) && !name.toLowerCase().includes(scope ?? '');
 }
 
+/**
+ * The limit of a key. With no limit of its own, the limit of the project
+ * applies, or the default of the server when the project has none.
+ */
+function limitText(
+    own: number | null,
+    project: number | null,
+    byDefault: number | null,
+): string {
+    if (own !== null) {
+        return `Limit: ${formatNumber(own)} events a minute.`;
+    }
+
+    if (project !== null) {
+        return `Limit of the project: ${formatNumber(project)} events a minute.`;
+    }
+
+    return byDefault === null
+        ? 'No rate limit.'
+        : `Default limit of the project: ${formatNumber(byDefault)} events a minute.`;
+}
+
 export function KeyList({
     keys,
     canManage,
+    projectRateLimit,
+    defaultRateLimit,
     onRotate,
     onEdit,
     onToggle,
@@ -176,9 +204,11 @@ export function KeyList({
                                 </Badge>
                             </div>
                             <p className="text-sm text-muted-foreground">
-                                {key.rate_limit_per_minute
-                                    ? `Limit: ${key.rate_limit_per_minute} events a minute.`
-                                    : 'No rate limit.'}{' '}
+                                {limitText(
+                                    key.rate_limit_per_minute,
+                                    projectRateLimit,
+                                    defaultRateLimit,
+                                )}{' '}
                                 Last used{' '}
                                 <Time
                                     value={key.last_used_at}

@@ -73,6 +73,7 @@ One migration adds two tables for the issue search. After the upgrade, a job add
 
 ### Fixed
 
+- The settings page and the Keys page no longer say "No limit" when a project or a key has no rate limit of its own. They show the limit that applies, for example the default of 1,000 events each minute (`MOTHTRAP_DEFAULT_RATE_LIMIT`).
 - An error in a file that Vite 8 loads with `import()` stays one issue when a build moves the helper code of Vite to another file. The frame of this code is no longer code of the app, and it shows with **All frames**. A small number of errors can get a new issue one time. Read [UPGRADING](docs/UPGRADING.md#source-maps).
 - The issue page no longer asks for source maps for a minified frame that is not code of the app.
 - After the upload of a map with a new debug ID, the next events use it after at most 5 seconds. This helps a server that runs the build in the live folder.

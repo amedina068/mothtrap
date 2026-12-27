@@ -5,9 +5,12 @@ import { chipsOf } from '@/components/issues/list/FilterChips';
 import { Button } from '@/components/ui/button';
 import type { IssueFilters } from '@/lib/issue-filters';
 import {
+    applySearch,
     hasActiveFilters,
+    hasSearchFilter,
     ISSUE_STATUS_LABELS,
     issueFiltersHref,
+    parseSearch,
     withIssueFilters,
     withPage,
 } from '@/lib/issue-filters';
@@ -18,18 +21,22 @@ import type { StatusCounts } from '@/types/issues';
 import type { Member } from '@/types/members';
 
 /**
- * A search word such as `is:unresolved` or `level:error`. The search reads
- * only the title and the culprit, so such a word matches no issue.
+ * The filters of a search text such as `is:resolved`. The search field makes
+ * filters of these words, but a link with `?query=is:resolved` or a text in
+ * quotes searches the titles for them. Null when the text has no filter, or
+ * has one that the list does not accept. The field itself offers the filter
+ * of an email address or a URL.
  */
-const FILTER_WORD = /(^|\s)(?!https?:)[a-z_]+:\S/i;
+function filtersInSearch(filters: IssueFilters): IssueFilters | null {
+    const parts = parseSearch(filters.query ?? '');
 
-/** The hint for a search that looks like a filter. */
-export function searchHint(query: string | null): string | null {
-    if (query === null || !FILTER_WORD.test(query)) {
+    if (parts.guess !== null || !hasSearchFilter(parts)) {
         return null;
     }
 
-    return 'The search reads only the title and the culprit. It does not know words such as is:unresolved. Use the status tabs and the filters.';
+    const { next, rejected } = applySearch(filters, parts);
+
+    return rejected.length > 0 ? null : next;
 }
 
 function emptyTitle(filters: IssueFilters): string {
@@ -158,6 +165,7 @@ export function IssueListEmpty({
         }
 
         const isSeveral = activeCount(filters) > 1;
+        const asFilters = onChange ? filtersInSearch(filters) : null;
         const setup = filters.user === null ? undefined : notes.user_setup;
 
         return (
@@ -171,7 +179,8 @@ export function IssueListEmpty({
                 description={
                     (setup && 'No error of this project has a user.') ||
                     (reason(filters, notes) ??
-                        searchHint(filters.query) ??
+                        (asFilters &&
+                            `The search looked for the text "${filters.query}" in the title and the culprit.`) ??
                         (isSeveral
                             ? 'Remove a filter to see more issues.'
                             : 'Change the search or the filters to see more issues.'))
@@ -187,6 +196,15 @@ export function IssueListEmpty({
                                 >
                                     How to send the user
                                 </a>
+                            </Button>
+                        )}
+                        {asFilters && onChange && (
+                            <Button
+                                variant="outline"
+                                className="h-auto min-h-9 max-w-full wrap-anywhere whitespace-normal pointer-coarse:min-h-10"
+                                onClick={() => onChange(asFilters)}
+                            >
+                                Filter by {filters.query}
                             </Button>
                         )}
                         {isSeveral && onChange && (
