@@ -12,6 +12,7 @@ use laravel::prelude::*;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::alerts::senders::ChannelType;
 use crate::config::env_names::{self as names, OldName};
 use crate::config::mothtrap::Mothtrap;
 use crate::config::trust::Trust;
@@ -19,7 +20,7 @@ use crate::ingest::dead_letter::{DEFAULT_MAX_BYTES, DeadLetter};
 use crate::ingest::store::schema::EXPECTED_MIGRATION;
 use crate::integrations::github::client::{self, GithubError};
 use crate::integrations::github::jwt;
-use crate::models::{GithubApp, GithubInstallation, User};
+use crate::models::{GithubApp, GithubInstallation, NotificationChannel, User};
 use crate::services::{heartbeats, ingest_health, instance_status, mail_health, proxy_trust};
 use crate::support::utc;
 use crate::support::utc::iso8601;
@@ -162,7 +163,7 @@ async fn check(id: &'static str) -> Check {
         "scheduler_heartbeat" => scheduler_heartbeat().await,
         "alert_dispatcher" => alert_dispatcher().await,
         "cache_store" => cache_store(),
-        "mail" => mail(),
+        "mail" => mail().await,
         "owner" => owner().await,
         "app_env" => app_env(),
         "trusted_proxies" => trusted_proxies().await,
@@ -384,6 +385,13 @@ async fn queue_heartbeat() -> Check {
 
     let beat = heartbeats::last(heartbeats::QUEUE).await;
 
+    if !heartbeats::is_fresh(beat) && heartbeats::is_starting().await {
+        return Check::ok(
+            "queue_heartbeat",
+            "The server started less than 2 minutes ago. The first heartbeat of the queue worker is still to come.",
+        );
+    }
+
     match beat {
         Some(at) if heartbeats::is_fresh(beat) => Check::ok(
             "queue_heartbeat",
@@ -407,6 +415,13 @@ async fn queue_heartbeat() -> Check {
 
 async fn scheduler_heartbeat() -> Check {
     let beat = heartbeats::last(heartbeats::SCHEDULER).await;
+
+    if !heartbeats::is_fresh(beat) && heartbeats::is_starting().await {
+        return Check::ok(
+            "scheduler_heartbeat",
+            "The server started less than 2 minutes ago. The first run of the scheduler is still to come.",
+        );
+    }
 
     match beat {
         Some(at) if heartbeats::is_fresh(beat) => {
@@ -469,8 +484,17 @@ fn cache_store() -> Check {
     }
 }
 
-fn mail() -> Check {
+/// A mailer that sends nothing is a problem when a channel needs it, or when somebody chose a mailer
+/// and did not finish its setup. A new install has neither.
+async fn mail() -> Check {
     match mail_health::message() {
+        Some(_) if !mail_health::is_incomplete() && !has_email_channel().await => Check::ok(
+            "mail",
+            format!(
+                "This server does not send email, and no active channel needs it. For email alerts: {}",
+                mail_health::SETUP
+            ),
+        ),
         Some(health) => Check::warn(
             "mail",
             format!(
@@ -483,6 +507,16 @@ fn mail() -> Check {
         ),
         None => Check::ok("mail", format!("The mailer is {}.", laravel::config().mail.default)),
     }
+}
+
+/// Whether an active channel sends email. A database error reads as yes, so the check still warns.
+async fn has_email_channel() -> bool {
+    NotificationChannel::query()
+        .filter(NotificationChannel::channel_type.eq(ChannelType::Email.as_str()))
+        .filter(NotificationChannel::is_active.eq(true))
+        .exists()
+        .await
+        .unwrap_or(true)
 }
 
 async fn owner() -> Check {
@@ -538,8 +572,8 @@ fn app_debug() -> Check {
     }
 }
 
-/// `TRUSTED_PROXIES=*`, or requests from a private address that is not a trusted proxy, as from
-/// a proxy on the host in front of the Compose stack.
+/// `TRUSTED_PROXIES=*`, or requests of a proxy on a private address that is not trusted, as from a
+/// proxy on the host in front of the Compose stack.
 async fn trusted_proxies() -> Check {
     let proxies = laravel::config().section::<Trust>().proxies();
 
@@ -555,13 +589,13 @@ async fn trusted_proxies() -> Check {
         return Check::warn(
             "trusted_proxies",
             format!(
-                "Requests came from the private address {}, which is not a trusted proxy (last at {}). If a reverse proxy sends them, the app sees that address for each client, so the login limit and the ingest limits are one limit for all clients.",
+                "A reverse proxy at the private address {} sends requests, and the app does not trust it (last at {}). The app sees that address for each client, so the login limit and the ingest limits are one limit for all clients.",
                 record.address,
                 laravel::time::Timestamp::from_second(record.at).map_or_else(|_| record.at.to_string(), iso8601)
             ),
             format!(
-                "If {} is your reverse proxy (for a Compose stack, the gateway of its Docker network), set TRUSTED_PROXIES={} and start the container again. If it is a client on your private network, you can ignore this warning.",
-                record.address, record.address
+                "Set TRUSTED_PROXIES={} and start the container again. For a Compose stack, this address is the gateway of its Docker network.",
+                record.address
             ),
         );
     }

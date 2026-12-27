@@ -197,6 +197,11 @@ async fn the_doctor_names_the_missing_key(_app: Application) -> laravel::Result<
 
     assert_eq!(check["status"], "warn");
     assert!(check["message"].as_str().unwrap().contains("RESEND_API_KEY is not set"));
+    // The banner names the exact problem too, not only that email is not set up.
+    assert_eq!(
+        mail_health::banner().as_deref(),
+        Some("The mailer is resend, but RESEND_API_KEY is not set. Email alerts are not sent.")
+    );
 
     Ok(())
 }

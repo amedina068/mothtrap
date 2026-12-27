@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import type { MutationOptions } from '@/hooks/use-mutation';
 import { useMutation } from '@/hooks/use-mutation';
+import { keyPhrase } from '@/lib/key-names';
 import { rotate } from '@/routes/projects/keys';
 import type { ProjectKey } from '@/types/projects';
 
@@ -43,7 +44,7 @@ export function RotateKeyDialog({
         <ConfirmDialog
             open={open}
             onOpenChange={onOpenChange}
-            title={`Rotate the key ${projectKey?.name ?? ''}?`}
+            title={`Rotate the ${keyPhrase(projectKey?.name ?? '')}?`}
             description={result(projectKey)}
             confirmLabel="Rotate the key"
             processing={processing('rotate')}

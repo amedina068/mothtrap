@@ -10,7 +10,10 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import AppLayout from '@/layouts/AppLayout';
 import { formatCount } from '@/lib/format';
-import { create as projectsCreate } from '@/routes/projects';
+import {
+    create as projectsCreate,
+    index as projectsIndex,
+} from '@/routes/projects';
 import { index as issuesIndex } from '@/routes/projects/issues';
 
 type Project = {
@@ -198,7 +201,7 @@ export default function Index({ projects, stats, can }: IndexProps) {
     const empty = projects.length === 0;
 
     return (
-        <AppLayout>
+        <AppLayout breadcrumbs={[{ title: 'Projects', href: projectsIndex() }]}>
             <Head title="Projects" />
 
             <div className="flex flex-col gap-8">
@@ -206,8 +209,7 @@ export default function Index({ projects, stats, can }: IndexProps) {
                     <div className="flex flex-col gap-1">
                         <h1 className="text-xl font-semibold">Projects</h1>
                         <p className="text-muted-foreground sm:text-sm">
-                            Each project has its own Mothtrap keys, issues and
-                            alert rules.
+                            Each project has its own keys, issues and alerts.
                         </p>
                     </div>
                     {/* With no project, the empty state has the one primary action. */}

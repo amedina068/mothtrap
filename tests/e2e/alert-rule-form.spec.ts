@@ -53,7 +53,7 @@ test.describe('alert rule form', () => {
         test.slow();
         await page.goto(`/projects/${project?.id}/alerts`);
         await expect(
-            page.getByRole('heading', { level: 1, name: 'Alert rules' }),
+            page.getByRole('heading', { level: 1, name: 'Alerts' }),
         ).toBeVisible();
 
         await page.getByRole('button', { name: 'New rule' }).click();
@@ -109,7 +109,7 @@ test.describe('alert rule form', () => {
         await page.goto(alerts);
         const heading = page.getByRole('heading', {
             level: 1,
-            name: 'Alert rules',
+            name: 'Alerts',
         });
         await expect(heading).toBeVisible();
 

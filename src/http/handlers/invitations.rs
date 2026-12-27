@@ -12,7 +12,7 @@ use crate::actions::invitations::{self, Joiner, NOT_VALID};
 use crate::http::handlers::{projects, session};
 use crate::http::toast_success as toast;
 use crate::models::{Organization, OrganizationInvitation, User};
-use crate::services::users;
+use crate::services::{password_rules, users};
 use crate::support::utc;
 
 pub const OTHER_EMAIL: &str = "This invitation is for another email address. Log out, then open the link again.";
@@ -26,7 +26,7 @@ const INTENDED: &str = "url.intended";
 pub struct NewAccount {
     #[validate(required, max_length(255))]
     pub name: String,
-    #[validate(required, password, confirmed)]
+    #[validate(required, password)]
     pub password: Password,
 }
 
@@ -58,6 +58,8 @@ pub async fn show(auth: Auth<User>, Params(token): Params<String>) -> laravel::R
                 "expires_at": utc::iso(invitation.expires_at),
             }),
             mode,
+            passwordRules => password_rules::for_password_managers(),
+            passwordHint => password_rules::for_people(),
         },
     ))
 }

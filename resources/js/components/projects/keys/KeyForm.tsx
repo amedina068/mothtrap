@@ -15,6 +15,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import type { MutationOptions } from '@/hooks/use-mutation';
 import { useSaveFailure } from '@/hooks/use-request-failure';
+import { keyPhrase } from '@/lib/key-names';
 import { update } from '@/routes/projects/keys';
 import type { ProjectKey } from '@/types/projects';
 
@@ -103,7 +104,7 @@ export function KeyForm({
             >
                 <DialogHeader>
                     <DialogTitle className="break-all">
-                        {`Edit the key ${projectKey.name}`}
+                        {`Edit the ${keyPhrase(projectKey.name)}`}
                     </DialogTitle>
                     <DialogDescription>
                         The value of the key does not change, so the SDKs keep

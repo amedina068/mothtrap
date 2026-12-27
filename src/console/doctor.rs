@@ -7,7 +7,6 @@ use serde_json::json;
 use crate::console::envelope::{EXIT_FAILED, EXIT_OK, ErrorItem, Output};
 use crate::console::projects::text;
 use crate::services::instance_doctor::{self, FAIL};
-use crate::services::mcp_connect;
 use crate::services::token_mask::mask_tokens_in;
 
 /// Check this instance and the ingest, and show how to correct each problem.
@@ -59,8 +58,6 @@ pub async fn doctor(
             "  {} ok, {} warn, {} fail.",
             summary.ok, summary.warn, summary.fail
         ));
-        output.line("");
-        output.line(format!("  {}", mcp_connect::V020_CONFIG_NOTE));
     }
 
     output.respond(

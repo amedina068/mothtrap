@@ -863,7 +863,7 @@ async fn the_setup_guide_never_shows_the_url_of_a_channel(app: Application) -> l
                 "id": id,
                 "name": "Slack",
                 "type": "slack",
-                "target": "https://hooks.slack.com/services/T0/B0/…",
+                "target": "https://hooks.slack.com/…",
                 "last_error": message,
             }],
             "silent": null,

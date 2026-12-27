@@ -2,6 +2,7 @@ import { Head, Link, usePage } from '@inertiajs/react';
 
 import { AuthForm } from '@/components/common/AuthForm';
 import { Field } from '@/components/common/Field';
+import { PasswordField } from '@/components/common/PasswordField';
 import { Button } from '@/components/ui/button';
 import AuthLayout from '@/layouts/AuthLayout';
 import { roleLabel } from '@/lib/members';
@@ -21,6 +22,10 @@ type AcceptInvitationProps = {
      * another user is signed in.
      */
     mode?: 'new' | 'login' | 'join' | 'other';
+    /** The rule of a new password for a password manager. */
+    passwordRules?: string;
+    /** The same rule in words. Null when each password is good. */
+    passwordHint?: string | null;
 };
 
 /**
@@ -30,6 +35,8 @@ type AcceptInvitationProps = {
 export default function AcceptInvitation({
     invitation,
     mode,
+    passwordRules,
+    passwordHint,
 }: AcceptInvitationProps) {
     const url = usePage().url;
 
@@ -69,11 +76,7 @@ export default function AcceptInvitation({
                     </p>
 
                     {(mode === 'new' || mode === 'join') && (
-                        <AuthForm
-                            action={url}
-                            method="post"
-                            resetOnError={['password', 'password_confirmation']}
-                        >
+                        <AuthForm action={url} method="post">
                             {({ errors, processing }) => (
                                 <>
                                     {/*
@@ -97,23 +100,17 @@ export default function AcceptInvitation({
                                                 autoComplete="name"
                                                 error={errors.name}
                                             />
-                                            <Field
+                                            <PasswordField
                                                 name="password"
                                                 label="Password"
-                                                type="password"
                                                 required
                                                 autoComplete="new-password"
+                                                hint={passwordHint}
                                                 error={errors.password}
-                                            />
-                                            <Field
-                                                name="password_confirmation"
-                                                label="Password again"
-                                                type="password"
-                                                required
-                                                autoComplete="new-password"
-                                                error={
-                                                    errors.password_confirmation
-                                                }
+                                                {...{
+                                                    passwordrules:
+                                                        passwordRules,
+                                                }}
                                             />
                                         </>
                                     )}

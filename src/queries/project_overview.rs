@@ -55,7 +55,7 @@ pub async fn members(organization_id: OrganizationId) -> laravel::Result<Vec<Mem
         .collect())
 }
 
-/// A channel with no secret part (`ChannelType::public_target`).
+/// A channel with no secret part (`ChannelType::target`).
 #[derive(Debug, Clone, Serialize)]
 pub struct Channel {
     pub id: i64,
@@ -73,7 +73,7 @@ impl From<NotificationChannel> for Channel {
         Self {
             id: channel.id,
             target: ChannelType::parse(&channel.channel_type)
-                .map(|kind| kind.public_target(&channel.config))
+                .map(|kind| kind.target(&channel.config))
                 .unwrap_or_default(),
             name: channel.name,
             channel_type: channel.channel_type,

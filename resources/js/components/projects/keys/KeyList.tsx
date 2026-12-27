@@ -6,6 +6,7 @@ import { Time } from '@/components/common/Time';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatTime } from '@/lib/format';
+import { keyPhrase } from '@/lib/key-names';
 import type { KeyAction, ProjectKey } from '@/types/projects';
 
 /** QA-mobile-2: each key button is 44 px high on a touch screen. */
@@ -13,8 +14,6 @@ const KEY_BUTTON_CLASS = 'pointer-coarse:h-11';
 
 type KeyListProps = {
     keys: ProjectKey[];
-    /** The heading level of each key name. The default is 3. */
-    headingLevel?: 3 | 4;
     canManage: boolean;
     onRotate: (key: ProjectKey) => void;
     onEdit: (key: ProjectKey) => void;
@@ -33,7 +32,7 @@ function KeyValue({
         return (
             <CopyField
                 value={projectKey.public_key}
-                label={`Copy the key ${projectKey.name}`}
+                label={`Copy the ${keyPhrase(projectKey.name)}`}
                 muted={!projectKey.is_active}
             />
         );
@@ -73,25 +72,39 @@ function BrowserUseWarning({ usedAt }: { usedAt: string }) {
 
 /**
  * The allowed origins of a browser key. With no list, the key accepts events
- * from each website, so the row warns.
+ * from each website. A browser key is public, so this is not a fault.
  */
 function AllowedOrigins({
     projectKey,
     origins,
+    onChange,
 }: {
     projectKey: ProjectKey;
     origins: string[];
+    /** Opens the edit form. Undefined for a member. */
+    onChange?: () => void;
 }) {
     if (origins.length === 0) {
         return (
-            <Banner
-                variant="warning"
-                role="status"
-                title="This browser key accepts events from each website."
-            >
-                To accept events only from your own site, edit the key and add
-                its origins.
-            </Banner>
+            <p className="text-sm text-muted-foreground">
+                Allowed origins: any.
+                {onChange && (
+                    <>
+                        {' '}
+                        <button
+                            type="button"
+                            onClick={onChange}
+                            className="relative rounded-sm font-medium text-primary underline underline-offset-4 focus-ring pointer-coarse:after:absolute pointer-coarse:after:-inset-3"
+                        >
+                            Change{' '}
+                            <span className="sr-only">
+                                the allowed origins of the{' '}
+                                {keyPhrase(projectKey.name)}
+                            </span>
+                        </button>
+                    </>
+                )}
+            </p>
         );
     }
 
@@ -119,19 +132,13 @@ function AllowedOrigins({
     );
 }
 
-function KeyName({ level, children }: { level: 3 | 4; children: string }) {
-    const Heading = level === 3 ? 'h3' : 'h4';
-
-    return (
-        <Heading className="text-base font-semibold break-all">
-            {children}
-        </Heading>
-    );
+/** The scope shows only when the name does not already say it. */
+function showsScope({ scope, name }: ProjectKey): boolean {
+    return Boolean(scope) && !name.toLowerCase().includes(scope ?? '');
 }
 
 export function KeyList({
     keys,
-    headingLevel = 3,
     canManage,
     onRotate,
     onEdit,
@@ -148,10 +155,10 @@ export function KeyList({
                     <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                         <div className="flex min-w-0 flex-col gap-1">
                             <div className="flex flex-wrap items-center gap-2">
-                                <KeyName level={headingLevel}>
+                                <h2 className="text-base font-semibold break-all">
                                     {key.name}
-                                </KeyName>
-                                {key.scope && (
+                                </h2>
+                                {showsScope(key) && (
                                     <Badge
                                         variant="secondary"
                                         className="font-mono text-foreground"
@@ -222,6 +229,7 @@ export function KeyList({
                         <AllowedOrigins
                             projectKey={key}
                             origins={key.allowed_origins}
+                            onChange={canManage ? () => onEdit(key) : undefined}
                         />
                     )}
                     <KeyValue projectKey={key} canManage={canManage} />

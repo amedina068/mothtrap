@@ -127,8 +127,8 @@ In proxy mode, the installer sets `APP_URL=https://<domain>` and `TRUSTED_PROXIE
 3. After the approval, run the commands one at a time, in the order of the installer. Use the commands for the system of the server: Debian and Ubuntu, or RHEL, Rocky Linux, AlmaLinux and Fedora.
 4. If the config test fails (`nginx -t`, `apache2ctl configtest`, `apachectl configtest` or `caddy validate`), stop. Do not reload the web server. Remove the file that you copied, and tell the human the error.
 5. Get the TLS certificate before the human opens the setup URL. Mothtrap needs https: the session cookie is `Secure`, so a login over http does not stay. For nginx and Apache, run the `certbot` command of the installer. Caddy gets the certificate by itself.
-6. Run `docker exec mothtrap mothtrap doctor --json --no-interaction` before any request to `127.0.0.1:<port>`. The `trusted_proxies` check must be `ok`.
-7. Run `curl -sS -o /dev/null -w '%{http_code}' https://errors.example.com/up`. It must print `200`.
+6. Run `curl -sS -o /dev/null -w '%{http_code}' https://errors.example.com/up`. It must print `200`.
+7. Run `curl -sS -o /dev/null https://errors.example.com/login`. Then run `docker exec mothtrap mothtrap doctor --json --no-interaction`. The `trusted_proxies` check must be `ok`.
 
 certbot needs these items. If one is missing, tell the human:
 
@@ -137,12 +137,12 @@ certbot needs these items. If one is missing, tell the human:
 - The certbot plugin. On Debian and Ubuntu, ask the human for approval, then run `sudo apt install certbot python3-certbot-nginx` (or `python3-certbot-apache`). On RHEL, the packages are in EPEL, and Apache also needs `mod_ssl`.
 - If certbot cannot find the server block, run `sudo nginx -T` or `sudo apache2ctl -S`. The Mothtrap site must be in the output.
 
-If the check of step 7 fails:
+If the check of step 6 fails:
 
 - `502`: the container stopped, or the port in the config is not the port of the installer. Run `docker port mothtrap`. On RHEL, run `sudo setsebool -P httpd_can_network_connect 1`. For Apache on RHEL, `Permission denied` in `/var/log/httpd/error_log` means SELinux.
 - `400` with `This address is not set up`: the web server does not send the `Host` header of the domain. Use the config of the installer with no change.
 - `413` with an HTML page on an upload: the body limit of the web server is less than 50 MiB. Mothtrap answers `413` with JSON.
-- Do not use `curl http://127.0.0.1:<port>` for this check. With v0.6.0 and older images, a request from the server itself makes the `trusted_proxies` check warn for one day.
+- Do not use `curl http://127.0.0.1:<port>` for this check. It does not go through the web server. With v0.11.0 and older images, it also makes the `trusted_proxies` check warn for one day.
 
 [README.md, "Behind nginx, Apache or Caddy"](README.md#behind-nginx-apache-or-caddy) has the notes for each web server, for example a Caddy site that exists, IPv6 off for nginx, and a CDN in front of the web server.
 
@@ -260,7 +260,7 @@ docker exec mothtrap mothtrap doctor --json --no-interaction
 3. If a check still has `fail`, tell the human its `message` and its `fix`.
 4. Tell the human about each `warn`. A `warn` does not stop the install.
 
-On a new instance, the `mail` check is `warn`, because the alert emails go to the log. This is correct. The human can set a mailer later: Amazon SES or Resend. The `fix` of the check names the variables. In the first minute after the start, `queue_heartbeat` and `scheduler_heartbeat` can also be `warn`. Run the doctor again after one minute.
+On a new instance, the `mail` check is `ok`, and its message says that the server sends no email. If an active channel sends email, the check is `warn` until the human sets a mailer: Amazon SES or Resend. The message or the `fix` names the variables. In the first 2 minutes after the start, `queue_heartbeat` and `scheduler_heartbeat` are `ok` with the text that the server started a short time ago.
 
 For a short summary of the instance, run `docker exec mothtrap mothtrap status --json --no-interaction`.
 
@@ -456,8 +456,8 @@ The load tests of [docs/benchmarks.md](docs/benchmarks.md) give these sizes. Eac
 - More than 400 events each second for a long time is more than the tested sizes can hold with a safety margin. Lower the volume first: set a rate limit for each project, and set a sample rate in the SDKs.
 - The ingest keeps a burst in the spool on disk and writes it later. In the tests, a burst of 5,000 events in 10 s got no `429`. When the spool share of a project is full, the ingest answers `429` with `Retry-After`. Then the SDKs send no events until that time is over.
 - Other work on the same host lowers the limit. On a busy host, 1 vCPU wrote only 220 events each second. In a 45-minute test at 200 events each second on a busy host, 1 vCPU answered `429` to 3.6 % of the events. On a shared VPS, use the next larger size.
-- A new project accepts 1,000 events each minute (about 17 each second). To accept more, change the rate limit on the settings page of the project.
-- After 100 events of one issue in one minute, Mothtrap counts the next events of that issue but does not store their details. These events do not use the rate limit of the project. To change the limit, open the settings page of the project. Keep this limit lower than the rate limit, because a loop can otherwise use the full rate limit. An empty field turns the limit off.
+- A new project accepts 1,000 events each minute (about 17 each second). To accept more, change the rate limit in **Advanced** on the settings page of the project.
+- After 100 events of one issue in one minute, Mothtrap counts the next events of that issue but does not store their details. These events do not use the rate limit of the project. To change the limit, open **Advanced** on the settings page of the project. Keep this limit lower than the rate limit, because a loop can otherwise use the full rate limit. An empty field turns the limit off.
 - When the server refuses or drops events, the issue list of the project shows the count of the last 24 hours, the time of the last one, the reason and the next action.
 - One client address can send 100 events each minute with a browser key (`mtp_`). A browser key is public, so this limit stops one client before it uses the limit of the whole project. An IPv6 address counts with its /64 network. To change the limit, set `MOTHTRAP_BROWSER_RATE_LIMIT` in the file of the installer option `--env-file`, or in `.env` of the Compose stack. `0` turns the limit off.
 - If a reverse proxy on the host sends the requests to Mothtrap, set `TRUSTED_PROXIES`. Without it, all clients have the address of the proxy, and they share the limit of one client address. `mothtrap doctor` warns about this case.
@@ -489,9 +489,9 @@ Each project keeps its events for 90 days by default (`event_retention_days`). T
 
 To use less disk, lower the retention of a project:
 
-1. Open the settings page of the project.
+1. Open the settings page of the project, then **Advanced**.
 2. Set **Event retention (days)** to a value from 1 to 3650.
-3. Save the settings.
+3. Click **Save the advanced settings**.
 
 The REST API does the same: `PATCH /api/v1/projects/<id>` with `{"event_retention_days": 30}`. With 30 days, the database holds about one third of the events of 90 days. Use 30 days in the disk formula.
 

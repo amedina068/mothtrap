@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ConfirmPassword from '@/pages/auth/ConfirmPassword';
@@ -83,12 +83,13 @@ describe('ForgotPassword', () => {
 });
 
 describe('ResetPassword', () => {
-    it('sends the token with the read-only email address and two passwords', () => {
+    it('sends the token with the read-only email address and one password', () => {
         render(
             <ResetPassword
                 token="token-example"
                 email="rae@example.com"
-                passwordRules="minlength: 8;"
+                passwordRules="minlength: 12;"
+                passwordHint="12 characters or more."
             />,
         );
 
@@ -103,11 +104,14 @@ describe('ResetPassword', () => {
         expect(screen.getByLabelText('Email address')).toHaveAttribute(
             'readonly',
         );
-        expect(screen.getByLabelText('Password')).toHaveAttribute(
-            'passwordrules',
-            'minlength: 8;',
+        const password = screen.getByLabelText('New password');
+        expect(password).toHaveAttribute('passwordrules', 'minlength: 12;');
+        expect(password).toHaveAccessibleDescription('12 characters or more.');
+        expect(form.querySelectorAll('[type="password"]')).toHaveLength(1);
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Show the password' }),
         );
-        expect(screen.getByLabelText('Confirm password')).toBeRequired();
+        expect(password).toHaveAttribute('type', 'text');
     });
 
     it('puts a token error on the email field and moves the focus there', () => {
@@ -119,6 +123,7 @@ describe('ResetPassword', () => {
                 token="old"
                 email="rae@example.com"
                 passwordRules=""
+                passwordHint={null}
             />,
         );
 
@@ -180,14 +185,24 @@ describe('ConfirmPassword', () => {
         expect(document.body).not.toHaveTextContent(
             /secure area of the application/i,
         );
-        // After a POST, Laravel sends the user back to the last page, and
-        // the action did not run (T-083a).
         expect(
-            screen.getByText(/If you clicked a button there, click it again\./),
+            screen.getByText('Enter your password to continue.'),
         ).toBeInTheDocument();
         expect(
             submitButton('Confirm the password').closest('form'),
         ).toHaveAttribute('action', '/user/confirm-password');
+    });
+
+    it('tells to click again when a button sent the person here', () => {
+        // After a POST, Laravel sends the user back to the last page, and
+        // the action did not run (T-083a).
+        render(<ConfirmPassword interrupted />);
+
+        expect(
+            screen.getByText(
+                'Enter your password to continue. Then click the button again.',
+            ),
+        ).toBeInTheDocument();
     });
 
     it('announces a wrong password and moves the focus to the field', () => {

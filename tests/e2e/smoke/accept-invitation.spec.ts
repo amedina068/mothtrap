@@ -100,12 +100,10 @@ test.describe('accept an invitation', () => {
             await checkEveryViewport(guestPage, 'accept-invitation');
 
             await guestPage.getByLabel('Your name').fill(name);
+            // The server reads 72 bytes of a password and refuses more.
             await guestPage
                 .getByLabel('Password', { exact: true })
-                .fill(fixtures().password);
-            await guestPage
-                .getByLabel('Password again')
-                .fill(`${fixtures().password}-other`);
+                .fill('x'.repeat(73));
             await guestPage
                 .getByRole('button', { name: 'Make the account and join' })
                 .click();
@@ -113,12 +111,12 @@ test.describe('accept an invitation', () => {
             const password = guestPage.getByLabel('Password', { exact: true });
             await expect(password).toHaveAttribute('aria-invalid', 'true');
             await expect(password).toBeFocused();
-            await expect(password).toHaveValue('');
+            await guestPage
+                .getByRole('button', { name: 'Show the password' })
+                .click();
+            await expect(password).toHaveValue('x'.repeat(73));
 
             await password.fill(fixtures().password);
-            await guestPage
-                .getByLabel('Password again')
-                .fill(fixtures().password);
             joinedName = name;
             await guestPage
                 .getByRole('button', { name: 'Make the account and join' })

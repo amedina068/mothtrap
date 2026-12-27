@@ -30,6 +30,7 @@ One more migration changes the table `source_maps`: a map can have no release. A
 - **REST API:** `GET /api/v1/projects/{project}/health`, `/members` and `/channels`, and the routes to list, create, change and delete the alert rules of a project.
 - **REST API:** a project has the fields `issue_limit_per_minute`, `scrub_defaults`, `scrub_rules` and `scrub_allow`. `PATCH /api/v1/projects/{project}` and the admin MCP tool `set-setting` change `issue_limit_per_minute`.
 - An issue in the REST API and in the MCP tool `list-issues` has `times_sampled`: the events that Mothtrap only counted.
+- Keyboard shortcuts on the issue page: `e` resolves, `m` mutes, `a` opens "Assign", `j` and `k` go to the next and the previous issue of the last list, and `?` shows the shortcuts. "Next issue" and "Previous issue" are also buttons.
 
 ### Changed
 
@@ -47,6 +48,12 @@ One more migration changes the table `source_maps`: a map can have no release. A
 - The end of a mute with a time sends an alert. Before, the issue came back with no message.
 - The instructions of the product MCP server are shorter. The README of the client CLI has its install steps.
 - The MCP servers no longer say that they have resources and prompts, because they have none.
+- **Project settings:** the retention, the limits, the PII rules, the platform and the project id are in the closed part "Advanced". Its first line gives the present values, and no setting is gone. The name has its own button. The branch, the source root and the path prefixes of the repository are in an "Advanced" part too.
+- **Passwords:** a password needs only 12 characters or more. The rule for capital letters, numbers and symbols is gone. The invitation page and the reset page ask for the password one time and have "Show the password".
+- The pages use the same names as the menu: "Alerts", "Channels", "Keys" and "Setup guide". More pages show their path at the top.
+- The texts of the pages are shorter. The page of a browser key with no list of origins says "Allowed origins: any." in place of a warning.
+- The profile page asks for the current password only after a change of the email address.
+- The error pages have the logo and the font of the app. The page of a missing issue links to the issues of the project.
 
 ### Fixed
 
@@ -57,6 +64,8 @@ One more migration changes the table `source_maps`: a map can have no release. A
 - The `export MOTHTRAP_TOKEN` line of `mcp:connect`, `/llms.txt` and the API tokens page has quotes. Without them, a shell reads the `|` of the token as a pipe.
 - On Postgres, the ingest stays fast when one user has nearly all the events, for example a service account. Before, the check of the user could read the full table `events` for each event.
 - The admin MCP tool `invite-user` answers `email_sent: false` when the server sends no email. Before, it answered `true` with `MAIL_MAILER=log`.
+- The Channels page no longer shows parts of a Slack, Discord or webhook URL. It shows only the scheme and the host, because the path is a secret.
+- `mothtrap doctor` gives fewer false warnings. The heartbeats are `ok` in the first 2 minutes after the start. `mail` is `ok` when the server has no mailer and no active email channel. `trusted_proxies` ignores a request that did not come through a proxy, for example `curl` on the server itself. The text output of `doctor` and `status` no longer ends with a note about the config of v0.2.0.
 - **MCP:** `path_warning` finds more paths that leave the repository in zsh: an escaped character no longer ends the brackets of a path.
 - The OpenAPI document has the types that the server sends. `GET` and `POST` of a project give an object. `lineno`, `colno` and the count of a tag are integers. `request.data` is any JSON value. The Laravel facts are objects. The document also has the missing `422` and `429` answers.
 

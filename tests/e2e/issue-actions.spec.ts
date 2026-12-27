@@ -124,6 +124,50 @@ test.describe('issue actions', () => {
         ).toHaveCount(0);
     });
 
+    test('works with the keyboard: next issue, assign, resolve and help', async ({
+        page,
+    }) => {
+        await logInOnce(page, fixtures().users.owner);
+        await page.goto(`/projects/${storefrontId()}/issues`);
+        const titles = page
+            .getByRole('main')
+            .locator('a[href*="/issues/"]:visible');
+        await expect(titles.first()).toBeVisible();
+        await titles.first().click();
+        const next = page.getByRole('link', { name: 'Next issue' });
+        const second = await next.getAttribute('href');
+        expect(second).toMatch(/\/issues\/\d+$/);
+        const first = new URL(page.url()).pathname;
+
+        await page.keyboard.press('j');
+        await expect(page).toHaveURL(new RegExp(`${second}$`));
+        await expect(
+            page.getByRole('link', { name: 'Previous issue' }),
+        ).toHaveAttribute('href', first);
+        await page.keyboard.press('k');
+        await expect(page).toHaveURL(new RegExp(`${first}$`));
+
+        await openUnresolvedIssue(page).then((path) => (changedIssue = path));
+        await page.keyboard.press('a');
+        await expect(page.getByRole('menu')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(
+            actions(page).getByRole('button', { name: /^Assign/ }),
+        ).toBeFocused();
+
+        await page.keyboard.press('?');
+        const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+        await expect(help.getByText('Resolve the issue')).toBeVisible();
+        await expectNoAxeViolations(page);
+        await page.keyboard.press('Escape');
+        await expect(help).toBeHidden();
+
+        await page.keyboard.press('e');
+        await expect(button(page, 'Unresolve')).toBeFocused();
+        await clickUndo(page, 'Issue resolved.');
+        await expect(button(page, 'Resolve')).toBeVisible();
+    });
+
     test('resolves the issue, then Undo makes it unresolved again', async ({
         page,
     }) => {

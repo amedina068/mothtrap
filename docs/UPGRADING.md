@@ -143,7 +143,7 @@ The rules that put events into issues are new. There is nothing to configure, an
 
   A message with a secret in one of the new forms also changes, for example `password: 'x'`, `password: abc123` or `url='https://a.test/?token=x'`. In JSON text, `code` with 3 or fewer digits stays, for example `{"code":404}`. A longer number can be a code of one use from an SMS, so it does not stay. A message with `password=?`, `session=true` or `key=null` keeps its value now.
 - **What to do.** If a new issue has the same error as an old issue, resolve the old issue. An alert rule "A new issue" can send one alert for each of these errors. If the old issue is muted, the new one is not, so mute it again.
-- **A key that you need.** If the server filters a key that has no secret, open the settings page of the project and add the key to **Allowed keys**. For a form or a URL, write the full name, for example `user[token_type]`. The change applies to new events.
+- **A key that you need.** If the server filters a key that has no secret, open **Advanced** on the settings page of the project and add the key to **Allowed keys**. For a form or a URL, write the full name, for example `user[token_type]`. The change applies to new events.
 - **A downgrade to v0.9.2.** v0.9.2 does not know the new rules. Each error that had an event after the upgrade makes a new issue with its alert. If the old issue is muted, the new one is not. The new issues stay after the next upgrade.
 
 ## From v0.10 to v0.11
@@ -256,3 +256,9 @@ If a script uses the output of `mcp:connect` or `install --with-token`, change t
 ### A generated API client
 
 The OpenAPI document had some wrong types. If you generated a client from it, generate the client again. The answers of the server keep their types.
+
+### Settings, passwords and doctor
+
+- **Project settings.** The retention, the limits and the PII rules are now in **Advanced** on the settings page of the project. The values do not change.
+- **Passwords.** A new password needs 12 characters or more and has no other rule. The passwords that you have continue to work.
+- **`doctor`.** The `mail` check is `ok` when the server has no mailer and no active email channel. If a script expects `warn` there, change the script. A `trusted_proxies` warning that v0.11 recorded goes away with the upgrade.

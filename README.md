@@ -112,7 +112,7 @@ http://localhost:5173
 - Use `https`. Only `localhost` and `127.0.0.1` can use `http`.
 - `https://*.example.com` matches each subdomain one level deep, for example `https://eu.example.com`. It does not match `https://example.com` or `https://a.b.example.com`.
 - A key can have at most 20 origins. A server key cannot have a list.
-- With an empty list, the key accepts events from each website. The Keys page warns about it.
+- With an empty list, the key accepts events from each website. The Keys page says "Allowed origins: any."
 
 With a list, the ingest refuses a request from another origin, or a request with no `Origin` header, with `403 origin_not_allowed`. The SDK then stops sending. A change reaches the ingest within 5 seconds. A program that is not a browser can send any `Origin` header, so the list does not replace the rate limits.
 
@@ -776,10 +776,10 @@ curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh
 
 4. Install the config of the web server with the commands that the installer prints. The sections below show the same config and commands for port 8080.
 5. Get the TLS certificate. For nginx and Apache, run the `certbot` command of the installer. Caddy gets the certificate by itself.
-6. Run `docker exec mothtrap mothtrap doctor`. The `trusted_proxies` check must be `ok`.
-7. Open the setup URL over https and create the owner account.
+6. Open the setup URL over https and create the owner account.
+7. Run `docker exec mothtrap mothtrap doctor`. The `trusted_proxies` check must be `ok`.
 
-Mothtrap needs https. The session cookie is `Secure`, so a login over http does not stay. Do step 5 before step 7.
+Mothtrap needs https. The session cookie is `Secure`, so a login over http does not stay. Do step 5 before step 6.
 
 Use `--proxy=apache` or `--proxy=caddy` for the other web servers. `--proxy=auto` finds the web server. An explicit `--proxy=<server>` or `MOTHTRAP_PROXY` always wins over the detection. If you give a domain with no `--proxy`, and port 80 or 443 is in use, the installer finds the process on the port:
 
@@ -798,7 +798,7 @@ An `APP_URL` or a `TRUSTED_PROXIES` in the file of `--env-file` wins over the va
 
 Each config sends all the paths to the app: the dashboard, the API, the MCP server, the ingest route `/api/ingest/v1/batch` and the GitHub webhook.
 
-With v0.6.0 and older images, a request to `127.0.0.1:8080` from the server itself, for example `curl http://localhost:8080/healthz`, makes the `trusted_proxies` check of `doctor` warn about the gateway address for one day. Run `doctor` before such a request.
+With v0.11.0 and older images, a request to `127.0.0.1:8080` from the server itself, for example `curl http://localhost:8080/healthz`, makes the `trusted_proxies` check of `doctor` warn about the gateway address for one day. Newer images ignore such a request.
 
 The certificate step needs these items:
 

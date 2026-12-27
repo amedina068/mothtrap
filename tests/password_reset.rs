@@ -109,7 +109,8 @@ async fn the_reset_page_renders(app: Application) -> laravel::Result<()> {
         .component("auth/ResetPassword")
         .equals("email", "taylor@example.com")
         .equals("token", token.as_str())
-        .has("passwordRules");
+        .has("passwordRules")
+        .equals("passwordHint", json!(null));
 
     Ok(())
 }
@@ -134,7 +135,6 @@ async fn the_password_can_be_reset_with_a_valid_token(app: Application) -> larav
             ("token", token.as_str()),
             ("email", "taylor@example.com"),
             ("password", "new-password"),
-            ("password_confirmation", "new-password"),
         ])
         .await
         .assert_valid(&[])
@@ -155,7 +155,6 @@ async fn the_password_can_be_reset_with_a_valid_token(app: Application) -> larav
             ("token", token.as_str()),
             ("email", "taylor@example.com"),
             ("password", "other-password"),
-            ("password_confirmation", "other-password"),
         ])
         .await
         .assert_invalid(&["email"]);
@@ -173,7 +172,6 @@ async fn the_password_cannot_be_reset_with_an_invalid_token(app: Application) ->
             ("token", "invalid-token"),
             ("email", "taylor@example.com"),
             ("password", "newpassword123"),
-            ("password_confirmation", "newpassword123"),
         ])
         .await
         .assert_invalid_messages(&[("email", "This password reset token is invalid.")]);
@@ -192,15 +190,14 @@ async fn a_failed_reset_does_not_flash_the_token_or_the_passwords(app: Applicati
         .form([
             ("token", token.as_str()),
             ("email", "taylor@example.com"),
-            ("password", "new-password"),
-            ("password_confirmation", "other-password"),
+            // bcrypt reads 72 bytes, so a longer password is an error.
+            ("password", "x".repeat(73).as_str()),
         ])
         .await
         .assert_invalid(&["password"])
         .assert_session_has_input("email", "taylor@example.com")
         .assert_session_missing_input("token")
-        .assert_session_missing_input("password")
-        .assert_session_missing_input("password_confirmation");
+        .assert_session_missing_input("password");
 
     Ok(())
 }
@@ -219,7 +216,6 @@ async fn a_reset_token_expires_after_60_minutes(app: Application) -> laravel::Re
             ("token", token.as_str()),
             ("email", "taylor@example.com"),
             ("password", "new-password"),
-            ("password_confirmation", "new-password"),
         ])
         .await
         .assert_invalid(&["email"]);

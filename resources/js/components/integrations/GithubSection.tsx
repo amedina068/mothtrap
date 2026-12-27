@@ -467,16 +467,9 @@ export function GithubSection({
             aria-labelledby="github-heading"
             className="flex flex-col gap-6"
         >
-            <div className="flex flex-col gap-1">
-                <h2 id="github-heading" className="text-base font-semibold">
-                    GitHub
-                </h2>
-                <p className="text-muted-foreground sm:text-sm">
-                    The setup has 3 steps. The instance owner creates one GitHub
-                    App. Then an admin of each organization installs it and
-                    picks the repositories.
-                </p>
-            </div>
+            <h2 id="github-heading" className="text-base font-semibold">
+                GitHub
+            </h2>
 
             {notice && (
                 <Banner variant={notice.variant} title={notice.title}>

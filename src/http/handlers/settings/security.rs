@@ -29,6 +29,7 @@ pub async fn edit(Authenticated(mut user): Authenticated<User>, session: Session
         props! {
             canManageTwoFactor => true,
             passwordRules => password_rules::for_password_managers(),
+            passwordHint => password_rules::for_people(),
             twoFactorEnabled => user.has_enabled_two_factor_authentication(),
             requiresConfirmation => true,
         },

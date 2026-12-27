@@ -14,7 +14,7 @@ import {
 async function openKeys(page: Page, project: E2eProject): Promise<void> {
     await page.goto(`/projects/${project.id}/keys`);
     await expect(
-        page.getByRole('heading', { level: 1, name: 'Client keys' }),
+        page.getByRole('heading', { level: 1, name: 'Keys', exact: true }),
     ).toBeVisible();
 }
 
@@ -65,7 +65,7 @@ test.describe('rotate a project key', () => {
 
         await item.getByRole('button', { name: 'Rotate Browser key' }).click();
         const dialog = page.getByRole('alertdialog', {
-            name: 'Rotate the key Browser key?',
+            name: 'Rotate the browser key?',
         });
         await expect(dialog).toContainText('The old key stops working');
         await expect(
@@ -95,12 +95,12 @@ test.describe('rotate a project key', () => {
             .getByRole('button', { name: `Rotate ${name}` })
             .click();
         await page
-            .getByRole('alertdialog', { name: `Rotate the key ${name}?` })
+            .getByRole('alertdialog', { name: 'Rotate the server key?' })
             .getByRole('button', { name: 'Rotate the key' })
             .click();
 
         const banner = page.getByRole('status').filter({
-            hasText: `Copy the server key ${name} now.`,
+            hasText: 'Copy your server key now.',
         });
         await expect(banner).toBeVisible();
         const token = await banner.locator('code').textContent();
@@ -114,12 +114,12 @@ test.describe('rotate a project key', () => {
         await expect(banner).toHaveCount(0);
         // Done removes itself, so the focus goes to the page h1.
         await expect(
-            page.getByRole('heading', { level: 1, name: 'Client keys' }),
+            page.getByRole('heading', { level: 1, name: 'Keys', exact: true }),
         ).toBeFocused();
 
         await page.reload();
         await expect(
-            page.getByRole('heading', { level: 1, name: 'Client keys' }),
+            page.getByRole('heading', { level: 1, name: 'Keys', exact: true }),
         ).toBeVisible();
         expect(await page.content()).not.toContain(token ?? '');
     });
@@ -165,7 +165,7 @@ test.describe('rotate a project key', () => {
         const before = await item.locator('code').textContent();
         await item.getByRole('button', { name: 'Rotate Browser key' }).click();
         const dialog = page.getByRole('alertdialog', {
-            name: 'Rotate the key Browser key?',
+            name: 'Rotate the browser key?',
         });
         const confirm = dialog.getByRole('button', { name: 'Rotate the key' });
         await confirm.click();

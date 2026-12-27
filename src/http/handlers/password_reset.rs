@@ -49,7 +49,7 @@ pub struct ResetPassword {
     #[transform(lowercase)]
     #[validate(required, email)]
     pub email: String,
-    #[validate(required, password, confirmed)]
+    #[validate(required, password)]
     pub password: Password,
 }
 
@@ -116,6 +116,7 @@ pub async fn edit(Params(token): Params<String>, Query(query): Query<ResetQuery>
             email => query.email,
             token,
             passwordRules => password_rules::for_password_managers(),
+            passwordHint => password_rules::for_people(),
         },
     )
 }

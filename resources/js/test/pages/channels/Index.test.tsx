@@ -90,8 +90,7 @@ const email: Channel = {
     editable: { address: { value: 'oncall@example.com', set: true } },
 };
 
-const LOGGING =
-    'Mail is set to log. Email alerts are written to the log, not sent. Set MAIL_MAILER to a mailer that sends email.';
+const LOGGING = 'Email is not set up, so email alerts are not sent.';
 
 describe('channels page', () => {
     it('offers the other rules only for an unused channel and a new one', () => {
@@ -203,8 +202,13 @@ describe('channels page', () => {
         renderPage([email]);
 
         const banner = screen.getByRole('status');
-        expect(banner).toHaveTextContent('Email alerts stay on this server.');
         expect(banner).toHaveTextContent(LOGGING);
+        expect(
+            within(banner).getByRole('link', { name: 'Set up email' }),
+        ).toHaveAttribute(
+            'href',
+            expect.stringContaining('#run-in-production'),
+        );
     });
 
     it('starts with a type that works when the server sends no email', () => {

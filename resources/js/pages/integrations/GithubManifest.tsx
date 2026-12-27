@@ -118,7 +118,12 @@ export default function GithubManifest({
     const { host, organization, name } = details;
 
     return (
-        <AppLayout>
+        <AppLayout
+            breadcrumbs={[
+                { title: 'Integrations', href: index() },
+                { title: 'GitHub App', href: index() },
+            ]}
+        >
             <Head title="Create the GitHub App" />
 
             <div className="flex max-w-2xl flex-col gap-8">
