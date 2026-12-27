@@ -760,6 +760,7 @@ QA steps:
 6. Call `mute-issue` with `for_hours: 0`. Expected: an error with a code, a message and a fix.
 7. Call `get-issue` for an issue of "Other Corp". Expected: `issue_not_found`.
 8. Call `/mcp` with no token. Expected: 401.
+9. Call `list-issues` with no `project`. Expected: the unresolved issues of all the projects of the user, the most recent first, and each issue has its `project`. No issue of "Other Corp" is in the list.
 
 ### F-38 Instance-admin MCP server
 

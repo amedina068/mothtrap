@@ -232,6 +232,16 @@ pub async fn find(reference: &str) -> laravel::Result<Option<Project>> {
     find_among(reference, None).await
 }
 
+/// The live projects of the organizations where the user is a member now.
+pub async fn of_user(user_id: UserId) -> laravel::Result<Vec<Project>> {
+    Project::query()
+        .filter(Project::organization_id.is_in(organization_ids(user_id).await?))
+        .filter(Project::deleted_at.is_null())
+        .order_by(Project::id)
+        .get()
+        .await
+}
+
 /// The ids of the organizations where the user is a member.
 pub async fn organization_ids(user_id: UserId) -> laravel::Result<Vec<OrganizationId>> {
     db::table("organization_user")

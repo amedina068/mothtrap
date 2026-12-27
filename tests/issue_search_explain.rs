@@ -10,7 +10,7 @@ use app::ingest::store::{self, sql};
 use app::models::{IssueId, ProjectId, Role};
 use app::queries::issue_detail;
 use app::queries::issue_list::PER_PAGE;
-use app::queries::issue_search::{self, IssueFilters, QueryParams, StatusFilter};
+use app::queries::issue_search::{self, IssueFilters, MAX_BRANCHES, QueryParams, StatusFilter};
 use app::services::instance_status;
 use app::support::utc;
 use laravel::db::{self, Driver, Values, col};
@@ -241,6 +241,57 @@ async fn the_default_page_reads_the_status_index_and_needs_no_sort_on_sqlite(_ap
         if !is_postgres()? {
             assert!(!plan.contains("TEMP B-TREE"), "{plan}");
         }
+    }
+
+    Ok(())
+}
+
+/// The list of many projects uses the order of the index in each project and status. No query has
+/// two statuses, because SQLite then reads each issue of the projects.
+#[laravel::test]
+async fn the_page_of_many_projects_reads_the_status_index_of_each_project(_app: Application) -> laravel::Result<()> {
+    let projects = [seed().await?, workspace(Role::Owner).await?.2.id];
+    let postgres = is_postgres()?;
+
+    for (query, statuses) in [("", 1), ("status=all", 3), ("level=error&environment=production", 1)] {
+        let filters = filters(query);
+        let queries = issue_search::search_projects(&projects, &filters)?;
+        assert_eq!(queries.len(), if postgres { 2 * statuses } else { statuses }, "{query}");
+
+        for analyzed in STATISTICS {
+            set_statistics(analyzed).await?;
+
+            for one in &queries {
+                let page = issue_search::ordered(one.clone(), filters.sort)
+                    .select(["issues.id"])
+                    .limit(PER_PAGE + 1);
+                let plan = plan(page).await?;
+
+                if postgres {
+                    assert!(!plan.contains("Seq Scan on issues"), "{query}: {plan}");
+                    continue;
+                }
+
+                assert!(plan.contains("(project_id=? AND status=?)"), "{query}: {plan}");
+                // A join does not stop early in a project.
+                assert!(!plan.contains("issue_environments EXISTS"), "{query}: {plan}");
+            }
+        }
+    }
+
+    // On Postgres, these must read each issue, and one query is then faster.
+    for query in ["sort=events&status=all", "query=invoice&status=all"] {
+        let queries = issue_search::search_projects(&projects, &filters(query))?;
+        assert_eq!(queries.len(), if postgres { 1 } else { 3 }, "{query}");
+    }
+
+    // Above the limit, one query is faster when the projects have few issues. SQLite has no such
+    // limit, because its count of queries does not grow with the projects.
+    let many: Vec<ProjectId> = (1..).map(ProjectId::new).take(MAX_BRANCHES + 1).collect();
+
+    for (projects, on_postgres) in [(&many[..MAX_BRANCHES], MAX_BRANCHES), (&many[..], 1)] {
+        let queries = issue_search::search_projects(projects, &filters(""))?;
+        assert_eq!(queries.len(), if postgres { on_postgres } else { 1 });
     }
 
     Ok(())

@@ -368,6 +368,230 @@ async fn list_issues_uses_the_filters_of_issue_search(app: Application) -> larav
     Ok(())
 }
 
+/// An issue with this title that Mothtrap saw last at this time.
+async fn seen_at(project: &Project, title: &str, last_seen: &str) -> laravel::Result<IssueId> {
+    let issue = create_issue(project.id, NewIssue::titled(title)).await?;
+    db::table("issues")
+        .filter(col("id").eq(issue))
+        .update(values! { last_seen: at(last_seen) })
+        .await?;
+
+    Ok(issue)
+}
+
+fn titles(list: &Value) -> Vec<&str> {
+    list["data"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|issue| issue["title"].as_str().expect("a title"))
+        .collect()
+}
+
+/// Two projects of Acme and one of Beta, where the owner is also a member. The titles are in the
+/// order of the list, and "c", "d" and "e" have the same time. "hidden" is in a project of another
+/// organization, and "gone" is in a deleted project.
+async fn shops() -> laravel::Result<(Shop, Organization)> {
+    let shop = shop().await?;
+    db::table("issues").filter(col("id").eq(shop.issue)).delete().await?;
+    let api = create_project(&shop.organization, "Api", None).await?;
+    let beta = create!(Organization {
+        name: "Beta",
+        slug: "beta"
+    })
+    .await?;
+    create!(OrganizationUser {
+        organization_id: beta.id,
+        user_id: shop.owner.id,
+        role: Role::Member,
+    })
+    .await?;
+    let twin = create_project(&beta, "Shop", None).await?;
+    let other = create!(Organization {
+        name: "Other",
+        slug: "other"
+    })
+    .await?;
+    let hidden = create_project(&other, "Hidden", None).await?;
+    let gone = create_project(&shop.organization, "Gone", None).await?;
+
+    for (project, title, last_seen) in [
+        (&hidden, "hidden", "2026-12-20 12:00:00"),
+        (&gone, "gone", "2026-12-20 12:00:00"),
+        (&shop.project, "g", "2026-12-11 08:00:00"),
+        (&twin, "f", "2026-12-12 08:00:00"),
+        (&shop.project, "e", "2026-12-13 08:00:00"),
+        (&twin, "d", "2026-12-13 08:00:00"),
+        (&api, "c", "2026-12-13 08:00:00"),
+        (&shop.project, "b", "2026-12-14 08:00:00"),
+        (&api, "a", "2026-12-15 08:00:00"),
+    ] {
+        seen_at(project, title, last_seen).await?;
+    }
+
+    db::table("projects")
+        .filter(col("id").eq(gone.id))
+        .update(values! { deleted_at: at("2026-12-20 13:00:00") })
+        .await?;
+
+    Ok((shop, beta))
+}
+
+#[laravel::test]
+async fn list_issues_with_no_project_reads_all_the_projects_of_the_user(app: Application) -> laravel::Result<()> {
+    let (shop, _) = shops().await?;
+    let full = token(&shop.owner, &["issues:read"]).await?;
+
+    let list = data(&app, &full, "list-issues", json!({})).await;
+    assert_eq!(titles(&list), ["a", "b", "c", "d", "e", "f", "g"]);
+    assert_eq!(list.get("project"), None);
+    assert_eq!(
+        list["data"][1]["project"],
+        json!({ "id": shop.project.id, "slug": "shop", "name": "Shop" })
+    );
+    assert_eq!(list["data"][0]["project"]["slug"], "api");
+
+    // An agent also sends the empty text or null for "no project".
+    for project in [json!(""), Value::Null] {
+        let same = data(&app, &full, "list-issues", json!({ "project": project })).await;
+        assert_eq!(same["data"], list["data"]);
+    }
+
+    // With one project, each row has the same field.
+    let one = data(&app, &full, "list-issues", json!({ "project": "acme/shop" })).await;
+    assert_eq!(titles(&one), ["b", "e", "g"]);
+    assert_eq!(one["data"][0], list["data"][1]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_pages_of_all_the_projects_have_each_issue_one_time(app: Application) -> laravel::Result<()> {
+    let (shop, _) = shops().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+
+    // Each sort and a text search, because they do not all use the same query.
+    for arguments in [
+        json!({ "per_page": 2 }),
+        json!({ "per_page": 2, "status": "all" }),
+        json!({ "per_page": 2, "sort": "first_seen" }),
+        json!({ "per_page": 2, "sort": "events" }),
+        json!({ "per_page": 2, "sort": "users", "status": "all" }),
+    ] {
+        let mut all = arguments.clone();
+        all["per_page"] = json!(100);
+        let all = data(&app, &full, "list-issues", all).await;
+        assert_eq!(titles(&all).len(), 7, "{arguments}");
+
+        let mut pages: Vec<Vec<Value>> = Vec::new();
+        let mut next = arguments.clone();
+        let mut last = Value::Null;
+
+        while pages.len() < 10 {
+            last = data(&app, &full, "list-issues", next.clone()).await;
+            pages.push(last["data"].as_array().expect("a page").clone());
+
+            if last["meta"]["next_cursor"].is_null() {
+                break;
+            }
+
+            next["cursor"] = last["meta"]["next_cursor"].clone();
+        }
+
+        assert_eq!(json!(pages.concat()), all["data"], "{arguments}");
+
+        for page in pages.iter().rev().skip(1) {
+            next["cursor"] = last["meta"]["prev_cursor"].clone();
+            last = data(&app, &full, "list-issues", next.clone()).await;
+            assert_eq!(&json!(page), &last["data"], "{arguments}");
+        }
+
+        assert_eq!(last["meta"]["prev_cursor"], Value::Null, "{arguments}");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_filters_of_list_issues_work_over_all_the_projects(app: Application) -> laravel::Result<()> {
+    let (shop, _) = shops().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+    let list = data(&app, &full, "list-issues", json!({})).await;
+    let id = |index: usize| list["data"][index]["id"].as_i64().expect("an id");
+
+    db::table("issues")
+        .filter(col("id").eq(id(1)))
+        .update(values! { status: "resolved", level: "warning" })
+        .await?;
+    db::table("issues")
+        .filter(col("id").eq(id(2)))
+        .update(values! { status: "deleted" })
+        .await?;
+
+    for index in [0, 3] {
+        let issue = IssueId::new(id(index));
+        let (event, _) = create_event_in(issue, fixture("message-only"), Some("staging"), None).await?;
+        add_tag(event, "plan", "free").await?;
+    }
+
+    for (arguments, expected) in [
+        (json!({}), vec!["a", "d", "e", "f", "g"]),
+        (json!({ "status": "resolved" }), vec!["b"]),
+        (json!({ "status": "all" }), vec!["a", "b", "d", "e", "f", "g"]),
+        (json!({ "status": "all", "level": "warning" }), vec!["b"]),
+        (json!({ "environment": "staging" }), vec!["a", "d"]),
+        (json!({ "tag": ["plan:free"] }), vec!["a", "d"]),
+        (json!({ "query": "F" }), vec!["f"]),
+        (json!({ "query": format!("MOTH-{}", id(3)) }), vec!["d"]),
+    ] {
+        let list = data(&app, &full, "list-issues", arguments.clone()).await;
+        assert_eq!(titles(&list), expected, "{arguments}");
+    }
+
+    // The short id of an issue of another organization matches nothing.
+    let hidden: IssueId = db::table("issues")
+        .filter(col("title").eq("hidden"))
+        .value("id")
+        .await?
+        .expect("the hidden issue");
+    let none = data(
+        &app,
+        &full,
+        "list-issues",
+        json!({ "query": format!("MOTH-{hidden}"), "status": "all" }),
+    )
+    .await;
+    assert_eq!(none["data"], json!([]));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_cursor_does_not_show_a_project_that_the_user_lost(app: Application) -> laravel::Result<()> {
+    let (shop, beta) = shops().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+    let first = data(&app, &full, "list-issues", json!({ "per_page": 2 })).await;
+    let cursor = first["meta"]["next_cursor"].clone();
+
+    db::table("organization_user")
+        .filter(col("organization_id").eq(beta.id))
+        .delete()
+        .await?;
+    let next = data(&app, &full, "list-issues", json!({ "cursor": cursor })).await;
+    assert_eq!(titles(&next), ["c", "e", "g"]);
+
+    // A user with no organization gets an empty list, not an error.
+    db::table("organization_user")
+        .filter(col("user_id").eq(shop.owner.id))
+        .delete()
+        .await?;
+    let none = data(&app, &full, "list-issues", json!({})).await;
+    assert_eq!(none["data"], json!([]));
+    assert_eq!(none["meta"]["next_cursor"], Value::Null);
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn the_mcp_issue_has_the_keys_and_the_time_format_of_the_issue_detail(app: Application) -> laravel::Result<()> {
     let shop = shop().await?;
@@ -385,7 +609,7 @@ async fn the_mcp_issue_has_the_keys_and_the_time_format_of_the_issue_detail(app:
     let issue = app::models::Issue::find(shop.issue).await?.expect("the issue");
     let expected = app::queries::issue_detail::issue_fields(&issue).await?;
 
-    let listed = data(
+    let mut listed = data(
         &app,
         &full,
         "list-issues",
@@ -393,6 +617,12 @@ async fn the_mcp_issue_has_the_keys_and_the_time_format_of_the_issue_detail(app:
     )
     .await["data"][0]
         .clone();
+    // Only the list has the project, because one page can have the issues of many projects.
+    let project = listed.as_object_mut().and_then(|issue| issue.remove("project"));
+    assert_eq!(
+        project,
+        Some(json!({ "id": shop.project.id, "slug": "shop", "name": "Shop" }))
+    );
     assert_eq!(listed, expected);
     assert_eq!(listed["regressed_at"], "2026-12-11T08:30:00Z");
 

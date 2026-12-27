@@ -2,6 +2,8 @@
 //! its arguments with the Laravel messages, finds the project or the issue among the projects of
 //! the token user, and calls the same queries and actions as the REST API and the dashboard.
 
+use std::collections::HashMap;
+
 use laravel::db::{self, col};
 use laravel::prelude::*;
 use laravel::str::Uuid;
@@ -195,7 +197,7 @@ async fn list_projects(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
 
 async fn list_issues(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
     let rules: [(&str, &[Rule]); 10] = [
-        ("project", &[Rule::Required, Rule::Str, Rule::Max(255)]),
+        ("project", &[Rule::Str, Rule::Max(255)]),
         ("status", &[Rule::Str]),
         ("level", &[]),
         ("environment", &[Rule::Str]),
@@ -211,29 +213,42 @@ async fn list_issues(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
         return Ok(output);
     }
 
-    let project = match find_project(token, args).await? {
-        Ok(project) => project,
-        Err(output) => return Ok(output),
+    let one_project = args.str("project").is_some_and(|project| !project.trim().is_empty());
+    let projects = if one_project {
+        match find_project(token, args).await? {
+            Ok(project) => vec![project],
+            Err(output) => return Ok(output),
+        }
+    } else {
+        projects::of_user(token.user.id).await?
     };
     let filters = match IssueFilters::from_params(&filter_params(args)) {
         Ok(filters) => filters,
         Err(invalid) => return Ok(invalid_arguments(&invalid.message)),
     };
-    let Ok(page) = keyset_pages::issues(project.id, &filters, per_page(args), args.str("cursor")).await? else {
+    let project_ids: Vec<ProjectId> = projects.iter().map(|project| project.id).collect();
+    let Ok(page) = keyset_pages::issues(&project_ids, &filters, per_page(args), args.str("cursor")).await? else {
         return Ok(bad_cursor());
     };
     let mut data = issue_detail::issue_fields_many(&page.items).await?;
     let mut cleaner = Cleaner::new(LIST_TEXT_CHARS);
+    let by_id: HashMap<ProjectId, &Project> = projects.iter().map(|project| (project.id, project)).collect();
 
-    for issue in &mut data {
-        cleaner.fields(issue, &ISSUE_TEXTS);
+    for (fields, issue) in data.iter_mut().zip(&page.items) {
+        cleaner.fields(fields, &ISSUE_TEXTS);
+
+        if let Some(project) = by_id.get(&issue.project_id) {
+            fields["project"] = json!({ "id": project.id, "slug": project.slug, "name": project.name });
+        }
     }
 
-    let answer = with_first(
-        "project",
-        json!({ "id": project.id, "slug": project.slug }),
-        page_value(page, data)?,
-    );
+    let page = page_value(page, data)?;
+    let answer = if one_project {
+        let project = &projects[0];
+        with_first("project", json!({ "id": project.id, "slug": project.slug }), page)
+    } else {
+        Value::Object(page)
+    };
 
     Ok(ok(with_truncated(answer, cleaner, FULL_ISSUE)))
 }
@@ -533,9 +548,9 @@ async fn has_pair(table: &str, column: &str, issue_id: IssueId, value: Option<&s
 
 /// The message of each event: the type and value of the exception that the app raised last, or
 /// the log message.
-async fn messages(ids: Vec<i64>) -> laravel::Result<std::collections::HashMap<i64, Option<String>>> {
+async fn messages(ids: Vec<i64>) -> laravel::Result<HashMap<i64, Option<String>>> {
     if ids.is_empty() {
-        return Ok(std::collections::HashMap::new());
+        return Ok(HashMap::new());
     }
 
     let events = Event::query().filter(Event::id.is_in(ids)).get().await?;

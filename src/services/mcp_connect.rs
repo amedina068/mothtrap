@@ -31,9 +31,9 @@ pub fn token_env(client: &str) -> &'static str {
 /// The place of the token in a command that has no token yet. The page puts the new token there.
 pub const TOKEN_PLACE: &str = "<token>";
 
-/// The first prompt for a new connection. It needs each project, so it also shows that one
+/// The first prompt for a new connection. It reads all the projects, so it also shows that one
 /// connection is enough.
-pub const FIRST_PROMPT: &str = "List my Mothtrap projects. Then show me the newest unresolved error of each project.";
+pub const FIRST_PROMPT: &str = "Show me the newest unresolved errors of all my Mothtrap projects.";
 
 /// One step of a client: a text with code between backticks, and what to copy.
 #[derive(Debug, Clone, Serialize)]
