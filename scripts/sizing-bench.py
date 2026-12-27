@@ -257,7 +257,9 @@ def cleanup():
 
 def sql(ctx, statement):
     if ctx["db"] == "sqlite":
-        return sh("docker", "exec", APP, "sqlite3", "/data/database.sqlite", statement, timeout=3600)
+        # The app writes too, so wait for its lock.
+        return sh("docker", "exec", APP, "sqlite3", "-cmd", ".timeout 60000", "/data/database.sqlite", statement,
+                  timeout=3600)
     return sh("docker", "exec", PG, "psql", "-U", "postgres", "-d", "mothtrap", "-Atc", statement, timeout=3600)
 
 
@@ -304,10 +306,11 @@ def start(args):
         "api_token": data["token"]["value"],
         "login_path": "/" + data["login_url"].split("/", 3)[3],
     }
-    # One project gets all the events, so it gets no rate limit. A new project has 1,000 a minute.
+    # One project gets all the events in 60 issues, so it gets no rate limit and no issue limit.
+    # A new project accepts 1,000 events a minute, and stores the details of 100 a minute for each issue.
     # The ingest reloads the keys and the limits when MAX(updated_at) changes. It checks every 5 seconds.
     stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() + 2))
-    sql(ctx, f"UPDATE projects SET rate_limit_per_minute = NULL, updated_at = '{stamp}' "
+    sql(ctx, f"UPDATE projects SET rate_limit_per_minute = NULL, issue_limit_per_minute = NULL, updated_at = '{stamp}' "
              f"WHERE id = {ctx['project_id']}")
     time.sleep(8)
     return ctx

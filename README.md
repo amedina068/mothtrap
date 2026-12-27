@@ -1004,7 +1004,7 @@ docker network inspect mothtrap_default --format '{{(index .IPAM.Config 0).Gatew
 | Up to 10 million | 400 | 2 vCPU, 2 GB | 150 GB |
 | Up to 30 million | 400 | 4 vCPU, 4 GB | 450 GB |
 
-Each peak is about half of the measured limit, or less for 1 vCPU. One instance writes about 800 events each second on SQLite, and more CPUs do not increase this limit. [INSTALL.md](INSTALL.md#server-size) gives the disk formula, the retention setting and when to use Postgres. [docs/benchmarks.md](docs/benchmarks.md) gives the method and the raw results.
+Each peak is about half of the measured limit, or less for 1 vCPU. One instance writes about 700 events each second on SQLite, and more CPUs do not increase this limit much. [INSTALL.md](INSTALL.md#server-size) gives the disk formula, the retention setting and when to use Postgres. [docs/benchmarks.md](docs/benchmarks.md) gives the method and the raw results.
 
 ## Add users
 

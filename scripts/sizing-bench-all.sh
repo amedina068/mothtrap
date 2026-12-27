@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 # Runs all the cases of the sizing benchmark for the sizes of docs/benchmarks.md.
 #
-# Usage: scripts/sizing-bench-all.sh [config ...]
+# Usage: IMAGE=<image> scripts/sizing-bench-all.sh [config ...]
 # Configs: sqlite-1 sqlite-2 sqlite-4 pgsql-2 pgsql-4 (default: all of them).
 #
 # Each config first runs the max case. The other cases use the measured
 # maximum: dashboard, restart and soak run at 50 % of it, and disk at 80 %.
 # The results are JSON files in target/sizing/results (or $OUT).
+# CASES gives the cases after max, for example CASES="steady burst".
 # The CPU lists fit a host with 6 cores and 12 threads (CPU n and n+6 are one
 # core). Change them for another host.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=${OUT:-target/sizing/results}
+IMAGE=${IMAGE:-mothtrap:local}
+CASES=${CASES:-steady burst dashboard restart soak disk}
 # Before each case, wait until the 1-minute load of the host is below QUIET_LOAD,
 # for QUIET_WAIT seconds at most. Other work on the host changes the results.
 QUIET_LOAD=${QUIET_LOAD:-6}
@@ -36,7 +39,7 @@ run_config() {
         echo "$(date +%H:%M:%S) $name $case $*"
         taskset -c "$load_set" python3 scripts/sizing-bench.py run --cpus "$cpus" --memory "$memory" \
             --db "$db" --app-cpuset "$app_set" --pg-cpuset "$pg_set" --case "$case" \
-            --out "$OUT/$name-$case.json" "$@"
+            --image "$IMAGE" --out "$OUT/$name-$case.json" "$@"
     }
     bench max
     # The sustained maximum: the median of the lower of the accepted and the written events each second.
@@ -46,12 +49,15 @@ runs = json.load(open(sys.argv[1]))["result"]["runs"]
 print(round(statistics.median(min(r["accepted_per_s"], r["written_per_s_in_window"]) for r in runs)))' \
         "$OUT/$name-max.json")
     echo "$name: sustained max $max events/s"
-    bench steady
-    bench burst
-    bench dashboard --rate $((max / 2))
-    bench restart --rate $((max / 2))
-    bench soak --rate $((max / 2))
-    bench disk --rate $((max * 8 / 10))
+    local case
+    for case in $CASES; do
+        case $case in
+            steady | burst) bench "$case" ;;
+            dashboard | restart | soak) bench "$case" --rate $((max / 2)) ;;
+            disk) bench disk --rate $((max * 8 / 10)) ;;
+            *) echo "Unknown case: $case" >&2; exit 2 ;;
+        esac
+    done
 }
 
 configs=("$@")
