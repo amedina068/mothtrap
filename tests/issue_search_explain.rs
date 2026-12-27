@@ -251,8 +251,13 @@ async fn the_page_of_many_projects_reads_the_status_index_of_each_project(_app: 
         }
     }
 
-    // On Postgres, these must read each issue, and one query is then faster.
-    for query in ["sort=events&status=all", "query=invoice&status=all"] {
+    // On Postgres, these must read each issue that matches, and one query is then faster.
+    for query in [
+        "sort=events&status=all",
+        "query=invoice&status=all",
+        "user=u-7&status=all",
+        "assignee=1&status=all",
+    ] {
         let queries = issue_search::search_projects(&projects, &filters(query)).await?;
         assert_eq!(queries.len(), if postgres { 1 } else { 3 }, "{query}");
     }
@@ -264,6 +269,51 @@ async fn the_page_of_many_projects_reads_the_status_index_of_each_project(_app: 
     for (projects, on_postgres) in [(&many[..MAX_BRANCHES], MAX_BRANCHES), (&many[..], 1)] {
         let queries = issue_search::search_projects(projects, &filters("")).await?;
         assert_eq!(queries.len(), if postgres { on_postgres } else { 1 });
+    }
+
+    Ok(())
+}
+
+/// The MCP tool `list-issues` with no project uses each filter over all the projects of the user. A
+/// person and a rare value read only their issues, and a time reads one range of the index.
+#[laravel::test]
+async fn the_filters_of_many_projects_read_an_index(_app: Application) -> laravel::Result<()> {
+    let projects = [seed().await?, workspace(Role::Owner).await?.2.id];
+    let postgres = is_postgres()?;
+    let by_time = "(project_id=? AND status=? AND last_seen>?)";
+    let by_id = "SEARCH issues USING INTEGER PRIMARY KEY";
+
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+
+        for (query, index) in [
+            ("assignee=1", "issues_assigned_user_id_index"),
+            ("assignee=1&status=all", "issues_assigned_user_id_index"),
+            ("assignee=none", "(project_id=? AND status=?)"),
+            ("user=u-7", by_id),
+            ("user=u-7&status=all", by_id),
+            ("url=/page/p99", by_id),
+            ("url=/page", "(project_id=? AND status=?)"),
+            ("seen=24h", by_time),
+            ("from=2026-12-01&to=2026-12-02", by_time),
+        ] {
+            let filters = filters(query);
+
+            for one in issue_search::search_projects(&projects, &filters).await? {
+                let page = issue_search::ordered(one, filters.sort)
+                    .select(["issues.id"])
+                    .limit(PER_PAGE + 1);
+                let plan = plan(page).await?;
+
+                assert_reads_terms_by_index(&plan, postgres);
+
+                if postgres {
+                    assert!(!plan.contains("Seq Scan on issues"), "{query}: {plan}");
+                } else {
+                    assert!(plan.contains(index), "{analyzed} {query}: {plan}");
+                }
+            }
+        }
     }
 
     Ok(())

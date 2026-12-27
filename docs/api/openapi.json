@@ -1324,7 +1324,7 @@
         "/projects/{project}/health": {
             "get": {
                 "operationId": "v1.projects.health",
-                "description": "Tells why a project has no new events, or why its alerts did not arrive: the\ntime of the newest event, the unresolved issues, the events that the server\nrefused in the last 24 hours, and why the server sends no email.",
+                "description": "Tells why a project has no new events, or why its alerts did not arrive: the\ntime of the newest event, the unresolved issues, the events that the server\nrefused in the last 24 hours, the events of the discarded errors, and why the\nserver sends no email.",
                 "summary": "Get the health of a project",
                 "tags": [
                     "Projects"
@@ -7072,6 +7072,24 @@
                             ]
                         }
                     },
+                    "discarded": {
+                        "type": "object",
+                        "description": "The errors that a user deleted and discarded, and their events after that. The server only counts these events. The list of the discarded errors has the number of each one.",
+                        "properties": {
+                            "groups": {
+                                "type": "integer",
+                                "description": "The number of the discarded errors."
+                            },
+                            "events": {
+                                "type": "integer",
+                                "description": "The events of all the discarded errors, each since its discard."
+                            }
+                        },
+                        "required": [
+                            "groups",
+                            "events"
+                        ]
+                    },
                     "mail_problem": {
                         "type": [
                             "string",
@@ -7084,6 +7102,7 @@
                     "last_event_at",
                     "unresolved_issues",
                     "lost_events",
+                    "discarded",
                     "mail_problem"
                 ]
             },

@@ -520,10 +520,7 @@ pub async fn indexing_percent(filters: &IssueFilters) -> laravel::Result<Option<
 /// matches nothing.
 pub async fn search(project_id: ProjectId, filters: &IssueFilters) -> laravel::Result<Builder> {
     let lookups = Lookups::of(&[project_id], filters).await?;
-    // The ids of a rare value and the issues of one person are few. With no statistics, SQLite
-    // prefers each index of `project_id` to them, so the plus keeps those indexes out.
-    let few = (lookups.few || matches!(filters.assignee, Some(Assignee::Member(_))))
-        && db::default_connection()?.driver() == Driver::Sqlite;
+    let few = lookups.are_few(filters) && db::default_connection()?.driver() == Driver::Sqlite;
     let id = project_id.get();
     let query = if few {
         db::table("issues").filter(db::raw!("+issues.project_id = {id}"))
@@ -598,18 +595,28 @@ pub const MAX_BRANCHES: usize = 150;
 /// in one query, SQLite can read each issue of the projects.
 ///
 /// Postgres does not stop early. So the page has one query for each project and status. A text search
-/// and the other sorts must read each issue, and one query then reads them faster.
+/// and the other sorts must read each issue, and one query then reads them faster. One query is also
+/// faster for a rare value and for the issues of one person: many queries read the same issues again.
 pub async fn search_projects(project_ids: &[ProjectId], filters: &IssueFilters) -> laravel::Result<Vec<Builder>> {
     let statuses = filters.status.statuses();
     let lookups = Lookups::of(project_ids, filters).await?;
 
     if db::default_connection()?.driver() != Driver::Postgres {
+        let few = lookups.are_few(filters) && !project_ids.is_empty();
+        let ids: &Vec<i64> = &project_ids.iter().map(|id| id.get()).collect();
+
         return Ok(statuses
             .iter()
-            .map(|status| {
-                let query = db::table("issues")
-                    .filter(col("issues.project_id").is_in(project_ids))
-                    .filter(col("issues.status").eq(*status));
+            .map(|&status| {
+                let query = if few {
+                    db::table("issues")
+                        .filter(db::raw!("+issues.project_id IN ({...ids})"))
+                        .filter(db::raw!("+issues.status = {status}"))
+                } else {
+                    db::table("issues")
+                        .filter(col("issues.project_id").is_in(project_ids))
+                        .filter(col("issues.status").eq(status))
+                };
 
                 // SQLite makes a join of an `exists` with no limit, and it then does not stop early.
                 matching(query, filters, &lookups, |table| {
@@ -619,7 +626,7 @@ pub async fn search_projects(project_ids: &[ProjectId], filters: &IssueFilters) 
             .collect());
     }
 
-    let ordered_by_index = filters.sort == Sort::LastSeen && filters.query.is_none();
+    let ordered_by_index = filters.sort == Sort::LastSeen && filters.query.is_none() && !lookups.are_few(filters);
 
     if ordered_by_index && project_ids.len() * statuses.len() <= MAX_BRANCHES {
         return Ok(project_ids
@@ -827,6 +834,14 @@ impl Lookups {
         }
 
         Ok(lookups)
+    }
+
+    /// True when the search has few issues: the ids of a rare value, or the issues of one person.
+    ///
+    /// With no statistics, SQLite prefers each index of `project_id` to them. So its queries have a
+    /// unary plus before the project and the status, which keeps those indexes out.
+    fn are_few(&self, filters: &IssueFilters) -> bool {
+        self.few || matches!(filters.assignee, Some(Assignee::Member(_)))
     }
 }
 

@@ -81,6 +81,9 @@ async fn get_project_says_who_gets_the_alerts_and_what_is_lost(app: Application)
     db::table("project_event_losses")
         .insert(values! { project_id: project.id, hour: now, reason: "key_limit", count: 7, last_at: now })
         .await?;
+    for (fingerprint, events) in [("one", 1204), ("two", 3)] {
+        discarded_group(project.id, fingerprint, events).await?;
+    }
     let read = token(&member, &["projects:read"]).await?;
 
     let answer = call(&app, &read, "get-project", json!({ "project": "shop" })).await;
@@ -106,6 +109,9 @@ async fn get_project_says_who_gets_the_alerts_and_what_is_lost(app: Application)
         data["health"]["lost_events"][0]["fix"],
         "Fix the errors that repeat, or increase the limit of the key."
     );
+    // The titles of the discarded groups are text of strangers, so the answer has only the numbers.
+    assert_eq!(data["health"]["discarded"], json!({ "groups": 2, "events": 1207 }));
+    assert!(!answer.text.contains("Discarded title"), "{}", answer.text);
     assert!(
         data["health"]["mail_problem"]
             .as_str()

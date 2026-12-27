@@ -330,7 +330,7 @@
                                         }
                                     ]
                                 },
-                                "description": "Tells why a project has no new events, or why its alerts did not arrive: the\ntime of the newest event, the unresolved issues, the events that the server\nrefused in the last 24 hours, and why the server sends no email.\n\n`GET /api/v1/projects/{project}/health` (v1.projects.health)."
+                                "description": "Tells why a project has no new events, or why its alerts did not arrive: the\ntime of the newest event, the unresolved issues, the events that the server\nrefused in the last 24 hours, the events of the discarded errors, and why the\nserver sends no email.\n\n`GET /api/v1/projects/{project}/health` (v1.projects.health)."
                             },
                             "response": []
                         },

@@ -566,6 +566,281 @@ async fn the_filters_of_list_issues_work_over_all_the_projects(app: Application)
     Ok(())
 }
 
+/// A row of the search table, as the ingest writes it.
+async fn term(issue: IssueId, kind: &str, value: &str) -> laravel::Result<()> {
+    let project_id: i64 = db::table("issues")
+        .filter(col("id").eq(issue))
+        .value("project_id")
+        .await?
+        .expect("the issue exists");
+    db::table("issue_terms")
+        .insert(values! {
+            project_id: project_id,
+            issue_id: issue,
+            kind: kind,
+            value: value,
+            last_seen_day: at("2026-12-13 00:00:00"),
+        })
+        .await?;
+
+    Ok(())
+}
+
+async fn issue_named(title: &str) -> laravel::Result<IssueId> {
+    Ok(db::table("issues")
+        .filter(col("title").eq(title))
+        .value("id")
+        .await?
+        .expect("the issue exists"))
+}
+
+/// The issues "a" and "e", and "hidden" of another organization, have the same user, URL, assignee
+/// and hour. So a filter that forgets the projects of the token shows "hidden".
+async fn shops_to_search() -> laravel::Result<Shop> {
+    let (shop, _) = shops().await?;
+
+    for title in ["a", "e", "hidden", "gone"] {
+        let issue = issue_named(title).await?;
+        term(issue, "user", "42").await?;
+        term(issue, "user", "ana@example.com").await?;
+        term(issue, "path", "/checkout/pay").await?;
+        let (event, _) = create_event(issue, json!({})).await?;
+        add_tag(event, "tenant", "acme").await?;
+        db::table("issues")
+            .filter(col("id").eq(issue))
+            .update(values! { assigned_user_id: shop.owner.id })
+            .await?;
+    }
+
+    for (title, first, last, hour) in [
+        ("a", "2026-12-15 07:00:00", "2026-12-15 08:00:00", "2026-12-15 08:00:00"),
+        ("e", "2026-12-13 07:00:00", "2026-12-13 08:00:00", "2026-12-13 08:00:00"),
+        (
+            "hidden",
+            "2026-12-13 07:00:00",
+            "2026-12-15 08:00:00",
+            "2026-12-13 08:00:00",
+        ),
+        (
+            "gone",
+            "2026-12-13 07:00:00",
+            "2026-12-15 08:00:00",
+            "2026-12-13 08:00:00",
+        ),
+    ] {
+        let issue = issue_named(title).await?;
+        db::table("issues")
+            .filter(col("id").eq(issue))
+            .update(values! { first_seen: at(first), last_seen: at(last) })
+            .await?;
+        // `create_event` made the row of the present hour.
+        db::table("issue_hourly_counts")
+            .filter(col("issue_id").eq(issue))
+            .delete()
+            .await?;
+        let project_id: i64 = db::table("issues")
+            .filter(col("id").eq(issue))
+            .value("project_id")
+            .await?
+            .expect("the issue exists");
+        db::table("issue_hourly_counts")
+            .insert(values! { issue_id: issue, project_id: project_id, hour: at(hour), count: 1 })
+            .await?;
+    }
+
+    Ok(shop)
+}
+
+/// Each filter of `GET /projects/{project}/issues`, over all the projects and in one project. No
+/// filter shows an issue of another organization or of a deleted project.
+#[laravel::test]
+async fn list_issues_finds_by_user_url_assignee_and_time_only_in_the_projects_of_the_token(
+    app: Application,
+) -> laravel::Result<()> {
+    app.travel_to("2026-12-15T09:00:00Z".parse::<laravel::time::Timestamp>()?);
+    let shop = shops_to_search().await?;
+    let full = token(&shop.owner, &["issues:read"]).await?;
+    let me = shop.owner.id.to_string();
+    let hidden = format!("MOTH-{}", issue_named("hidden").await?);
+
+    for (arguments, all, one) in [
+        (json!({ "user": "42" }), &["a", "e"][..], &["e"][..]),
+        (json!({ "user": 42 }), &["a", "e"], &["e"]),
+        (json!({ "user": "ANA@example.com" }), &["a", "e"], &["e"]),
+        (json!({ "user": "nobody" }), &[], &[]),
+        (json!({ "url": "/checkout" }), &["a", "e"], &["e"]),
+        (
+            json!({ "url": "https://shop.test/checkout/pay?a=1" }),
+            &["a", "e"],
+            &["e"],
+        ),
+        (json!({ "url": "/cart" }), &[], &[]),
+        (json!({ "assignee": "me" }), &["a", "e"], &["e"]),
+        (json!({ "assignee": me }), &["a", "e"], &["e"]),
+        (json!({ "assignee": shop.owner.id }), &["a", "e"], &["e"]),
+        (json!({ "assignee": "none" }), &["b", "c", "d", "f", "g"], &["b", "g"]),
+        (json!({ "seen": "24h" }), &["a"], &[]),
+        (json!({ "seen": "7d", "assignee": "me" }), &["a", "e"], &["e"]),
+        (json!({ "from": "2026-12-15" }), &["a"], &[]),
+        (
+            json!({ "from": "2026-12-13T08:00", "to": "2026-12-13T08:30", "user": "42" }),
+            &["e"],
+            &["e"],
+        ),
+        (json!({ "to": "2026-12-14", "url": "/checkout" }), &["e"], &["e"]),
+        (
+            json!({ "tag": ["tenant:acme"], "user": "42", "url": "/", "assignee": "me", "status": "all" }),
+            &["a", "e"],
+            &["e"],
+        ),
+        (json!({ "query": hidden, "assignee": "me" }), &[], &[]),
+        // An empty text and a null are no filter, as an agent sends them.
+        (
+            json!({ "user": "", "url": null, "assignee": "me" }),
+            &["a", "e"],
+            &["e"],
+        ),
+    ] {
+        let list = data(&app, &full, "list-issues", arguments.clone()).await;
+        assert_eq!(titles(&list), all, "{arguments}");
+        assert_eq!(list["meta"].get("indexing"), None, "{arguments}");
+
+        let mut in_shop = arguments.clone();
+        in_shop["project"] = json!("acme/shop");
+        let list = data(&app, &full, "list-issues", in_shop).await;
+        assert_eq!(titles(&list), one, "{arguments}");
+    }
+
+    // A project of another organization is the same as no project, with each filter.
+    for filter in [
+        json!({ "user": "42" }),
+        json!({ "url": "/checkout" }),
+        json!({ "assignee": "me" }),
+        json!({ "from": "2026-12-13" }),
+    ] {
+        let mut arguments = filter.clone();
+        arguments["project"] = json!("hidden");
+        let refused = call(&app, &full, "list-issues", arguments).await;
+        assert!(refused.is_error, "{filter}: {}", refused.text);
+        assert_eq!(refused.data()["error"]["code"], "project_not_found", "{filter}");
+    }
+
+    // The answer keeps the notice about the text of strangers as its first key.
+    let list = call(&app, &full, "list-issues", json!({ "user": "42" })).await;
+    assert!(list.text.starts_with("{\"notice\":\""), "{}", list.text);
+
+    Ok(())
+}
+
+/// The tool has each parameter of the REST list, so a new filter of the REST API cannot be forgotten.
+#[laravel::test]
+async fn list_issues_has_each_parameter_of_the_rest_api(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+    let tools = rpc(&app, &full, "tools/list", json!({})).await["result"]["tools"].clone();
+    let tool = tools
+        .as_array()
+        .expect("tools")
+        .iter()
+        .find(|tool| tool["name"] == "list-issues")
+        .expect("list-issues");
+    let mut expected = app::queries::issue_search::API_PARAMETERS.map(str::to_owned).to_vec();
+    expected.insert(0, "project".to_owned());
+
+    assert_eq!(keys(&tool["inputSchema"]["properties"]), expected);
+
+    Ok(())
+}
+
+/// The parser and the messages are those of the REST API.
+#[laravel::test]
+async fn list_issues_refuses_the_same_filter_values_as_the_rest_api(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+
+    for (arguments, query) in [
+        (json!({ "assignee": "ana" }), "assignee=ana".to_owned()),
+        (json!({ "seen": "2d" }), "seen=2d".to_owned()),
+        (json!({ "url": "?a=1" }), "url=%3Fa%3D1".to_owned()),
+        (json!({ "from": "yesterday" }), "from=yesterday".to_owned()),
+        (
+            json!({ "from": "2026-12-02", "to": "2026-12-01" }),
+            "from=2026-12-02&to=2026-12-01".to_owned(),
+        ),
+        (
+            json!({ "seen": "1h", "from": "2026-12-01" }),
+            "seen=1h&from=2026-12-01".to_owned(),
+        ),
+        (json!({ "user": "x".repeat(201) }), format!("user={}", "x".repeat(201))),
+        (json!({ "url": "x".repeat(2001) }), format!("url={}", "x".repeat(2001))),
+        (
+            json!({ "query": "x".repeat(201) }),
+            format!("query={}", "x".repeat(201)),
+        ),
+    ] {
+        let rest = app
+            .get(format!("/api/v1/projects/{}/issues?{query}", shop.project.id))
+            .token(&full)
+            .await
+            .assert_status(422)
+            .json();
+        let expected = rest["errors"]
+            .as_object()
+            .and_then(|errors| errors.values().next())
+            .and_then(|messages| messages[0].as_str())
+            .expect("a message")
+            .to_owned();
+
+        for project in [Value::Null, json!("shop")] {
+            let mut arguments = arguments.clone();
+            arguments["project"] = project;
+            let refused = call(&app, &full, "list-issues", arguments).await;
+            assert!(refused.is_error, "{query}: {}", refused.text);
+            let error = refused.data()["error"].clone();
+            assert_eq!(error["code"], "invalid_arguments", "{query}");
+            assert_eq!(error["message"], expected, "{query}");
+            assert_eq!(
+                error["fix"], "Correct the arguments and call the tool again.",
+                "{query}"
+            );
+        }
+    }
+
+    // A list is not a text.
+    let list = call(&app, &full, "list-issues", json!({ "user": ["1", "2"] })).await;
+    assert!(list.is_error, "{}", list.text);
+
+    Ok(())
+}
+
+/// An empty list is not "no errors" while the job `IndexOldEvents` reads the old events.
+#[laravel::test]
+async fn list_issues_says_when_the_search_does_not_have_all_the_old_events(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+    db::query!(
+        "UPDATE search_backfill SET first_event_id = 1, end_event_id = 101, before_event_id = 26, finished_at = NULL"
+    )
+    .update()
+    .await?;
+
+    for arguments in [
+        json!({ "user": "42" }),
+        json!({ "url": "/checkout" }),
+        json!({ "tag": ["tenant:acme"], "project": "shop" }),
+        json!({ "url": "/checkout", "project": "shop" }),
+    ] {
+        let list = data(&app, &full, "list-issues", arguments.clone()).await;
+        assert_eq!(list["data"], json!([]), "{arguments}");
+        assert_eq!(list["meta"]["indexing"], 75, "{arguments}");
+    }
+
+    let other = data(&app, &full, "list-issues", json!({ "level": "error" })).await;
+    assert_eq!(other["meta"].get("indexing"), None);
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn a_cursor_does_not_show_a_project_that_the_user_lost(app: Application) -> laravel::Result<()> {
     let (shop, beta) = shops().await?;
@@ -1054,6 +1329,80 @@ async fn mute_issue_sets_the_end_time(app: Application) -> laravel::Result<()> {
     )
     .await;
     assert_eq!(both.data()["error"]["code"], "invalid_arguments");
+
+    Ok(())
+}
+
+/// The two events that end a mute are those of the REST API.
+#[laravel::test]
+async fn mute_issue_takes_the_event_that_ends_the_mute(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    let full = token(&shop.owner, &["issues:write"]).await?;
+    let mute = async |arguments: Value| {
+        let mut all = arguments;
+        all["issue_id"] = json!(shop.issue);
+
+        call(&app, &full, "mute-issue", all).await
+    };
+
+    for (arguments, message) in [
+        (
+            json!({ "mute_condition": "events" }),
+            "The mute_count field is required when mute_condition is events.",
+        ),
+        (
+            json!({ "mute_count": 5 }),
+            "The mute_count field is only for the mute_condition events.",
+        ),
+        (
+            json!({ "mute_condition": "worse", "mute_count": 5 }),
+            "The mute_count field is only for the mute_condition events.",
+        ),
+        (
+            json!({ "mute_condition": "events", "mute_count": 0 }),
+            "The mute_count field must be between 1 and 1000000.",
+        ),
+        (
+            json!({ "mute_condition": "events", "mute_count": 1_000_001 }),
+            "The mute_count field must be between 1 and 1000000.",
+        ),
+        (
+            json!({ "mute_condition": "users" }),
+            "The selected mute_condition is invalid. Use one of: worse, events.",
+        ),
+        (
+            json!({ "mute_condition": "worse", "for_hours": 6 }),
+            "The mute_condition field prohibits for_hours from being present.",
+        ),
+        (
+            json!({ "mute_condition": "worse", "muted_until": "2099-01-01T00:00:00Z" }),
+            "The mute_condition field prohibits muted_until from being present.",
+        ),
+    ] {
+        let refused = mute(arguments.clone()).await;
+        assert!(refused.is_error, "{arguments}: {}", refused.text);
+        assert_eq!(refused.data()["error"]["code"], "invalid_arguments", "{arguments}");
+        assert_eq!(refused.data()["error"]["message"], message, "{arguments}");
+    }
+    assert_eq!(status_of(shop.issue).await?, "unresolved");
+
+    let events = mute(json!({ "mute_condition": "events", "mute_count": 100 })).await;
+    assert!(!events.is_error, "{}", events.text);
+    assert!(events.text.starts_with("{\"notice\":\""), "{}", events.text);
+    let issue = events.data()["issue"].clone();
+    assert_eq!(issue["status"], "muted");
+    assert_eq!(issue["mute_condition"], "events");
+    assert_eq!(issue["mute_count"], 100);
+    assert_eq!(issue["muted_until"], Value::Null);
+
+    let worse = mute(json!({ "mute_condition": "worse" })).await.data()["issue"].clone();
+    assert_eq!(worse["mute_condition"], "worse");
+    assert!(worse["mute_count"].as_i64().is_some_and(|count| count >= 50), "{worse}");
+
+    let forever = mute(json!({})).await.data()["issue"].clone();
+    assert_eq!(forever["status"], "muted");
+    assert_eq!(forever["mute_condition"], Value::Null);
+    assert_eq!(forever["mute_count"], Value::Null);
 
     Ok(())
 }

@@ -20,9 +20,10 @@ use crate::mcp::args::invalid_arguments;
 use crate::mcp::args::{Args, Rule};
 use crate::mcp::text::{Cleaner, LIST_TEXT_CHARS, json_chars, truncated};
 use crate::models::{
-    Event, Issue, IssueComment, IssueId, IssueStatus, OrganizationId, OrganizationUser, Project, ProjectId, Release,
+    Event, Issue, IssueComment, IssueId, IssueStatus, MuteCondition, OrganizationId, OrganizationUser, Project,
+    ProjectId, Release,
 };
-use crate::queries::issue_search::{IssueFilters, QueryParams};
+use crate::queries::issue_search::{self, API_PARAMETERS, IssueFilters, QueryParams};
 use crate::queries::{deploys, issue_detail, issue_history, keyset_pages, release_summary};
 use crate::services::api_tokens::ApiToken;
 use crate::services::page::{self, CursorPage, CursorValue, Keyset, Order};
@@ -196,7 +197,9 @@ async fn list_projects(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
 }
 
 async fn list_issues(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
-    let rules: [(&str, &[Rule]); 10] = [
+    // The search checks the values, with the messages of the REST API. A user and an assignee can be
+    // the number of an id.
+    let rules: [(&str, &[Rule]); 14] = [
         ("project", &[Rule::Str, Rule::Max(255)]),
         ("status", &[Rule::Str]),
         ("level", &[]),
@@ -204,6 +207,10 @@ async fn list_issues(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
         ("release", &[Rule::Str]),
         ("tag", &[]),
         ("query", &[Rule::Str]),
+        ("url", &[Rule::Str]),
+        ("seen", &[Rule::Str]),
+        ("from", &[Rule::Str]),
+        ("to", &[Rule::Str]),
         ("sort", &[Rule::Str]),
         ("per_page", &[Rule::Integer]),
         ("cursor", &[Rule::Str]),
@@ -223,7 +230,7 @@ async fn list_issues(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
         projects::of_user(token.user.id).await?
     };
     let filters = match IssueFilters::from_params(&filter_params(args)) {
-        Ok(filters) => filters,
+        Ok(filters) => filters.for_viewer(token.user.id),
         Err(invalid) => return Ok(invalid_arguments(&invalid.message)),
     };
     let project_ids: Vec<ProjectId> = projects.iter().map(|project| project.id).collect();
@@ -242,7 +249,11 @@ async fn list_issues(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
         }
     }
 
-    let page = page_value(page, data)?;
+    let mut page = page_value(page, data)?;
+    // Only while the job adds the old events. An empty list is then not "no errors".
+    if let Some(percent) = issue_search::indexing_percent(&filters).await? {
+        page["meta"]["indexing"] = percent.into();
+    }
     let answer = if one_project {
         let project = &projects[0];
         with_first("project", json!({ "id": project.id, "slug": project.slug }), page)
@@ -253,12 +264,12 @@ async fn list_issues(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
     Ok(ok(with_truncated(answer, cleaner, FULL_ISSUE)))
 }
 
-/// The filters of `list-issues` as the query string of the dashboard: text as `key=value`, a
-/// list as `key[]=value`. A null or empty value is no filter.
+/// The filters of `list-issues` as the query string of the REST API, with all its names: text as
+/// `key=value`, a list as `key[]=value`. A null or empty value is no filter.
 fn filter_params(args: &Args<'_>) -> QueryParams {
     let mut query = form_urlencoded::Serializer::new(String::new());
 
-    for key in ["status", "level", "environment", "release", "tag", "query", "sort"] {
+    for key in API_PARAMETERS {
         match args.get(key) {
             None => {}
             Some(Value::String(text)) if text.is_empty() => {}
@@ -676,7 +687,7 @@ async fn unresolve_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<T
 }
 
 async fn mute_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
-    let rules: [(&str, &[Rule]); 4] = [
+    let rules: [(&str, &[Rule]); 6] = [
         ("issue_id", &[Rule::Required]),
         ("until", &[Rule::Prohibited]),
         (
@@ -689,6 +700,11 @@ async fn mute_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOu
             ],
         ),
         ("muted_until", &[Rule::Date, Rule::AfterNow]),
+        (
+            "mute_condition",
+            &[Rule::In(&["worse", "events"]), Rule::Prohibits("for_hours")],
+        ),
+        ("mute_count", &[Rule::Integer]),
     ];
 
     if let Err(message) = args.validate_with(&rules, &[("until.prohibited", "Use muted_until.")]) {
@@ -707,6 +723,13 @@ async fn mute_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOu
         }
         None => args.str("muted_until").map(str::to_owned),
     };
+    // `IssueStateChange` checks these two together, as for the REST API.
+    input.mute_condition = match args.str("mute_condition") {
+        Some("worse") => Some(MuteCondition::Worse),
+        Some(_) => Some(MuteCondition::Events),
+        None => None,
+    };
+    input.mute_count = args.i64("mute_count");
 
     change(token, issue_id, input).await
 }

@@ -290,6 +290,22 @@ pub async fn add_release(project_id: ProjectId, version: &str) -> laravel::Resul
     Ok(())
 }
 
+/// A group that a user discarded, with the number of the events that the ingest did not store.
+pub async fn discarded_group(project_id: ProjectId, fingerprint: &str, events: i64) -> laravel::Result<()> {
+    db::table("discarded_groups")
+        .insert(values! {
+            project_id: project_id,
+            fingerprint: fingerprint,
+            title: "Discarded title",
+            level: "error",
+            events: events,
+            created_at: app_utc::now(),
+        })
+        .await?;
+
+    Ok(())
+}
+
 pub async fn add_hourly_count(issue_id: IssueId, hour: civil::DateTime, count: i32) -> laravel::Result<()> {
     let project_id: ProjectId = db::table("issues")
         .filter(col("id").eq(issue_id))

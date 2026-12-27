@@ -189,6 +189,21 @@ async fn the_health_says_why_a_project_has_no_new_events(app: Application) -> la
             .await?;
     }
 
+    let discarded = async || {
+        app.get(path(&project, "/health"))
+            .token(&token)
+            .await
+            .assert_ok()
+            .json()["data"]["discarded"]
+            .clone()
+    };
+    assert_eq!(discarded().await, json!({ "groups": 0, "events": 0 }));
+    let (_, _, other) = workspace(Role::Owner).await?;
+    discarded_group(project.id, "one", 1204).await?;
+    discarded_group(project.id, "two", 3).await?;
+    discarded_group(other.id, "one", 9).await?;
+    assert_eq!(discarded().await, json!({ "groups": 2, "events": 1207 }));
+
     let health = app
         .get(path(&project, "/health"))
         .token(&token)
