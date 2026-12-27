@@ -1457,7 +1457,7 @@ fn log_schema_wait(reason: &NotReady, poll: Duration) {
     tracing::warn!(
         reason = reason as &dyn std::error::Error,
         poll_seconds = poll.as_secs(),
-        "The ingest worker is waiting for the database. It writes no event until the checks pass. The spool keeps the events."
+        "The ingest worker is waiting for the schema, the keys and the check for old events. It writes no event until they are ready."
     );
 }
 
