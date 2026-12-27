@@ -32,7 +32,7 @@ SQLite does not check the length of a `varchar`. Postgres does. Rust must cut ea
 
 "Writer" names the process that writes the column. "Laravel, Rust" means that both processes write the column. The notes say when.
 
-Rust writes `events`, `event_tags`, `issue_hourly_counts`, `issue_sampled_counts`, `project_event_losses`, `issue_environments`, `issue_releases`, `issue_clients`, `issue_signals`, and `deploys`. Rust inserts `issues`, `releases`, and `environments`, and updates the counters of `issues`. For the first issue of a project, Rust also sets `projects.platform` if it is null. For a deploy, Rust also updates `released_at` and the commit columns of `releases`. Rust also inserts the `regressed` and `level_raised` rows of `issue_activity`, and an `unmuted` row when an event ends a mute. Rust also updates the two counters of `discarded_groups`. Laravel writes everything else, and the state columns of `issues`. Laravel also deletes old rows of `events` (retention), and deletes projects and their rows.
+Rust writes `events`, `event_tags`, `issue_hourly_counts`, `issue_sampled_counts`, `project_event_losses`, `issue_environments`, `issue_releases`, `issue_clients`, `issue_terms`, `issue_signals`, and `deploys`. Rust inserts `issues`, `releases`, and `environments`, and updates the counters of `issues`. For the first issue of a project, Rust also sets `projects.platform` if it is null. For a deploy, Rust also updates `released_at` and the commit columns of `releases`. Rust also inserts the `regressed` and `level_raised` rows of `issue_activity`, and an `unmuted` row when an event ends a mute. Rust also updates the two counters of `discarded_groups`. Laravel writes everything else, and the state columns of `issues`. Laravel also deletes old rows of `events` (retention), and deletes projects and their rows.
 
 ## Tables
 
@@ -299,6 +299,7 @@ ON CONFLICT (issue_id, environment) DO NOTHING
 
 - Rust runs the statement one time for each distinct pair in a batch, not one time for each event. An event with no environment writes no pair.
 - The value is the value of `events.environment`, with the same cut to 64 characters.
+- An issue has at most 100 environments, because anyone with the public browser key can invent a name. Over the limit, the names that the issue has stay, and the filter does not find the new one.
 - The primary key is `(issue_id, environment)`. It also serves the cascade delete of an issue. The index `(project_id, environment, issue_id)` serves the filter.
 - `issue_id` has a foreign key to `issues` with `ON DELETE CASCADE`. `project_id` has no foreign key, as in `event_tags`.
 - The rows stay when the retention job deletes the events, as in `issue_hourly_counts`. The filter shows each environment that the issue ever had, not only the environments of the kept events.
@@ -320,6 +321,7 @@ ON CONFLICT (issue_id, "release") DO NOTHING
 ```
 
 - The value is the value of `events.release`, with the same cut to 200 characters. An event with no release writes no pair.
+- An issue has at most 1,000 releases. A new release over the limit takes the place of the oldest release of the issue: the one with the lowest `releases.id`.
 - The primary key is `(issue_id, release)`. The index `(project_id, release, issue_id)` serves the filter.
 - The rows stay when the retention job deletes the events.
 - The backfill migration also writes a pair for `issues.first_release` and `issues.last_release`, because the retention job can delete the events of these releases.
@@ -346,6 +348,31 @@ One row for each distinct browser, system and device of an issue. The tag filter
 | `issue_id` | `integer` | `bigint` | no | Rust | Foreign key to `issues`, cascade on delete. |
 | `key` | `varchar` | `character varying(16)` | no | Rust | `browser`, `os` or `device`: the name of the column of `events`. |
 | `value` | `varchar` | `character varying(64)` | no | Rust | The value of the column. |
+| `last_seen_day` | `datetime` | `timestamp(0) without time zone` | no | Rust | The start of the day of the newest event with the value, in UTC. |
+
+### `issue_terms`
+
+One row for each distinct value of an issue that the issue search finds. Rust writes it in the transaction of the events, for each event that has a row.
+
+| `kind` | `value` |
+|---|---|
+| `user` | The id, the username or the email of the user of the app. One row for each one that the event has. The username and the email are in lower case. A value that the PII rules filtered gets no row. With `projects.hide_emails`, an email address gets no row. |
+| `path` | The path of `request.url`, with no domain and no query, in lower case. A segment that is a number, a UUID or a hex text of 16 characters or more is `{id}`. |
+| `t:` and the key | The value of a tag. |
+
+- The key of a user is its id, else its username, else its email. `issues.users_seen` gets one more when the issue gets a new key.
+- An issue has at most 100 paths. The users and the tags have no limit.
+- Rust reads the rows of a batch with one query for each 100 values. It writes a row only when the value is new or when `last_seen_day` is older than the day of the event. The worker remembers the values of the day, so most batches send no query.
+- The primary key is `(issue_id, kind, value)`. On SQLite, the table has no rowid, so the primary key is its storage. The index `(project_id, kind, value, issue_id)` serves the search and the retention job. On Postgres, `value` has the collation `C`, so a search for the start of a path reads one range of the index.
+- The retention job deletes a row when `last_seen_day` is before the day of the oldest event that the project keeps.
+- The job `IndexOldEvents` writes the rows of the events from before the table.
+
+| Column | SQLite | Postgres | Null | Writer | Notes |
+|---|---|---|---|---|---|
+| `project_id` | `integer` | `bigint` | no | Rust | A copy of `issues.project_id`. |
+| `issue_id` | `integer` | `bigint` | no | Rust | Foreign key to `issues`, cascade on delete. |
+| `kind` | `varchar` | `character varying(70)` | no | Rust | |
+| `value` | `varchar` | `character varying(200)` | no | Rust | |
 | `last_seen_day` | `datetime` | `timestamp(0) without time zone` | no | Rust | The start of the day of the newest event with the value, in UTC. |
 
 ### `issue_activity`
@@ -476,6 +503,6 @@ Rust reads the active threshold rules into a memory cache. The cache reloads whe
 
 ## Tables that only Laravel uses
 
-Rust does not read or write these tables: `users`, `organizations`, `organization_user`, `teams`, `team_user`, `notification_channels`, `alert_rule_channel`, `alert_rule_issues` (the time of the last threshold alert of each rule for each issue, for the cooldown), `alert_rule_windows` (the current windows of each rule, one for the server keys and one for the browser keys: the start, the sent alerts, the held alerts and at most 5 held issues), `issue_comments`, `organization_invitations`, `personal_access_tokens` (the API tokens), `device_authorizations` (the device logins of the client CLI, with the SHA-256 of each device code, deleted after they expire), `project_repositories` (the repository link of the code links, one row for each project at most), `github_apps` (the GitHub App of each GitHub host, with encrypted credentials), `github_installations` (the installations of a GitHub App, one organization for each), `github_webhook_deliveries` (the GitHub webhook deliveries of the last 7 days), `issue_tickets` (the tickets of an issue in GitHub or Linear, unique for each issue, provider and canonical reference), `organization_integrations` (the Linear key of an organization, encrypted, unique for each organization and provider), `issue_suspect_commits` (up to 3 suspect commits of an issue, from the GitHub API), `issue_suspect_lookups` (the state of the last suspect commit lookup of an issue), `issue_commit_references` (the commits whose message names an issue in a fix reference, unique for each issue and commit), `deploy_commit_scans` (the scan state of each deploy with a commit, for resolve by commit), and the Laravel tables (`sessions`, `cache`, `jobs`, and the others). The migrations in `database/migrations` describe them. The foreign keys of `issue_suspect_commits.issue_id`, `issue_suspect_lookups.issue_id` and `issue_commit_references.issue_id` delete the rows with the issue. The foreign key of `deploy_commit_scans.deploy_id` deletes the row with the deploy. The ingest never reads `deploy_commit_scans`, so the scan state is not a column of `deploys`.
+Rust does not read or write these tables: `users`, `organizations`, `organization_user`, `teams`, `team_user`, `notification_channels`, `alert_rule_channel`, `alert_rule_issues` (the time of the last threshold alert of each rule for each issue, for the cooldown), `alert_rule_windows` (the current windows of each rule, one for the server keys and one for the browser keys: the start, the sent alerts, the held alerts and at most 5 held issues), `issue_comments`, `organization_invitations`, `personal_access_tokens` (the API tokens), `device_authorizations` (the device logins of the client CLI, with the SHA-256 of each device code, deleted after they expire), `project_repositories` (the repository link of the code links, one row for each project at most), `github_apps` (the GitHub App of each GitHub host, with encrypted credentials), `github_installations` (the installations of a GitHub App, one organization for each), `github_webhook_deliveries` (the GitHub webhook deliveries of the last 7 days), `issue_tickets` (the tickets of an issue in GitHub or Linear, unique for each issue, provider and canonical reference), `organization_integrations` (the Linear key of an organization, encrypted, unique for each organization and provider), `issue_suspect_commits` (up to 3 suspect commits of an issue, from the GitHub API), `issue_suspect_lookups` (the state of the last suspect commit lookup of an issue), `issue_commit_references` (the commits whose message names an issue in a fix reference, unique for each issue and commit), `deploy_commit_scans` (the scan state of each deploy with a commit, for resolve by commit), `search_backfill` (the position of the job that adds the old events to `issue_terms`), and the Laravel tables (`sessions`, `cache`, `jobs`, and the others). The migrations in `database/migrations` describe them. The foreign keys of `issue_suspect_commits.issue_id`, `issue_suspect_lookups.issue_id` and `issue_commit_references.issue_id` delete the rows with the issue. The foreign key of `deploy_commit_scans.deploy_id` deletes the row with the deploy. The ingest never reads `deploy_commit_scans`, so the scan state is not a column of `deploys`.
 
 These foreign keys set null on a delete, with an index for that delete: `issue_comments.user_id` (`issue_comments_user_id_index`), `organization_invitations.invited_by_user_id` (`organization_invitations_invited_by_user_id_index`), `github_apps.created_by_user_id`, `github_installations.created_by_user_id`, `issue_tickets.created_by_user_id`, `organization_integrations.created_by_user_id` and `project_repositories.github_installation_id`.

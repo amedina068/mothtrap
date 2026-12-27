@@ -2,8 +2,34 @@ import { Search, X } from 'lucide-react';
 import type { Ref } from 'react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import type { SearchParts } from '@/lib/issue-filters';
+import { hasSearchFilter, parseSearch } from '@/lib/issue-filters';
 import { looksLikeShortId } from '@/lib/short-id';
+
+/** A shortcut to a filter for a text that looks like a user or a URL. */
+function suggestion(
+    query: string,
+): { label: string; parts: SearchParts } | null {
+    const empty = { user: null, url: null, tags: [], query: null };
+
+    if (/^[^\s@]+@[^\s@]+$/.test(query)) {
+        return {
+            label: `Show the errors of the user ${query}`,
+            parts: { ...empty, user: query },
+        };
+    }
+
+    if (/^(https?:\/\/|\/)\S+$/.test(query)) {
+        return {
+            label: `Show the errors on the URL ${query}`,
+            parts: { ...empty, url: query },
+        };
+    }
+
+    return null;
+}
 
 /** The wait after the last key before the search goes to the server. */
 const SEARCH_DELAY_MS = 300;
@@ -24,6 +50,8 @@ type SearchInputProps = {
      * it for a short id. A pause in the typing only searches.
      */
     onOpen?: (shortId: string) => void;
+    /** Takes the filters of the text, for example `user:42`. */
+    onFilter: (parts: SearchParts) => void;
     ref?: Ref<HTMLInputElement>;
 };
 
@@ -37,6 +65,7 @@ export function SearchInput({
     value,
     onSearch,
     onOpen,
+    onFilter,
     ref,
 }: SearchInputProps) {
     const id = useId();
@@ -68,7 +97,9 @@ export function SearchInput({
     }, []);
 
     useEffect(() => {
-        if (normalize(text) === sent) {
+        // A filter waits for Enter: its value is not complete while the
+        // person types.
+        if (normalize(text) === sent || hasSearchFilter(parseSearch(text))) {
             return;
         }
 
@@ -87,54 +118,87 @@ export function SearchInput({
         }
     }
 
+    function apply(parts: SearchParts): void {
+        setText(parts.query ?? '');
+        setSent(parts.query);
+        onFilter(parts);
+        input.current?.focus();
+    }
+
+    const query = normalize(text);
+    const typed = parseSearch(text);
+    const offer = query === null ? null : suggestion(query);
+
     return (
-        <div className="relative min-w-0 flex-1">
-            <label htmlFor={id} className="sr-only">
-                Search the title and the culprit
-            </label>
-            <Search
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-                ref={setRefs}
-                id={id}
-                type="search"
-                value={text}
-                placeholder="Search the title and the culprit (the function or file of the error)"
-                autoComplete="off"
-                enterKeyHint="search"
-                className="pr-11 pl-9 [&::-webkit-search-cancel-button]:hidden"
-                onChange={(event) => setText(event.target.value)}
-                onKeyDown={(event) => {
-                    if (event.key !== 'Enter') {
-                        return;
-                    }
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+            <div className="relative w-full min-w-0">
+                <label htmlFor={id} className="sr-only">
+                    Search the title and the culprit
+                </label>
+                <Search
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                    ref={setRefs}
+                    id={id}
+                    type="search"
+                    value={text}
+                    placeholder="Search errors, user:, url: or key:value"
+                    autoComplete="off"
+                    enterKeyHint="search"
+                    className="pr-11 pl-9 [&::-webkit-search-cancel-button]:hidden"
+                    onChange={(event) => setText(event.target.value)}
+                    onKeyDown={(event) => {
+                        if (event.key !== 'Enter') {
+                            return;
+                        }
 
-                    event.preventDefault();
-                    const query = normalize(text);
+                        event.preventDefault();
 
-                    if (onOpen && query !== null && looksLikeShortId(query)) {
-                        setSent(query);
-                        onOpen(query);
-                    } else {
-                        send(text);
-                    }
-                }}
-            />
-            {text !== '' && (
-                <button
-                    type="button"
-                    aria-label="Clear the search"
-                    className="absolute top-1/2 right-1 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground focus-ring transition-colors outline-none hover:text-foreground pointer-coarse:right-0 pointer-coarse:size-10"
-                    onClick={() => {
-                        setText('');
-                        send('');
-                        input.current?.focus();
+                        if (hasSearchFilter(typed)) {
+                            apply(typed);
+                        } else if (
+                            onOpen &&
+                            query !== null &&
+                            looksLikeShortId(query)
+                        ) {
+                            setSent(query);
+                            onOpen(query);
+                        } else {
+                            send(text);
+                        }
                     }}
+                />
+                {text !== '' && (
+                    <button
+                        type="button"
+                        aria-label="Clear the search"
+                        className="absolute top-1/2 right-1 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground focus-ring transition-colors outline-none hover:text-foreground pointer-coarse:right-0 pointer-coarse:size-10"
+                        onClick={() => {
+                            setText('');
+                            send('');
+                            input.current?.focus();
+                        }}
+                    >
+                        <X aria-hidden="true" className="size-4" />
+                    </button>
+                )}
+            </div>
+            {hasSearchFilter(typed) && (
+                <p className="text-sm text-muted-foreground">
+                    Press Enter to filter.
+                </p>
+            )}
+            {offer && (
+                <Button
+                    variant="link"
+                    size="sm"
+                    className="h-auto max-w-full px-0 text-left wrap-anywhere whitespace-normal pointer-coarse:min-h-10"
+                    onClick={() => apply(offer.parts)}
                 >
-                    <X aria-hidden="true" className="size-4" />
-                </button>
+                    {offer.label}
+                </Button>
             )}
         </div>
     );

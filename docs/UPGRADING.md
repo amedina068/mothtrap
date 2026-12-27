@@ -199,13 +199,14 @@ These changes are for the clients of the MCP servers.
 
 CAUTION: Make the backup of [Backup](../README.md#backup) before the upgrade. The installer makes no backup. After an upload of source maps with no release, v0.11 cannot read the table `source_maps`. A return to v0.11 then needs this backup.
 
-The upgrade adds five migrations, and they run in this order:
+The upgrade adds six migrations, and they run in this order:
 
 1. `2026_12_26_000100_add_mute_conditions_to_issues_table` adds five empty columns to `issues`.
 2. `2026_12_26_000200_add_deleted_at_to_issues_table` adds the empty column `issues.deleted_at` and a partial index. The index has no row at the start.
 3. `2026_12_26_000300_create_discarded_groups_table` creates an empty table.
 4. `2026_12_26_000400_add_issues_deleted_at_to_projects_table` adds the empty column `projects.issues_deleted_at`.
 5. `2026_12_27_000100_allow_source_maps_with_no_release` lets a source map have no release. On SQLite, it copies the table `source_maps`, which has one small row for each map. On Postgres, it changes the column and adds an index that is empty at first. If it cannot lock the table in 5 seconds, it stops and changes nothing. Then start the upgrade again.
+6. `2026_12_28_000100_create_issue_search_tables` creates the table `issue_terms`, which is empty, and the table `search_backfill`.
 
 The ingest waits for the migrations and keeps the new events in the spool. The migrations change no old row and do not touch `events`, so they are fast on a database with millions of events. A downgrade to v0.11 is not tested. If you deleted an issue less than one hour ago, wait until its events are gone before a downgrade. v0.11 does not know the status `deleted`.
 
@@ -215,6 +216,14 @@ The ingest waits for the migrations and keeps the new events in the spool. The m
 - **The daily prune keeps the maps longer.** A map stays for 90 days or more after its last use, and the days end at the newest build of the project. A project can thus use more disk space, up to `MOTHTRAP_SOURCE_MAP_PROJECT_MB`.
 - **A full project.** An upload now removes the oldest maps with no release to make room. It never removes a map of a release. If there is still no room, the upload gets `422`, as before.
 - **A limit for one event.** For one event, the ingest uses at most 50 MB of source maps. The first map always parses. The issue page says when some frames stay minified because of this limit.
+
+### Issue search
+
+- **Old errors come in after the start.** A job reads the events that you have, the newest first, and adds their users, URLs and tags to the search. The app and the ingest work during the job. In a test with 5 million events, the job read about 400 events per second, so it needs some hours for a database of this size. The issue list shows the percent until the job ends. The job needs the queue worker and the scheduler.
+- **Disk space.** The table `issue_terms` has one row for each distinct user, path and tag value of an issue. In a test with 5 million events and 30 million tags, it used about 2 GB of a database of 10 GB.
+- **More users.** An app that sends only `username` or `email` for a user showed `0` users. The new events count these users, and the job counts them for the old events.
+- **The REST API.** `GET /api/v1/projects/{project}/issues` now answers `422` for a query parameter that it does not have. Before, it ignored the parameter.
+- **Limits of one issue.** An issue keeps at most 100 environments and 1,000 releases for the filters.
 
 ### Mute, delete and discard
 

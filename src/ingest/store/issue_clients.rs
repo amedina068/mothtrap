@@ -6,7 +6,7 @@
 //! query.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::hash::{BuildHasher, RandomState};
+use std::hash::{BuildHasher, Hash, RandomState};
 use std::sync::LazyLock;
 
 use ingest_core::client::Client;
@@ -64,10 +64,20 @@ impl KnownNames {
     /// The most names in memory, about 2 MB. Over it, only the names of the last batch stay.
     const MAX_NAMES: usize = 100_000;
 
-    fn hash(name: Name<'_>, day: &str) -> u64 {
+    /// The name of a value in this memory. `issue_terms` uses it too.
+    pub(super) fn hash(name: impl Hash) -> u64 {
         /// The seed is random, so nobody can send a value with the hash of another value.
         static SEED: LazyLock<RandomState> = LazyLock::new(RandomState::new);
-        SEED.hash_one((name, day))
+        SEED.hash_one(name)
+    }
+
+    pub(super) fn has(&self, hash: u64) -> bool {
+        self.0.contains(&hash)
+    }
+
+    /// Takes a value of the batch, and returns false for a value that it has.
+    pub(super) fn insert(&mut self, hash: u64) -> bool {
+        self.0.insert(hash)
     }
 
     /// Takes the names of a batch that committed.
@@ -107,7 +117,7 @@ impl<'a> IssueClients<'a> {
         written: &mut KnownNames,
     ) -> laravel::Result<()> {
         let is_new = |(name, (_, day)): &(&Name<'_>, &(i64, String))| {
-            let hash = KnownNames::hash(**name, day);
+            let hash = KnownNames::hash((**name, day));
             !known.0.contains(&hash) && written.0.insert(hash)
         };
         let rows: Vec<_> = self.0.iter().filter(is_new).collect();

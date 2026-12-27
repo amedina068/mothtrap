@@ -62,6 +62,10 @@ async fn setup(role: Role) -> laravel::Result<Setup> {
             values! { project_id: project.id, issue_id: issue, key: "browser", value: "Chrome", last_seen_day: now },
         ),
         (
+            "issue_terms",
+            values! { project_id: project.id, issue_id: issue, kind: "user", value: "42", last_seen_day: now },
+        ),
+        (
             "issue_sampled_counts",
             values! { issue_id: issue, bucket: now, level: "error", environment: "", count: 7 },
         ),
@@ -116,7 +120,7 @@ async fn rows_of(table: &str, issue: IssueId) -> laravel::Result<u64> {
         .await
 }
 
-const TABLES: [&str; 10] = [
+const TABLES: [&str; 11] = [
     "events",
     "event_tags",
     "issue_hourly_counts",
@@ -124,6 +128,7 @@ const TABLES: [&str; 10] = [
     "issue_environments",
     "issue_releases",
     "issue_clients",
+    "issue_terms",
     "issue_signals",
     "issue_activity",
     "issue_comments",

@@ -16,7 +16,7 @@ pub async fn issues(
     per_page: u64,
     cursor: Option<&str>,
 ) -> laravel::Result<Result<CursorPage<Issue>, BadCursor>> {
-    let builder = issue_search::search(project_id, filters).select(["issues.*"]);
+    let builder = issue_search::search(project_id, filters).await?.select(["issues.*"]);
     let first = match filters.sort {
         Sort::LastSeen => Order::time("issues.last_seen", "last_seen", true),
         Sort::FirstSeen => Order::time("issues.first_seen", "first_seen", true),

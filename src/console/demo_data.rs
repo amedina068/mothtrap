@@ -16,6 +16,7 @@ use ingest_core::model::Endpoint;
 use ingest_core::normalize::Received;
 use ingest_core::normalize::mothtrap::{self, Batch};
 use ingest_core::scrub::Scrubber;
+use ingest_core::search::{self, UserValues};
 use laravel::db::{self, values};
 use laravel::hash::Password;
 use laravel::model::create;
@@ -27,7 +28,7 @@ use sha2::{Digest, Sha256};
 
 use crate::actions::alert_rules::{RuleValues, create_alert_rule};
 use crate::actions::project_keys::create_mothtrap_keys;
-use crate::ingest::store::ClientNames;
+use crate::ingest::store::{ClientNames, PATH, TAG_PREFIX, USER};
 use crate::models::{
     Environment, IssueActivity, IssueComment, IssueId, Level, NotificationChannel, Organization, OrganizationId,
     OrganizationInvitation, OrganizationUser, Project, ProjectId, Release, Role, SignalKind, User, UserId,
@@ -734,6 +735,7 @@ async fn events(project: &Project, spec: &IssueSpec, times: &IssueTimes<'_>, now
     let mut environments: Vec<&str> = Vec::new();
     let mut clients: BTreeSet<(&str, String)> = BTreeSet::new();
     let mut releases: Vec<String> = vec![times.first_release.to_owned(), times.last_release.to_owned()];
+    let mut terms: BTreeSet<(String, String)> = BTreeSet::new();
 
     for n in 0..stored {
         let time = if n == stored - 1 {
@@ -796,7 +798,23 @@ async fn events(project: &Project, spec: &IssueSpec, times: &IssueTimes<'_>, now
                 .map_or_else(|| format!("web-{}", n % 3 + 1), str::to_owned)
         });
 
+        let text = |of: &str, key: &str| payload[of][key].as_str();
+        let users = UserValues::new(text("user", "id"), text("user", "username"), text("user", "email"));
+        terms.extend(
+            users
+                .key
+                .into_iter()
+                .chain(users.others)
+                .map(|value| (USER.to_owned(), value)),
+        );
+        terms.extend(
+            text("request", "url")
+                .and_then(search::path)
+                .map(|path| (PATH.to_owned(), path)),
+        );
+
         for (key, value) in tags {
+            terms.insert((format!("{TAG_PREFIX}{key}"), value.clone()));
             db::table("event_tags")
                 .insert(values! {
                     event_id: event_row,
@@ -834,6 +852,19 @@ async fn events(project: &Project, spec: &IssueSpec, times: &IssueTimes<'_>, now
     }
 
     let last_seen_day = at(times.last_seen - times.last_seen.rem_euclid(DAY));
+
+    // The values that the issue search finds, as the Rust ingest writes them.
+    for (kind, value) in terms {
+        db::table("issue_terms")
+            .insert(values! {
+                project_id: project.id,
+                issue_id: times.id,
+                kind: kind,
+                value: value,
+                last_seen_day: last_seen_day,
+            })
+            .await?;
+    }
 
     for (key, value) in clients {
         db::table("issue_clients")

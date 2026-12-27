@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use crate::ingest::store::schema::{self, EXPECTED_MIGRATION, SchemaError};
 use crate::ingest::store::{
-    self, BatchResult, ClientNames, NewDeploy, NewEvent, StoredCounts, ThresholdRule, WaitLimits, WriteError,
+    self, BatchResult, ClientNames, NewDeploy, NewEvent, SearchValues, StoredCounts, ThresholdRule, WaitLimits,
+    WriteError,
 };
 use chrono::{DateTime, Utc};
 use ingest_core::client;
@@ -19,6 +20,7 @@ use ingest_core::grouping::{Grouping, Old};
 use ingest_core::model::{Endpoint, Event, Level, Protocol};
 use ingest_core::normalize::mothtrap::Batch;
 use ingest_core::normalize::{self, NormalizeError, Received};
+use ingest_core::search::{self, UserValues};
 use ingest_core::symbolicate::{self, Maps, NoMaps};
 use ingest_core::{deploy, time};
 use serde::{Deserialize, Serialize};
@@ -384,7 +386,8 @@ pub fn finish(
         FinishError::Scrub(error) => DropReason::Invalid(error.to_string()),
         FinishError::TooLarge => DropReason::TooLarge,
     })?;
-    let new = new_event(&event, grouping, project_id, &received_at)?;
+    let mut new = new_event(&event, grouping, project_id, &received_at)?;
+    new.search = search_values(&event, project.scrubber.hides_emails());
     Ok(NewEvent {
         key_id,
         browser,
@@ -431,6 +434,7 @@ fn new_event(
         project_platform: platforms::of_event(event.sdk.as_ref().map(|sdk| sdk.name.as_str()), &event.platform),
         user_id: event.user.as_ref().and_then(|user| user.id.clone()),
         client: client_names(event),
+        search: SearchValues::default(),
         payload,
         payload_size: i64::try_from(json_size).unwrap_or(i64::MAX),
         tags: event
@@ -451,6 +455,31 @@ fn new_event(
         known_others: 0,
         issue_limit: None,
     })
+}
+
+/// The users and the path that the issue search finds, after the PII rules. The user fields that the
+/// app gives stay in the event. A project that hides email addresses keeps them out of the search.
+fn search_values(event: &Event, hide_emails: bool) -> SearchValues {
+    fn shown(value: &Option<String>, hide_emails: bool) -> Option<&str> {
+        value
+            .as_deref()
+            .filter(|value| !(hide_emails && store::is_email(value)))
+    }
+
+    let users = event.user.as_ref().map_or_else(UserValues::default, |user| {
+        UserValues::new(
+            shown(&user.id, hide_emails),
+            shown(&user.username, hide_emails),
+            shown(&user.email, hide_emails),
+        )
+    });
+    let path = event
+        .request
+        .as_ref()
+        .and_then(|request| request.url.as_deref())
+        .and_then(search::path);
+
+    SearchValues { users, path }
 }
 
 /// The names come from the header after the PII rules, as `event.client` of the issue page.

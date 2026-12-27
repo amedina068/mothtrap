@@ -1,5 +1,5 @@
 import { SlidersHorizontal } from 'lucide-react';
-import { useRef } from 'react';
+import type { RefObject } from 'react';
 
 import { FilterChips } from '@/components/issues/list/FilterChips';
 import { FilterControls } from '@/components/issues/list/FilterControls';
@@ -18,13 +18,24 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { useIsMobile } from '@/hooks/use-mobile';
 import type { IssueFilters as Filters } from '@/lib/issue-filters';
-import { activeFilterCount, withIssueFilters } from '@/lib/issue-filters';
+import {
+    activeFilterCount,
+    withIssueFilters,
+    withSearch,
+} from '@/lib/issue-filters';
 import type { FilterOptions } from '@/types/issues';
+import type { Member } from '@/types/members';
 
 type IssueFiltersProps = {
     filters: Filters;
     /** The deferred `filters_options` prop. Undefined until it loads. */
     options: FilterOptions | undefined;
+    /** The deferred `members` prop: the assignee choices. */
+    members: Member[] | undefined;
+    /** The percent of the old events in the search, while a job adds them. */
+    indexing?: number;
+    /** The shortcut `/` of the page gives this input the focus. */
+    searchRef: RefObject<HTMLInputElement | null>;
     onChange: (next: Filters) => void;
     /** Opens the issue of a short id. The list stays when no issue has it. */
     onOpen: (next: Filters) => void;
@@ -42,17 +53,20 @@ type IssueFiltersProps = {
 export function IssueFilters({
     filters,
     options,
+    members,
+    indexing,
+    searchRef: search,
     onChange,
     onOpen,
     loading,
     showClear = true,
 }: IssueFiltersProps) {
     const isMobile = useIsMobile();
-    const search = useRef<HTMLInputElement>(null);
     const controls = (
         <FilterControls
             filters={filters}
             options={options}
+            members={members}
             onChange={onChange}
         />
     );
@@ -72,6 +86,7 @@ export function IssueFilters({
                     onOpen={(query) =>
                         onOpen(withIssueFilters(filters, { query }))
                     }
+                    onFilter={(parts) => onChange(withSearch(filters, parts))}
                 />
                 {isMobile && (
                     <Sheet>
@@ -116,9 +131,15 @@ export function IssueFilters({
                     {controls}
                 </div>
             )}
+            {indexing !== undefined && (
+                <p className="text-sm text-muted-foreground">
+                    Older errors are not in the search yet ({indexing}%).
+                </p>
+            )}
             <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
                 <FilterChips
                     filters={filters}
+                    members={members}
                     onChange={onChange}
                     fallbackFocus={search}
                     showClear={showClear}

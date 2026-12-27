@@ -12,6 +12,7 @@
 mod discards;
 pub mod error;
 mod issue_clients;
+mod issue_terms;
 mod load;
 mod losses;
 mod mutes;
@@ -34,6 +35,10 @@ use self::mutes::{Ended, Mute, Windows};
 pub use crate::ingest::store::error::{Backend, RefusedReason, WriteError};
 pub use crate::ingest::store::issue_clients::ClientNames;
 use crate::ingest::store::issue_clients::{IssueClients, KnownNames};
+use crate::ingest::store::issue_terms::IssueTerms;
+pub use crate::ingest::store::issue_terms::{
+    BACKFILL_STEP, MAX_PATHS, PATH, SearchValues, TAG_PREFIX, USER, index_old_events, is_email,
+};
 pub use crate::ingest::store::load::{
     KeyRow, ProjectRow, Stamp, ThresholdRule, has_key, load_keys, load_projects, load_stamp, load_threshold_rules,
     ping, project_name, touch_key,
@@ -67,6 +72,8 @@ pub struct NewEvent {
     pub project_platform: Option<Platform>,
     pub user_id: Option<String>,
     pub client: ClientNames,
+    /// The users and the path that the issue search finds.
+    pub search: SearchValues,
     pub payload: Vec<u8>,
     pub payload_size: i64,
     pub tags: Vec<(String, String)>,
@@ -629,6 +636,7 @@ struct BatchState<'a> {
     hourly: BTreeMap<(i64, i64, String), i64>,
     pairs: Pairs<'a>,
     clients: IssueClients<'a>,
+    terms: IssueTerms<'a>,
     /// The stored events of each issue before the batch.
     before: &'a StoredCounts,
     sampled: BTreeMap<SampledKey<'a>, i64>,
@@ -694,6 +702,7 @@ async fn write_in_transaction(
         hourly: BTreeMap::new(),
         pairs: Pairs::default(),
         clients: IssueClients::default(),
+        terms: IssueTerms::default(),
         before: stored,
         sampled: BTreeMap::new(),
         platforms: BTreeMap::new(),
@@ -720,14 +729,16 @@ async fn write_in_transaction(
     }
     discards::write_counts(tx, pg, &state.discarded).await?;
 
-    let mut result = state.result;
     if !rules.is_empty() {
         let fired = thresholds::thresholds(tx, pg, &state.touched, rules, now, &now_text).await?;
-        result.threshold_signals = fired.len();
-        store_fired(tx, pg, &fired).await?;
+        state.result.threshold_signals = fired.len();
+        store_fired(tx, pg, &fired, &mut state.terms).await?;
     }
+    // Last, because an event that fired a rule gets its row only now.
+    let names = &mut state.result.stored.names;
+    state.terms.write(tx, pg, &stored.names, names).await?;
 
-    Ok(result)
+    Ok(state.result)
 }
 
 /// Adds each release of the batch that the project does not have yet.
@@ -791,13 +802,19 @@ async fn ensure_environments(
 
 /// Stores each event that fired a threshold rule and has no row yet, so the alert links to an event
 /// with its details. One event can fire two rules.
-async fn store_fired(tx: &mut Transaction<'_>, pg: bool, fired: &[(i64, Counted<'_>)]) -> laravel::Result<()> {
+async fn store_fired<'a>(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    fired: &[(i64, Counted<'a>)],
+    terms: &mut IssueTerms<'a>,
+) -> laravel::Result<()> {
     let mut done = HashSet::new();
     for (issue_id, counted) in fired {
         if counted.stored || !done.insert((counted.event.project_id, counted.event.event_id.as_str())) {
             continue;
         }
         insert_event(tx, pg, counted.event, *issue_id).await?;
+        terms.add(counted.event.project_id, *issue_id, counted.event);
         q(
             tx,
             pg,
@@ -875,10 +892,7 @@ async fn write_event<'a>(
                 .is_some_and(|limit| state.stored(issue.id, event, &minute) >= limit);
             // The count of the users reads the stored events, so an event with no row cannot count
             // its user: the next event of the same user would count again.
-            let new_user = match &event.user_id {
-                Some(user_id) if !over_limit => !issue_saw_user(tx, pg, event.project_id, user_id, issue.id).await?,
-                _ => false,
-            };
+            let new_user = !over_limit && is_new_user(tx, pg, event, issue.id, state).await?;
             let regression = issue.status == "resolved"
                 && is_regression(
                     issue.resolved_in_release.as_deref(),
@@ -969,6 +983,10 @@ async fn write_event<'a>(
         });
     state.pairs.add(event.project_id, issue_id, event);
     state.clients.add(event.project_id, issue_id, event);
+    // The search finds what the stored events have, as the tag filter did.
+    if stored && !in_database {
+        state.terms.add(event.project_id, issue_id, event);
+    }
     Ok(())
 }
 
@@ -1087,40 +1105,86 @@ async fn write_counts(tx: &mut Transaction<'_>, pg: bool, state: &BatchState<'_>
         .await?;
     }
 
-    insert_pairs(
-        tx,
-        pg,
-        "INSERT INTO issue_environments (project_id, issue_id, environment) \
-         VALUES (?, ?, ?) ON CONFLICT (issue_id, environment) DO NOTHING",
-        &state.pairs.environments,
-    )
-    .await?;
-    insert_pairs(
-        tx,
-        pg,
-        "INSERT INTO issue_releases (project_id, issue_id, \"release\") \
-         VALUES (?, ?, ?) ON CONFLICT (issue_id, \"release\") DO NOTHING",
-        &state.pairs.releases,
-    )
-    .await?;
+    insert_pairs(tx, pg, &ENVIRONMENT_PAIRS, &state.pairs.environments).await?;
+    insert_pairs(tx, pg, &RELEASE_PAIRS, &state.pairs.releases).await?;
     Ok(())
 }
 
-/// Writes each pair one time. A pair that the table has already is a probe of the primary key,
-/// not a write.
+/// The most environments of an issue. A browser key is public, so a person can send a new name with
+/// each event. The names that the issue has stay.
+pub const MAX_ISSUE_ENVIRONMENTS: i64 = 100;
+
+/// The most releases of an issue. A new release takes the place of the oldest one, so the issue
+/// always has its newest releases.
+pub const MAX_ISSUE_RELEASES: i64 = 1000;
+
+/// The statements of one pair table of the filters.
+struct PairTable {
+    insert: &'static str,
+    count: &'static str,
+    most: i64,
+    /// Deletes one row of an issue that has more than `most`.
+    trim: &'static str,
+    /// True when the row to delete is the new value. Else `trim` picks an older row.
+    keeps_old: bool,
+}
+
+const ENVIRONMENT_PAIRS: PairTable = PairTable {
+    insert: "INSERT INTO issue_environments (project_id, issue_id, environment) VALUES (?, ?, ?) \
+             ON CONFLICT (issue_id, environment) DO NOTHING",
+    count: "SELECT COUNT(*) FROM issue_environments WHERE issue_id = ?",
+    most: MAX_ISSUE_ENVIRONMENTS,
+    trim: "DELETE FROM issue_environments WHERE issue_id = ? AND environment = ?",
+    keeps_old: true,
+};
+
+const RELEASE_PAIRS: PairTable = PairTable {
+    insert: "INSERT INTO issue_releases (project_id, issue_id, \"release\") VALUES (?, ?, ?) \
+             ON CONFLICT (issue_id, \"release\") DO NOTHING",
+    count: "SELECT COUNT(*) FROM issue_releases WHERE issue_id = ?",
+    most: MAX_ISSUE_RELEASES,
+    // The oldest release of the issue: the project saw it first.
+    trim: "DELETE FROM issue_releases WHERE issue_id = ? AND \"release\" = (\
+           SELECT pair.\"release\" FROM issue_releases pair LEFT JOIN releases known \
+           ON known.project_id = pair.project_id AND known.version = pair.\"release\" \
+           WHERE pair.issue_id = ? AND pair.\"release\" <> ? ORDER BY COALESCE(known.id, 0), pair.\"release\" LIMIT 1)",
+    keeps_old: false,
+};
+
+/// Inserts the pairs that the table does not have. Most batches add none, so only a new pair counts
+/// the rows of its issue.
 async fn insert_pairs(
     tx: &mut Transaction<'_>,
     pg: bool,
-    template: &'static str,
+    table: &PairTable,
     rows: &BTreeSet<(i64, i64, &str)>,
 ) -> laravel::Result<()> {
     for (issue_id, project_id, value) in rows {
-        q(tx, pg, template)
+        let added = q(tx, pg, table.insert)
             .bind(*project_id)
             .bind(*issue_id)
             .bind(*value)
-            .statement()
+            .update()
             .await?;
+        if added == 0 {
+            continue;
+        }
+
+        let count = q(tx, pg, table.count)
+            .bind(*issue_id)
+            .scalar::<i64>()
+            .await?
+            .unwrap_or_default();
+        if count <= table.most {
+            continue;
+        }
+
+        let trim = q(tx, pg, table.trim).bind(*issue_id);
+        if table.keeps_old {
+            trim.bind(*value).delete().await?;
+        } else {
+            trim.bind(*issue_id).bind(*value).delete().await?;
+        }
     }
     Ok(())
 }
@@ -1168,6 +1232,31 @@ async fn issue_saw_user(
         Some(row) => row.try_get::<String>(0)? == user_id && row.try_get::<i64>(1)? == issue_id,
         None => false,
     })
+}
+
+/// True when the issue did not have the user of the event. The key of a user is its id, else its
+/// username, else its email (`UserValues`). `issue_terms` has the key of each event since it exists. An
+/// older event has only its id, in `events`.
+async fn is_new_user(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    event: &NewEvent,
+    issue_id: i64,
+    state: &BatchState<'_>,
+) -> laravel::Result<bool> {
+    if let Some(key) = &event.search.users.key
+        && !state
+            .terms
+            .is_new_user(tx, pg, &state.before.names, issue_id, key, &event.received_day())
+            .await?
+    {
+        return Ok(false);
+    }
+
+    match &event.user_id {
+        Some(user_id) => Ok(!issue_saw_user(tx, pg, event.project_id, user_id, issue_id).await?),
+        None => Ok(event.search.users.key.is_some()),
+    }
 }
 
 /// The query that finds an issue by its fingerprint. It reads the unique index of
@@ -1265,7 +1354,7 @@ async fn insert_issue(
     .bind(event.received_at.as_str())
     .bind(event.received_at.as_str())
     .bind(count)
-    .bind(i64::from(event.user_id.is_some()))
+    .bind(i64::from(event.user_id.is_some() || event.search.users.key.is_some()))
     .bind(event.release.as_deref())
     .bind(event.release.as_deref())
     .bind(now)
@@ -1555,6 +1644,7 @@ pub(crate) mod tests {
             project_platform: None,
             user_id: None,
             client: ClientNames::default(),
+            search: SearchValues::default(),
             payload: Vec::new(),
             payload_size: 0,
             tags: Vec::new(),

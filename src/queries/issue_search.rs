@@ -7,23 +7,39 @@
 //! - `tag`: `key:value`, or a list of at most 3. The issues with at least one event that has the
 //!   tag. The key ends at the first colon. A list must match all of its tags. `browser`, `os` and
 //!   `device` also match the names that the ingest read from the user agent.
+//! - `user`: the id, the username or the email of a user of the app. The username and the email do
+//!   not depend on the case.
+//! - `url`: the start of the path of the request, or a full URL. The search does not read the domain
+//!   or the query, and a number or a UUID in the path matches each one (`ingest_core::search::path`).
+//! - `assignee`: `me`, `none`, or the id of a member.
+//! - `seen`: `1h`, `24h`, `7d` or `14d`. The issues with an event in this time before now.
+//! - `from`, `to`: the issues with an event in this range, in UTC, to the hour. A date with no time
+//!   is the full day. `seen` cannot go with them.
 //! - `query`: text in the title or the culprit. The case does not matter. A short id of an issue
 //!   of the project, for example `MOTH-48213`, also matches that issue.
 //! - `sort`: `last_seen` (the default), `first_seen`, `events`, or `users`. Always descending.
 //!
 //! An empty value is no filter. A bad value is an `InvalidFilter` that names the filter.
+//!
+//! **The index.** `user`, `url` and `tag` read `issue_terms`, which has the distinct values of each
+//! issue. The job `IndexOldEvents` adds the values of the events from before an upgrade. Until it
+//! ends, `tag` reads `event_tags` and `user` also reads `events.user_id`, and `url` finds only the
+//! newer events.
 
 use std::collections::BTreeMap;
 
-use laravel::db::{self, Builder, col};
+use ingest_core::search;
+use laravel::db::{self, Builder, Condition, Driver, col};
+use laravel::time::{Timestamp, civil};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::models::{Issue, Level, ProjectId};
+use crate::ingest::store::{PATH, TAG_PREFIX, USER};
+use crate::models::{Issue, Level, ProjectId, UserId};
 use crate::services::short_ids;
 use crate::support::event_payload::CLIENT_KEYS;
-use crate::support::like;
+use crate::support::{like, utc};
 
 pub const MAX_TAGS: usize = 3;
 pub const MAX_TAG_KEY: usize = 64;
@@ -31,6 +47,14 @@ pub const MAX_TAG_VALUE: usize = 200;
 const MAX_ENVIRONMENT: usize = 64;
 const MAX_RELEASE: usize = 200;
 const MAX_QUERY: usize = 200;
+const MAX_USER: usize = 200;
+const MAX_URL: usize = 2000;
+const MAX_TIME: usize = 40;
+
+/// The most issues that a term lists by id. With more matches, the database reads the issues in the
+/// order of the list and tests each one, so it stops at the end of the page.
+const LISTED_ISSUES: usize = 1000;
+const LISTED_ISSUES_AND_ONE: i64 = LISTED_ISSUES as i64 + 1;
 
 /// The parameters of a query string in the PHP form: `key=value` is text, and `key[]=value` or
 /// `key[0]=value` is a list. A repeated text key keeps the last value.
@@ -66,6 +90,11 @@ impl QueryParams {
         }
 
         Self(params)
+    }
+
+    /// The first parameter that is not one of `known`.
+    pub fn unknown(&self, known: &[&str]) -> Option<&str> {
+        self.0.keys().map(String::as_str).find(|key| !known.contains(key))
     }
 
     pub fn get(&self, key: &str) -> Option<&Param> {
@@ -147,6 +176,60 @@ impl Sort {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Assignee {
+    /// The person who searches. `IssueFilters::for_viewer` changes it to a member.
+    Me,
+    Nobody,
+    Member(i64),
+}
+
+impl Assignee {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "me" => Some(Self::Me),
+            "none" => Some(Self::Nobody),
+            id => id.parse().ok().filter(|id| *id > 0).map(Self::Member),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum Seen {
+    #[serde(rename = "1h")]
+    Hour,
+    #[serde(rename = "24h")]
+    Day,
+    #[serde(rename = "7d")]
+    Week,
+    #[serde(rename = "14d")]
+    TwoWeeks,
+}
+
+impl Seen {
+    pub const VALUES: [&str; 4] = ["1h", "24h", "7d", "14d"];
+
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "1h" => Some(Self::Hour),
+            "24h" => Some(Self::Day),
+            "7d" => Some(Self::Week),
+            "14d" => Some(Self::TwoWeeks),
+            _ => None,
+        }
+    }
+
+    fn seconds(self) -> i64 {
+        match self {
+            Self::Hour => 3600,
+            Self::Day => 86_400,
+            Self::Week => 7 * 86_400,
+            Self::TwoWeeks => 14 * 86_400,
+        }
+    }
+}
+
 /// A filter value that the search refuses. `filter` names the query key.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InvalidFilter {
@@ -167,6 +250,25 @@ impl InvalidFilter {
     }
 }
 
+/// The query parameters of the issue list of the REST API: the filters, and the cursor of the page.
+pub const API_PARAMETERS: [&str; 15] = [
+    "status",
+    "level",
+    "environment",
+    "release",
+    "tag",
+    "query",
+    "user",
+    "url",
+    "assignee",
+    "seen",
+    "from",
+    "to",
+    "sort",
+    "per_page",
+    "cursor",
+];
+
 /// The checked filters of the issue list.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct IssueFilters {
@@ -176,6 +278,18 @@ pub struct IssueFilters {
     pub release: Option<String>,
     pub tags: Vec<(String, String)>,
     pub query: Option<String>,
+    /// The text as the person wrote it.
+    pub user: Option<String>,
+    /// The path of `url`, as `issue_terms` has it.
+    pub path: Option<String>,
+    pub assignee: Option<Assignee>,
+    pub seen: Option<Seen>,
+    /// The start of the range, in UTC.
+    #[serde(skip)]
+    pub from: Option<civil::DateTime>,
+    /// The end of the range, in UTC.
+    #[serde(skip)]
+    pub to: Option<civil::DateTime>,
     pub sort: Sort,
 }
 
@@ -195,6 +309,39 @@ impl IssueFilters {
         let release = text_filter(params, "release", MAX_RELEASE)?;
         let tags = tag_filters(params.get("tag"))?;
         let query = text_filter(params, "query", MAX_QUERY)?;
+        let user = text_filter(params, "user", MAX_USER)?;
+        let path = match text_filter(params, "url", MAX_URL)? {
+            Some(url) => Some(
+                search::path(&url)
+                    .ok_or_else(|| InvalidFilter::new("url", "The url must have a path, for example /checkout."))?,
+            ),
+            None => None,
+        };
+        let assignee = match text_filter(params, "assignee", MAX_TIME)? {
+            Some(value) => Some(Assignee::parse(&value).ok_or_else(|| {
+                InvalidFilter::new("assignee", "The assignee must be me, none or the id of a member.")
+            })?),
+            None => None,
+        };
+        let seen = match text_filter(params, "seen", MAX_TIME)? {
+            Some(value) => Some(Seen::parse(&value).ok_or_else(|| InvalidFilter::one_of("seen", &Seen::VALUES))?),
+            None => None,
+        };
+        let from = time_filter(params, "from", civil::Time::midnight())?;
+        let to = time_filter(params, "to", civil::time(23, 59, 59, 0))?;
+
+        if seen.is_some() && (from.is_some() || to.is_some()) {
+            return Err(InvalidFilter::new("seen", "The seen filter cannot go with from or to."));
+        }
+
+        if let (Some(from), Some(to)) = (from, to)
+            && from > to
+        {
+            return Err(InvalidFilter::new(
+                "to",
+                "The to time must not be before the from time.",
+            ));
+        }
 
         let sort = match params.get("sort") {
             None => Sort::default(),
@@ -212,8 +359,24 @@ impl IssueFilters {
             release,
             tags,
             query,
+            user,
+            path,
+            assignee,
+            seen,
+            from,
+            to,
             sort,
         })
+    }
+
+    /// The filters of one person: `assignee=me` is this member.
+    #[must_use]
+    pub fn for_viewer(mut self, viewer: UserId) -> Self {
+        if self.assignee == Some(Assignee::Me) {
+            self.assignee = Some(Assignee::Member(viewer.into()));
+        }
+
+        self
     }
 
     /// The `filters` prop of the issue list: the values as the URL has them.
@@ -227,6 +390,12 @@ impl IssueFilters {
             "release": text("release"),
             "tag": self.tags.iter().map(|(key, value)| format!("{key}:{value}")).collect::<Vec<_>>(),
             "query": text("query"),
+            "user": text("user"),
+            "url": text("url"),
+            "assignee": text("assignee"),
+            "seen": text("seen"),
+            "from": text("from"),
+            "to": text("to"),
             "sort": self.sort.as_str(),
         })
     }
@@ -242,7 +411,13 @@ impl IssueFilters {
             self.environment,
             self.release,
             tags,
-            self.query
+            self.query,
+            self.user,
+            self.path,
+            self.assignee,
+            self.seen,
+            self.from.map(|time| time.to_string()),
+            self.to.map(|time| time.to_string())
         ]);
 
         hex::encode(&Sha256::digest(identity.to_string().as_bytes())[..16])
@@ -251,7 +426,7 @@ impl IssueFilters {
 
 /// The issues of the project that match the filters, with no order and no columns. A deleted issue
 /// matches nothing.
-pub fn search(project_id: ProjectId, filters: &IssueFilters) -> Builder {
+pub async fn search(project_id: ProjectId, filters: &IssueFilters) -> laravel::Result<Builder> {
     let mut query = db::table("issues").filter(col("issues.project_id").eq(project_id));
 
     // The index (project_id, status, last_seen) answers both filters, so a count reads no issue row.
@@ -281,26 +456,26 @@ pub fn search(project_id: ProjectId, filters: &IssueFilters) -> Builder {
         }
     }
 
-    // An exact match, so % and _ are text. The issue id binds the first column of the index
-    // (issue_id, key, value). On Postgres, the project id binds the first column of
-    // (project_id, key, value). SQLite has no such index.
-    //
-    // The names from the user agent are in `issue_clients`, not in the tags.
-    for (key, value) in &filters.tags {
-        let has = |table: &str| {
-            db::exists(
-                db::table(table)
-                    .filter(col(format!("{table}.issue_id")).eq(col("issues.id")))
-                    .filter(col(format!("{table}.project_id")).eq(project_id))
-                    .filter(col(format!("{table}.key")).eq(key.as_str()))
-                    .filter(col(format!("{table}.value")).eq(value.as_str())),
-            )
-        };
-        query = query.filter(if CLIENT_KEYS.contains(&key.as_str()) {
-            has("issue_clients") | has("event_tags")
-        } else {
-            has("event_tags")
-        });
+    // The unary plus keeps SQLite from the index of the assignee for "nobody": most issues have none.
+    match filters.assignee {
+        // `for_viewer` changes `me`. With no viewer, it matches nothing.
+        Some(Assignee::Me) => query = query.filter(db::raw!("1 = 0")),
+        Some(Assignee::Nobody) => query = query.filter(db::raw!("+issues.assigned_user_id IS NULL")),
+        Some(Assignee::Member(member)) => query = query.filter(col("issues.assigned_user_id").eq(member)),
+        None => {}
+    }
+
+    if let Some(seen) = filters.seen {
+        let since = utc::civil(Timestamp::from_second(
+            laravel::now().timestamp().as_second() - seen.seconds(),
+        )?);
+        query = query.filter(db::raw!("issues.last_seen >= {since}"));
+    }
+
+    query = in_range(query, filters.from, filters.to);
+
+    if filters.user.is_some() || filters.path.is_some() || !filters.tags.is_empty() {
+        query = with_terms(query, project_id, filters).await?;
     }
 
     if let Some(text) = &filters.query {
@@ -316,7 +491,153 @@ pub fn search(project_id: ProjectId, filters: &IssueFilters) -> Builder {
         query = query.filter(matches);
     }
 
+    Ok(query)
+}
+
+/// The issues with an event between `from` and `to`. An open range needs only the first or the last
+/// event of the issue. A closed one reads the hours of the issues that started before it and ended
+/// after it.
+fn in_range(mut query: Builder, from: Option<civil::DateTime>, to: Option<civil::DateTime>) -> Builder {
+    if let Some(from) = from {
+        query = query.filter(db::raw!("issues.last_seen >= {from}"));
+    }
+
+    if let Some(to) = to {
+        query = query.filter(db::raw!("issues.first_seen <= {to}"));
+    }
+
+    if let (Some(from), Some(to)) = (from, to) {
+        let hour = from.date().at(from.hour(), 0, 0, 0);
+        query = query.filter(db::raw!(
+            "(issues.first_seen >= {from} OR issues.last_seen <= {to} OR EXISTS (SELECT 1 FROM \
+             issue_hourly_counts hours WHERE hours.issue_id = issues.id AND hours.hour >= {hour} \
+             AND hours.hour <= {to}))"
+        ));
+    }
+
     query
+}
+
+/// The filters of `issue_terms`: the user, the path and the tags.
+async fn with_terms(mut query: Builder, project_id: ProjectId, filters: &IssueFilters) -> laravel::Result<Builder> {
+    let sqlite = db::default_connection()?.driver() == Driver::Sqlite;
+    let indexed = db::query!("SELECT 1 FROM search_backfill WHERE finished_at IS NULL")
+        .select_one()
+        .await?
+        .is_none();
+    let terms = Terms { project_id, sqlite };
+
+    if let Some(user) = &filters.user {
+        let lower = user.to_lowercase();
+        let mut matches = terms.equals(USER.to_owned(), user, &lower).await?;
+
+        if !indexed {
+            matches |= Condition::from(db::raw!(
+                "issues.id IN (SELECT issue_id FROM events WHERE project_id = {project_id} AND user_id = {user})"
+            ));
+        }
+
+        query = query.filter(matches);
+    }
+
+    if let Some(path) = &filters.path {
+        query = query.filter(terms.starts_with(PATH, path).await?);
+    }
+
+    // An exact match, so % and _ are text. The names from the user agent are in `issue_clients`, not
+    // in the tags.
+    for (key, value) in &filters.tags {
+        let has = |table: &str| {
+            db::exists(
+                db::table(table)
+                    .filter(col(format!("{table}.issue_id")).eq(col("issues.id")))
+                    .filter(col(format!("{table}.project_id")).eq(project_id))
+                    .filter(col(format!("{table}.key")).eq(key.as_str()))
+                    .filter(col(format!("{table}.value")).eq(value.as_str())),
+            )
+        };
+        // Until the old events are in `issue_terms`, the events have the tags.
+        let tag = if indexed {
+            terms.equals(format!("{TAG_PREFIX}{key}"), value, value).await?
+        } else {
+            has("event_tags").into()
+        };
+        query = query.filter(if CLIENT_KEYS.contains(&key.as_str()) {
+            Condition::from(has("issue_clients")) | tag
+        } else {
+            tag
+        });
+    }
+
+    Ok(query)
+}
+
+/// The lookups of `issue_terms` in one project.
+struct Terms {
+    project_id: ProjectId,
+    sqlite: bool,
+}
+
+impl Terms {
+    /// The issues with the value `first` or `second`.
+    async fn equals(&self, kind: String, first: &str, second: &str) -> laravel::Result<Condition> {
+        let project_id = self.project_id;
+        let ids = db::query!(
+            "SELECT DISTINCT issue_id FROM issue_terms WHERE project_id = {project_id} AND kind = {kind} \
+             AND value IN ({first}, {second}) LIMIT {LISTED_ISSUES_AND_ONE}"
+        )
+        .select_as::<i64>()
+        .await?;
+
+        Ok(match listed(ids) {
+            Some(listed) => listed,
+            None if self.sqlite => db::raw!(
+                "+issues.id IN (SELECT issue_id FROM issue_terms WHERE project_id = {project_id} \
+                 AND kind = {kind} AND value IN ({first}, {second}))"
+            )
+            .into(),
+            None => db::raw!(
+                "issues.id IN (SELECT issue_id FROM issue_terms WHERE project_id = {project_id} \
+                 AND kind = {kind} AND value IN ({first}, {second}))"
+            )
+            .into(),
+        })
+    }
+
+    /// The issues with a value that starts with `start`. The index gives it as one range.
+    async fn starts_with(&self, kind: &'static str, start: &str) -> laravel::Result<Condition> {
+        let project_id = self.project_id;
+        let end = format!("{start}{}", char::MAX);
+        let ids = db::query!(
+            "SELECT DISTINCT issue_id FROM issue_terms WHERE project_id = {project_id} AND kind = {kind} \
+             AND value >= {start} AND value < {end} LIMIT {LISTED_ISSUES_AND_ONE}"
+        )
+        .select_as::<i64>()
+        .await?;
+
+        Ok(match listed(ids) {
+            Some(listed) => listed,
+            None if self.sqlite => db::raw!(
+                "+issues.id IN (SELECT issue_id FROM issue_terms WHERE project_id = {project_id} \
+                 AND kind = {kind} AND value >= {start} AND value < {end})"
+            )
+            .into(),
+            None => db::raw!(
+                "issues.id IN (SELECT issue_id FROM issue_terms WHERE project_id = {project_id} \
+                 AND kind = {kind} AND value >= {start} AND value < {end})"
+            )
+            .into(),
+        })
+    }
+}
+
+/// The condition on these issues, or `None` for more than `LISTED_ISSUES`.
+fn listed(ids: Vec<i64>) -> Option<Condition> {
+    if ids.is_empty() {
+        return Some(db::raw!("1 = 0").into());
+    }
+
+    (ids.len() <= LISTED_ISSUES).then(|| col("issues.id").is_in(ids))
 }
 
 /// The search in the order of the list: the sort column descending, then the id descending.
@@ -407,6 +728,34 @@ fn tag_filters(param: Option<&Param>) -> Result<Vec<(String, String)>, InvalidFi
     }
 
     Ok(tags)
+}
+
+/// A time of `from` or `to` in UTC: RFC 3339, `2026-12-01T10:00`, or a date. A date gets the time
+/// `of_date`.
+fn time_filter(
+    params: &QueryParams,
+    filter: &'static str,
+    of_date: civil::Time,
+) -> Result<Option<civil::DateTime>, InvalidFilter> {
+    let Some(text) = text_filter(params, filter, MAX_TIME)? else {
+        return Ok(None);
+    };
+    let time = if let Ok(date) = text.parse::<civil::Date>()
+        && text.len() == 10
+    {
+        Some(date.to_datetime(of_date))
+    } else if let Ok(instant) = text.parse::<Timestamp>() {
+        Some(utc::civil(instant))
+    } else {
+        text.parse::<civil::DateTime>().ok()
+    };
+
+    time.map(Some).ok_or_else(|| {
+        InvalidFilter::new(
+            filter,
+            format!("The {filter} must be a time in UTC, for example 2026-12-01T10:00."),
+        )
+    })
 }
 
 /// Splits `key:value` at the first colon and trims both parts.

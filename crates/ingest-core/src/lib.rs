@@ -31,6 +31,7 @@ pub mod model;
 pub mod normalize;
 pub mod scope;
 pub mod scrub;
+pub mod search;
 pub mod signature;
 pub mod surrogates;
 pub mod symbolicate;

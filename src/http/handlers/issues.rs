@@ -28,7 +28,7 @@ pub async fn index(
     let params = QueryParams::parse(request.uri().query());
 
     let filters = match IssueFilters::from_params(&params) {
-        Ok(filters) => filters,
+        Ok(filters) => filters.for_viewer(user.id),
         Err(error) => {
             // A bad value in the URL shows the default list with a notice.
             let message = format!(

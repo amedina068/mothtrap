@@ -15,6 +15,16 @@ export type Page<T> = {
     meta: PageMeta;
 };
 
+/** The meta of the issue list: the facts that tell why it has no issue. */
+export type IssueListNotes = {
+    /** The percent of the old events in the search, while a job adds them. */
+    indexing?: number;
+    /** For an empty list: the issues that match in another status. */
+    elsewhere?: number;
+    /** For an empty list of a search by email: the project hides them. */
+    hides_emails?: boolean;
+};
+
 /**
  * The visit options of a link or a `router.get` call that changes a list in
  * place, for example `only: ['issues']` with `preserveState`.

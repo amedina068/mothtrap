@@ -6,11 +6,13 @@ import { Button } from '@/components/ui/button';
 import type { IssueFilters } from '@/lib/issue-filters';
 import {
     hasActiveFilters,
+    ISSUE_SEEN_LABELS,
     MAX_TAG_FILTERS,
     removeTagFilter,
     withIssueFilters,
     withoutFilters,
 } from '@/lib/issue-filters';
+import type { Member } from '@/types/members';
 
 type Chip = {
     key: string;
@@ -22,7 +24,22 @@ type Chip = {
     without: IssueFilters;
 };
 
-function chipsOf(filters: IssueFilters): Chip[] {
+/** The text of the assignee chip. */
+function assigneeName(value: string, members: Member[] | undefined): string {
+    if (value === 'me') {
+        return 'me';
+    }
+
+    if (value === 'none') {
+        return 'nobody';
+    }
+
+    return (
+        members?.find((member) => String(member.id) === value)?.name ?? value
+    );
+}
+
+function chipsOf(filters: IssueFilters, members?: Member[]): Chip[] {
     const chips: Chip[] = [];
 
     for (const name of ['level', 'environment', 'release'] as const) {
@@ -36,6 +53,43 @@ function chipsOf(filters: IssueFilters): Chip[] {
                 removeLabel: `filter ${name}: ${value}`,
                 isTag: false,
                 without: withIssueFilters(filters, { [name]: null }),
+            });
+        }
+    }
+
+    const others = [
+        { key: 'user', name: 'user', value: filters.user },
+        { key: 'url', name: 'URL', value: filters.url },
+        {
+            key: 'assignee',
+            name: 'assignee',
+            value:
+                filters.assignee === null
+                    ? null
+                    : assigneeName(filters.assignee, members),
+        },
+        {
+            key: 'seen',
+            name: 'seen',
+            value:
+                filters.seen === null ? null : ISSUE_SEEN_LABELS[filters.seen],
+        },
+        { key: 'from', name: 'from', value: filters.from },
+        { key: 'to', name: 'to', value: filters.to },
+    ] as const;
+
+    for (const { key, name, value } of others) {
+        if (value !== null) {
+            chips.push({
+                key,
+                name,
+                value:
+                    key === 'from' || key === 'to'
+                        ? `${value.replace('T', ' ')} UTC`
+                        : value,
+                removeLabel: `filter ${name}: ${value}`,
+                isTag: false,
+                without: withIssueFilters(filters, { [key]: null }),
             });
         }
     }
@@ -69,6 +123,8 @@ type PendingFocus = { index: number; keys: string };
 type FilterChipsProps = {
     filters: IssueFilters;
     onChange: (next: IssueFilters) => void;
+    /** The names of the assignee choices. */
+    members?: Member[];
     /** Gets the focus when no chip is left to focus. */
     fallbackFocus: RefObject<HTMLElement | null>;
     /** False when the empty list already offers "Clear the filters". */
@@ -83,6 +139,7 @@ type FilterChipsProps = {
 export function FilterChips({
     filters,
     onChange,
+    members,
     fallbackFocus,
     showClear = true,
 }: FilterChipsProps) {
@@ -125,7 +182,7 @@ export function FilterChips({
         return null;
     }
 
-    const chips = chipsOf(filters);
+    const chips = chipsOf(filters, members);
 
     return (
         <div className="flex min-w-0 flex-col gap-2">

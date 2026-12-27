@@ -526,6 +526,7 @@ async fn the_same_tags_in_another_form_or_order_share_one_total(app: Application
 
     assert_eq!(total(&app, &user, &list(project.id, "tag[]=a:1&tag[]=b:2")).await, 1);
     db::table("event_tags").delete().await?;
+    db::table("issue_terms").delete().await?;
     assert_eq!(total(&app, &user, &list(project.id, "tag[1]=b:2&tag[0]=a:1")).await, 1);
     assert_eq!(total(&app, &user, &list(project.id, "tag=a:1")).await, 0);
 

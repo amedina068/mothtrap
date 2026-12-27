@@ -11,6 +11,7 @@ import {
 } from '@/lib/issue-filters';
 import { firstEvent } from '@/routes/projects';
 import { index as issuesIndex } from '@/routes/projects/issues';
+import type { IssueListNotes } from '@/types/common';
 import type { StatusCounts } from '@/types/issues';
 
 /**
@@ -34,7 +35,29 @@ function emptyTitle(filters: IssueFilters): string {
         : `No ${ISSUE_STATUS_LABELS[filters.status].toLowerCase()} issues.`;
 }
 
+/** Why no issue matches, for the filters that have one common cause. */
+function reason(filters: IssueFilters, notes: IssueListNotes): string | null {
+    if (filters.user !== null) {
+        return notes.hides_emails
+            ? 'This project hides email addresses. Search by user id or username.'
+            : `No error has the user ${filters.user}. Make sure that your app sends the user.`;
+    }
+
+    if (filters.url !== null) {
+        return `No error has a URL that starts with ${filters.url}. The search does not read the domain or the query.`;
+    }
+
+    const [tag] = filters.tags;
+
+    return tag === undefined
+        ? null
+        : `No error has the tag ${tag.key}:${tag.value}. The value must be exact.`;
+}
+
 type IssueListEmptyProps = {
+    notes?: IssueListNotes;
+    /** Shows the matches of each status. */
+    onShowAll?: () => void;
     projectId: number;
     filters: IssueFilters;
     /** Undefined when the counts did not load. */
@@ -54,14 +77,31 @@ export function IssueListEmpty({
     filters,
     counts,
     hadIssue = false,
+    notes = {},
+    onShowAll,
     onClearFilters,
 }: IssueListEmptyProps) {
     if (hasActiveFilters(filters)) {
+        const elsewhere = notes.elsewhere ?? 0;
+
+        if (elsewhere > 0) {
+            return (
+                <EmptyState
+                    variant="no-results"
+                    title={emptyTitle(filters)}
+                    description={`${elsewhere === 1 ? '1 issue matches' : `${elsewhere} issues match`} in other statuses.`}
+                    clearLabel="Show all statuses"
+                    onClearFilters={onShowAll ?? onClearFilters}
+                />
+            );
+        }
+
         return (
             <EmptyState
                 variant="no-results"
                 title="No issue matches these filters."
                 description={
+                    reason(filters, notes) ??
                     searchHint(filters.query) ??
                     'Change the search or the filters to see more issues.'
                 }

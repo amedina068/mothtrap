@@ -101,6 +101,9 @@ pub async fn purge_rows(project_id: ProjectId, batch_size: i64, max_batches: usi
         db::query!("DELETE FROM issue_clients WHERE issue_id IN ({...ids})")
             .delete()
             .await?;
+        db::query!("DELETE FROM issue_terms WHERE issue_id IN ({...ids})")
+            .delete()
+            .await?;
         db::query!("DELETE FROM issue_signals WHERE issue_id IN ({...ids})")
             .delete()
             .await?;

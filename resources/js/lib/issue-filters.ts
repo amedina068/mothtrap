@@ -7,7 +7,7 @@ import type { Level } from '@/types/issues';
  * The canonical form of the query string:
  *
  * - The keys come in this order: status, level, environment, release,
- *   tag[], query, sort, page.
+ *   tag[], query, user, url, assignee, seen, from, to, sort, page.
  * - A default value is absent (status unresolved, sort last_seen, page 1).
  * - An empty value, an unknown key and a bad value are absent.
  * - A repeated key keeps the last value, as PHP does.
@@ -62,6 +62,16 @@ export const ISSUE_LEVEL_LABELS: Record<Level, string> = {
 
 export const ISSUE_LEVELS = Object.keys(ISSUE_LEVEL_LABELS) as Level[];
 
+export const ISSUE_SEEN = ['1h', '24h', '7d', '14d'] as const;
+export type IssueSeen = (typeof ISSUE_SEEN)[number];
+
+export const ISSUE_SEEN_LABELS: Record<IssueSeen, string> = {
+    '1h': 'Last hour',
+    '24h': 'Last 24 hours',
+    '7d': 'Last 7 days',
+    '14d': 'Last 14 days',
+};
+
 /** The server limits of the `key:value` tag search. */
 export const MAX_TAG_FILTERS = 3;
 const MAX_TAG_KEY = 64;
@@ -76,6 +86,16 @@ export type IssueFilters = {
     release: string | null;
     tags: TagFilter[];
     query: string | null;
+    /** The id, the username or the email of a user of the app. */
+    user: string | null;
+    /** The start of the path of the request, or a full URL. */
+    url: string | null;
+    /** `me`, `none` or the id of a member. */
+    assignee: string | null;
+    seen: IssueSeen | null;
+    /** The start and the end of a time range in UTC, `YYYY-MM-DDTHH:MM`. */
+    from: string | null;
+    to: string | null;
     sort: IssueSort;
     page: number;
 };
@@ -87,6 +107,12 @@ export const DEFAULT_ISSUE_FILTERS: Readonly<IssueFilters> = Object.freeze({
     release: null,
     tags: [],
     query: null,
+    user: null,
+    url: null,
+    assignee: null,
+    seen: null,
+    from: null,
+    to: null,
     sort: 'last_seen',
     page: 1,
 });
@@ -152,6 +178,7 @@ export function parseIssueFilters(search: string): IssueFilters {
     }
 
     const page = text('page');
+    const assignee = text('assignee');
 
     return {
         status: oneOf(ISSUE_STATUS_FILTERS, text('status')) ?? 'unresolved',
@@ -160,6 +187,15 @@ export function parseIssueFilters(search: string): IssueFilters {
         release: text('release'),
         tags,
         query: text('query'),
+        user: text('user'),
+        url: text('url'),
+        assignee:
+            assignee !== null && /^(me|none|[1-9]\d*)$/.test(assignee)
+                ? assignee
+                : null,
+        seen: oneOf(ISSUE_SEEN, text('seen')),
+        from: text('from'),
+        to: text('to'),
         sort: oneOf(ISSUE_SORTS, text('sort')) ?? 'last_seen',
         page: page !== null && /^[1-9]\d*$/.test(page) ? Number(page) : 1,
     };
@@ -186,6 +222,12 @@ export function serializeIssueFilters(filters: IssueFilters): string {
             `${tag.key}:${tag.value}`,
         ]),
         ['query', filters.query],
+        ['user', filters.user],
+        ['url', filters.url],
+        ['assignee', filters.assignee],
+        ['seen', filters.seen],
+        ['from', filters.from],
+        ['to', filters.to],
         ['sort', filters.sort === 'last_seen' ? null : filters.sort],
         ['page', filters.page > 1 ? String(filters.page) : null],
     ];
@@ -220,6 +262,12 @@ const FILTER_KEYS = [
     'release',
     'tags',
     'query',
+    'user',
+    'url',
+    'assignee',
+    'seen',
+    'from',
+    'to',
 ] as const satisfies readonly (keyof IssueFilters)[];
 
 /** True when a filter has a value that is not its default. */
@@ -232,14 +280,21 @@ export function hasActiveFilters(filters: IssueFilters): boolean {
 }
 
 /**
- * The number of active level, environment, release and tag filters. The
- * search is not counted: it has its own input.
+ * The number of active filters. The search is not counted: it has its own
+ * input.
  */
 export function activeFilterCount(filters: IssueFilters): number {
     return (
-        [filters.level, filters.environment, filters.release].filter(
-            (value) => value !== null,
-        ).length + filters.tags.length
+        [
+            filters.level,
+            filters.environment,
+            filters.release,
+            filters.user,
+            filters.url,
+            filters.assignee,
+            filters.seen,
+            filters.from ?? filters.to,
+        ].filter((value) => value !== null).length + filters.tags.length
     );
 }
 
@@ -251,6 +306,12 @@ export function withoutFilters(filters: IssueFilters): IssueFilters {
         release: DEFAULT_ISSUE_FILTERS.release,
         tags: [],
         query: DEFAULT_ISSUE_FILTERS.query,
+        user: null,
+        url: null,
+        assignee: null,
+        seen: null,
+        from: null,
+        to: null,
     } satisfies Pick<IssueFilters, (typeof FILTER_KEYS)[number]>);
 }
 
@@ -279,5 +340,63 @@ export function removeTagFilter(
 ): IssueFilters {
     return withIssueFilters(filters, {
         tags: filters.tags.filter((other) => !sameTag(other, tag)),
+    });
+}
+
+/** A part of the search text that is a filter, for example `user:42`. */
+const FILTER_TOKEN =
+    /(^|\s)([a-z][a-z0-9_.-]*):([^\s:/][^\s]*|\/(?!\/)[^\s]*)/g;
+
+export type SearchParts = {
+    user: string | null;
+    url: string | null;
+    tags: TagFilter[];
+    /** The text that is not a filter. It searches the title and the culprit. */
+    query: string | null;
+};
+
+/**
+ * Splits the text of the search field. `user:` and `url:` are filters, and
+ * each other `key:value` is a tag. A URL such as `https://…` stays text.
+ */
+export function parseSearch(text: string): SearchParts {
+    const parts: SearchParts = { user: null, url: null, tags: [], query: null };
+
+    const rest = text.replace(
+        FILTER_TOKEN,
+        (_, space: string, key: string, value: string) => {
+            if (key === 'user') {
+                parts.user = value;
+            } else if (key === 'url') {
+                parts.url = value;
+            } else {
+                parts.tags.push({ key, value });
+            }
+
+            return space;
+        },
+    );
+    const query = rest.replace(/\s+/g, ' ').trim();
+    parts.query = query === '' ? null : query;
+
+    return parts;
+}
+
+/** True when the text has a filter. */
+export function hasSearchFilter(parts: SearchParts): boolean {
+    return parts.user !== null || parts.url !== null || parts.tags.length > 0;
+}
+
+/** Adds the filters of the search text, and takes its words as the search. */
+export function withSearch(
+    filters: IssueFilters,
+    parts: SearchParts,
+): IssueFilters {
+    const added = parts.tags.reduce(addTagFilter, filters);
+
+    return withIssueFilters(added, {
+        query: parts.query,
+        user: parts.user ?? filters.user,
+        url: parts.url ?? filters.url,
     });
 }

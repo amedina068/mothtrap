@@ -1171,6 +1171,7 @@ fn plain_event() -> app::ingest::store::NewEvent {
         platform: None,
         user_id: None,
         client: app::ingest::store::ClientNames::default(),
+        search: app::ingest::store::SearchValues::default(),
         payload: Vec::new(),
         payload_size: 0,
         tags: Vec::new(),
@@ -1548,4 +1549,100 @@ async fn the_user_count_keeps_ids_that_are_almost_the_same_apart(laravel: Applic
     let users_seen = "SELECT users_seen FROM issues WHERE culprit LIKE";
     assert_eq!(app.count(&format!("{users_seen} '%pay%'")).await, 10);
     assert_eq!(app.count(&format!("{users_seen} '%refund%'")).await, 2);
+}
+
+/// The search finds the users and the path of each issue. The key of a user is its id, else its
+/// username, else its email, and `users_seen` counts it one time.
+#[laravel::test]
+async fn the_worker_stores_the_users_and_the_path_of_each_issue(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        let event = |user: Value| {
+            let mut event = error_event(&new_id(), "KeyError", "refund", 10);
+            event["user"] = user;
+            event["request"] = json!({"url": "https://shop.example.com/orders/5531?page=2"});
+            event
+        };
+        for user in [
+            json!({"email": "Ana@example.com"}),
+            json!({"email": "ana@example.com"}),
+            json!({"username": "Bo", "email": "bo@example.com"}),
+        ] {
+            send_event(&app, &event(user)).await;
+        }
+        app.process().await;
+        send_event(&app, &event(json!({"email": "ana@example.com"}))).await;
+        app.process().await;
+
+        assert_eq!(app.count("SELECT users_seen FROM issues").await, 2);
+        for value in ["ana@example.com", "bo", "bo@example.com"] {
+            let rows = format!("SELECT COUNT(*) FROM issue_terms WHERE kind = 'user' AND value = '{value}'");
+            assert_eq!(app.count(&rows).await, 1, "{value}");
+        }
+        assert_eq!(
+            app.text("SELECT value FROM issue_terms WHERE kind = 'path'")
+                .await
+                .as_deref(),
+            Some("/orders/{id}")
+        );
+        assert_eq!(
+            app.text("SELECT value FROM issue_terms WHERE kind = 't:tenant'")
+                .await
+                .as_deref(),
+            Some("acme")
+        );
+
+        // A project that hides email addresses keeps them out of the search.
+        app.exec("UPDATE projects SET hide_emails = TRUE WHERE id = 1").await;
+        app.reload().await;
+        send_event(&app, &event(json!({"id": "7", "email": "eva@example.com"}))).await;
+        app.process().await;
+        assert_eq!(
+            app.count("SELECT COUNT(*) FROM issue_terms WHERE value = 'eva@example.com'")
+                .await,
+            0
+        );
+        assert_eq!(app.count("SELECT users_seen FROM issues").await, 3);
+    }
+}
+
+/// A browser key is public, so the names of one issue have a limit: the environments that it has
+/// stay, and its newest releases stay.
+#[laravel::test]
+async fn an_issue_keeps_a_limited_number_of_environments_and_releases(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        let event = |environment: String, release: &str| {
+            let mut event = error_event(&new_id(), "KeyError", "refund", 10);
+            event["environment"] = json!(environment);
+            event["release"] = json!(release);
+            event
+        };
+        send_event(&app, &event("production".to_owned(), "shop@1")).await;
+        app.process().await;
+        let events: Vec<Value> = (0..105).map(|n| event(format!("env-{n}"), "shop@1")).collect();
+        for event in &events {
+            send_event(&app, event).await;
+        }
+        app.process().await;
+        assert_eq!(app.count("SELECT COUNT(*) FROM issue_environments").await, 100);
+        assert_eq!(
+            app.count("SELECT COUNT(*) FROM issue_environments WHERE environment = 'production'")
+                .await,
+            1
+        );
+
+        app.exec(
+            "INSERT INTO issue_releases (project_id, issue_id, \"release\") \
+             WITH RECURSIVE n(i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < 1000) \
+             SELECT 1, (SELECT id FROM issues), 'old-' || i FROM n",
+        )
+        .await;
+        send_event(&app, &event("production".to_owned(), "shop@2")).await;
+        app.process().await;
+        assert_eq!(app.count("SELECT COUNT(*) FROM issue_releases").await, 1000);
+        assert_eq!(
+            app.count("SELECT COUNT(*) FROM issue_releases WHERE \"release\" = 'shop@2'")
+                .await,
+            1
+        );
+    }
 }

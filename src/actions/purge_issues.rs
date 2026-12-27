@@ -24,6 +24,9 @@ use crate::models::IssueId;
 /// The events of one step. An event of 100 KB makes the step slower, and the wait after it longer.
 pub const STEP: u32 = 500;
 
+/// The rows of `issue_terms` of one step. An issue can have one row for each user.
+const TERM_STEP: u32 = 5000;
+
 /// The rows of `issue_sampled_counts` of one step.
 const COUNT_STEP: u32 = 5000;
 
@@ -115,6 +118,7 @@ async fn purge_step(limit: u32) -> laravel::Result<bool> {
 
     if delete_events(issue_id, limit).await? < u64::from(limit)
         && delete_sampled_counts(issue_id).await? < u64::from(COUNT_STEP)
+        && delete_terms(issue_id).await? < u64::from(TERM_STEP)
     {
         // The foreign keys delete the few rows that are left: the comments, the activity, the signals,
         // the filter pairs, the tickets and the suspect commits.
@@ -149,6 +153,17 @@ async fn delete_sampled_counts(issue_id: IssueId) -> laravel::Result<u64> {
         "DELETE FROM issue_sampled_counts WHERE issue_id = {issue_id} AND bucket <= \
          (SELECT MAX(bucket) FROM (SELECT bucket FROM issue_sampled_counts WHERE issue_id = {issue_id} \
          ORDER BY bucket LIMIT {COUNT_STEP}) AS oldest)"
+    )
+    .delete()
+    .await
+}
+
+/// Deletes the first rows of `issue_terms` of the issue, and returns the count.
+async fn delete_terms(issue_id: IssueId) -> laravel::Result<u64> {
+    db::query!(
+        "DELETE FROM issue_terms WHERE issue_id = {issue_id} AND (kind, value) <= \
+         (SELECT kind, value FROM (SELECT kind, value FROM issue_terms WHERE issue_id = {issue_id} \
+         ORDER BY kind, value LIMIT {TERM_STEP}) AS first_rows ORDER BY kind DESC, value DESC LIMIT 1)"
     )
     .delete()
     .await

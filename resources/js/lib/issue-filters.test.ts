@@ -8,6 +8,7 @@ import {
     hasTagFilter,
     issueFiltersHref,
     parseIssueFilters,
+    parseSearch,
     removeTagFilter,
     serializeIssueFilters,
     withIssueFilters,
@@ -136,9 +137,51 @@ describe('parseIssueFilters and serializeIssueFilters', () => {
             release: 'web@1.2.0',
             tags: [{ key: 'url', value: 'http://example.com/a' }],
             query: 'a b',
+            user: null,
+            url: null,
+            assignee: null,
+            seen: null,
+            from: null,
+            to: null,
             sort: 'users',
             page: 4,
         });
+    });
+
+    it('keeps the search filters in the URL, in their order', () => {
+        const url =
+            'query=timeout&user=ana@example.com&url=/checkout&assignee=me&seen=24h';
+
+        expect(serializeIssueFilters(parseIssueFilters(url))).toBe(url);
+        expect(parseIssueFilters('assignee=ana&seen=2d')).toEqual(
+            DEFAULT_ISSUE_FILTERS,
+        );
+    });
+
+    it('splits the filters of the search text from its words', () => {
+        expect(
+            parseSearch(
+                'timeout user:ana@example.com url:/checkout tenant:acme',
+            ),
+        ).toEqual({
+            user: 'ana@example.com',
+            url: '/checkout',
+            tags: [{ key: 'tenant', value: 'acme' }],
+            query: 'timeout',
+        });
+
+        for (const text of [
+            'https://shop.example.com/pay',
+            'App\\Jobs\\Send::handle',
+            'Error: not found',
+        ]) {
+            expect(parseSearch(text)).toEqual({
+                user: null,
+                url: null,
+                tags: [],
+                query: text,
+            });
+        }
     });
 
     it('reads the indexed tag keys of the URL that the server sends back', () => {
