@@ -37,7 +37,7 @@ pub use crate::ingest::store::issue_clients::ClientNames;
 use crate::ingest::store::issue_clients::{IssueClients, KnownNames};
 use crate::ingest::store::issue_terms::IssueTerms;
 pub use crate::ingest::store::issue_terms::{
-    BACKFILL_STEP, MAX_PATHS, PATH, SearchValues, TAG_PREFIX, USER, index_old_events, is_email,
+    BACKFILL_STEP, MAX_PATHS, PATH, SearchValues, TAG_PREFIX, USER, index_old_events, reopen_backfill,
 };
 pub use crate::ingest::store::load::{
     KeyRow, ProjectRow, Stamp, ThresholdRule, has_key, load_keys, load_projects, load_stamp, load_threshold_rules,
@@ -637,6 +637,8 @@ struct BatchState<'a> {
     pairs: Pairs<'a>,
     clients: IssueClients<'a>,
     terms: IssueTerms<'a>,
+    /// The id of the newest event that the batch stored, or 0.
+    newest_event: i64,
     /// The stored events of each issue before the batch.
     before: &'a StoredCounts,
     sampled: BTreeMap<SampledKey<'a>, i64>,
@@ -703,6 +705,7 @@ async fn write_in_transaction(
         pairs: Pairs::default(),
         clients: IssueClients::default(),
         terms: IssueTerms::default(),
+        newest_event: 0,
         before: stored,
         sampled: BTreeMap::new(),
         platforms: BTreeMap::new(),
@@ -732,11 +735,15 @@ async fn write_in_transaction(
     if !rules.is_empty() {
         let fired = thresholds::thresholds(tx, pg, &state.touched, rules, now, &now_text).await?;
         state.result.threshold_signals = fired.len();
-        store_fired(tx, pg, &fired, &mut state.terms).await?;
+        let newest = store_fired(tx, pg, &fired, &mut state.terms).await?;
+        state.newest_event = state.newest_event.max(newest);
     }
     // Last, because an event that fired a rule gets its row only now.
     let names = &mut state.result.stored.names;
     state.terms.write(tx, pg, &stored.names, names).await?;
+    if state.newest_event > 0 {
+        issue_terms::mark_newest(tx, pg, state.newest_event).await?;
+    }
 
     Ok(state.result)
 }
@@ -807,13 +814,14 @@ async fn store_fired<'a>(
     pg: bool,
     fired: &[(i64, Counted<'a>)],
     terms: &mut IssueTerms<'a>,
-) -> laravel::Result<()> {
+) -> laravel::Result<i64> {
     let mut done = HashSet::new();
+    let mut newest = 0;
     for (issue_id, counted) in fired {
         if counted.stored || !done.insert((counted.event.project_id, counted.event.event_id.as_str())) {
             continue;
         }
-        insert_event(tx, pg, counted.event, *issue_id).await?;
+        newest = newest.max(insert_event(tx, pg, counted.event, *issue_id).await?);
         terms.add(counted.event.project_id, *issue_id, counted.event);
         q(
             tx,
@@ -824,7 +832,7 @@ async fn store_fired<'a>(
         .update()
         .await?;
     }
-    Ok(())
+    Ok(newest)
 }
 
 /// Writes one event: the duplicate check, the issue (new, updated or regressed), the event row
@@ -952,7 +960,8 @@ async fn write_event<'a>(
     };
 
     if stored && !in_database {
-        insert_event(tx, pg, event, issue_id).await?;
+        let row = insert_event(tx, pg, event, issue_id).await?;
+        state.newest_event = state.newest_event.max(row);
         state.result.inserted += 1;
         if event.issue_limit.is_some() {
             let stored = state.stored(issue_id, event, &minute).saturating_add(1);
@@ -991,7 +1000,8 @@ async fn write_event<'a>(
 }
 
 /// Inserts the row of an event and its tags.
-async fn insert_event(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, issue_id: i64) -> laravel::Result<()> {
+/// Stores the event with its tags and returns the id of its row.
+async fn insert_event(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, issue_id: i64) -> laravel::Result<i64> {
     let event_row = q(
         tx,
         pg,
@@ -1035,7 +1045,7 @@ async fn insert_event(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, issu
         }
         insert.statement().await?;
     }
-    Ok(())
+    Ok(event_row_id)
 }
 
 /// The issue of an event: an issue that this event made, or an issue that was there.
@@ -1114,8 +1124,9 @@ async fn write_counts(tx: &mut Transaction<'_>, pg: bool, state: &BatchState<'_>
 /// each event. The names that the issue has stay.
 pub const MAX_ISSUE_ENVIRONMENTS: i64 = 100;
 
-/// The most releases of an issue. A new release takes the place of the oldest one, so the issue
-/// always has its newest releases.
+/// The most releases of an issue. A browser key is public, so a person can send a new release with
+/// each event. A release with a deploy or a source map stays. Of the other ones, the newest goes
+/// first, so such events use one place again and again, and the releases that the issue had stay.
 pub const MAX_ISSUE_RELEASES: i64 = 1000;
 
 /// The statements of one pair table of the filters.
@@ -1143,11 +1154,16 @@ const RELEASE_PAIRS: PairTable = PairTable {
              ON CONFLICT (issue_id, \"release\") DO NOTHING",
     count: "SELECT COUNT(*) FROM issue_releases WHERE issue_id = ?",
     most: MAX_ISSUE_RELEASES,
-    // The oldest release of the issue: the project saw it first.
+    // The newest release with no deploy and no source map: the project saw it last. The new release
+    // of the batch goes only when each other one has a deploy or a source map.
     trim: "DELETE FROM issue_releases WHERE issue_id = ? AND \"release\" = (\
            SELECT pair.\"release\" FROM issue_releases pair LEFT JOIN releases known \
            ON known.project_id = pair.project_id AND known.version = pair.\"release\" \
-           WHERE pair.issue_id = ? AND pair.\"release\" <> ? ORDER BY COALESCE(known.id, 0), pair.\"release\" LIMIT 1)",
+           WHERE pair.issue_id = ? \
+           AND NOT EXISTS (SELECT 1 FROM deploys WHERE deploys.release_id = known.id) \
+           AND NOT EXISTS (SELECT 1 FROM source_maps WHERE source_maps.release_id = known.id) \
+           ORDER BY CASE WHEN pair.\"release\" = ? THEN 1 ELSE 0 END, COALESCE(known.id, 0) DESC, \
+           pair.\"release\" DESC LIMIT 1)",
     keeps_old: false,
 };
 

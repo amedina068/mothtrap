@@ -104,6 +104,51 @@ impl QueryParams {
         self.0.get(key)
     }
 
+    /// The query string of the parameters, in the order of the names.
+    pub fn to_query(&self) -> String {
+        let mut query = form_urlencoded::Serializer::new(String::new());
+
+        for (key, param) in &self.0 {
+            match param {
+                Param::Text(text) => {
+                    query.append_pair(key, text);
+                }
+                Param::List(items) => {
+                    for item in items.iter().flatten() {
+                        query.append_pair(&format!("{key}[]"), item);
+                    }
+                }
+            }
+        }
+
+        query.finish()
+    }
+
+    /// Removes the bad value of the filter `name`. Of a list of tags, the good ones stay.
+    fn remove_bad(&mut self, name: &str) -> bool {
+        if name == "tag"
+            && let Some(Param::List(items)) = self.0.get_mut(name)
+        {
+            let mut good: Vec<Option<String>> = Vec::new();
+
+            for item in items.iter() {
+                if good.len() < MAX_TAGS
+                    && !good.contains(item)
+                    && tag_filters(Some(&Param::List(vec![item.clone()]))).is_ok()
+                {
+                    good.push(item.clone());
+                }
+            }
+
+            if good.len() < items.len() {
+                *items = good;
+                return true;
+            }
+        }
+
+        self.0.remove(name).is_some()
+    }
+
     /// The trimmed text of a text parameter, or `None` when it is blank, missing or a list.
     pub fn text(&self, key: &str) -> Option<&str> {
         match self.get(key) {
@@ -380,6 +425,22 @@ impl IssueFilters {
         })
     }
 
+    /// The filters of the dashboard: a filter with a bad value is left out, so it does not remove
+    /// the others. Returns the filters, the parameters that stay, and the names of the ones left out.
+    pub fn from_page_params(params: &QueryParams) -> (Self, QueryParams, Vec<&'static str>) {
+        let mut kept = params.clone();
+        let mut bad = Vec::new();
+
+        loop {
+            match Self::from_params(&kept) {
+                Ok(filters) => return (filters, kept, bad),
+                Err(error) if kept.remove_bad(error.filter) => bad.push(error.filter),
+                // Each error names a parameter, so this arm only ends the loop.
+                Err(error) => return (Self::default(), QueryParams::default(), vec![error.filter]),
+            }
+        }
+    }
+
     /// The filters of one person: `assignee=me` is this member.
     #[must_use]
     pub fn for_viewer(mut self, viewer: UserId) -> Self {
@@ -403,6 +464,8 @@ impl IssueFilters {
             "query": text("query"),
             "user": text("user"),
             "url": text("url"),
+            // What the search of `url` compares, so the page can show it.
+            "url_path": self.path.clone().unwrap_or_default(),
             "assignee": text("assignee"),
             "seen": text("seen"),
             "from": text("from"),
@@ -433,6 +496,24 @@ impl IssueFilters {
 
         hex::encode(&Sha256::digest(identity.to_string().as_bytes())[..16])
     }
+}
+
+/// The percent of the old events that the search has, while the job `IndexOldEvents` adds them.
+/// `None` when the filters read none of those values, or the job ended.
+pub async fn indexing_percent(filters: &IssueFilters) -> laravel::Result<Option<i64>> {
+    if filters.user.is_none() && filters.path.is_none() && filters.tags.is_empty() {
+        return Ok(None);
+    }
+
+    let position = db::query!(
+        "SELECT first_event_id, end_event_id, before_event_id FROM search_backfill WHERE finished_at IS NULL"
+    )
+    .select_as::<(i64, i64, i64)>()
+    .await?;
+
+    Ok(position
+        .first()
+        .map(|&(first, end, before)| (end - before).saturating_mul(100) / (end - first).max(1)))
 }
 
 /// The issues of the project that match the filters, with no order and no columns. A deleted issue

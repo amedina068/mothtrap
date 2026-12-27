@@ -12,8 +12,8 @@ One migration adds two tables for the issue search. After the upgrade, a job add
 
 ### Added
 
-- **Find the errors of a user.** The issue list has filters for the user of your app (id, username or email), for the URL or path, for the assignee ("Assigned to me", "Nobody" or one member) and for the time ("Last hour" to "Last 14 days", or a range). The search field takes `user:`, `url:` and `key:value`, and `/` moves the focus to it. Each filter is in the URL of the page. An empty list says why.
-- **REST API:** `GET /api/v1/projects/{project}/issues` has the new parameters `user`, `url`, `assignee`, `seen`, `from` and `to`.
+- **Find the errors of a user.** The issue list has filters for the user of your app (id, username or email), for the URL or path, for the assignee ("Assigned to me", "Nobody" or one member) and for the time ("Last hour" to "Last 14 days", or a range). The search field takes an email or a URL as typed, and also `user:`, `url:` and `key:value`, and `/` moves the focus to it. Each filter is in the URL of the page. An empty list says why, and it removes one filter at a time.
+- **REST API:** `GET /api/v1/projects/{project}/issues` has the new parameters `user`, `url`, `assignee`, `seen`, `from` and `to`. While a job adds the old events, the answer of a search by `user`, `url` or `tag` has `meta.indexing`.
 - **Source maps with no release.** Protocol 1.4 has the event field `debug_meta` with the debug ID of each JavaScript file in the stack. The server finds the source map by this ID, so the release of the event does not matter. The upload accepts maps with no `release` when each map has a debug ID. The Releases page lists them.
 - **REST API:** `POST /api/v1/projects/{project}/source-maps/missing` tells a build which maps to upload. `GET /api/v1/projects/{project}/source-maps` lists the maps with no release.
 - A minified frame on the issue page names the plugin `@mothtrap/vite` first, then the command of the client CLI.

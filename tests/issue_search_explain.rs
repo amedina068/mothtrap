@@ -340,6 +340,34 @@ async fn a_common_value_keeps_the_order_of_the_status_index(_app: Application) -
     Ok(())
 }
 
+/// The daily prune looks for old terms (`prune_events`). When none is old, it reads the index and no
+/// row of the table.
+#[laravel::test]
+async fn the_prune_of_old_terms_reads_only_the_index_on_sqlite(_app: Application) -> laravel::Result<()> {
+    let project_id = seed().await?;
+
+    if is_postgres()? {
+        return Ok(());
+    }
+
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+        let old = db::table("issue_terms")
+            .filter(col("project_id").eq(project_id))
+            .filter(col("last_seen_day").lt(utc::now()))
+            .select(["kind", "value", "issue_id"])
+            .order_by("kind")
+            .order_by("value")
+            .order_by("issue_id")
+            .limit(1000);
+        let plan = plan(old).await?;
+
+        assert!(plan.contains(&format!("USING COVERING INDEX {TERMS_INDEX}")), "{plan}");
+    }
+
+    Ok(())
+}
+
 /// A value with few issues: the list reads these issues by id.
 #[laravel::test]
 async fn a_rare_value_reads_its_issues_by_id(_app: Application) -> laravel::Result<()> {

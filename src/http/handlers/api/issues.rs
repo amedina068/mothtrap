@@ -12,7 +12,7 @@ use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
 use crate::http::access::{ApiIssue, ApiProject};
 use crate::models::{Issue, IssueComment, IssueStatus, MuteCondition, Project, User};
 use crate::queries::issue_detail;
-use crate::queries::issue_search::{API_PARAMETERS, IssueFilters, QueryParams};
+use crate::queries::issue_search::{self, API_PARAMETERS, IssueFilters, QueryParams};
 use crate::queries::keyset_pages::{self, EventRow};
 use crate::services::suspect_commits::{self, Viewer};
 use crate::services::{issue_tickets, page, project_access};
@@ -43,8 +43,13 @@ pub async fn index(ApiProject { token, member }: ApiProject, request: Request) -
     .await?
     .map_err(|_| bad_cursor())?;
     let data = issue_detail::issue_fields_many(&page.items).await?;
+    let mut body = serde_json::to_value(page.into_page(data))?;
+    // Only while the job adds the old events: the answer does not have all of them.
+    if let Some(percent) = issue_search::indexing_percent(&filters).await? {
+        body["meta"]["indexing"] = percent.into();
+    }
 
-    Ok(Json(page.into_page(data)).into_response())
+    Ok(Json(body).into_response())
 }
 
 /// The query of `GET /api/v1/issues/{issue}`.

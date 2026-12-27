@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
     activeFilterCount,
     addTagFilter,
+    applySearch,
     DEFAULT_ISSUE_FILTERS,
     hasActiveFilters,
     hasTagFilter,
@@ -158,12 +159,27 @@ describe('parseIssueFilters and serializeIssueFilters', () => {
         );
     });
 
+    const nothing = {
+        status: null,
+        level: null,
+        environment: null,
+        release: null,
+        assignee: null,
+        user: null,
+        url: null,
+        tags: [],
+        query: null,
+        rejected: [],
+        guess: null,
+    };
+
     it('splits the filters of the search text from its words', () => {
         expect(
             parseSearch(
                 'timeout user:ana@example.com url:/checkout tenant:acme',
             ),
         ).toEqual({
+            ...nothing,
             user: 'ana@example.com',
             url: '/checkout',
             tags: [{ key: 'tenant', value: 'acme' }],
@@ -171,17 +187,82 @@ describe('parseIssueFilters and serializeIssueFilters', () => {
         });
 
         for (const text of [
-            'https://shop.example.com/pay',
             'App\\Jobs\\Send::handle',
             'Error: not found',
+            'std::io',
+            'shop@2.4.0',
         ]) {
-            expect(parseSearch(text)).toEqual({
-                user: null,
-                url: null,
-                tags: [],
-                query: text,
+            expect(parseSearch(text).query, text).not.toBeNull();
+        }
+    });
+
+    it('sends each known key to its filter, in any case of the key', () => {
+        expect(
+            parseSearch(
+                'Level:Error IS:resolved Email:ana@example.com env:staging release:shop@2 assignee:nobody Tenant:acme',
+            ),
+        ).toEqual({
+            ...nothing,
+            level: 'error',
+            status: 'resolved',
+            user: 'ana@example.com',
+            environment: 'staging',
+            release: 'shop@2',
+            assignee: 'none',
+            tags: [{ key: 'Tenant', value: 'acme' }],
+        });
+        expect(parseSearch('plan:"pro plus" environment:\'eu 1\'')).toEqual({
+            ...nothing,
+            environment: 'eu 1',
+            tags: [{ key: 'plan', value: 'pro plus' }],
+        });
+    });
+
+    it('tells why a filter is not accepted', () => {
+        const parts = parseSearch('level:loud status:closed assignee:ana x');
+
+        expect(parts.rejected.map((rejected) => rejected.token)).toEqual([
+            'level:loud',
+            'status:closed',
+            'assignee:ana',
+        ]);
+        expect(parts.query).toBe('x');
+
+        const full = withIssueFilters(DEFAULT_ISSUE_FILTERS, {
+            tags: ['a', 'b', 'c'].map((key) => ({ key, value: '1' })),
+        });
+        const applied = applySearch(full, parseSearch('d:4'));
+
+        expect(applied.next).toBeNull();
+        expect(applied.rejected).toEqual([
+            {
+                token: 'd:4',
+                reason: 'You can filter by 3 tags at most. Remove a tag first.',
+            },
+        ]);
+    });
+
+    it('takes an email address or a URL with no key as its filter', () => {
+        expect(parseSearch(' "ana@example.com" ')).toEqual({
+            ...nothing,
+            user: 'ana@example.com',
+            guess: { filter: 'user', text: 'ana@example.com' },
+        });
+
+        for (const [text, url] of [
+            ['/checkout', '/checkout'],
+            ['https://shop.example.com/pay', 'https://shop.example.com/pay'],
+            ['shop.example.com/checkout', 'https://shop.example.com/checkout'],
+        ]) {
+            expect(parseSearch(text), text).toEqual({
+                ...nothing,
+                url,
+                guess: { filter: 'url', text },
             });
         }
+
+        expect(parseSearch('"payment failed"').query).toBe('payment failed');
+        expect(parseSearch('42').query).toBe('42');
     });
 
     it('reads the indexed tag keys of the URL that the server sends back', () => {

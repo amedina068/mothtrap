@@ -4,8 +4,7 @@
 mod support;
 
 use app::actions::prune_events::prune_events;
-use app::actions::update_project::remove_email_terms;
-use app::ingest::store::index_old_events;
+use app::ingest::store::{index_old_events, reopen_backfill};
 use app::models::{IssueId, ProjectId, Role, User};
 use app::services::api_tokens;
 use laravel::db::{self, Driver, col, values};
@@ -281,27 +280,128 @@ async fn the_job_adds_the_old_events_to_the_search(app: Application) -> laravel:
 }
 
 #[laravel::test]
-async fn a_project_that_hides_email_addresses_removes_them_from_the_search(_app: Application) -> laravel::Result<()> {
-    let (_, _, project) = workspace(Role::Owner).await?;
+async fn the_job_reads_the_events_of_an_old_server_after_a_return_to_it(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
     let issue = create_issue(project.id, NewIssue::default()).await?;
+    let token = token(&user).await;
 
-    for value in ["42", "@ana", "ana@example.com", "bo%40example.com"] {
-        term(project.id, issue, "user", value).await?;
+    // A new instance has no old event. Then an old version runs for a time and stores two events.
+    old_event(issue, json!({ "id": "1" }), Some("1")).await?;
+    old_event(issue, json!({ "id": "2" }), Some("2")).await?;
+    assert_eq!(
+        found(&app, &token, project.id, "url=/checkout").await,
+        Vec::<String>::new()
+    );
+
+    reopen_backfill().await?;
+    while index_old_events(200).await? {}
+
+    assert_eq!(found(&app, &token, project.id, "url=/checkout").await.len(), 1);
+    assert_eq!(values_of("user").await?, ["1", "2"]);
+
+    // Nothing is new, so the next start of the server opens no job.
+    reopen_backfill().await?;
+    assert!(!index_old_events(200).await?);
+    let open: i64 = db::table("search_backfill")
+        .filter(col("finished_at").is_null())
+        .count()
+        .await? as i64;
+    assert_eq!(open, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_rest_answer_tells_that_old_errors_are_not_in_the_search_yet(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let token = token(&user).await;
+    db::query!(
+        "UPDATE search_backfill SET first_event_id = 1, end_event_id = 101, before_event_id = 26, finished_at = NULL"
+    )
+    .update()
+    .await?;
+    let meta = async |query: &str| {
+        app.get(format!("/api/v1/projects/{}/issues?{query}", project.id))
+            .token(&token)
+            .await
+            .assert_ok()
+            .json()["meta"]
+            .clone()
+    };
+
+    for query in ["user=42", "url=/checkout", "tag=tenant:acme"] {
+        assert_eq!(meta(query).await["indexing"], json!(75), "{query}");
     }
-    term(project.id, issue, "t:owner", "ana@example.com").await?;
+    assert_eq!(meta("level=error").await.get("indexing"), None);
 
-    // The switch is off.
-    remove_email_terms(project.id).await?;
-    assert_eq!(values_of("user").await?.len(), 4);
-
-    db::table("projects")
-        .filter(col("id").eq(project.id))
-        .update(values! { hide_emails: true })
+    db::query!("UPDATE search_backfill SET finished_at = CURRENT_TIMESTAMP")
+        .update()
         .await?;
-    remove_email_terms(project.id).await?;
+    assert_eq!(meta("user=42").await.get("indexing"), None);
 
-    assert_eq!(values_of("user").await?, ["42", "@ana"]);
-    assert_eq!(values_of("t:owner").await?.len(), 1);
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_empty_search_by_user_tells_that_the_project_has_no_user(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let meta = async || {
+        let page = app
+            .get(format!("/projects/{}/issues?user=42", project.id))
+            .acting_as(&user)
+            .await
+            .assert_inertia();
+        page.prop("issues.meta").cloned().expect("the list has its meta")
+    };
+
+    let setup = meta().await["user_setup"].as_str().unwrap_or_default().to_owned();
+    assert!(setup.ends_with("#identify-the-user"), "{setup}");
+    term(project.id, issue, "user", "7").await?;
+    assert_eq!(meta().await.get("user_setup"), None);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn one_wrong_filter_in_the_url_of_the_page_keeps_the_other_filters(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let issues = format!("/projects/{}/issues", project.id);
+
+    for (query, kept) in [
+        (
+            "level=error&to=2027-01-01&from=2027-02-01",
+            "from=2027-02-01&level=error",
+        ),
+        ("level=nope&user=42&sort=users", "sort=users&user=42"),
+        (
+            "tag%5B%5D=nocolon&tag%5B%5D=os%3ALinux&url=%3Fx&release=1",
+            "release=1&tag%5B%5D=os%3ALinux",
+        ),
+        ("seen=1h&from=2027-01-01", "from=2027-01-01"),
+    ] {
+        app.get(format!("{issues}?{query}"))
+            .acting_as(&user)
+            .await
+            .assert_redirect_to(format!("{issues}?{kept}"));
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_page_has_the_path_that_the_search_uses(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Owner).await?;
+    let page = app
+        .get(format!(
+            "/projects/{}/issues?url=https%3A%2F%2Fshop.test%2FOrders%2F5531%2Frefund%3Fx%3D1",
+            project.id
+        ))
+        .acting_as(&user)
+        .await
+        .assert_inertia();
+
+    assert_eq!(page.prop("filters.url_path"), Some(&json!("/orders/{id}/refund")));
 
     Ok(())
 }

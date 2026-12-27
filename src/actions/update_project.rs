@@ -6,21 +6,13 @@
 //! `projects.scrub_rules` is a JSON array of key words. The ingest adds each word to the
 //! sensitive key words of the default PII rules (docs/event-model.md, "PII rules").
 //! `projects.scrub_allow` is a JSON array of the key names that the default rules do not filter.
-//! `projects.hide_emails` adds the rule for email addresses to the default rules. A project that
-//! starts to hide them also removes the addresses that the issue search has (`remove_email_terms`).
+//! `projects.hide_emails` adds the rule for email addresses to the default rules.
 
-use std::time::Instant;
-
-use laravel::db;
 use laravel::model::update;
-use laravel::prelude::*;
 use serde_json::{Value, json};
 
-use crate::actions::prune_events;
-use crate::ingest::store::{USER, is_email};
-use crate::jobs::RemoveEmailTerms;
-use crate::models::{Environment, IssueId, Project, ProjectId};
-use crate::support::{names, transaction};
+use crate::models::{Environment, Project};
+use crate::support::names;
 
 /// The validated input of the general settings.
 #[derive(Debug, Clone)]
@@ -48,8 +40,6 @@ pub async fn update_settings(project: &mut Project, settings: Settings) -> larav
     };
     let hide_emails = settings.hide_emails.unwrap_or(project.hide_emails);
     let platform = settings.platform.or_else(|| project.platform.clone());
-    let hid_emails = hides_emails(project.scrub_defaults, project.hide_emails);
-    let project_id = project.id;
 
     update!(project {
         name: names::clean(&settings.name),
@@ -62,13 +52,7 @@ pub async fn update_settings(project: &mut Project, settings: Settings) -> larav
         scrub_allow,
         hide_emails,
     })
-    .await?;
-
-    if !hid_emails && hides_emails(settings.scrub_defaults, hide_emails) {
-        queue_email_removal(project_id).await?;
-    }
-
-    Ok(())
+    .await
 }
 
 /// A change of some general settings. A field that is `None` keeps the stored value.
@@ -89,12 +73,6 @@ pub struct SettingsPatch {
 
 /// Writes only the fields of `patch` that are set, and `updated_at`. The name is on one line (`names::clean`).
 pub async fn patch_settings(project: &mut Project, patch: SettingsPatch) -> laravel::Result<()> {
-    let hid_emails = hides_emails(project.scrub_defaults, project.hide_emails);
-    let now_hides = hides_emails(
-        patch.scrub_defaults.unwrap_or(project.scrub_defaults),
-        patch.hide_emails.unwrap_or(project.hide_emails),
-    );
-    let project_id = project.id;
     let mut builder = project.update();
 
     if let Some(name) = patch.name {
@@ -125,71 +103,7 @@ pub async fn patch_settings(project: &mut Project, patch: SettingsPatch) -> lara
         builder = builder.hide_emails(hide);
     }
 
-    builder.await?;
-
-    if !hid_emails && now_hides {
-        queue_email_removal(project_id).await?;
-    }
-
-    Ok(())
-}
-
-/// The switch needs the default rules (`ingest_core::scrub`).
-fn hides_emails(scrub_defaults: bool, hide_emails: bool) -> bool {
-    scrub_defaults && hide_emails
-}
-
-/// The job waits until the ingest has the new rules: it reads the projects every 5 seconds.
-async fn queue_email_removal(project_id: ProjectId) -> laravel::Result<()> {
-    RemoveEmailTerms { project_id }.dispatch().delay(30.seconds()).await?;
-
-    Ok(())
-}
-
-/// The rows of one step of `remove_email_terms`.
-const EMAIL_STEP: i64 = 500;
-
-/// Removes the users of the project that are email addresses from `issue_terms`, in short steps. It
-/// does nothing for a project that shows email addresses again.
-pub async fn remove_email_terms(project_id: ProjectId) -> laravel::Result<()> {
-    let Some(project) = Project::find(project_id).await? else {
-        return Ok(());
-    };
-
-    if !hides_emails(project.scrub_defaults, project.hide_emails) {
-        return Ok(());
-    }
-
-    let mut last = (String::new(), IssueId::from(0));
-
-    loop {
-        let start = Instant::now();
-        let (value, issue_id) = &last;
-        // `%40` is `@` in a URL. `!` makes the `%` a letter.
-        let rows: Vec<(String, IssueId)> = db::query!(
-            "SELECT value, issue_id FROM issue_terms WHERE project_id = {project_id} AND kind = {USER} \
-             AND (value, issue_id) > ({value}, {issue_id}) \
-             AND (value LIKE '%@%' OR value LIKE '%!%40%' ESCAPE '!') ORDER BY value, issue_id LIMIT {EMAIL_STEP}"
-        )
-        .select_as()
-        .await?;
-        let Some(end) = rows.last() else {
-            return Ok(());
-        };
-
-        transaction::write(async |_| {
-            for (value, issue_id) in rows.iter().filter(|(value, _)| is_email(value)) {
-                db::query!("DELETE FROM issue_terms WHERE issue_id = {issue_id} AND kind = {USER} AND value = {value}")
-                    .delete()
-                    .await?;
-            }
-
-            Ok(())
-        })
-        .await?;
-        last = end.clone();
-        prune_events::pause_after(start.elapsed()).await;
-    }
+    builder.await
 }
 
 /// Hides an environment from the filters, or shows it again. The events of a hidden environment

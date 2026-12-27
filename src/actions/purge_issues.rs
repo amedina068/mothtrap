@@ -25,7 +25,7 @@ use crate::models::IssueId;
 pub const STEP: u32 = 500;
 
 /// The rows of `issue_terms` of one step. An issue can have one row for each user.
-const TERM_STEP: u32 = 5000;
+pub(crate) const TERM_STEP: u32 = 5000;
 
 /// The rows of `issue_sampled_counts` of one step.
 const COUNT_STEP: u32 = 5000;

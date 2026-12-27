@@ -1,6 +1,8 @@
 //! The values of an event that the issue search finds: the user of the app and the path of the
 //! request. The ingest stores them, and the search reads the words of a person with the same rules.
 
+use std::borrow::Cow;
+
 /// The most characters of a value, as the column `issue_terms.value` holds.
 pub const MAX_VALUE: usize = 200;
 
@@ -55,8 +57,8 @@ fn term(value: &str) -> Option<String> {
     Some(value.chars().take(MAX_VALUE).collect())
 }
 
-/// The path of a URL, as the search stores it: no scheme, host, query or fragment, in lower case, and
-/// each segment that is a number, a UUID or a long hex text as `{id}`.
+/// The path of a URL, as the search stores it: no scheme, host, query or fragment, in lower case, with
+/// the percent encoding read, and each segment that is a number, a UUID or a long hex text as `{id}`.
 ///
 /// The text of a search has the same rules, so a person can paste a full URL. A text with no scheme is
 /// a path, with or without its first `/`.
@@ -75,9 +77,10 @@ pub fn path(url: &str) -> Option<String> {
     let mut normal = String::with_capacity(path.len().min(MAX_VALUE * 4) + 1);
 
     for segment in path.strip_prefix('/').unwrap_or(path).split('/') {
+        let segment = decoded(segment);
         normal.push('/');
 
-        if is_id(segment) {
+        if is_id(&segment) {
             normal.push_str("{id}");
         } else {
             normal.extend(segment.chars().take(MAX_VALUE).flat_map(char::to_lowercase));
@@ -90,6 +93,32 @@ pub fn path(url: &str) -> Option<String> {
     }
 
     Some(normal.chars().take(MAX_VALUE).collect())
+}
+
+/// The segment with its percent encoding read, so `/b%C3%BAsqueda` is `/búsqueda`. An encoded `/`,
+/// `%`, `?`, `#` or control character stays, so a second read gives the same text. A segment that
+/// then is not UTF-8 stays as it was.
+fn decoded(segment: &str) -> Cow<'_, str> {
+    if !segment.contains('%') {
+        return Cow::Borrowed(segment);
+    }
+
+    let hex = |byte: Option<&u8>| byte.and_then(|&byte| char::from(byte).to_digit(16));
+    let bytes = segment.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+
+    while let Some(&byte) = bytes.get(index) {
+        let encoded = (byte == b'%')
+            .then(|| Some(hex(bytes.get(index + 1))? * 16 + hex(bytes.get(index + 2))?))
+            .flatten()
+            .and_then(|code| u8::try_from(code).ok())
+            .filter(|&code| !b"/%?#".contains(&code) && !code.is_ascii_control());
+        decoded.push(encoded.unwrap_or(byte));
+        index += if encoded.is_some() { 3 } else { 1 };
+    }
+
+    String::from_utf8(decoded).map_or(Cow::Borrowed(segment), Cow::Owned)
 }
 
 /// True for a number, a UUID, or a hex text of at least 16 characters with a digit.
@@ -141,6 +170,31 @@ mod tests {
 
         let long = path(&format!("https://a.test/{}", "é".repeat(1000))).expect("a path");
         assert_eq!(long.chars().count(), MAX_VALUE);
+    }
+
+    #[test]
+    fn a_path_reads_its_percent_encoding() {
+        for (url, expected) in [
+            ("/b%C3%BAsqueda", "/búsqueda"),
+            ("https://shop.example.com/B%C3%9ASQUEDA", "/búsqueda"),
+            ("/búsqueda", "/búsqueda"),
+            ("/a%20b", "/a b"),
+            ("/u/ana%40example.com", "/u/ana@example.com"),
+            ("/orders/%35%35", "/orders/{id}"),
+            // An encoded `/` does not end the segment, and `%` and a control character stay.
+            ("/a%2Fb/c", "/a%2fb/c"),
+            ("/a%2541", "/a%2541"),
+            ("/q%3Fa%23b", "/q%3fa%23b"),
+            ("/x%00y%0A", "/x%00y%0a"),
+            // Bytes that are not UTF-8 stay, and a `%` with no two hex digits is text.
+            ("/a%FF%FE", "/a%ff%fe"),
+            ("/50%", "/50%"),
+            ("/50%zz/%+1", "/50%zz/%+1"),
+        ] {
+            assert_eq!(path(url).as_deref(), Some(expected), "{url}");
+            // A search can give the path that the page shows.
+            assert_eq!(path(expected).as_deref(), Some(expected), "{url} two times");
+        }
     }
 
     #[test]

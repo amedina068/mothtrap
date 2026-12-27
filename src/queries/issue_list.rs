@@ -12,12 +12,12 @@ use laravel::time::{Timestamp, ToSpan};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::ingest::store::is_email;
+use crate::ingest::store::USER;
 use crate::models::{IssueId, MuteCondition, OrganizationId, ProjectId, UserId};
 use crate::queries::environments;
 use crate::queries::issue_charts;
 use crate::queries::issue_search::{self, IssueFilters, QueryParams, StatusFilter};
-use crate::services::short_ids;
+use crate::services::{platforms, short_ids};
 use crate::support::utc;
 
 /// The rows of one page.
@@ -162,8 +162,8 @@ pub async fn rows(project_id: ProjectId, filters: &IssueFilters, page: u64) -> l
 /// - `indexing`: the percent of the old events that `user`, `url` and `tag` can find, until the
 ///   job `IndexOldEvents` ends.
 /// - `elsewhere`: for an empty list, the number of issues that match in another status.
-/// - `hides_emails`: for an empty list, true for a search by an email address in a project that
-///   hides them.
+/// - `user_setup`: for an empty list of a search by user, when no event of the project has a user:
+///   the documentation that tells how to send it.
 async fn notes(
     project_id: ProjectId,
     filters: &IssueFilters,
@@ -171,19 +171,8 @@ async fn notes(
 ) -> laravel::Result<Vec<(&'static str, Value)>> {
     let mut notes = Vec::new();
 
-    if filters.user.is_some() || filters.path.is_some() || !filters.tags.is_empty() {
-        let position = db::query!(
-            "SELECT first_event_id, end_event_id, before_event_id FROM search_backfill WHERE finished_at IS NULL"
-        )
-        .select_as::<(i64, i64, i64)>()
-        .await?;
-
-        if let Some(&(first, end, before)) = position.first() {
-            notes.push((
-                "indexing",
-                json!((end - before).saturating_mul(100) / (end - first).max(1)),
-            ));
-        }
+    if let Some(percent) = issue_search::indexing_percent(filters).await? {
+        notes.push(("indexing", json!(percent)));
     }
 
     if !is_empty {
@@ -205,15 +194,23 @@ async fn notes(
         notes.push(("elsewhere", json!(elsewhere)));
     }
 
-    if filters.user.as_deref().is_some_and(is_email) {
-        let hides = db::query!(
-            "SELECT 1 FROM projects WHERE id = {project_id} AND CAST(hide_emails AS INTEGER) = 1 \
-             AND CAST(scrub_defaults AS INTEGER) = 1"
-        )
-        .select_one()
-        .await?
-        .is_some();
-        notes.push(("hides_emails", json!(hides)));
+    if filters.user.is_some() {
+        let has_user = db::query!("SELECT 1 FROM issue_terms WHERE project_id = {project_id} AND kind = {USER} LIMIT 1")
+            .select_one()
+            .await?
+            .is_some()
+            // While the job runs, an old event can have the only user.
+            || db::query!("SELECT 1 FROM events WHERE project_id = {project_id} AND user_id IS NOT NULL LIMIT 1")
+                .select_one()
+                .await?
+                .is_some();
+        if !has_user {
+            let platform = db::query!("SELECT platform FROM projects WHERE id = {project_id}")
+                .scalar::<Option<String>>()
+                .await?
+                .flatten();
+            notes.push(("user_setup", json!(platforms::user_docs(platform.as_deref()))));
+        }
     }
 
     Ok(notes)

@@ -21,8 +21,11 @@ export type IssueListNotes = {
     indexing?: number;
     /** For an empty list: the issues that match in another status. */
     elsewhere?: number;
-    /** For an empty list of a search by email: the project hides them. */
-    hides_emails?: boolean;
+    /**
+     * For an empty list of a search by user, when no error of the project
+     * has one: the documentation that tells how to send the user.
+     */
+    user_setup?: string;
 };
 
 /**

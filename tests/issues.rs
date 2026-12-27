@@ -221,7 +221,7 @@ async fn a_bad_filter_redirects_to_the_default_list_with_a_notice(app: Applicati
             .flash("toast.type", "warning")
             .flash(
                 "toast.message",
-                format!("The {filter} filter is not valid. The list shows the unresolved issues."),
+                format!("The {filter} filter is not valid. The list uses the other filters."),
             );
     }
 
@@ -233,7 +233,7 @@ async fn a_bad_filter_redirects_to_the_default_list_with_a_notice(app: Applicati
         .assert_inertia()
         .flash(
             "toast.message",
-            "The query filter is not valid. The list shows the unresolved issues.",
+            "The query filter is not valid. The list uses the other filters.",
         );
 
     Ok(())

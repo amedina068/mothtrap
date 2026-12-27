@@ -162,11 +162,6 @@ impl Scrubber {
         self
     }
 
-    /// True when the default rules filter the email addresses.
-    pub fn hides_emails(&self) -> bool {
-        self.hide_emails && self.defaults
-    }
-
     /// The default rules only.
     pub fn defaults() -> Self {
         Self::new(true, None)

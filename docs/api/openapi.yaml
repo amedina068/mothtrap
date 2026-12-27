@@ -1314,7 +1314,10 @@ paths:
         Returns the issues of a project. The filters are the same as on the
         dashboard. With no `status`, the list has the unresolved issues. The
         order is descending. The list uses cursor pagination. A query
-        parameter that the list does not have answers 422.
+        parameter that the list does not have answers 422. After an upgrade,
+        a job adds the old events to the search. While it runs, the answer
+        of a `user`, `url` or `tag` filter has `meta.indexing`, the percent
+        of the events that the job read, so old issues can be absent.
       summary: 'List issues'
       tags:
         - Issues

@@ -1,5 +1,4 @@
-//! The jobs of the issue search: the values of the events of before an upgrade go into `issue_terms`,
-//! and the email addresses of a project that hides them go out of it.
+//! The job of the issue search: the values of the events of before an upgrade go into `issue_terms`.
 
 use std::time::{Duration, Instant};
 
@@ -7,9 +6,8 @@ use laravel::prelude::*;
 use laravel::queue::{Queueable, job};
 use laravel::{cache, db};
 
-use crate::actions::{prune_events, update_project};
+use crate::actions::prune_events;
 use crate::ingest::store::{BACKFILL_STEP, index_old_events};
-use crate::models::ProjectId;
 
 /// The cache key with the name of the chain of jobs that reads the old events.
 const CHAIN: &str = "mothtrap:search-index";
@@ -22,7 +20,7 @@ const CHAIN_MINUTES: i64 = 10;
 const BUDGET: Duration = Duration::from_secs(5);
 
 /// Queues the first job of a chain, when old events are left and no chain works. The schedule runs it
-/// each minute.
+/// each minute, so a lost or failed job starts again.
 pub async fn queue_search_index() -> laravel::Result<()> {
     let left = db::query!("SELECT 1 FROM search_backfill WHERE finished_at IS NULL")
         .select_one()
@@ -70,18 +68,5 @@ impl IndexOldEvents {
         IndexOldEvents { chain: self.chain }.dispatch().await?;
 
         Ok(())
-    }
-}
-
-/// Removes the email addresses of the project from the issue search.
-#[derive(Queueable)]
-pub struct RemoveEmailTerms {
-    pub project_id: ProjectId,
-}
-
-#[job(name = "mothtrap.search.remove_emails", tries = 3, timeout = 5.minutes())]
-impl RemoveEmailTerms {
-    pub async fn handle(self) -> laravel::Result<()> {
-        update_project::remove_email_terms(self.project_id).await
     }
 }

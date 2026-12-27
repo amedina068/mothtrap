@@ -165,4 +165,73 @@ describe('IssueListEmpty', () => {
             screen.getByRole('link', { name: 'Go to the first page' }),
         ).toHaveAttribute('href', '/projects/2/issues?status=resolved');
     });
+
+    it('removes one of several filters, and does not blame one of them', () => {
+        const onChange = vi.fn();
+        render(
+            <IssueListEmpty
+                projectId={2}
+                filters={filters({ level: 'debug', user: '42' })}
+                counts={counts}
+                onClearFilters={vi.fn()}
+                onChange={onChange}
+            />,
+        );
+
+        expect(
+            screen.getByText('No issue matches all these filters.'),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/No error has/)).not.toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Remove level: debug' }),
+        );
+        expect(onChange).toHaveBeenCalledWith(filters({ user: '42' }));
+        expect(
+            screen.getByRole('button', { name: 'Remove user: 42' }),
+        ).toBeInTheDocument();
+    });
+
+    it('says that no error has the user only for that filter, with all errors in the search', () => {
+        const { rerender } = render(
+            <IssueListEmpty
+                projectId={2}
+                filters={filters({ user: '42' })}
+                counts={counts}
+                onClearFilters={vi.fn()}
+            />,
+        );
+        expect(
+            screen.getByText(/No error has the user 42/),
+        ).toBeInTheDocument();
+
+        rerender(
+            <IssueListEmpty
+                projectId={2}
+                filters={filters({ user: '42' })}
+                counts={counts}
+                notes={{ indexing: 40 }}
+                onClearFilters={vi.fn()}
+            />,
+        );
+        expect(screen.queryByText(/No error has/)).not.toBeInTheDocument();
+    });
+
+    it('links to the setup of the user when no error of the project has one', () => {
+        render(
+            <IssueListEmpty
+                projectId={2}
+                filters={filters({ user: '42' })}
+                counts={counts}
+                notes={{ user_setup: 'https://docs.test/#identify-the-user' }}
+                onClearFilters={vi.fn()}
+            />,
+        );
+
+        expect(
+            screen.getByText('No error of this project has a user.'),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: 'How to send the user' }),
+        ).toHaveAttribute('href', 'https://docs.test/#identify-the-user');
+    });
 });

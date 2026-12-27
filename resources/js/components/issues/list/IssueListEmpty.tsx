@@ -1,18 +1,21 @@
 import { Link } from '@inertiajs/react';
 
 import { EmptyState } from '@/components/common/EmptyState';
+import { chipsOf } from '@/components/issues/list/FilterChips';
 import { Button } from '@/components/ui/button';
 import type { IssueFilters } from '@/lib/issue-filters';
 import {
     hasActiveFilters,
     ISSUE_STATUS_LABELS,
     issueFiltersHref,
+    withIssueFilters,
     withPage,
 } from '@/lib/issue-filters';
 import { firstEvent } from '@/routes/projects';
 import { index as issuesIndex } from '@/routes/projects/issues';
 import type { IssueListNotes } from '@/types/common';
 import type { StatusCounts } from '@/types/issues';
+import type { Member } from '@/types/members';
 
 /**
  * A search word such as `is:unresolved` or `level:error`. The search reads
@@ -35,12 +38,18 @@ function emptyTitle(filters: IssueFilters): string {
         : `No ${ISSUE_STATUS_LABELS[filters.status].toLowerCase()} issues.`;
 }
 
-/** Why no issue matches, for the filters that have one common cause. */
+/**
+ * Why no issue matches, for one filter. With more filters, the page cannot
+ * tell which one has no match. While a job adds old errors to the search,
+ * it cannot tell either.
+ */
 function reason(filters: IssueFilters, notes: IssueListNotes): string | null {
+    if (activeCount(filters) !== 1 || notes.indexing !== undefined) {
+        return null;
+    }
+
     if (filters.user !== null) {
-        return notes.hides_emails
-            ? 'This project hides email addresses. Search by user id or username.'
-            : `No error has the user ${filters.user}. Make sure that your app sends the user.`;
+        return `No error has the user ${filters.user}. Make sure that your app sends the user.`;
     }
 
     if (filters.url !== null) {
@@ -54,6 +63,52 @@ function reason(filters: IssueFilters, notes: IssueListNotes): string | null {
         : `No error has the tag ${tag.key}:${tag.value}. The value must be exact.`;
 }
 
+/** The filters and the search. */
+function activeCount(filters: IssueFilters): number {
+    return chipsOf(filters).length + (filters.query === null ? 0 : 1);
+}
+
+/** One button for each filter and for the search, to remove it. */
+function RemoveButtons({
+    filters,
+    members,
+    onChange,
+}: {
+    filters: IssueFilters;
+    members?: Member[];
+    onChange: (next: IssueFilters) => void;
+}) {
+    const removals = [
+        ...(filters.query === null
+            ? []
+            : [
+                  {
+                      key: 'query',
+                      name: 'search',
+                      value: filters.query,
+                      without: withIssueFilters(filters, { query: null }),
+                  },
+              ]),
+        ...chipsOf(filters, members),
+    ];
+
+    return (
+        <div className="flex max-w-full flex-wrap justify-center gap-2">
+            {removals.map(({ key, name, value, without }) => (
+                <Button
+                    key={key}
+                    variant="outline"
+                    size="sm"
+                    className="h-auto min-h-8 max-w-full wrap-anywhere whitespace-normal pointer-coarse:min-h-10"
+                    onClick={() => onChange(without)}
+                >
+                    Remove {name}: {value}
+                </Button>
+            ))}
+        </div>
+    );
+}
+
 type IssueListEmptyProps = {
     notes?: IssueListNotes;
     /** Shows the matches of each status. */
@@ -65,6 +120,10 @@ type IssueListEmptyProps = {
     /** The project had an issue one time, also when a person deleted it. */
     hadIssue?: boolean;
     onClearFilters: () => void;
+    /** Takes the filters with one of them removed. */
+    onChange?: (next: IssueFilters) => void;
+    /** The names of the assignee choices. */
+    members?: Member[];
 };
 
 /**
@@ -80,6 +139,8 @@ export function IssueListEmpty({
     notes = {},
     onShowAll,
     onClearFilters,
+    onChange,
+    members,
 }: IssueListEmptyProps) {
     if (hasActiveFilters(filters)) {
         const elsewhere = notes.elsewhere ?? 0;
@@ -96,14 +157,46 @@ export function IssueListEmpty({
             );
         }
 
+        const isSeveral = activeCount(filters) > 1;
+        const setup = filters.user === null ? undefined : notes.user_setup;
+
         return (
             <EmptyState
                 variant="no-results"
-                title="No issue matches these filters."
+                title={
+                    isSeveral
+                        ? 'No issue matches all these filters.'
+                        : 'No issue matches these filters.'
+                }
                 description={
-                    reason(filters, notes) ??
-                    searchHint(filters.query) ??
-                    'Change the search or the filters to see more issues.'
+                    (setup && 'No error of this project has a user.') ||
+                    (reason(filters, notes) ??
+                        searchHint(filters.query) ??
+                        (isSeveral
+                            ? 'Remove a filter to see more issues.'
+                            : 'Change the search or the filters to see more issues.'))
+                }
+                action={
+                    <>
+                        {setup && (
+                            <Button variant="link" asChild>
+                                <a
+                                    href={setup}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                >
+                                    How to send the user
+                                </a>
+                            </Button>
+                        )}
+                        {isSeveral && onChange && (
+                            <RemoveButtons
+                                filters={filters}
+                                members={members}
+                                onChange={onChange}
+                            />
+                        )}
+                    </>
                 }
                 onClearFilters={onClearFilters}
             />

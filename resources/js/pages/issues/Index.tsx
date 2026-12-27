@@ -70,6 +70,8 @@ type IssuesIndexProps = {
     as_of: string;
     /** Optional: the poll loads it. The issues with an event after `as_of`. */
     fresh?: number;
+    /** The filters as the server read them, for the path of `url`. */
+    filters: { url: string; url_path: string };
 };
 
 // Module constants, so the poll gets the same arrays on each render.
@@ -120,6 +122,7 @@ export default function Index({
     can,
     as_of,
     fresh,
+    filters: read,
 }: IssuesIndexProps) {
     // The URL owns the status, the sort, the page and the filters.
     const { url, props } = usePage();
@@ -355,6 +358,8 @@ export default function Index({
                         notes={issues.meta}
                         onShowAll={showAllStatuses}
                         onClearFilters={clearFilters}
+                        onChange={show}
+                        members={members}
                     />
                 }
             >
@@ -367,6 +372,8 @@ export default function Index({
                         notes={issues.meta}
                         onShowAll={showAllStatuses}
                         onClearFilters={clearFilters}
+                        onChange={show}
+                        members={members}
                     />
                 )}
             </Deferred>
@@ -454,6 +461,10 @@ export default function Index({
                     onOpen={openShortId}
                     members={members}
                     indexing={issues.meta.indexing}
+                    // The props are of the last visit, so another URL has no path yet.
+                    urlPath={
+                        read.url === filters.url ? read.url_path : undefined
+                    }
                     searchRef={search}
                     loading={loading}
                     showClear={failure !== null || issues.data.length > 0}

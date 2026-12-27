@@ -225,7 +225,8 @@ The ingest waits for the migrations and keeps the new events in the spool. The m
 ### Issue search
 
 - **Old errors come in after the start.** A job reads the events that you have, the newest first, and adds their users and URLs to the search. On SQLite, it also adds their tags. The app and the ingest work during the job. In a test with 5 million events, the job read about 400 events per second, so it needs some hours for a database of this size. The issue list shows the percent until the job ends. The job needs the queue worker and the scheduler.
-- **Disk space.** The table `issue_terms` has one row for each distinct user and path of an issue, and on SQLite for each tag value. In a test with 5 million events and 30 million tags on SQLite, it used about 2 GB of a database of 10 GB.
+- **A return to v0.11.** v0.11 does not write the search. If you return to v0.11 and then upgrade again, each start of the server finds the events of that time, and the job adds them.
+- **Disk space.** The table `issue_terms` has one row for each distinct user and path of an issue, and on SQLite for each tag value. In a test with 5 million events and 30 million tags on SQLite, it used about 2.5 GB of a database of 10 GB.
 - **More users.** An app that sends only `username` or `email` for a user showed `0` users. The new events count these users, and the job counts them for the old events.
 - **The REST API.** `GET /api/v1/projects/{project}/issues` now answers `422` for a query parameter that it does not have. Before, it ignored the parameter.
 - **Limits of one issue.** An issue keeps at most 100 environments and 1,000 releases for the filters.

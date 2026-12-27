@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { FieldShell } from '@/components/common/Field';
 import { SelectField } from '@/components/common/SelectField';
@@ -8,32 +8,86 @@ import type { IssueFilters } from '@/lib/issue-filters';
 import {
     ISSUE_SEEN,
     ISSUE_SEEN_LABELS,
+    toLocalTime,
+    toUtcTime,
     withIssueFilters,
 } from '@/lib/issue-filters';
 
-/** The URL has UTC. The input has the time of the browser. */
-function toLocal(utc: string | null): string {
-    if (utc === null) {
-        return '';
+const ORDER_ERROR = 'To must be after From';
+
+type RangeFieldProps = {
+    id: string;
+    label: 'From' | 'To';
+    /** The time of the URL, in UTC. */
+    value: string | null;
+    /** The other end of the range, in UTC. */
+    other: string | null;
+    onCommit: (value: string | null) => void;
+};
+
+/**
+ * One end of the range. Enter and leaving the field send it, and the field
+ * keeps the focus after Enter. An end before the start is not sent.
+ */
+function RangeField({ id, label, value, other, onCommit }: RangeFieldProps) {
+    const input = useRef<HTMLInputElement>(null);
+    const ends = `${value ?? ''} ${other ?? ''}`;
+    const [error, setError] = useState<string>();
+    const [shown, setShown] = useState(ends);
+
+    // New values of the URL end the error.
+    if (ends !== shown) {
+        setShown(ends);
+        setError(undefined);
     }
 
-    const time = new Date(`${utc.length === 10 ? `${utc}T00:00` : utc}Z`);
+    // A new value of the URL replaces the text. The input stays, so it
+    // keeps the focus.
+    useEffect(() => {
+        if (input.current) {
+            input.current.value = toLocalTime(value);
+        }
+    }, [value]);
 
-    if (Number.isNaN(time.getTime())) {
-        return '';
+    function commit(text: string): void {
+        const next = toUtcTime(text);
+        // A date with no time is the full day, as the server reads it.
+        const limit =
+            other?.length === 10
+                ? `${other}T${label === 'To' ? '00:00' : '23:59'}`
+                : other;
+        const isWrong =
+            next !== null &&
+            limit !== null &&
+            (label === 'To' ? next < limit : next > limit);
+
+        setError(isWrong ? ORDER_ERROR : undefined);
+
+        if (!isWrong && next !== value) {
+            onCommit(next);
+        }
     }
 
-    const offset = time.getTimezoneOffset() * 60_000;
-
-    return new Date(time.getTime() - offset).toISOString().slice(0, 16);
-}
-
-function toUtc(local: string): string | null {
-    const time = new Date(local);
-
-    return local === '' || Number.isNaN(time.getTime())
-        ? null
-        : time.toISOString().slice(0, 16);
+    return (
+        <FieldShell id={id} label={label} error={error}>
+            {(control) => (
+                <Input
+                    {...control}
+                    ref={input}
+                    type="datetime-local"
+                    defaultValue={toLocalTime(value)}
+                    className="md:w-52"
+                    onBlur={(event) => commit(event.target.value)}
+                    onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                            event.preventDefault();
+                            commit(event.currentTarget.value);
+                        }
+                    }}
+                />
+            )}
+        </FieldShell>
+    );
 }
 
 type TimeControlsProps = {
@@ -51,6 +105,17 @@ export function TimeControls({ filters, onChange }: TimeControlsProps) {
     const toId = useId();
     const [custom, setCustom] = useState(false);
     const isRange = filters.from !== null || filters.to !== null;
+    const [wasRange, setWasRange] = useState(isRange);
+
+    // "Clear the filters" and a removed chip also close the range.
+    if (isRange !== wasRange) {
+        setWasRange(isRange);
+
+        if (!isRange) {
+            setCustom(false);
+        }
+    }
+
     const showRange = isRange || (custom && filters.seen === null);
 
     function select(value: string): void {
@@ -73,38 +138,8 @@ export function TimeControls({ filters, onChange }: TimeControlsProps) {
         );
     }
 
-    function range(id: string, label: string, key: 'from' | 'to') {
-        return (
-            <FieldShell id={id} label={label}>
-                {(control) => (
-                    <Input
-                        // A new value from the URL replaces the text.
-                        key={filters[key] ?? ''}
-                        {...control}
-                        type="datetime-local"
-                        defaultValue={toLocal(filters[key])}
-                        className="md:w-52"
-                        onBlur={(event) => {
-                            const value = toUtc(event.target.value);
-
-                            if (value !== filters[key]) {
-                                onChange(
-                                    withIssueFilters(filters, {
-                                        [key]: value,
-                                        seen: null,
-                                    }),
-                                );
-                            }
-                        }}
-                        onKeyDown={(event) => {
-                            if (event.key === 'Enter') {
-                                event.currentTarget.blur();
-                            }
-                        }}
-                    />
-                )}
-            </FieldShell>
-        );
+    function commit(key: 'from' | 'to', value: string | null): void {
+        onChange(withIssueFilters(filters, { [key]: value, seen: null }));
     }
 
     return (
@@ -127,8 +162,24 @@ export function TimeControls({ filters, onChange }: TimeControlsProps) {
                     Custom range
                 </NativeSelectOption>
             </SelectField>
-            {showRange && range(fromId, 'From', 'from')}
-            {showRange && range(toId, 'To', 'to')}
+            {showRange && (
+                <RangeField
+                    id={fromId}
+                    label="From"
+                    value={filters.from}
+                    other={filters.to}
+                    onCommit={(value) => commit('from', value)}
+                />
+            )}
+            {showRange && (
+                <RangeField
+                    id={toId}
+                    label="To"
+                    value={filters.to}
+                    other={filters.from}
+                    onCommit={(value) => commit('to', value)}
+                />
+            )}
         </>
     );
 }

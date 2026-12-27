@@ -14,7 +14,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::ingest_support::*;
 use app::alerts::dispatcher;
+use app::ingest::store::index_old_events;
 use app::models::{AlertRule, AlertRuleChannel, Level, NotificationChannel, Project, ProjectId, SignalKind};
+use app::queries::issue_search::{self, IssueFilters, QueryParams};
 use laravel::model::create;
 use laravel::queue;
 use laravel::testing::prelude::*;
@@ -1591,18 +1593,6 @@ async fn the_worker_stores_the_users_and_the_path_of_each_issue(laravel: Applica
                 .as_deref(),
             (app.backend != Backend::Postgres).then_some("acme")
         );
-
-        // A project that hides email addresses keeps them out of the search.
-        app.exec("UPDATE projects SET hide_emails = TRUE WHERE id = 1").await;
-        app.reload().await;
-        send_event(&app, &event(json!({"id": "7", "email": "eva@example.com"}))).await;
-        app.process().await;
-        assert_eq!(
-            app.count("SELECT COUNT(*) FROM issue_terms WHERE value = 'eva@example.com'")
-                .await,
-            0
-        );
-        assert_eq!(app.count("SELECT users_seen FROM issues").await, 3);
     }
 }
 
@@ -1646,4 +1636,93 @@ async fn an_issue_keeps_a_limited_number_of_environments_and_releases(laravel: A
             1
         );
     }
+}
+
+/// A person can send 1,000 invented releases with a browser key. The releases of the app stay: a
+/// release with a deploy or a source map never goes, and of the other ones the newest goes first.
+#[laravel::test]
+async fn invented_releases_do_not_remove_the_releases_of_the_app(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        let event = |release: &str| {
+            let mut event = error_event(&new_id(), "KeyError", "refund", 10);
+            event["release"] = json!(release);
+            event
+        };
+        for release in ["shop@deployed", "shop@mapped", "shop@plain"] {
+            send_event(&app, &event(release)).await;
+        }
+        app.process().await;
+        app.exec(
+            "INSERT INTO deploys (project_id, release_id, client_id, environment, deployed_at, created_at) \
+             SELECT 1, id, '00000000-0000-7000-8000-000000000001', 'production', CURRENT_TIMESTAMP, \
+             CURRENT_TIMESTAMP FROM releases WHERE version = 'shop@deployed'",
+        )
+        .await;
+        app.exec(
+            "INSERT INTO source_maps (project_id, release_id, name, source_file, sha256, size, created_at, updated_at) \
+             SELECT 1, id, 'app.js', 'app.js', 'x', 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP FROM releases \
+             WHERE version = 'shop@mapped'",
+        )
+        .await;
+
+        // 997 invented releases fill the issue to its limit. The events would pass the rate limit.
+        app.exec(
+            "INSERT INTO releases (project_id, version, created_at, updated_at) \
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 997) \
+             SELECT 1, 'fake-' || i, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP FROM n",
+        )
+        .await;
+        app.exec(
+            "INSERT INTO issue_releases (project_id, issue_id, \"release\") \
+             SELECT 1, (SELECT id FROM issues), version FROM releases WHERE version LIKE 'fake-%'",
+        )
+        .await;
+        for release in ["fake-a", "fake-b", "shop@now"] {
+            send_event(&app, &event(release)).await;
+            app.process().await;
+        }
+
+        assert_eq!(app.count("SELECT COUNT(*) FROM issue_releases").await, 1000);
+        for release in ["shop@deployed", "shop@mapped", "shop@plain", "shop@now"] {
+            let rows = format!("SELECT COUNT(*) FROM issue_releases WHERE \"release\" = '{release}'");
+            assert_eq!(app.count(&rows).await, 1, "{release}");
+        }
+    }
+}
+
+/// **Hide email addresses** keeps `user.email` (docs/event-model.md, "Email addresses"), so the search
+/// finds the user by it, in a new event and in an old one.
+#[laravel::test]
+async fn the_search_finds_the_email_of_a_user_when_the_project_hides_addresses(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        app.exec("UPDATE projects SET hide_emails = TRUE WHERE id = 1").await;
+        app.reload().await;
+        let mut event = error_event(&new_id(), "KeyError", "refund", 10);
+        event["user"] = json!({"email": "ana@example.com"});
+        send_event(&app, &event).await;
+        app.process().await;
+
+        assert_eq!(issues_of_user("ana@example.com").await, 1, "a new event");
+        // The job that adds the old events reads the same event.
+        app.exec("DELETE FROM issue_terms").await;
+        app.exec(
+            "UPDATE search_backfill SET first_event_id = 0, end_event_id = 0, before_event_id = 0, finished_at = NULL",
+        )
+        .await;
+        index_old_events(10).await.expect("the job reads the event");
+        assert_eq!(issues_of_user("ana@example.com").await, 1, "an old event");
+    }
+}
+
+/// The issues of project 1 that the search finds by this user.
+async fn issues_of_user(user: &str) -> u64 {
+    let query = QueryParams::parse(Some(&format!("user={user}")));
+    let filters = IssueFilters::from_params(&query).expect("valid filters");
+
+    issue_search::search(ProjectId::from(1), &filters)
+        .await
+        .expect("the search")
+        .count()
+        .await
+        .expect("the count")
 }

@@ -27,19 +27,23 @@ pub async fn index(
     let project_id = member.project.id;
     let params = QueryParams::parse(request.uri().query());
 
-    let filters = match IssueFilters::from_params(&params) {
-        Ok(filters) => filters.for_viewer(user.id),
-        Err(error) => {
-            // A bad value in the URL shows the default list with a notice.
-            let message = format!(
-                "The {} filter is not valid. The list shows the unresolved issues.",
-                error.filter
-            );
-            inertia::flash("toast", json!({ "type": "warning", "message": message }))?;
+    let (filters, kept, bad) = IssueFilters::from_page_params(&params);
+    if !bad.is_empty() {
+        // The URL loses the bad filters and keeps the others, with a notice.
+        let message = match bad.as_slice() {
+            [filter] => format!("The {filter} filter is not valid. The list uses the other filters."),
+            filters => format!(
+                "These filters are not valid: {}. The list uses the other filters.",
+                filters.join(", ")
+            ),
+        };
+        inertia::flash("toast", json!({ "type": "warning", "message": message }))?;
+        let query = kept.to_query();
+        let mark = if query.is_empty() { "" } else { "?" };
 
-            return Ok(Redirect::to(format!("/projects/{project_id}/issues")).into_response());
-        }
-    };
+        return Ok(Redirect::to(format!("/projects/{project_id}/issues{mark}{query}")).into_response());
+    }
+    let filters = filters.for_viewer(user.id);
 
     // A visit of the page with the short id of an issue of the project opens the issue. A partial
     // reload of the rows stays on the list, so a search that the user still types does not leave it.

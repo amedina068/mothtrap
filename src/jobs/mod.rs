@@ -13,4 +13,4 @@ pub mod send_alert_notification;
 
 pub use purge_issues::PurgeIssues;
 pub use purge_project::PurgeProject;
-pub use search_index::{IndexOldEvents, RemoveEmailTerms, queue_search_index};
+pub use search_index::{IndexOldEvents, queue_search_index};

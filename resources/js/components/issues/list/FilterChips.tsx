@@ -9,12 +9,13 @@ import {
     ISSUE_SEEN_LABELS,
     MAX_TAG_FILTERS,
     removeTagFilter,
+    toLocalTime,
     withIssueFilters,
     withoutFilters,
 } from '@/lib/issue-filters';
 import type { Member } from '@/types/members';
 
-type Chip = {
+export type FilterChip = {
     key: string;
     name: string;
     value: string;
@@ -39,8 +40,23 @@ function assigneeName(value: string, members: Member[] | undefined): string {
     );
 }
 
-function chipsOf(filters: IssueFilters, members?: Member[]): Chip[] {
-    const chips: Chip[] = [];
+/** The time of a chip: the time of the browser, as the field of the range. */
+function timeName(value: string): string {
+    return value.length === 10
+        ? value
+        : toLocalTime(value).replace('T', ' ') || value;
+}
+
+/**
+ * The active filters with no search, in the order of the chips. `urlPath` is
+ * the path that the search of the URL compares.
+ */
+export function chipsOf(
+    filters: IssueFilters,
+    members?: Member[],
+    urlPath?: string,
+): FilterChip[] {
+    const chips: FilterChip[] = [];
 
     for (const name of ['level', 'environment', 'release'] as const) {
         const value = filters[name];
@@ -59,7 +75,11 @@ function chipsOf(filters: IssueFilters, members?: Member[]): Chip[] {
 
     const others = [
         { key: 'user', name: 'user', value: filters.user },
-        { key: 'url', name: 'URL', value: filters.url },
+        {
+            key: 'url',
+            name: 'URL',
+            value: filters.url === null ? null : urlPath || filters.url,
+        },
         {
             key: 'assignee',
             name: 'assignee',
@@ -80,14 +100,13 @@ function chipsOf(filters: IssueFilters, members?: Member[]): Chip[] {
 
     for (const { key, name, value } of others) {
         if (value !== null) {
+            const shown =
+                key === 'from' || key === 'to' ? timeName(value) : value;
             chips.push({
                 key,
                 name,
-                value:
-                    key === 'from' || key === 'to'
-                        ? `${value.replace('T', ' ')} UTC`
-                        : value,
-                removeLabel: `filter ${name}: ${value}`,
+                value: shown,
+                removeLabel: `filter ${name}: ${shown}`,
                 isTag: false,
                 without: withIssueFilters(filters, { [key]: null }),
             });
@@ -129,6 +148,8 @@ type FilterChipsProps = {
     fallbackFocus: RefObject<HTMLElement | null>;
     /** False when the empty list already offers "Clear the filters". */
     showClear?: boolean;
+    /** The path that the search of the URL compares. */
+    urlPath?: string;
 };
 
 /**
@@ -142,6 +163,7 @@ export function FilterChips({
     members,
     fallbackFocus,
     showClear = true,
+    urlPath,
 }: FilterChipsProps) {
     const chipKeys = keysOf(filters);
     const list = useRef<HTMLUListElement>(null);
@@ -182,7 +204,7 @@ export function FilterChips({
         return null;
     }
 
-    const chips = chipsOf(filters, members);
+    const chips = chipsOf(filters, members, urlPath);
 
     return (
         <div className="flex min-w-0 flex-col gap-2">

@@ -387,7 +387,7 @@ pub fn finish(
         FinishError::TooLarge => DropReason::TooLarge,
     })?;
     let mut new = new_event(&event, grouping, project_id, &received_at)?;
-    new.search = search_values(&event, project.scrubber.hides_emails());
+    new.search = search_values(&event);
     Ok(NewEvent {
         key_id,
         browser,
@@ -457,19 +457,10 @@ fn new_event(
     })
 }
 
-/// The users and the path that the issue search finds, after the PII rules. The user fields that the
-/// app gives stay in the event. A project that hides email addresses keeps them out of the search.
-fn search_values(event: &Event, hide_emails: bool) -> SearchValues {
-    fn shown(value: Option<&str>, hide_emails: bool) -> Option<&str> {
-        value.filter(|value| !(hide_emails && store::is_email(value)))
-    }
-
+/// The users and the path that the issue search finds, as the event has them after the PII rules.
+fn search_values(event: &Event) -> SearchValues {
     let users = event.user.as_ref().map_or_else(UserValues::default, |user| {
-        UserValues::new(
-            shown(user.id.as_deref(), hide_emails),
-            shown(user.username.as_deref(), hide_emails),
-            shown(user.email.as_deref(), hide_emails),
-        )
+        UserValues::new(user.id.as_deref(), user.username.as_deref(), user.email.as_deref())
     });
     let path = event
         .request

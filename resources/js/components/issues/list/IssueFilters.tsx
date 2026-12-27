@@ -20,8 +20,8 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import type { IssueFilters as Filters } from '@/lib/issue-filters';
 import {
     activeFilterCount,
+    applySearch,
     withIssueFilters,
-    withSearch,
 } from '@/lib/issue-filters';
 import type { FilterOptions } from '@/types/issues';
 import type { Member } from '@/types/members';
@@ -34,6 +34,8 @@ type IssueFiltersProps = {
     members: Member[] | undefined;
     /** The percent of the old events in the search, while a job adds them. */
     indexing?: number;
+    /** The path that the search of the URL compares. */
+    urlPath?: string;
     /** The shortcut `/` of the page gives this input the focus. */
     searchRef: RefObject<HTMLInputElement | null>;
     onChange: (next: Filters) => void;
@@ -55,6 +57,7 @@ export function IssueFilters({
     options,
     members,
     indexing,
+    urlPath,
     searchRef: search,
     onChange,
     onOpen,
@@ -86,7 +89,24 @@ export function IssueFilters({
                     onOpen={(query) =>
                         onOpen(withIssueFilters(filters, { query }))
                     }
-                    onFilter={(parts) => onChange(withSearch(filters, parts))}
+                    onFilter={(parts) => {
+                        const { next, rejected } = applySearch(filters, parts);
+
+                        if (next !== null) {
+                            onChange(next);
+                        }
+
+                        return rejected;
+                    }}
+                    applied={{ user: filters.user, url: filters.url }}
+                    onSearchTitles={(guess) =>
+                        onChange(
+                            withIssueFilters(filters, {
+                                [guess.filter]: null,
+                                query: guess.text,
+                            }),
+                        )
+                    }
                 />
                 {isMobile && (
                     <Sheet>
@@ -143,6 +163,7 @@ export function IssueFilters({
                     onChange={onChange}
                     fallbackFocus={search}
                     showClear={showClear}
+                    urlPath={urlPath}
                 />
                 <p
                     role="status"

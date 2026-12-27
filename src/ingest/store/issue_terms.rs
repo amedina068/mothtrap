@@ -270,7 +270,7 @@ struct OldEvent {
     project_id: i64,
     issue_id: i64,
     day: String,
-    /// The id of the user. `users_seen` counted it already.
+    /// The id of the user in the column of the event. `users_seen` counted it already.
     user_id: Option<String>,
     search: SearchValues,
     tags: Vec<(String, String)>,
@@ -365,6 +365,71 @@ pub async fn index_old_events(limit: i64) -> laravel::Result<bool> {
     Ok(!done)
 }
 
+/// Keeps the id of the newest event that the ingest wrote. Each batch with a stored event calls it in
+/// its transaction. On Postgres, a batch does not wait for another one that holds the row: a mark that
+/// is too low only makes the next start read some events again.
+pub(super) async fn mark_newest(tx: &mut Transaction<'_>, pg: bool, id: i64) -> laravel::Result<()> {
+    let sql = if pg {
+        "UPDATE search_backfill SET last_event_id = ? WHERE id IN \
+         (SELECT id FROM search_backfill WHERE last_event_id < ? FOR UPDATE SKIP LOCKED)"
+    } else {
+        "UPDATE search_backfill SET last_event_id = ? WHERE last_event_id < ?"
+    };
+    q(tx, pg, sql).bind(id).bind(id).update().await?;
+
+    Ok(())
+}
+
+/// Opens the job again when the database has events that the ingest of this version did not write:
+/// an old version ran after this one, so the search does not have its events. The start of the
+/// ingest calls it, before it writes. It reads one row and the newest id.
+pub async fn reopen_backfill() -> laravel::Result<()> {
+    let Some((first, end, last, finished)) = db::query!(
+        "SELECT first_event_id, end_event_id, last_event_id, \
+         CAST(CASE WHEN finished_at IS NULL THEN 0 ELSE 1 END AS BIGINT) FROM search_backfill"
+    )
+    .select_as::<(i64, i64, i64, i64)>()
+    .await?
+    .into_iter()
+    .next() else {
+        return Ok(());
+    };
+    let finished = finished == 1;
+
+    // A job that did not start yet reads each event that exists then.
+    if !finished && end == 0 {
+        return Ok(());
+    }
+
+    let newest = db::query!("SELECT COALESCE(MAX(id), 0) FROM events")
+        .scalar::<i64>()
+        .await?
+        .unwrap_or_default();
+    let known = last.max(end - 1);
+
+    if newest <= known {
+        return Ok(());
+    }
+
+    // A job that did not end keeps its oldest event, and reads again from the newest one.
+    let first = if finished { known + 1 } else { first };
+    let end = newest + 1;
+    transaction::write(async |_| {
+        db::query!(
+            "UPDATE search_backfill SET first_event_id = {first}, end_event_id = {end}, before_event_id = {end}, \
+             finished_at = NULL, last_event_id = {newest}"
+        )
+        .update()
+        .await?;
+
+        Ok(())
+    })
+    .await?;
+    tracing::info!("The database has events of an old version. A job adds them to the issue search.");
+
+    Ok(())
+}
+
 /// Sets the range of the events that the job reads: all the events that exist at its first run.
 /// Returns the first id and the id above the last one.
 async fn start_backfill() -> laravel::Result<(i64, i64)> {
@@ -391,9 +456,8 @@ async fn start_backfill() -> laravel::Result<(i64, i64)> {
     Ok((first, end))
 }
 
-/// The events below `before`, with the values that the search finds: the new position, the number of
-/// rows and the events. A project that hides email addresses keeps them out of the search, also the
-/// ones of the events that it stored before the switch.
+/// The events below `before`, with the values that the search can find: the new position, the number
+/// of rows and the events.
 async fn old_events(first: i64, before: i64, limit: i64) -> laravel::Result<(i64, i64, Vec<OldEvent>)> {
     let rows = db::query!(
         "SELECT id, project_id, issue_id, CAST(received_at AS TEXT), user_id, payload FROM events \
@@ -419,18 +483,11 @@ async fn old_events(first: i64, before: i64, limit: i64) -> laravel::Result<(i64
         }
     }
 
-    let hidden: HashSet<i64> = db::query!(
-        "SELECT id FROM projects WHERE CAST(hide_emails AS INTEGER) = 1 AND CAST(scrub_defaults AS INTEGER) = 1"
-    )
-    .select_as::<i64>()
-    .await?
-    .into_iter()
-    .collect();
     let count = rows.len() as i64;
     let events = rows
         .into_iter()
         .map(|(id, project_id, issue_id, received_at, user_id, payload)| {
-            let mut search = stored_values(&payload, hidden.contains(&project_id));
+            let mut search = stored_values(&payload);
 
             // An event of an old version can have the id only in its column.
             if let Some(user_id) = user_id.as_deref()
@@ -454,7 +511,7 @@ async fn old_events(first: i64, before: i64, limit: i64) -> laravel::Result<(i64
 }
 
 /// The users and the path of a stored payload. A damaged payload has none.
-fn stored_values(payload: &[u8], hide_emails: bool) -> SearchValues {
+fn stored_values(payload: &[u8]) -> SearchValues {
     let Ok(event) = event_payload::decode(payload) else {
         return SearchValues::default();
     };
@@ -463,23 +520,12 @@ fn stored_values(payload: &[u8], hide_emails: bool) -> SearchValues {
         Value::Number(number) => Some(number.to_string()),
         _ => None,
     };
-    let shown = |value: Option<String>| value.filter(|value| !(hide_emails && is_email(value)));
     let users = UserValues::new(
-        shown(text("user", "id")).as_deref(),
-        shown(text("user", "username")).as_deref(),
-        shown(text("user", "email")).as_deref(),
+        text("user", "id").as_deref(),
+        text("user", "username").as_deref(),
+        text("user", "email").as_deref(),
     );
     let path = text("request", "url").and_then(|url| search::path(&url));
 
     SearchValues { users, path }
-}
-
-/// True for a value with the form of an email address, which the PII rules of a project with hidden
-/// email addresses remove.
-pub fn is_email(value: &str) -> bool {
-    ["@", "%40"].iter().any(|at| {
-        value
-            .split_once(at)
-            .is_some_and(|(name, domain)| !name.is_empty() && domain.contains('.'))
-    })
 }

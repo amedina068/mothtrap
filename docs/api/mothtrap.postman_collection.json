@@ -710,7 +710,7 @@
                                         }
                                     ]
                                 },
-                                "description": "Returns the issues of a project. The filters are the same as on the\ndashboard. With no `status`, the list has the unresolved issues. The\norder is descending. The list uses cursor pagination. A query\nparameter that the list does not have answers 422.\n\n`GET /api/v1/projects/{project}/issues` (v1.projects.issues.index)."
+                                "description": "Returns the issues of a project. The filters are the same as on the\ndashboard. With no `status`, the list has the unresolved issues. The\norder is descending. The list uses cursor pagination. A query\nparameter that the list does not have answers 422. After an upgrade,\na job adds the old events to the search. While it runs, the answer\nof a `user`, `url` or `tag` filter has `meta.indexing`, the percent\nof the events that the job read, so old issues can be absent.\n\n`GET /api/v1/projects/{project}/issues` (v1.projects.issues.index)."
                             },
                             "response": []
                         },
