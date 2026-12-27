@@ -317,7 +317,15 @@ A build or a CI job uploads the source maps through `/api/v1` (`ARCHITECTURE.md`
 - A frame gets a lookup when its `abs_path`, else its `filename`, with no query and no fragment, ends with `.js`, `.mjs`, `.cjs` or `.jsx`.
 - If `debug_meta` has an image whose `code_file` is the URL of the frame, the worker looks for the map of the project with this debug id. The release has no part. When more maps have the id, the map of the last build wins.
 - With no such map, the map of a frame is the map of the release of the event whose `source_file` is the full URL, then `~/` and the path of the URL.
-- The worker looks up the token at `lineno - 1` and `colno - 1`. A token on another line, or with no source, gives no change.
+- The worker looks up the token at `lineno - 1` and `colno - 1`. A position has no source in two cases:
+  - Its token has no source.
+  - The map comes from the debug id, and the position has no token: the line has no token, or the position is before the first token of its line. Such a map is of exactly this file.
+- When the map comes from the release and the name of the file, it can be of another build. So a position with no token stays as the event sent it.
+- A frame whose position has no source is code of the bundler when it obeys the two conditions below. An example is the code that Vite 8 puts around each `import()`. The worker sets `in_app` to false and changes no other field. The frame does not decide the issue (see "Grouping").
+  - Its function has no name, or it is the start of an async call in Firefox (`promise callback*load`).
+  - A newer frame of the same stack trace is in-app and has a source in its map.
+- In all other cases, a frame whose position has no source stays as the event sent it. When a plugin of a build changes a module and gives no map, the map has no token for the module. The code is of the app, so a person must see the frame. A newer frame of a library (`node_modules`) is not sufficient, because a module of the app can call a library too.
+- Vite and Rolldown make no map for the files that have only their own code. So a script at a URL with no map is also code of the bundler when its name is `preload-helper`, `modulepreload-polyfill` or `rolldown-runtime` with a content hash, for example `preload-helper-Cz78mqem.js` or `preload-helper.Cz78mqem.js`. With no content hash, the file can be of the app, so the frame stays.
 - A frame with a token gets the original `lineno` and `colno`. `filename` and `module` get the source path of the map with no `webpack://<name>/`, `webpack:///`, `vite://`, `./` or leading `../`. `abs_path` keeps the URL of the bundle. A path with a `node_modules` folder sets `in_app` to false.
 - `function` gets the name of the token at the call site of the caller frame (the frame before it). With no such name, the minified name stays.
 - `pre_context`, `context_line` and `post_context` come from `sourcesContent`: 5 lines on each side.
@@ -325,13 +333,13 @@ A build or a CI job uploads the source maps through `/api/v1` (`ARCHITECTURE.md`
 - A frame of the bundle with no token gets the module rule of JavaScript frames (see "The protocol v1 input"), so the grouping does not change with the content hash.
 - A stack trace with at least one changed frame keeps its minified frames in `raw_stacktrace`. A raw frame has only `filename`, `abs_path`, `module`, `function`, `lineno`, `colno` and `in_app`.
 - For one event, the worker uses at most 50 MB of map files. The first map always parses. Each different map of the event counts one time, also when it is in the memory of the worker. Thus the result does not depend on the memory. A frame whose map does not fit stays as the event sent it, with `source_map_skipped`.
-- With no map, the frames do not change, and the event has no `raw_stacktrace`.
+- With no map, the frames do not change, and the event has no `raw_stacktrace`. The only exception is the `in_app` of the files of the bundler.
 
 The grouping reads the changed frames. An issue of minified events from before the upload does not join the issue of the new events.
 
 ## In-app frames
 
-If a frame has `in_app`, the worker keeps the value. If a frame has no `in_app`, the worker sets it with this rule. A frame is not in-app when its `abs_path`, or else its `filename`, matches one of these conditions:
+If a frame has `in_app`, the worker keeps the value. Only a source map and the files of a bundler can change it to false (see "Source maps"). If a frame has no `in_app`, the worker sets it with this rule. A frame is not in-app when its `abs_path`, or else its `filename`, matches one of these conditions:
 
 - The path contains `/vendor/`, `/node_modules/`, `/site-packages/`, or `/dist-packages/`.
 - The path starts with `/usr/lib/` or `/usr/local/lib/`.
@@ -372,6 +380,8 @@ If the event has an in-app frame, the hash has these parts for each exception, n
 
 If the event has exceptions but no in-app frame, the hash has the type, the normalized message, and the place and the function of each frame. There is no `secondary_hash`.
 
+The code of a bundler (see "Source maps") is not in-app, and the next build can put it into another file. So its frames count only in `secondary_hash`. If all the frames of an event are in the files of a bundler, the hash has the type and the normalized message. Two errors with a different type or message are thus two issues.
+
 If the event has no exception, the hash has the normalized message.
 
 If the event has an exception group, the order of the exceptions and a copy of an exception do not change the hash. The title and the culprit come from the first cause of the group, because each group has the same type and message.
@@ -403,6 +413,9 @@ Known limits:
 
 - With no source map, each build of a minified bundle can give a new name to a function. Then the error makes a new issue. A server bundle with a hash in its file name, for example `cart-BSAFX8RB.js`, also makes a new issue for each build. Upload the source maps to prevent this.
 - When a function moves to another file, its next error makes a new issue.
+- When a plugin of a build gives no map for a module, a function with no name in this module counts as code of the bundler if it calls a function of the app with a source. The frame stays in the full stack trace.
+- When the newest frame has no source, the code of a bundler counts as code of the app. An example is a CSS file that did not load for an `import()`. If the next build moves this code to another file, or gives its functions other short names, the error makes a new issue. Firefox shows this case most, because it gives more frames of this code.
+- When the source maps have no debug ids, a position with no token counts as code of the app. An example is the code of a bundler in a build with `minify: false`. Use the plugin `@mothtrap/vite` to prevent this.
 - When a library update adds, removes or renames a library frame, an error with no in-app frame makes a new issue.
 - When you edit the source line of a function with no name, the next event makes a new issue.
 - When two functions with no name have the same type of error, the same source line, the same line that opens the function and the same file, their errors are one issue. The event has 5 lines above the source line, so a route that opens more than 5 lines above does not count when there is no source map.

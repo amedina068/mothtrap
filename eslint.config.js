@@ -19,6 +19,7 @@ export default defineConfig(
             'resources/js/components/ui/*',
             // A minified bundle that a rolldown build made one time, for the source map tests.
             'tests/fixtures/source-maps/dist/**',
+            'tests/fixtures/source-maps/vite/**',
         ],
     },
     tseslint.configs.recommended,

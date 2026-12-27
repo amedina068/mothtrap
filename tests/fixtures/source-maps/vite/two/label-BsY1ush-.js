@@ -1,0 +1,2 @@
+var e=Object.defineProperty,t=((t,n)=>{let r=Object.setPrototypeOf({},null);for(var i in t)e(r,i,{get:t[i],enumerable:!0});return e(r,Symbol.toStringTag,{value:`Module`}),Object.preventExtensions(r)})({label:()=>n});function n(e){return`${e} (${e.length})`}export{t as n,n as t};
+//# sourceMappingURL=label-BsY1ush-.js.map

@@ -34,6 +34,8 @@ use crate::model::{Event, Exception, Frame, Level};
 use crate::normalize::cut_owned;
 use crate::scope::Scope;
 
+pub(crate) use version_2::has_no_name;
+
 /// The rules that make the hashes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Version {

@@ -1,0 +1,1 @@
+{"version":3,"file":"vendor-CblrgLdL.js","names":["label","text"],"sources":["../src/label.js"],"sourcesContent":["export function label(text) {\n    return `${text} (${text.length})`;\n}\n"],"mappings":"AAAA,SAAgBA,EAAMC,EAAM,CACxB,MAAO,GAAGA,EAAK,IAAIA,EAAK,OAAO,EACnC,C"}

@@ -211,6 +211,123 @@ async fn two_builds_of_the_same_code_make_one_issue(laravel: Application) {
     assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
 }
 
+/// A real app with two builds (`tests/fixtures/source-maps/vite`). In the second build, a second page uses
+/// `import()`, so the code of Vite moves to its own file, and that file has no map.
+#[laravel::test]
+async fn an_error_stays_one_issue_when_the_code_of_the_bundler_moves_to_another_file(laravel: Application) {
+    let mut app = with_key(&laravel).await;
+    for (release, folder, files) in [
+        ("shop@1.0.0", "one", ["index-CaiVHSlR.js", "cart-DFBrzpRk.js"]),
+        ("shop@2.0.0", "two", ["index-CfB-9daY.js", "cart-DFBrzpRk.js"]),
+    ] {
+        for file in files {
+            let map = fixture(&format!("source-maps/vite/{folder}/{file}.map"));
+            upload(&app, release, &format!("~/build/{file}"), None, &map).await;
+        }
+    }
+    let event = |release: &str, message: &str, frames: [(&str, u64); 3]| {
+        let id = new_id();
+        let mut event = browser_event(&id, release, URL);
+        event["data"]["exceptions"][0]["type"] = json!("RangeError");
+        event["data"]["exceptions"][0]["message"] = json!(message);
+        event["data"]["exceptions"][0]["frames"] = frames
+            .iter()
+            .map(|(file, column)| {
+                let url = format!("https://shop.example.com/build/{file}");
+                json!({ "file": url, "abs_path": url, "line": 1, "column": column })
+            })
+            .collect();
+        (id, event)
+    };
+    let one = [
+        ("cart-DFBrzpRk.js", 41),
+        ("index-CaiVHSlR.js", 2469),
+        ("index-CaiVHSlR.js", 2417),
+    ];
+    let two = [
+        ("cart-DFBrzpRk.js", 41),
+        ("index-CfB-9daY.js", 194),
+        ("preload-helper-Cz78mqem.js", 2358),
+    ];
+    let (first, event_one) = event("shop@1.0.0", "The cart is empty", one);
+    let (second, event_two) = event("shop@2.0.0", "The cart is empty", two);
+
+    send_batch(&app, &[event_one]).await;
+    assert_eq!(app.process().await, 1);
+    send_batch(&app, &[event_two]).await;
+    assert_eq!(app.process().await, 1);
+
+    assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+    for id in [first, second] {
+        let payload = app.payload(&id).await;
+        let frames = &payload["exception"]["values"][0]["stacktrace"]["frames"];
+        assert_eq!(frames[0]["in_app"], false, "the code of Vite");
+        assert_eq!(frames[1]["filename"], "src/main.js");
+        assert_eq!(frames[2]["filename"], "src/cart.js");
+    }
+}
+
+/// The stacks are from Firefox. In the build `vendor`, the map has no token before the code of Vite. The map
+/// of a debug id is of exactly this file, so the code has no source. The map of a release can be of another
+/// build, so the frame stays in the app.
+#[laravel::test]
+async fn only_the_map_of_a_debug_id_tells_that_a_position_with_no_token_has_no_source(laravel: Application) {
+    let mut app = with_key(&laravel).await;
+    let cart = "cart-DFBrzpRk.js";
+    let builds = [
+        ("vendor", "shop-Do9BFDEo.js", "o", [2527, 2396, 2388, 2478]),
+        ("grown", "grown-UME88UU5.js", "d", [2837, 2706, 2698, 2788]),
+    ];
+    // The two builds have the same `cart.js`, so it has the same id.
+    let debug_id = |file: &str| {
+        let number = [cart, builds[0].1, builds[1].1].iter().position(|name| *name == file);
+        format!("4243120c-7acc-5cbc-86b7-c8a07c9c045{}", number.unwrap())
+    };
+    for (build, page, ..) in builds {
+        for file in [page, cart] {
+            let map = fixture(&format!("source-maps/vite/{build}/{file}.map"));
+            upload(&app, build, &format!("~/build/{file}"), Some(&debug_id(file)), &map).await;
+        }
+    }
+    let event = |(build, page, name, columns): (&str, &str, &str, [u64; 4]), with_id: bool| {
+        let url = |file: &str| format!("https://shop.example.com/build/{file}");
+        let frame = |file: &str, function: &str, column: u64| json!({ "file": url(file), "abs_path": url(file), "line": 1, "column": column, "function": function });
+        let id = new_id();
+        let mut event = browser_event(&id, build, URL);
+        event["data"]["exceptions"][0]["frames"] = json!([
+            frame(cart, "e", 41),
+            frame(page, "openCart/</</<", columns[0]),
+            frame(page, &format!("{name}/<"), columns[1]),
+            frame(page, &format!("promise callback*{name}"), columns[2]),
+            frame(page, "openCart", columns[3]),
+        ]);
+        if with_id {
+            let image = |file: &str| json!({ "type": "sourcemap", "code_file": url(file), "debug_id": debug_id(file) });
+            event["data"]["debug_meta"] = json!({ "images": [image(page), image(cart)] });
+        }
+        (id, event)
+    };
+
+    let (vendor, vendor_event) = event(builds[0], true);
+    let (grown, grown_event) = event(builds[1], true);
+    send_batch(&app, &[vendor_event, grown_event]).await;
+    assert_eq!(app.process().await, 2);
+    assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+    let (by_release, release_event) = event(builds[0], false);
+    send_batch(&app, &[release_event]).await;
+    assert_eq!(app.process().await, 1);
+
+    for (id, helper_in_app) in [(vendor, false), (grown, false), (by_release, true)] {
+        let payload = app.payload(&id).await;
+        let frames = &payload["exception"]["values"][0]["stacktrace"]["frames"];
+        assert_eq!(frames[4]["filename"], "src/cart.js");
+        assert_eq!(frames[3]["filename"], "src/shop.js");
+        assert_eq!(frames[2]["in_app"], helper_in_app);
+        assert_eq!(frames[1]["in_app"], helper_in_app);
+        assert_eq!(frames[0]["in_app"], true, "openCart called import()");
+    }
+}
+
 #[laravel::test]
 async fn with_no_map_or_a_broken_map_the_frames_stay_minified(laravel: Application) {
     let mut app = with_key(&laravel).await;
