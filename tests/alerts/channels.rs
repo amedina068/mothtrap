@@ -42,8 +42,8 @@ async fn stored(channel: &NotificationChannel) -> laravel::Result<NotificationCh
     Ok(channel.fresh().await?.expect("the channel exists"))
 }
 
-fn smtp_app() -> Application {
-    app::testing::configure().with_env("MAIL_MAILER", "smtp").create()
+fn mail_app() -> Application {
+    app::testing::configure_with_mail().create()
 }
 
 #[laravel::test]
@@ -472,18 +472,16 @@ async fn the_target_hides_the_last_path_segment(app: Application) -> laravel::Re
     response
         .assert_inertia()
         .equals("channels.0.target", "alerts@example.com")
-        .equals(
-            "channels.1.target",
-            "https://hooks.slack.com/services/T01ABCDEFGH/B01ABCDEFGH/…",
-        )
-        .equals("channels.2.target", "https://discord.com/api/webhooks/1/…")
+        .equals("channels.1.target", "https://hooks.slack.com/…")
+        .equals("channels.2.target", "https://discord.com/…")
         .equals("channels.3.target", "https://hooks.example.com/…")
-        .equals("channels.4.target", "https://discord.com/api/webhooks/1/…")
-        .equals("channels.5.target", "https://hooks.slack.com/services/T0/B0/…")
-        .equals("channels.6.target", "https://hooks.example.com:8443/a/…");
+        .equals("channels.4.target", "https://discord.com/…")
+        .equals("channels.5.target", "https://hooks.slack.com/…")
+        .equals("channels.6.target", "https://hooks.example.com:8443/…");
 
     let body = response.text();
     assert!(!body.contains("short"));
+    assert!(!body.contains("T01ABCDEFGH"));
     assert!(!body.contains("query-token"));
 
     Ok(())
@@ -570,7 +568,7 @@ async fn a_new_signing_secret_shows_one_time_in_the_flash(app: Application) -> l
     Ok(())
 }
 
-#[laravel::test(app = smtp_app)]
+#[laravel::test(app = mail_app)]
 async fn the_test_button_sends_each_type(app: Application) -> laravel::Result<()> {
     let http = fake_http(&app);
     let mail = mail::fake();
@@ -662,7 +660,7 @@ async fn an_email_test_with_the_log_mailer_says_logged_not_sent(app: Application
     Ok(())
 }
 
-#[laravel::test(app = smtp_app)]
+#[laravel::test(app = mail_app)]
 async fn an_email_test_with_a_real_mailer_says_queued(app: Application) -> laravel::Result<()> {
     let _mail = mail::fake();
     let (user, _, organization) = workspace(Role::Admin).await?;
@@ -843,16 +841,13 @@ async fn the_pages_share_the_mail_health(app: Application) -> laravel::Result<()
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals(
-            "mail_health",
-            "Mail is set to log. Email alerts are written to the log, not sent. Set MAIL_MAILER to a mailer that sends email.",
-        );
+        .equals("mail_health", "Email is not set up, so email alerts are not sent.");
 
     Ok(())
 }
 
-#[laravel::test(app = smtp_app)]
-async fn the_smtp_mailer_has_no_mail_health_warning(app: Application) -> laravel::Result<()> {
+#[laravel::test(app = mail_app)]
+async fn a_mailer_that_sends_has_no_mail_health_warning(app: Application) -> laravel::Result<()> {
     let (user, _, _) = workspace(Role::Owner).await?;
 
     app.get("/channels")

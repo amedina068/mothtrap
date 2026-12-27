@@ -16,7 +16,7 @@ const RATE_LIMITED = 'Too many requests. Wait a minute, then try again.';
 async function openChannels(page: Page): Promise<void> {
     await page.goto('/channels');
     await expect(
-        page.getByRole('heading', { level: 1, name: 'Notification channels' }),
+        page.getByRole('heading', { level: 1, name: 'Channels', exact: true }),
     ).toBeVisible();
 }
 
@@ -30,8 +30,8 @@ test.describe('send a test notification', () => {
 
         const banner = page
             .getByRole('status')
-            .filter({ hasText: 'Email alerts stay on this server.' });
-        await expect(banner).toContainText('Mail is set to log.');
+            .filter({ hasText: 'Email is not set up' });
+        await expect(banner).toContainText('Set up email');
         // The banner wraps at 360 px and passes axe in light and dark.
         await checkEveryViewport(page, 'channels-mail-banner');
 

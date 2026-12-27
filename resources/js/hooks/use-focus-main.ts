@@ -9,9 +9,9 @@ let shownPath: string | null = null;
 
 /**
  * After a navigation to a new path, moves the focus to the h1 of the main
- * landmark, or to the landmark when the page has no h1. A link to a section,
- * for example `/projects/1/settings#repository-heading`, moves it to that
- * element. The first page load, a poll and a filter change keep the path, so
+ * landmark, or to the landmark when the page has no h1. A link to a section
+ * or a field, for example `/projects/1/settings#repository-heading`, moves it
+ * to that element. The first page load, a poll and a filter change keep the path, so
  * they keep the focus.
  */
 export function useFocusMain(): void {
@@ -34,7 +34,8 @@ export function useFocusMain(): void {
                 ? linked
                 : (main?.querySelector('h1') ?? main);
 
-        if (target && !target.hasAttribute('tabindex')) {
+        // A field is already focusable, and must stay in the Tab order.
+        if (target instanceof HTMLElement && target.tabIndex < 0) {
             target.setAttribute('tabindex', '-1');
         }
 

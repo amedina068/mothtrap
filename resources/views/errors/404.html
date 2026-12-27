@@ -4,5 +4,10 @@
 
 {% block message %}
     <p>The page does not exist, or the link is not correct.</p>
-    <a class="action" href="/">Go to the dashboard</a>
+    {% if issues_url %}
+        <a class="action" href="{{ issues_url }}">Go to issues</a>
+        <a class="link" href="/">Go to projects</a>
+    {% else %}
+        <a class="action" href="/">Go to projects</a>
+    {% endif %}
 {% endblock %}

@@ -316,11 +316,8 @@ async fn send_test(mut channel: NotificationChannel) -> laravel::Result<Redirect
         ChannelType::parse(&channel.channel_type),
         mail_health::local_transport(),
     ) {
-        (Some(ChannelType::Email), Some(transport)) if transport == "log" => {
-            toast("warning", &format!("Test email logged, not sent. {EMAIL_FIX}"))?;
-        }
         (Some(ChannelType::Email), Some(_)) => {
-            toast("warning", &format!("Test email kept in memory, not sent. {EMAIL_FIX}"))?;
+            toast("warning", &format!("Test email logged, not sent. {EMAIL_FIX}"))?;
         }
         (Some(ChannelType::Email), None) => {
             toast(

@@ -7,20 +7,22 @@ mod support;
 
 use app::models::{AlertRule, Environment, IssueTicket, Organization, ProjectKey, Release, Role};
 use app::services::api_tokens::{
-    self, ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ, RELEASES_WRITE,
+    self, ISSUES_DELETE, ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ, RELEASES_WRITE,
 };
 use laravel::db::{self, values};
 use laravel::http::Method;
 use laravel::model::create;
 use laravel::testing::prelude::*;
-use support::{NewIssue, add_environment, create_event, create_issue, fixture, member_of, workspace};
+use support::{
+    NewIssue, add_environment, create_discarded_group, create_event, create_issue, fixture, member_of, workspace,
+};
 
 /// The routes that the sweep must find, so a change of the route prefix cannot make the sweep
 /// test nothing.
 const MIN_PROJECT_ROUTES: usize = 25;
 
 /// The project and issue routes of the REST API that the sweep must find.
-const MIN_API_ROUTES: usize = 10;
+const MIN_API_ROUTES: usize = 20;
 
 #[laravel::test]
 async fn each_project_route_answers_404_to_another_organization(app: Application) -> laravel::Result<()> {
@@ -60,6 +62,7 @@ async fn each_project_route_answers_404_to_another_organization(app: Application
         version: "1.0.0",
     })
     .await?;
+    let group = create_discarded_group(project.id, "Error: poll").await?;
     let confirmed_at = laravel::now().timestamp().as_second();
 
     let mut checked = Vec::new();
@@ -78,7 +81,8 @@ async fn each_project_route_answers_404_to_another_organization(app: Application
             .replace("{rule}", &rule.id.to_string())
             .replace("{channel}", "1")
             .replace("{ticket}", &ticket.id.to_string())
-            .replace("{release}", &release.id.to_string());
+            .replace("{release}", &release.id.to_string())
+            .replace("{group}", &group.to_string());
         assert!(
             !uri.contains('{'),
             "{uri}: the sweep has no value for a parameter of this route. Add one."
@@ -131,6 +135,7 @@ async fn each_api_project_and_issue_route_answers_404_to_another_organization(ap
     let abilities = [
         ISSUES_READ,
         ISSUES_WRITE,
+        ISSUES_DELETE,
         PROJECTS_READ,
         PROJECTS_WRITE,
         RELEASES_READ,
@@ -149,6 +154,12 @@ async fn each_api_project_and_issue_route_answers_404_to_another_organization(ap
         version: "1.0.0",
     })
     .await?;
+    let group = create_discarded_group(project.id, "Error: poll").await?;
+    let rule = AlertRule::query()
+        .filter(AlertRule::project_id.eq(project.id))
+        .first()
+        .await?
+        .expect("a new project has an alert rule");
     let source_map = db::table("source_maps")
         .insert_get_id(
             values! {
@@ -186,7 +197,9 @@ async fn each_api_project_and_issue_route_answers_404_to_another_organization(ap
                 .replace("{issue}", &issue_form)
                 .replace("{event}", &event)
                 .replace("{release}", &release.id.to_string())
-                .replace("{source_map}", &source_map.to_string());
+                .replace("{rule}", &rule.id.to_string())
+                .replace("{source_map}", &source_map.to_string())
+                .replace("{group}", &group.to_string());
             assert!(
                 !uri.contains('{'),
                 "{uri}: the sweep has no value for a parameter of this route. Add one."

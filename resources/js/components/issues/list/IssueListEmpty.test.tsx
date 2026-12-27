@@ -2,10 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-    IssueListEmpty,
-    searchHint,
-} from '@/components/issues/list/IssueListEmpty';
+import { IssueListEmpty } from '@/components/issues/list/IssueListEmpty';
 import type { IssueFilters } from '@/lib/issue-filters';
 import { DEFAULT_ISSUE_FILTERS } from '@/lib/issue-filters';
 
@@ -50,28 +47,62 @@ describe('IssueListEmpty', () => {
         expect(onClearFilters).toHaveBeenCalledOnce();
     });
 
-    it('explains that the search does not know filter words such as is:unresolved', () => {
+    it.each<[string, Partial<IssueFilters>]>([
+        ['is:resolved', { status: 'resolved', query: null }],
+        ['timeout level:error', { level: 'error', query: 'timeout' }],
+        [
+            'tenant:acme',
+            { tags: [{ key: 'tenant', value: 'acme' }], query: null },
+        ],
+    ])(
+        'offers to filter by %s when a link searched for it as text',
+        (query, changes) => {
+            const onChange = vi.fn();
+            render(
+                <IssueListEmpty
+                    projectId={2}
+                    filters={filters({ query })}
+                    counts={counts}
+                    onClearFilters={vi.fn()}
+                    onChange={onChange}
+                />,
+            );
+
+            expect(
+                screen.getByText(
+                    `The search looked for the text "${query}" in the title and the culprit.`,
+                ),
+            ).toBeInTheDocument();
+            fireEvent.click(
+                screen.getByRole('button', { name: `Filter by ${query}` }),
+            );
+            expect(onChange).toHaveBeenCalledExactlyOnceWith(filters(changes));
+        },
+    );
+
+    it.each([
+        'timeout',
+        'App\\Jobs\\Send::handle',
+        'https://shop.example.com/pay',
+        'ana@example.com',
+        'is:broken',
+    ])('offers no filter for the text %s', (query) => {
         render(
             <IssueListEmpty
                 projectId={2}
-                filters={filters({ query: 'is:unresolved' })}
+                filters={filters({ query })}
                 counts={counts}
                 onClearFilters={vi.fn()}
+                onChange={vi.fn()}
             />,
         );
 
         expect(
-            screen.getByText(/The search reads only the title and the culprit/),
+            screen.getByText(
+                'Change the search or the filters to see more issues.',
+            ),
         ).toBeInTheDocument();
-        expect(screen.getByText(/is:unresolved/)).toBeInTheDocument();
-    });
-
-    it('gives no search hint for plain words or a culprit with a colon in it', () => {
-        expect(searchHint('timeout')).toBeNull();
-        expect(searchHint('App\\Jobs\\Send::handle')).toBeNull();
-        expect(searchHint(null)).toBeNull();
-        expect(searchHint('https://shop.example.com/pay')).toBeNull();
-        expect(searchHint('level:error')).not.toBeNull();
+        expect(screen.queryByRole('button', { name: /^Filter by/ })).toBeNull();
     });
 
     it('says "No unresolved issues." when every issue is resolved or muted', () => {
@@ -102,6 +133,22 @@ describe('IssueListEmpty', () => {
         expect(
             screen.getByRole('link', { name: 'Open the setup guide' }),
         ).toHaveAttribute('href', '/projects/2/first-event');
+    });
+
+    it('shows no setup guide when a person deleted all the issues', () => {
+        render(
+            <IssueListEmpty
+                projectId={2}
+                filters={filters({ status: 'unresolved' })}
+                counts={counts}
+                hadIssue
+                onClearFilters={vi.fn()}
+            />,
+        );
+
+        expect(screen.getByText('No issues.')).toBeInTheDocument();
+        expect(screen.queryByText('No errors yet.')).toBeNull();
+        expect(screen.queryByRole('link')).toBeNull();
     });
 
     it('names the status, with no setup guide, when the counts did not load', () => {
@@ -148,5 +195,74 @@ describe('IssueListEmpty', () => {
         expect(
             screen.getByRole('link', { name: 'Go to the first page' }),
         ).toHaveAttribute('href', '/projects/2/issues?status=resolved');
+    });
+
+    it('removes one of several filters, and does not blame one of them', () => {
+        const onChange = vi.fn();
+        render(
+            <IssueListEmpty
+                projectId={2}
+                filters={filters({ level: 'debug', user: '42' })}
+                counts={counts}
+                onClearFilters={vi.fn()}
+                onChange={onChange}
+            />,
+        );
+
+        expect(
+            screen.getByText('No issue matches all these filters.'),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/No error has/)).not.toBeInTheDocument();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Remove level: debug' }),
+        );
+        expect(onChange).toHaveBeenCalledWith(filters({ user: '42' }));
+        expect(
+            screen.getByRole('button', { name: 'Remove user: 42' }),
+        ).toBeInTheDocument();
+    });
+
+    it('says that no error has the user only for that filter, with all errors in the search', () => {
+        const { rerender } = render(
+            <IssueListEmpty
+                projectId={2}
+                filters={filters({ user: '42' })}
+                counts={counts}
+                onClearFilters={vi.fn()}
+            />,
+        );
+        expect(
+            screen.getByText(/No error has the user 42/),
+        ).toBeInTheDocument();
+
+        rerender(
+            <IssueListEmpty
+                projectId={2}
+                filters={filters({ user: '42' })}
+                counts={counts}
+                notes={{ indexing: 40 }}
+                onClearFilters={vi.fn()}
+            />,
+        );
+        expect(screen.queryByText(/No error has/)).not.toBeInTheDocument();
+    });
+
+    it('links to the setup of the user when no error of the project has one', () => {
+        render(
+            <IssueListEmpty
+                projectId={2}
+                filters={filters({ user: '42' })}
+                counts={counts}
+                notes={{ user_setup: 'https://docs.test/#identify-the-user' }}
+                onClearFilters={vi.fn()}
+            />,
+        );
+
+        expect(
+            screen.getByText('No error of this project has a user.'),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: 'How to send the user' }),
+        ).toHaveAttribute('href', 'https://docs.test/#identify-the-user');
     });
 });

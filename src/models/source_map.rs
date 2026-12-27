@@ -5,13 +5,15 @@ use serde_json::{Value, json};
 use crate::models::ProjectId;
 use crate::support::utc;
 
-/// One uploaded source map of a release. The content is on disk (`services::source_maps`). The
+/// One uploaded source map, of a release or with no release. The content is on disk (`services::source_maps`). The
 /// ingest worker reads the rows and writes `last_used_at`.
 #[model]
 pub struct SourceMap {
     pub id: i64,
     pub project_id: ProjectId,
-    pub release_id: i64,
+    /// `None` for a map that a build uploaded with no release. An event finds it by its debug id, and the
+    /// project has one such map for each debug id.
+    pub release_id: Option<i64>,
     /// The name of the map, for example `~/build/assets/app-3f9c2a1b.js.map`. Unique in a release.
     pub name: String,
     /// The name of the minified file that the map serves, for example `~/build/assets/app-3f9c2a1b.js`.

@@ -3,11 +3,11 @@ use laravel::http::Method;
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::settings::{appearance, device_authorizations, profile, security, tokens};
+use crate::http::handlers::settings::{agents, appearance, device_authorizations, profile, security, tokens};
 use crate::http::handlers::{
-    alert_rules, channels, confirm_password, dashboard, email_verification, first_event, github_apps,
-    github_installations, home, integrations, invitations, issue_comments, issue_states, issue_suspects, issue_tickets,
-    issues, linear_integration, login_link, member_invitations, members, password_reset, project_keys,
+    alert_rules, channels, confirm_password, dashboard, discarded_groups, email_verification, first_event, github_apps,
+    github_installations, home, integrations, invitations, issue_comments, issue_deletes, issue_states, issue_suspects,
+    issue_tickets, issues, linear_integration, login_link, member_invitations, members, password_reset, project_keys,
     project_repositories, project_settings, projects, releases, session, setup, two_factor, two_factor_challenge,
 };
 use crate::http::middleware::{flash_session_end, require_password};
@@ -122,6 +122,10 @@ pub fn routes(route: &mut Router) {
                     route.patch("/settings", project_settings::update);
                     route.patch("/environments/{environment}", project_settings::environment);
 
+                    // The groups whose events the ingest discards.
+                    route.get("/discarded-groups", discarded_groups::index);
+                    route.delete("/discarded-groups/{group}", discarded_groups::destroy);
+
                     // The repository link of the code links.
                     route.put("/repository", project_repositories::update);
                     route.delete("/repository", project_repositories::destroy);
@@ -129,7 +133,9 @@ pub fn routes(route: &mut Router) {
 
                 route.get("/projects/{project}/issues", issues::index);
                 route.post("/projects/{project}/issues/bulk", issue_states::bulk);
+                route.delete("/projects/{project}/issues/bulk", issue_deletes::bulk);
                 route.get("/projects/{project}/issues/{issue}", issues::show);
+                route.delete("/projects/{project}/issues/{issue}", issue_deletes::destroy);
                 route.post("/projects/{project}/issues/{issue}/status", issue_states::status);
                 route.post("/projects/{project}/issues/{issue}/assignee", issue_states::assignee);
                 route.post("/projects/{project}/issues/{issue}/comments", issue_comments::store);
@@ -211,6 +217,10 @@ pub fn routes(route: &mut Router) {
                         .post("/settings/tokens", tokens::store)
                         .middleware(Throttle::per_minute(10).bucket("token-create"));
                     route.delete("/settings/tokens/{token}", tokens::destroy);
+                    route.get("/settings/agents", agents::index);
+                    route
+                        .post("/settings/agents", agents::store)
+                        .middleware(Throttle::per_minute(10).bucket("token-create"));
                 });
                 // The approval page of the device login of the client CLI. A wrong user code
                 // counts in a limit of each user.

@@ -1,8 +1,9 @@
 //! The dead-letter folder: `dead-letter/` in the spool folder.
 //!
 //! The worker moves a record to this folder when the database returns an
-//! unknown error for it many times, or when the process stops each time that
-//! the worker reads it. The file holds the spool record with
+//! unknown error for it many times, when a write of it alone does not end in
+//! time many times, or when the process stops each time that the worker reads
+//! it. The file holds the spool record with
 //! no change: the meta line, a newline, and the event. An operator can
 //! read the file and send the event again.
 //!

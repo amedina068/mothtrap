@@ -3,6 +3,7 @@
 
 use crate::limits::MAX_EVENT_BYTES;
 use crate::model::{Event, Frame};
+use crate::normalize::mothtrap::SERVER_CONTEXT;
 
 /// The breadcrumbs that step 4 keeps.
 const KEEP_BREADCRUMBS: usize = 10;
@@ -39,7 +40,8 @@ pub fn fit(event: &mut Event) -> bool {
         },
         |e| {
             if let Some(contexts) = e.contexts.as_mut() {
-                contexts.other.clear();
+                // The facts of the server are small, and say what the event does not have.
+                contexts.other.retain(|name, _| name == SERVER_CONTEXT);
             }
         },
     ];
@@ -130,6 +132,22 @@ mod tests {
         assert!(json["exception"]["values"][0]["stacktrace"]["frames"][0]["vars"].is_null());
         // The vars were enough, so extra stays.
         assert_eq!(json["extra"]["big"].as_str().map(str::len), Some(600_000));
+    }
+
+    /// The facts of the server say what the event does not have, for example
+    /// the number of the tags over the limit.
+    #[test]
+    fn the_last_step_keeps_the_facts_of_the_server() {
+        let mut large = event(0, 0);
+        large.contexts = serde_json::from_value(json!({
+            "mothtrap": {"tags_omitted": 7},
+            "cart": {"big": "c".repeat(1_100_000)},
+        }))
+        .unwrap();
+        assert!(fit(&mut large));
+
+        let contexts = serde_json::to_value(&large.contexts).unwrap();
+        assert_eq!(contexts, json!({"mothtrap": {"tags_omitted": 7}}));
     }
 
     #[test]

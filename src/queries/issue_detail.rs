@@ -7,27 +7,41 @@
 //! - `exceptions`: the exception chain, the exception that the app raised last first. Each one has
 //!   its frames, the most recent call first. The stack trace of a message is one entry with no type.
 //! - `breadcrumbs`: the breadcrumbs, oldest first.
-//! - `tags`: the top values of each tag in the newest 5,000 events.
+//! - `tags`: the top values of each tag in the newest events, for at most 100 keys. The summary reads
+//!   at most 5,000 events and 50,000 tags.
+//! - `omitted_tags`: the number of the other keys. Only when there are more than 100 keys.
 //! - `user`, `request`, `contexts`: from the payload.
 //! - `laravel`: the route, the queue job or the Artisan command of a Laravel event, or null.
 //!
 //! The values from the payload are the data that the SDK sent, so the page shows them as text.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::LazyLock;
 
-use laravel::db::{self, col};
+use ingest_core::limits::MAX_TAGS;
+use laravel::db::{self, Driver, col};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use serde_json::{Map, Value, json};
 
-use crate::models::{Event, Issue, IssueActivity, IssueComment, IssueId, ProjectId, User, UserId};
+use crate::ingest::store::sql;
+use crate::models::{
+    ActivityKind, Event, Issue, IssueActivity, IssueComment, IssueId, IssueStatus, ProjectId, User, UserId,
+};
 use crate::services::code_links::{self, CodeLinks};
 use crate::services::short_ids;
+use crate::support::event_payload::CLIENT_KEYS;
 use crate::support::{event_payload, laravel_context, utc};
 
 /// The tag summary reads only the newest events, so the page stays fast for a large issue.
 pub const TAG_SAMPLE_EVENTS: i64 = 5000;
 pub const TOP_TAG_VALUES: usize = 5;
+/// The most keys of the tag summary. The browser key of a project is public, so a person can send a
+/// new key with each event.
+pub const TAG_KEYS: i64 = 100;
+/// The most tags that the summary reads: 10 for each of 5,000 events. The database sorts them, and a
+/// tag can have 1 KB, so more tags take seconds.
+pub const MAX_TAG_ROWS: i64 = 50_000;
 
 /// The most rows of the activity list.
 pub const ACTIVITY_LIMIT: u64 = 100;
@@ -71,7 +85,7 @@ pub async fn for_issue(issue: &Issue, event: Option<Event>) -> laravel::Result<V
         Some(event) => Some(event),
         None => latest_event(issue.id).await?,
     };
-    let payload = event.as_ref().map(payload).unwrap_or_default();
+    let (payload, omitted) = event.as_ref().map(payload).unwrap_or_default();
     let navigation = match &event {
         Some(event) => Some(navigation(issue.id, event).await?),
         None => None,
@@ -81,18 +95,26 @@ pub async fn for_issue(issue: &Issue, event: Option<Event>) -> laravel::Result<V
         None => None,
     };
 
-    Ok(json!({
-        "issue": issue_fields(issue).await?,
-        "event": event.as_ref().map(|event| event_fields(event, &payload)),
+    let (tags, omitted_tags) = tags(issue.id).await?;
+    let mut fields = issue_fields(issue).await?;
+    fields["mute_ended"] = mute_ended(issue).await?;
+    let mut detail = json!({
+        "issue": fields,
+        "event": event.as_ref().map(|event| event_fields(event, &payload, omitted)),
         "navigation": navigation,
         "exceptions": exceptions(&payload, links.as_ref()),
         "breadcrumbs": breadcrumbs(payload.get("breadcrumbs")),
-        "tags": tags(issue.id).await?,
+        "tags": tags,
         "user": object(payload.get("user")),
         "request": request(payload.get("request")),
         "contexts": object_or_empty(payload.get("contexts")),
         "laravel": laravel_context::from(&payload),
-    }))
+    });
+    if omitted_tags > 0 {
+        detail["omitted_tags"] = json!(omitted_tags);
+    }
+
+    Ok(detail)
 }
 
 /// The query of the latest event of an issue: the event that the ingest received last, and the
@@ -112,21 +134,15 @@ pub async fn latest_event(issue_id: IssueId) -> laravel::Result<Option<Event>> {
 }
 
 /// The values that change with each new event. The page shows them in `issue` and polls them
-/// alone, so both use this one shape.
+/// alone, so both use this one shape. `times_sampled` is the part of `times_seen` that has no
+/// details, because the issue was over the limit of the project.
 pub fn counts(issue: &Issue) -> Value {
     json!({
         "last_seen": utc::iso(issue.last_seen),
         "times_seen": issue.times_seen,
         "users_seen": issue.users_seen,
+        "times_sampled": issue.times_sampled,
     })
-}
-
-/// `counts` for the issue page, with the events that have no details. The REST API and the MCP tools
-/// keep their shape.
-pub fn page_counts(issue: &Issue) -> Value {
-    let mut counts = counts(issue);
-    counts["times_sampled"] = json!(issue.times_sampled);
-    counts
 }
 
 /// Each comment of the issue, oldest first, with no limit. The REST API lists them.
@@ -242,6 +258,36 @@ pub async fn issue_fields(issue: &Issue) -> laravel::Result<Value> {
     Ok(fields_with_assignee(issue, assignee.as_ref()))
 }
 
+/// Why a muted issue came back: the data of the `unmuted` activity row that the ingest wrote. Null when
+/// a person changed the state after it, and for an issue that did not come back.
+async fn mute_ended(issue: &Issue) -> laravel::Result<Value> {
+    const STATES: [ActivityKind; 6] = [
+        ActivityKind::Resolved,
+        ActivityKind::ResolvedInRelease,
+        ActivityKind::ResolvedByCommit,
+        ActivityKind::Unresolved,
+        ActivityKind::Muted,
+        ActivityKind::Unmuted,
+    ];
+    if issue.status != IssueStatus::Unresolved {
+        return Ok(Value::Null);
+    }
+
+    let last = IssueActivity::query()
+        .filter(
+            IssueActivity::issue_id.eq(issue.id)
+                & IssueActivity::activity_type.is_in(STATES.map(|kind| kind.as_str().to_owned())),
+        )
+        .order_by(IssueActivity::id.desc())
+        .first()
+        .await?;
+
+    Ok(last
+        .filter(|row| row.activity_type == ActivityKind::Unmuted.as_str())
+        .and_then(|row| row.data)
+        .map_or(Value::Null, |data| json!(data)))
+}
+
 /// The fields of each issue, in the order of `issues`. One query reads the assignees of all the
 /// issues, so a page of 100 issues makes 1 query, not 100.
 pub async fn issue_fields_many(issues: &[Issue]) -> laravel::Result<Vec<Value>> {
@@ -269,6 +315,9 @@ fn fields_with_assignee(issue: &Issue, assignee: Option<&User>) -> Value {
         "resolved_in_release": issue.resolved_in_release,
         "resolved_in_next_release": issue.resolved_in_next_release,
         "muted_until": utc::iso_opt(issue.muted_until),
+        "mute_condition": issue.mute_condition,
+        "mute_count": issue.mute_target,
+        "mute_progress": issue.mute_progress(),
         "first_seen": utc::iso(issue.first_seen),
         "first_release": issue.first_release,
         "last_release": issue.last_release,
@@ -282,20 +331,22 @@ fn fields_with_assignee(issue: &Issue, assignee: Option<&User>) -> Value {
     fields
 }
 
-/// The payload of the event. A broken payload gives an empty event, so the page still shows the
-/// issue.
-fn payload(event: &Event) -> Map<String, Value> {
-    event_payload::decode(&event.payload).unwrap_or_else(|error| {
+/// The payload of the event, and the number of values that it does not have
+/// (`ingest_core::values::MAX_VALUES`). A broken payload gives an empty event, so the page still
+/// shows the issue.
+fn payload(event: &Event) -> (Map<String, Value>, usize) {
+    event_payload::decode_with_omitted(&event.payload).unwrap_or_else(|error| {
         tracing::error!(event = event.id, %error, "The event payload could not be read.");
-        Map::new()
+        (Map::new(), 0)
     })
 }
 
-fn event_fields(event: &Event, payload: &Map<String, Value>) -> Value {
+/// The `event` of `for_issue`. A large event also has `omitted_values`.
+fn event_fields(event: &Event, payload: &Map<String, Value>, omitted: usize) -> Value {
     let message = payload.get("message").and_then(Value::as_object);
     let field = |key: &str| payload.get(key).cloned().unwrap_or(Value::Null);
 
-    json!({
+    let mut fields = json!({
         "id": event.id,
         "event_id": event.event_id.to_string(),
         "received_at": utc::iso(event.received_at),
@@ -319,7 +370,12 @@ fn event_fields(event: &Event, payload: &Map<String, Value>) -> Value {
         "sdk": object(payload.get("sdk")),
         "source": object(payload.get("source")),
         "client": client(payload),
-    })
+    });
+    if omitted > 0 {
+        fields["omitted_values"] = json!(omitted);
+    }
+
+    fields
 }
 
 /// The browser, the system and the device of the visitor, each a text such as `Chrome 143` or null.
@@ -423,7 +479,8 @@ fn raw_frames(raw_stacktrace: Option<&Value>) -> Value {
 }
 
 /// The frames with the most recent call first. The payload has the oldest frame first.
-/// `source_url` and `source_ref` are null when the frame has no code link.
+/// `source_url` and `source_ref` are null when the frame has no code link. `source_map_skipped` is only on
+/// a frame whose source map the worker did not read, because the event was over its limit.
 fn frames(frames: Option<&Value>, links: Option<&CodeLinks>) -> Vec<Value> {
     let Some(frames) = frames.and_then(Value::as_array) else {
         return Vec::new();
@@ -439,7 +496,7 @@ fn frames(frames: Option<&Value>, links: Option<&CodeLinks>) -> Vec<Value> {
             let in_app = truthy(frame.get("in_app"));
             let (source_url, source_ref) = code_links::frame_fields(links, frame, in_app);
 
-            json!({
+            let mut fields = json!({
                 "filename": field("filename"),
                 "abs_path": field("abs_path"),
                 "module": field("module"),
@@ -453,7 +510,12 @@ fn frames(frames: Option<&Value>, links: Option<&CodeLinks>) -> Vec<Value> {
                 "vars": object(frame.get("vars")),
                 "source_url": source_url,
                 "source_ref": source_ref,
-            })
+            });
+            if truthy(frame.get("source_map_skipped")) {
+                fields["source_map_skipped"] = true.into();
+            }
+
+            fields
         })
         .collect()
 }
@@ -509,86 +571,175 @@ fn request(request: Option<&Value>) -> Value {
     })
 }
 
-#[derive(db::FromRow)]
-struct TagCount {
-    key: String,
-    value: String,
-    aggregate: i64,
+/// The counts of the tag summary. The database does all the work, so the app reads at most
+/// `TAG_KEYS` * `TOP_TAG_VALUES` rows. A person with a browser key chooses the tags.
+///
+/// - `newest` has the newest events, in the order of `latest_event_query`. On SQLite, it reads only
+///   the index.
+/// - `read` reads the tags of each of these events by `event_id`, newest event first, and stops at
+///   `MAX_TAG_ROWS`. An event from before the limit of the ingest can have more than `MAX_TAGS`
+///   tags, so it reads the first ones only.
+/// - `counts` adds the names from the user agent. An event has such a name only when the app sent no
+///   tag with that key, so no event counts two times.
+/// - `placed` gives a place to each value of a key, and to each key. The keys of the columns are
+///   first, then the keys of the most events.
+fn tag_counts_sql(postgres: bool) -> &'static str {
+    static SQL: LazyLock<[String; 2]> = LazyLock::new(|| {
+        [false, true].map(|postgres| {
+            // `CROSS JOIN` keeps the order on SQLite. Without it, SQLite reads each tag of the issue.
+            // On Postgres, an order by id can make the planner read the primary key.
+            let tags_of_event = if postgres {
+                format!(
+                    "CROSS JOIN LATERAL (SELECT x.\"key\", x.\"value\" FROM event_tags x \
+                     WHERE x.event_id = newest.id LIMIT {MAX_TAGS}) t"
+                )
+            } else {
+                format!(
+                    "CROSS JOIN event_tags t WHERE t.id IN (SELECT x.id FROM event_tags x \
+                     WHERE x.event_id = newest.id ORDER BY x.id LIMIT {MAX_TAGS})"
+                )
+            };
+            let names = CLIENT_KEYS
+                .map(|key| {
+                    format!(
+                        "UNION ALL SELECT '{key}', {key}, COUNT(*) FROM newest WHERE {key} IS NOT NULL GROUP BY {key}"
+                    )
+                })
+                .join(" ");
+            // SQLite compares the bytes of a text. Postgres does the same only with this collation, and
+            // it is faster than the collation of a language.
+            let bytes = if postgres { " COLLATE \"C\"" } else { "" };
+            let first_keys = CLIENT_KEYS.map(|key| format!("'{key}'")).join(", ");
+            sql::convert(
+                &format!(
+                    "WITH newest AS (SELECT id, browser, os, device FROM events WHERE issue_id = ? \
+                     ORDER BY received_at DESC, id DESC LIMIT {TAG_SAMPLE_EVENTS}), \
+                     read AS (SELECT t.\"key\"{bytes} AS name, t.\"value\"{bytes} AS value FROM newest {tags_of_event} \
+                     LIMIT {MAX_TAG_ROWS}), \
+                     parts AS (SELECT name, value, COUNT(*) AS n FROM read GROUP BY name, value {names}), \
+                     counts AS (SELECT name, value, CAST(SUM(n) AS BIGINT) AS n FROM parts GROUP BY name, value), \
+                     valued AS (SELECT name, value, n, CAST(SUM(n) OVER (PARTITION BY name) AS BIGINT) AS total, \
+                     ROW_NUMBER() OVER (PARTITION BY name ORDER BY n DESC, value{bytes}) AS place FROM counts), \
+                     placed AS (SELECT name, value, n, total, place, DENSE_RANK() OVER (ORDER BY \
+                     CASE WHEN name IN ('environment', 'release', {first_keys}) THEN 0 ELSE 1 END, total DESC, name{bytes}) \
+                     AS name_place FROM valued WHERE place <= {TOP_TAG_VALUES}), \
+                     numbered AS (SELECT name, value, n, total, place, name_place, MAX(name_place) OVER () AS names \
+                     FROM placed) \
+                     SELECT name, value, n, total, names FROM numbered WHERE name_place <= {TAG_KEYS} \
+                     ORDER BY name, place"
+                ),
+                postgres,
+            )
+        })
+    });
+
+    &SQL[usize::from(postgres)]
 }
 
-/// The top values of each tag in the newest events of the issue, in the order of
-/// `latest_event_query`. The environment and the release come from the event columns when the
-/// ingest did not write them as tags.
-///
-/// The first query starts at the newest events and reads their tags by `event_id`. `CROSS JOIN`
-/// keeps this order on SQLite. Without it, SQLite reads each tag of the issue.
-async fn tags(issue_id: IssueId) -> laravel::Result<Vec<Value>> {
-    let limit = TAG_SAMPLE_EVENTS;
-    let mut counts: BTreeMap<String, Vec<(String, i64)>> = BTreeMap::new();
+/// The events of each key, and its top values with their events.
+type TagCounts = BTreeMap<String, (i64, Vec<(String, i64)>)>;
 
-    let rows = db::query!(
-        "SELECT t.\"key\" AS key, t.\"value\" AS value, COUNT(*) AS aggregate \
-         FROM (SELECT id FROM events WHERE issue_id = {issue_id} ORDER BY received_at DESC, id DESC LIMIT {limit}) sample \
-         CROSS JOIN event_tags t WHERE t.event_id = sample.id \
-         GROUP BY t.\"key\", t.\"value\""
-    )
-    .select_as::<TagCount>()
-    .await?;
+/// One value of a tag, with the events of its key and the number of all keys.
+#[derive(db::FromRow)]
+struct TagRow {
+    name: String,
+    value: String,
+    n: i64,
+    total: i64,
+    names: i64,
+}
+
+/// The top values of each tag in the newest events of the issue, and the number of the keys that the
+/// list does not have. The environment and the release come from the event columns when no event of
+/// the sample has them as tags.
+async fn tags(issue_id: IssueId) -> laravel::Result<(Vec<Value>, i64)> {
+    let connection = db::default_connection()?;
+    let rows: Vec<TagRow> = if connection.driver() == Driver::Postgres {
+        // The query has many steps, and Postgres can give it a high cost. Then it compiles the query
+        // first, and that took 2 seconds for a query of 0.05 seconds.
+        connection
+            .transaction(async |tx| {
+                tx.query("SET LOCAL jit = off").statement().await?;
+                tx.query(tag_counts_sql(true)).bind(issue_id).select_as().await
+            })
+            .await?
+    } else {
+        connection
+            .query(tag_counts_sql(false))
+            .bind(issue_id)
+            .select_as()
+            .await?
+    };
+    let omitted = rows.first().map_or(0, |row| (row.names - TAG_KEYS).max(0));
+    let mut tags = TagCounts::new();
 
     for row in rows {
-        counts.entry(row.key).or_default().push((row.value, row.aggregate));
+        let (total, values) = tags.entry(row.name).or_default();
+        *total = row.total;
+        values.push((row.value, row.n));
     }
 
-    if !counts.contains_key("environment") {
+    let limit = TAG_SAMPLE_EVENTS;
+    if !tags.contains_key("environment") {
         let rows = db::query!(
-            "SELECT environment AS key, environment AS value, COUNT(*) AS aggregate \
+            "SELECT environment AS value, COUNT(*) AS aggregate \
              FROM (SELECT environment FROM events WHERE issue_id = {issue_id} \
              ORDER BY received_at DESC, id DESC LIMIT {limit}) sample \
              WHERE environment IS NOT NULL GROUP BY environment"
         )
-        .select_as::<TagCount>()
+        .select_as::<ColumnCount>()
         .await?;
-        add_column_counts(&mut counts, "environment", rows);
+        add_column_counts(&mut tags, "environment", rows);
     }
 
-    if !counts.contains_key("release") {
+    if !tags.contains_key("release") {
         let rows = db::query!(
-            "SELECT \"release\" AS key, \"release\" AS value, COUNT(*) AS aggregate \
+            "SELECT \"release\" AS value, COUNT(*) AS aggregate \
              FROM (SELECT \"release\" FROM events WHERE issue_id = {issue_id} \
              ORDER BY received_at DESC, id DESC LIMIT {limit}) sample \
              WHERE \"release\" IS NOT NULL GROUP BY \"release\""
         )
-        .select_as::<TagCount>()
+        .select_as::<ColumnCount>()
         .await?;
-        add_column_counts(&mut counts, "release", rows);
+        add_column_counts(&mut tags, "release", rows);
     }
 
-    Ok(counts
+    let tags = tags
         .into_iter()
-        .map(|(key, mut values)| {
-            values.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-            let total: i64 = values.iter().map(|(_, count)| count).sum();
-            let top: Vec<Value> = values
+        .map(|(key, (total, values))| {
+            let values: Vec<Value> = values
                 .into_iter()
-                .take(TOP_TAG_VALUES)
                 .map(|(value, count)| {
                     let share = (count as f64 / total as f64 * 10_000.0).round() / 10_000.0;
                     json!({ "value": value, "count": count, "share": share })
                 })
                 .collect();
 
-            json!({ "key": key, "total": total, "values": top })
+            json!({ "key": key, "total": total, "values": values })
         })
-        .collect())
+        .collect();
+
+    Ok((tags, omitted))
 }
 
-fn add_column_counts(counts: &mut BTreeMap<String, Vec<(String, i64)>>, key: &str, rows: Vec<TagCount>) {
-    if !rows.is_empty() {
-        counts.insert(
-            key.to_owned(),
-            rows.into_iter().map(|row| (row.value, row.aggregate)).collect(),
-        );
+/// The events of an issue with this environment or this release. The sample has at most
+/// `TAG_SAMPLE_EVENTS` of them.
+#[derive(db::FromRow)]
+struct ColumnCount {
+    value: String,
+    aggregate: i64,
+}
+
+fn add_column_counts(tags: &mut TagCounts, key: &str, rows: Vec<ColumnCount>) {
+    if rows.is_empty() {
+        return;
     }
+
+    let total = rows.iter().map(|row| row.aggregate).sum();
+    let mut values: Vec<(String, i64)> = rows.into_iter().map(|row| (row.value, row.aggregate)).collect();
+    values.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    values.truncate(TOP_TAG_VALUES);
+    tags.insert(key.to_owned(), (total, values));
 }
 
 async fn user_names(ids: Vec<UserId>) -> laravel::Result<HashMap<UserId, String>> {

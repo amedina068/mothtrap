@@ -6,8 +6,11 @@ type CodeBlockProps = {
     language?: string;
     /** The name of the block, for example "Test command". */
     label: string;
-    /** The copy button label, for example "Copy the test command". */
-    copyLabel: string;
+    /**
+     * The copy button label, for example "Copy the test command". With no
+     * label, the block has no copy button.
+     */
+    copyLabel?: string;
     className?: string;
 };
 
@@ -24,11 +27,11 @@ export function CodeBlock({
 }: CodeBlockProps) {
     return (
         <div className={cn('min-w-0 rounded-lg bg-muted', className)}>
-            <div className="flex items-center justify-between gap-2 py-0.5 pr-0.5 pl-3">
+            <div className="flex min-h-9 items-center justify-between gap-2 py-0.5 pr-0.5 pl-3">
                 <span className="font-mono text-xs text-muted-foreground">
                     {language}
                 </span>
-                <CopyButton value={code} label={copyLabel} />
+                {copyLabel && <CopyButton value={code} label={copyLabel} />}
             </div>
             <pre
                 role="group"

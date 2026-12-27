@@ -83,6 +83,10 @@ function detail(overrides: Partial<IssueDetail> = {}): IssueDetail {
             resolved_in_release: null,
             resolved_in_next_release: false,
             muted_until: null,
+            mute_condition: null,
+            mute_count: null,
+            mute_progress: null,
+            mute_ended: null,
             first_seen: '2026-12-01T10:00:00Z',
             last_seen: '2026-12-12T09:30:00Z',
             times_seen: 12,
@@ -177,7 +181,7 @@ function renderPage(
         <Show
             project={{ id: 2, name: 'Shop' }}
             detail={data}
-            can={{ update: true }}
+            can={{ update: true, manage: false }}
             members={[]}
             activity={[]}
             tickets={[]}
@@ -309,7 +313,7 @@ describe('issues/Show', () => {
         const props = {
             project: { id: 2, name: 'Shop' },
             detail: detail(),
-            can: { update: true },
+            can: { update: true, manage: false },
             members: [],
             activity: [],
             tickets: [],
@@ -328,6 +332,33 @@ describe('issues/Show', () => {
         expect(
             screen.getByRole('button', { name: 'Ticket' }),
         ).toBeInTheDocument();
+    });
+
+    it('says how many values of a very large event it does not show', () => {
+        const data = detail();
+        const { rerender } = renderPage(data);
+        expect(screen.queryByRole('note')).not.toBeInTheDocument();
+
+        const event = { ...data.event!, omitted_values: 390000 };
+        rerender(
+            <Show
+                project={{ id: 2, name: 'Shop' }}
+                detail={{ ...data, event }}
+                can={{ update: true, manage: false }}
+                members={[]}
+                activity={[]}
+                tickets={[]}
+                ticketProviders={noProvider}
+                chart={{ hours: [], days: [] }}
+                suspectCommits={null}
+            />,
+        );
+
+        expect(screen.getByRole('note')).toHaveTextContent(
+            'The page does not show 390,000 of its values.',
+        );
+        // The server does not store all the values of a new event.
+        expect(screen.getByRole('note')).not.toHaveTextContent('database');
     });
 
     it('says that a number is the ID of the user', () => {

@@ -16,11 +16,7 @@ type LoginProps = {
 
 export default function Login({ status, canResetPassword }: LoginProps) {
     return (
-        <AuthLayout
-            title="Log in"
-            description="Enter your email address and password."
-            status={status}
-        >
+        <AuthLayout title="Log in" status={status}>
             <Head title="Log in" />
 
             <AuthForm {...store.form()} resetOnSuccess={['password']}>

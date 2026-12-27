@@ -264,6 +264,49 @@ fn a_frame_on_a_line_with_no_mapping_stays_minified() {
     assert_eq!(symbolicate::symbolicate(&mut event, &mut maps), 0);
 }
 
+/// The worker reads a limited size of maps for one event. The other frames stay as the event sent them, and
+/// the stored event says so.
+#[test]
+fn a_frame_over_the_limit_of_the_event_says_that_its_map_was_not_read() {
+    /// The map of the bundle for the first lookups, then no map because of the limit.
+    struct Limited(Arc<SourceMap>, usize);
+    impl Maps for Limited {
+        fn map_for(&mut self, _url: &str, _debug_id: Option<&str>) -> Option<Arc<SourceMap>> {
+            self.1 = self.1.checked_sub(1)?;
+            Some(Arc::clone(&self.0))
+        }
+
+        fn over_limit(&self) -> bool {
+            self.1 == 0
+        }
+    }
+
+    let mut event = js_event(json!({}));
+    let sent = event.clone();
+    assert_eq!(symbolicate::symbolicate(&mut event, &mut Limited(map(), 2)), 2);
+
+    let skipped: Vec<bool> = frames(&event).iter().map(|frame| frame.source_map_skipped).collect();
+    assert_eq!(
+        skipped,
+        [true, true, true, true, false, false, false],
+        "the newest frames come first, and a native frame has no map"
+    );
+    assert_eq!(frames(&event)[3].function, frames(&sent)[3].function);
+    assert_eq!(frames(&event)[3].colno, frames(&sent)[3].colno);
+
+    // The limit of the first map of the stack trace: no frame changes, and the mark stays.
+    let mut event = js_event(json!({}));
+    assert_eq!(symbolicate::symbolicate(&mut event, &mut Limited(map(), 0)), 0);
+    let stored = serde_json::to_value(&event).unwrap();
+    let stored = &stored["exception"]["values"][0]["stacktrace"]["frames"];
+    assert_eq!(stored[6]["source_map_skipped"], true);
+    assert_eq!(
+        stored[4].get("source_map_skipped"),
+        None,
+        "a frame with no skipped map has no field"
+    );
+}
+
 /// A map with the name `~/app.js` serves each host. A visitor can send one frame for each host, and
 /// each frame has the scope with one read of the source.
 #[test]
@@ -348,4 +391,491 @@ fn measure_a_5_mb_map() {
         parsed.as_millis(),
         applied.as_millis()
     );
+}
+
+/// The two real builds of `vite/`. In `one`, the code that Vite puts around `import()` is in the file of
+/// the page. In `two`, it is in its own file, and Vite makes no map for this file.
+const PAGE_ONE: &str = "index-CaiVHSlR.js";
+const PAGE_TWO: &str = "index-CfB-9daY.js";
+const HELPER_TWO: &str = "preload-helper-Cz78mqem.js";
+const CART: &str = "cart-DFBrzpRk.js";
+/// The frames of `stacks.txt`, oldest first: the code of Vite, `openCart` and `total`.
+const STACK_ONE: [(&str, u64); 3] = [(PAGE_ONE, 2417), (PAGE_ONE, 2469), (CART, 41)];
+const STACK_TWO: [(&str, u64); 3] = [(HELPER_TWO, 2358), (PAGE_TWO, 194), (CART, 41)];
+
+/// The build `broken`: a plugin changed `broken.js` and gave no map, so the map has no position for its
+/// functions. A lookup then gives the token before them, and it has no source, as the code of Vite.
+const BROKEN: &str = "broken-CAd71Ube.js";
+const FIRST: (&str, u64) = (BROKEN, 2535);
+const SECOND: (&str, u64) = (BROKEN, 2575);
+/// `parsed` and `parsedAgain` call `read`, which has a source.
+const READ: (&str, u64) = (BROKEN, 2350);
+const PARSED: (&str, u64) = (BROKEN, 2608);
+const PARSED_AGAIN: (&str, u64) = (BROKEN, 2651);
+const STACK_BROKEN: [(&str, u64); 3] = [(BROKEN, 2435), (BROKEN, 2487), (CART, 41)];
+
+/// The function names of `stacks.txt`. The other frames have no name.
+const NAMES: [((&str, u64), &str); 6] = [
+    ((CART, 41), "Module.e"),
+    (FIRST, "first"),
+    (SECOND, "second"),
+    (READ, "a"),
+    (PARSED, "parsed"),
+    (PARSED_AGAIN, "parsedAgain"),
+];
+
+/// All the maps of the two builds, by the name of an upload.
+fn vite_maps() -> ByName {
+    let mut maps = HashMap::new();
+    for build in ["one", "two", "broken", "vendor", "grown", "raw"] {
+        for entry in std::fs::read_dir(fixture("vite").join(build)).expect("the build") {
+            let path = entry.expect("a file").path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if let Some(file) = name.strip_suffix(".map") {
+                let map = symbolicate::parse(&std::fs::read(&path).expect("a map")).expect("a source map");
+                maps.insert(format!("~/build/{file}"), Arc::new(map));
+            }
+        }
+    }
+    ByName(maps)
+}
+
+/// The frames of a stack, oldest first.
+fn vite_frames(stack: &[(&str, u64)]) -> Vec<Value> {
+    stack
+        .iter()
+        .map(|(file, column)| {
+            let url = format!("https://shop.example.com/build/{file}");
+            let mut frame = json!({ "abs_path": url, "filename": url, "lineno": 1, "colno": column, "in_app": true });
+            if let Some((_, name)) = NAMES.iter().find(|(place, _)| *place == (*file, *column)) {
+                frame["function"] = json!(name);
+            }
+            frame
+        })
+        .collect()
+}
+
+fn vite_event(message: &str, stack: &[(&str, u64)]) -> Event {
+    js_event(json!({
+        "transaction": "/cart",
+        "exception": { "values": [
+            { "type": "RangeError", "value": message, "stacktrace": { "frames": vite_frames(stack) } }
+        ] },
+    }))
+}
+
+fn symbolicated_vite_event(message: &str, stack: &[(&str, u64)]) -> Event {
+    let mut event = vite_event(message, stack);
+    symbolicate::symbolicate(&mut event, &mut vite_maps());
+    event
+}
+
+#[test]
+fn the_code_of_the_bundler_is_not_code_of_the_app() {
+    for stack in [STACK_ONE, STACK_TWO, STACK_BROKEN] {
+        let event = symbolicated_vite_event("The cart is empty", &stack);
+
+        let frames = frames(&event);
+        let in_app: Vec<bool> = frames.iter().map(|frame| frame.in_app).collect();
+        assert_eq!(in_app, [false, true, true]);
+        let url = format!("https://shop.example.com/build/{}", stack[0].0);
+        assert_eq!(frames[0].filename.as_deref(), Some(url.as_str()), "the frame stays");
+        assert_eq!(frames[0].colno, Some(stack[0].1));
+        let page = frames[1].filename.as_deref();
+        assert!(matches!(page, Some("src/main.js" | "src/open.js")), "{page:?}");
+        assert_eq!(frames[2].filename.as_deref(), Some("src/cart.js"));
+        assert_eq!(frames[2].lineno, Some(3));
+        let raw = event.exception.as_ref().unwrap().values[0].raw_stacktrace.as_ref();
+        assert!(
+            raw.unwrap().frames[0].in_app,
+            "the raw frame stays as the event sent it"
+        );
+    }
+}
+
+#[test]
+fn an_error_stays_one_issue_when_the_code_of_the_bundler_moves_to_another_file() {
+    let one = grouping::group(&symbolicated_vite_event("The cart is empty", &STACK_ONE));
+    let two = grouping::group(&symbolicated_vite_event("The cart is empty", &STACK_TWO));
+
+    assert_eq!(one.fingerprint, two.fingerprint);
+    assert_eq!(one.culprit, two.culprit);
+}
+
+/// The hashes are from the code before this rule. The next event of an issue finds the issue by
+/// the hash of all the frames, or by the hashes of version 1. In the last stack, the newest frame is the
+/// code of the bundler. It has no name, so the old hash of all the frames has the message.
+#[test]
+fn an_event_finds_the_issue_that_has_the_code_of_the_bundler_in_its_hash() {
+    let hashes: Vec<[String; 3]> = [&STACK_ONE[..], &STACK_TWO, &[STACK_TWO[1], STACK_TWO[0]]]
+        .into_iter()
+        .map(|stack| {
+            let event = symbolicated_vite_event("The cart is empty", stack);
+            let (fingerprint, secondary) = grouping::hashes(&event, Version::One);
+            [
+                grouping::hashes(&event, Version::Two).1.unwrap(),
+                fingerprint,
+                secondary.unwrap(),
+            ]
+        })
+        .collect();
+
+    assert_eq!(
+        hashes,
+        [
+            [
+                "888f3f86f8eccdfeb173ad5447e145335c87165e8c9afe40812d3964af220f6f",
+                "1850539ad9f6019adac7fd8328da682f139621fed760cf1130f76a1e5bf0015b",
+                "fce18ef0b93858f7629fd73d678e564d823accbe70b07a04d52b07442a17cb6f",
+            ],
+            [
+                "cb8ff80852bc06b6944139d307ebbfa9ad2368f9ab6cb269b3c6f38200f9af67",
+                "5563b37ba7fb53a3e0c1257972b4b1c39f13fa8a363616468ed4e072ee3bd352",
+                "e6ab4eca4971a9583104a0ee3a5ad0acdad0aa73ddabe76bfa42d202ac9dffcb",
+            ],
+            [
+                "94ca65f7f1086354510331bca15ecac90b2050c39fa8da5bc8111b0c51abb409",
+                "07726ff52b792abdc178ad8b7841c9de8aa54ca99c3e8ccf65425e305c128817",
+                "3a274ad5222865075fd9ece30d89fc9c44a1dbe38aa0f013b3e3c173077e5639",
+            ],
+        ]
+    );
+}
+
+#[test]
+fn an_error_with_only_code_of_the_bundler_has_its_type_and_its_message_in_the_hash() {
+    let group = |message: &str, frame| grouping::group(&symbolicated_vite_event(message, &[frame]));
+    let runtime = ("rolldown-runtime-Dl_DZoUm.js", 90);
+    let one = group("Unable to preload CSS for /build/cart.css", STACK_TWO[0]);
+    let two = group("Unable to preload CSS for /build/cart.css", runtime);
+    let other = group("The network is down", STACK_TWO[0]);
+
+    assert_eq!(one.fingerprint, two.fingerprint, "the file name has no part");
+    assert_ne!(one.fingerprint, other.fingerprint, "two errors are two issues");
+    assert_eq!(
+        one.secondary_hash, None,
+        "the frames say nothing, so they do not join two errors"
+    );
+    assert_eq!(one.culprit.as_deref(), Some("/cart"), "the file is not the culprit");
+}
+
+/// A map can have no position for a module of the app, and the lookup then gives a token with no source. So
+/// a newer frame of the app with a source must show that the code is of the bundler. The hashes are from the
+/// code before the rule.
+#[test]
+fn a_stack_with_no_newer_source_of_the_app_stays_as_before() {
+    let of = |message: &str, stack: &[(&str, u64)]| {
+        let event = symbolicated_vite_event(message, stack);
+        let in_app = frames(&event).iter().all(|frame| frame.in_app);
+        (in_app, grouping::hashes(&event, Version::Two).0)
+    };
+    let undefined = "Cannot read properties of undefined (reading 'value')";
+
+    let hashes = [
+        of(undefined, &[FIRST]),
+        of(undefined, &[SECOND]),
+        of("Unable to preload CSS for /build/cart.css", &[STACK_ONE[0]]),
+        // The page is older than the frame with no source, so it proves nothing.
+        of(
+            "Unable to preload CSS for /build/cart.css",
+            &[STACK_ONE[1], STACK_ONE[0]],
+        ),
+    ];
+
+    assert_eq!(
+        hashes,
+        [
+            "942d19ed140a377d19ad871deb05a21eded6b2e9f24387c84b7cf9bf30f1f7b1",
+            "56a3d3fad24fe6b5ebe61ebbfa88a0f0edd050d9c693f38a482aca95e6f6e7dd",
+            "816859e08a10a066b39107e69b0778c803ef4e410037f87c1fd42c2685fd26ee",
+            "7d6ff452e45b65052fd9980cebc1811e6da3b56d0e14c624bff8fe6bdf681e30",
+        ]
+        .map(|hash| (true, hash.to_owned()))
+    );
+}
+
+/// The code that Vite puts around `import()` has no function name. A function with a name is of the app,
+/// also when it calls a function with a source.
+#[test]
+fn a_named_function_with_no_source_stays_code_of_the_app() {
+    let group = |stack: &[(&str, u64)]| {
+        let event = symbolicated_vite_event("Cannot read properties of undefined (reading 'value')", stack);
+        assert_eq!(frames(&event)[1].filename.as_deref(), Some("src/read.js"));
+        assert!(frames(&event)[0].in_app, "{stack:?}");
+        grouping::group(&event).fingerprint
+    };
+
+    assert_ne!(group(&[PARSED, READ]), group(&[PARSED_AGAIN, READ]));
+}
+
+/// The frames of an async stack that wait are older than the code of the bundler. They change nothing.
+#[test]
+fn the_older_frames_of_an_async_stack_do_not_change_the_rule() {
+    let stack = [STACK_ONE[1], STACK_ONE[0], STACK_ONE[1], STACK_ONE[2]];
+
+    let event = symbolicated_vite_event("The cart is empty", &stack);
+
+    let in_app: Vec<bool> = frames(&event).iter().map(|frame| frame.in_app).collect();
+    assert_eq!(in_app, [true, false, true, true]);
+}
+
+/// A frame of one exception proves nothing for the stack of the other exception.
+#[test]
+fn each_exception_of_an_event_has_its_own_proof() {
+    let mut event = vite_event("The cart is empty", &STACK_ONE);
+    let values = &mut event.exception.as_mut().unwrap().values;
+    let mut cause = values[0].clone();
+    cause.stacktrace.as_mut().unwrap().frames.truncate(1);
+    values.insert(0, cause);
+
+    symbolicate::symbolicate(&mut event, &mut vite_maps());
+
+    let in_app: Vec<Vec<bool>> = event
+        .exception
+        .as_ref()
+        .unwrap()
+        .values
+        .iter()
+        .map(|value| {
+            let frames = &value.stacktrace.as_ref().unwrap().frames;
+            frames.iter().map(|frame| frame.in_app).collect()
+        })
+        .collect();
+    assert_eq!(in_app, [vec![true], vec![false, true, true]]);
+}
+
+/// The app can call a library from a module with no position in the map. If the library was a proof, the
+/// event had no frame of the app, and the errors of two callers became one issue. The same applies to a file
+/// that the server knows only by its name.
+#[test]
+fn a_newer_frame_of_a_library_or_of_a_bundler_file_is_no_proof() {
+    let map = std::fs::read_to_string(fixture("vite/one").join(format!("{CART}.map"))).unwrap();
+    let library = map.replace("../src/cart.js", "../node_modules/cart/index.js");
+    assert_ne!(map, library);
+    let mut maps = vite_maps();
+    let library = Arc::new(symbolicate::parse(library.as_bytes()).unwrap());
+    maps.0.insert(format!("~/build/{CART}"), library);
+    let mut in_app = |stack: &[(&str, u64)]| {
+        let mut event = vite_event("The cart is empty", stack);
+        symbolicate::symbolicate(&mut event, &mut maps);
+        frames(&event).iter().map(|frame| frame.in_app).collect::<Vec<_>>()
+    };
+
+    assert_eq!(in_app(&[STACK_ONE[0], STACK_ONE[2]]), [true, false]);
+    assert_eq!(in_app(&[STACK_ONE[0], STACK_TWO[0]]), [true, false]);
+    assert_eq!(in_app(&STACK_ONE), [false, true, false], "the page is a proof");
+}
+
+/// The maps of the builds, as the debug ids find them.
+struct ByFile(ByName);
+
+impl Maps for ByFile {
+    fn map_for(&mut self, url: &str, debug_id: Option<&str>) -> Option<Arc<SourceMap>> {
+        self.0.map_for(url, debug_id)
+    }
+
+    fn by_debug_id(&self) -> bool {
+        true
+    }
+}
+
+/// The event of a stack of `vite/stacks.txt`. A line has the form `at total (URL:1:41)`, `at URL:1:41` or
+/// `total@URL:1:41`.
+fn real_event(title: &str) -> Event {
+    let text = std::fs::read_to_string(fixture("vite/stacks.txt")).unwrap();
+    let (_, stack) = text.split_once(&format!("{title}: ")).expect("the stack");
+    let lines = stack.lines().skip(1).take_while(|line| line.starts_with(' '));
+    let mut stack: Vec<Value> = lines
+        .map(|line| {
+            let line = line.trim().trim_end_matches(')');
+            let (name, place) = line.split_at(line.find("https://").expect("a URL"));
+            let name = name.trim_start_matches("at ").trim_end_matches([' ', '(', '@']);
+            let mut place = place.rsplitn(3, ':');
+            let mut number = || place.next().unwrap().parse::<u64>().unwrap();
+            let (column, line) = (number(), number());
+            let url = place.next().unwrap();
+            let mut frame =
+                json!({ "abs_path": url, "filename": url, "lineno": line, "colno": column, "in_app": true });
+            if !name.is_empty() {
+                frame["function"] = json!(name);
+            }
+            frame
+        })
+        .collect();
+    stack.reverse();
+    js_event(json!({
+        "exception": { "values": [
+            { "type": "RangeError", "value": "The cart is empty", "stacktrace": { "frames": stack } }
+        ] },
+    }))
+}
+
+fn in_app(event: &Event) -> Vec<bool> {
+    frames(event).iter().map(|frame| frame.in_app).collect()
+}
+
+/// In `vendor`, the code of Vite is before the first token of its line. In `grown`, the app has more code, so
+/// the minifier gives other names, and a token with no source is before the code of Vite. In `raw`, the line
+/// has no token. The map of a debug id is of exactly this file, so the three are the same code.
+#[test]
+fn with_a_debug_id_a_position_with_no_token_has_no_source() {
+    // Firefox also gives the function that called `then`, and the function that called `import()`.
+    let browsers = [
+        ("chromium", vec![false, true, true]),
+        ("firefox", vec![true, false, false, true, true]),
+    ];
+    for (browser, expected) in browsers {
+        let mut fingerprints = Vec::new();
+        for build in ["vendor", "grown", "raw"] {
+            let mut event = real_event(&format!("{build}, {browser}"));
+            symbolicate::symbolicate(&mut event, &mut ByFile(vite_maps()));
+
+            assert_eq!(in_app(&event), expected, "{build}, {browser}");
+            fingerprints.push(grouping::group(&event).fingerprint);
+        }
+        fingerprints.dedup();
+        assert_eq!(fingerprints.len(), 1, "{browser}: one error is one issue");
+    }
+}
+
+/// The map of a release can be of another build, so a position with no token stays as before.
+#[test]
+fn with_the_map_of_a_release_a_position_with_no_token_stays_code_of_the_app() {
+    for title in ["vendor, chromium", "vendor, firefox", "raw, chromium", "raw, firefox"] {
+        let mut event = real_event(title);
+        symbolicate::symbolicate(&mut event, &mut vite_maps());
+
+        assert!(in_app(&event).iter().all(|in_app| *in_app), "{title}");
+    }
+}
+
+/// The hashes are from the code before the rule: the hash of all the frames, and the two hashes of
+/// version 1.
+#[test]
+fn with_a_debug_id_an_event_finds_its_old_issue() {
+    let hashes: Vec<[String; 3]> = ["vendor, chromium", "vendor, firefox", "raw, firefox"]
+        .into_iter()
+        .map(|title| {
+            let mut event = real_event(title);
+            symbolicate::symbolicate(&mut event, &mut ByFile(vite_maps()));
+            let (fingerprint, secondary) = grouping::hashes(&event, Version::One);
+            [
+                grouping::hashes(&event, Version::Two).1.unwrap(),
+                fingerprint,
+                secondary.unwrap(),
+            ]
+        })
+        .collect();
+
+    assert_eq!(
+        hashes,
+        [
+            [
+                "be60ecf4bf31c6e747ba5bb7ca9856fd86fe9c37ab687a8ec652300bb7cd60de",
+                "4948b60b2c4389f1fbac06d0611de707c29f9456e70f4d7184ca1e3244668aa7",
+                "125d5d5d6a2bf5e90507d63eddd4fd6f3d92fc8dafc039c84c4ef723d8f9b069"
+            ],
+            [
+                "8e6fcf3d423865a4c5b8b73ade7c19620979af970fbd5277036b1bff5f0e35a6",
+                "e48bff2a06e32b9a71ebcd64da78302711d4274bc7f11071c2b0d63a621c8a90",
+                "f050eaddf85d11a56f0b4d096c90a4e88cb5741256a18247970e73e012d8a2cb"
+            ],
+            [
+                "ffbe81adfb3b8dcefc7840797696656f890a36089a6958f18385100a59c4b6ca",
+                "e37d7fcd911e74e3817c0536b76d923a83be72fe1e1b54f8ee5bfedb8d0d4958",
+                "0bfafc83f848ae0070a46db04313a0fe9783342ca6667dce7b9dcc4dcc4d5887"
+            ]
+        ]
+    );
+}
+
+/// The newer source of the app is necessary for a map of a debug id too. A map does not name the last lines
+/// of a file when they have no source, so a line after the last token is the same as a line with no token.
+#[test]
+fn with_a_debug_id_a_position_with_no_token_needs_a_newer_source_of_the_app() {
+    let at_line = |line: u64, function: Option<&str>, stack: &[(&str, u64)]| {
+        let mut event = vite_event("The cart is empty", stack);
+        let oldest = event.frames_mut().next().unwrap();
+        oldest.lineno = Some(line);
+        oldest.function = function.map(str::to_owned);
+        symbolicate::symbolicate(&mut event, &mut ByFile(vite_maps()));
+        in_app(&event)
+    };
+
+    assert_eq!(at_line(9, None, &STACK_ONE), [false, true, true]);
+    assert_eq!(
+        at_line(9, None, &STACK_ONE[..1]),
+        [true],
+        "a person must see this frame"
+    );
+    assert_eq!(at_line(9, Some("parsed"), &STACK_ONE), [true; 3], "a name of the app");
+}
+
+/// A position that the map does not have can come from a wrong map. So a person sees the frame as before.
+#[test]
+fn a_position_outside_the_map_stays_code_of_the_app() {
+    let wrong_line = |event: &mut Event| {
+        for frame in event.frames_mut() {
+            frame.lineno = Some(9);
+        }
+    };
+    let mut before_the_first_position = vite_event("The cart is empty", &[(PAGE_ONE, 100)]);
+    let mut on_another_line = vite_event("The cart is empty", &STACK_ONE);
+    wrong_line(&mut on_another_line);
+    let empty = symbolicate::parse(br#"{"version":3,"sources":[],"names":[],"mappings":""}"#).unwrap();
+    let mut with_an_empty_map = vite_event("The cart is empty", &STACK_ONE);
+    let empty = Arc::new(empty);
+    let mut empty_maps = ByName(
+        [PAGE_ONE, CART]
+            .map(|file| (format!("~/build/{file}"), Arc::clone(&empty)))
+            .into(),
+    );
+
+    symbolicate::symbolicate(&mut before_the_first_position, &mut vite_maps());
+    symbolicate::symbolicate(&mut on_another_line, &mut vite_maps());
+    symbolicate::symbolicate(&mut with_an_empty_map, &mut empty_maps);
+
+    for event in [before_the_first_position, on_another_line, with_an_empty_map] {
+        assert!(frames(&event).iter().all(|frame| frame.in_app));
+    }
+}
+
+/// Vite and Rolldown give no map for the files that have only their own code. The name tells it. The
+/// setting `[name].[hash].js` is usual too.
+#[test]
+fn a_file_of_the_bundler_with_no_map_is_known_by_its_name() {
+    let in_app = |url: &str, maps: &mut ByName| {
+        let mut event = vite_event("The cart is empty", &[(CART, 41)]);
+        for frame in event.frames_mut() {
+            frame.abs_path = Some(url.to_owned());
+            frame.filename = Some(url.to_owned());
+        }
+        symbolicate::symbolicate(&mut event, maps);
+        frames(&event)[0].in_app
+    };
+    let mut none = ByName(HashMap::new());
+
+    for name in ["preload-helper", "modulepreload-polyfill", "rolldown-runtime"] {
+        // A hash of Vite has uppercase and lowercase letters. A hex hash has lowercase letters only.
+        for hash in ["-Cz78mqem", ".B2hYSXjf", ".BhzzBZKs", "-3f9c2a1b", ".3f9c2a1b"] {
+            let url = format!("https://shop.example.com/build/{name}{hash}.js?v=1");
+            assert!(!in_app(&url, &mut none), "{url}");
+        }
+    }
+    for url in [
+        "https://shop.example.com/build/image-preload-helper-Cz78mqem.js",
+        "https://shop.example.com/build/b-rolldown-runtime-Cz78mqem.js",
+        "https://shop.example.com/build/preload-helper.js",
+        "https://shop.example.com/build/preload-helper.min.js",
+        "https://shop.example.com/build/preload-helper.production.js",
+        "https://shop.example.com/preload-helper/app-Cz78mqem.js",
+        "/srv/app/dist/preload-helper-Cz78mqem.js",
+    ] {
+        assert!(in_app(url, &mut none), "{url}");
+    }
+
+    let cart = vite_maps().0.remove("~/build/cart-DFBrzpRk.js").unwrap();
+    let mut with_a_map = ByName([("~/build/preload-helper-Cz78mqem.js".to_owned(), cart)].into());
+    let url = "https://shop.example.com/build/preload-helper-Cz78mqem.js";
+    assert!(in_app(url, &mut with_a_map), "the map has the source, so it wins");
 }

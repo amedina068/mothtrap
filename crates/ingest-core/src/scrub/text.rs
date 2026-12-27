@@ -210,7 +210,7 @@ pub(super) fn values<'a>(text: &'a str, parent: &str, rules: Rules<'_>) -> Cow<'
     }
     if is_new {
         let is_phone = text.len() >= cards::PHONE_DIGITS && keys::is_phone_id(parent);
-        replace(text, |text| cards::filter_cards(text, is_phone))
+        replace(text, |text| cards::filter_cards(text, is_phone, rules.of_user))
     } else {
         replace(text, cards::filter_cards_for_hash)
     }

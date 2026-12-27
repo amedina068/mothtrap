@@ -5,7 +5,7 @@ use serde_json::json;
 use crate::http::access::ProjectIssue;
 use crate::models::{IssueCommitReference, User};
 use crate::queries::issue_search::{IssueFilters, QueryParams};
-use crate::queries::{channels, event_losses, issue_charts, issue_detail, issue_list};
+use crate::queries::{channels, discarded_groups, event_losses, issue_charts, issue_detail, issue_list};
 use crate::services::local_rate_limit::{LocalLimit, LocalRateLimits};
 use crate::services::project_access::{self, ProjectMember};
 use crate::services::suspect_commits::{self, Viewer};
@@ -27,19 +27,23 @@ pub async fn index(
     let project_id = member.project.id;
     let params = QueryParams::parse(request.uri().query());
 
-    let filters = match IssueFilters::from_params(&params) {
-        Ok(filters) => filters,
-        Err(error) => {
-            // A bad value in the URL shows the default list with a notice.
-            let message = format!(
-                "The {} filter is not valid. The list shows the unresolved issues.",
-                error.filter
-            );
-            inertia::flash("toast", json!({ "type": "warning", "message": message }))?;
+    let (filters, kept, bad) = IssueFilters::from_page_params(&params);
+    if !bad.is_empty() {
+        // The URL loses the bad filters and keeps the others, with a notice.
+        let message = match bad.as_slice() {
+            [filter] => format!("The {filter} filter is not valid. The list uses the other filters."),
+            filters => format!(
+                "These filters are not valid: {}. The list uses the other filters.",
+                filters.join(", ")
+            ),
+        };
+        inertia::flash("toast", json!({ "type": "warning", "message": message }))?;
+        let query = kept.to_query();
+        let mark = if query.is_empty() { "" } else { "?" };
 
-            return Ok(Redirect::to(format!("/projects/{project_id}/issues")).into_response());
-        }
-    };
+        return Ok(Redirect::to(format!("/projects/{project_id}/issues{mark}{query}")).into_response());
+    }
+    let filters = filters.for_viewer(user.id);
 
     // A visit of the page with the short id of an issue of the project opens the issue. A partial
     // reload of the rows stays on the list, so a search that the user still types does not leave it.
@@ -82,6 +86,7 @@ pub async fn index(
                 .rescue(),
             // Not deferred: the notice is above the list, so a late notice moves the rows.
             losses => inertia::lazy(async move || event_losses::lately(project_id).await),
+            discarded => inertia::lazy(async move || discarded_groups::totals(project_id).await),
             can => json!({ "update": member.can_update_issues(), "manage": member.role >= project_access::MANAGE }),
             // The client polls `fresh` with `since` set to this `as_of`.
             as_of => issue_list::as_of(),
@@ -121,8 +126,7 @@ pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request
         None => None,
     };
 
-    let counts = issue_detail::page_counts(&issue);
-    let first_counts = counts.clone();
+    let counts = issue_detail::counts(&issue);
     let detail_issue = issue.clone();
     let suspects_issue = issue.clone();
     let viewer = if member.role >= project_access::MANAGE {
@@ -137,11 +141,7 @@ pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request
         "issues/Show",
         props! {
             project => json!({ "id": member.project.id, "name": member.project.name }),
-            detail => inertia::lazy(async move || {
-                let mut detail = issue_detail::for_issue(&detail_issue, event).await?;
-                detail["issue"]["times_sampled"] = first_counts["times_sampled"].clone();
-                Ok::<_, laravel::Error>(detail)
-            }),
+            detail => inertia::lazy(async move || issue_detail::for_issue(&detail_issue, event).await),
             counts => inertia::optional(async move || Ok::<_, laravel::Error>(counts)),
             chart => inertia::defer(async move || issue_charts::for_issue(issue_id).await)
                 .group("chart")
@@ -151,7 +151,7 @@ pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request
             suspectCommits => inertia::defer(async move || suspect_commits::for_issue(&suspects_issue, viewer).await)
                 .group("suspects")
                 .rescue(),
-            can => json!({ "update": member.can_update_issues() }),
+            can => json!({ "update": member.can_update_issues(), "manage": member.role >= project_access::MANAGE }),
             members => inertia::lazy(async move || issue_list::members(organization_id).await),
             tickets => inertia::lazy(async move || issue_tickets::fields(issue_id).await),
             // The commits whose message names the issue in a fix reference. Text only.

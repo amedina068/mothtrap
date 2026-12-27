@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { ChevronsUpDown, LogOut, UserRound } from 'lucide-react';
+import { Bot, ChevronsUpDown, LogOut, UserRound } from 'lucide-react';
 
 import { useIconRail } from '@/components/app/use-icon-rail';
 import {
@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/sidebar';
 import { initials } from '@/lib/nav';
 import { logout } from '@/routes';
+import { index as agentsIndex } from '@/routes/agents';
 import { edit as profileEdit } from '@/routes/profile';
 
 /** The user menu at the foot of the sidebar. It reads `name` and `email`. */
@@ -66,6 +67,12 @@ export default function NavUser() {
                             <Link href={profileEdit()} onClick={closeSheet}>
                                 <UserRound />
                                 Profile
+                            </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild>
+                            <Link href={agentsIndex()} onClick={closeSheet}>
+                                <Bot />
+                                AI agents (MCP)
                             </Link>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />

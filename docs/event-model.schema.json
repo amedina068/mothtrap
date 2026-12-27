@@ -48,6 +48,7 @@
     "contexts": { "$ref": "#/$defs/contexts" },
     "tags": {
       "type": "object",
+      "maxProperties": 200,
       "propertyNames": { "minLength": 1, "maxLength": 64 },
       "additionalProperties": { "type": "string", "maxLength": 200 }
     },
@@ -183,7 +184,8 @@
         "pre_context": { "type": "array", "maxItems": 5, "items": { "$ref": "#/$defs/contextLine" } },
         "context_line": { "$ref": "#/$defs/contextLine" },
         "post_context": { "type": "array", "maxItems": 5, "items": { "$ref": "#/$defs/contextLine" } },
-        "vars": { "type": "object" }
+        "vars": { "type": "object" },
+        "source_map_skipped": { "const": true }
       }
     },
     "breadcrumb": {

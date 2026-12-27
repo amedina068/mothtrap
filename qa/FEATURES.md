@@ -60,6 +60,7 @@ An organization has three roles: owner, admin and member. An outsider is a user 
 | See the projects, issues, releases, keys page, settings page, alerts, channels and members of the organization | Yes | Yes | Yes | No, the app answers 404 |
 | Resolve, mute, unresolve, assign and comment on issues, also in bulk | Yes | Yes | Yes | No |
 | Create a project | Yes | Yes | No, 403 | No |
+| Delete an issue, delete and discard, stop a discard | Yes | Yes | No, 403 | No |
 | Change project settings, hide environments, delete a project | Yes | Yes | No, read-only | No |
 | Create, edit, rotate, disable and enable keys | Yes | Yes | No | No |
 | See the Mothtrap browser key and the hint of the server key | Yes | Yes | Yes | No |
@@ -91,7 +92,7 @@ Rules for every role:
 | 500 | "The server had an error" |
 | 503 | "Mothtrap is not available now" |
 
-The 403, 404, 419 and 500 pages have a "Go to the dashboard" link.
+The 403, 404, 419 and 500 pages have a "Go to projects" link. The 404 page of a missing issue also has "Go to issues".
 
 ---
 
@@ -111,7 +112,7 @@ QA steps:
 3. Paste a wrong token and click "Continue". Expected: the alert "The token in this URL is not correct. Copy the full setup URL again."
 4. Paste the full setup URL from `instance.json` and click "Continue". Expected: the title "Set up Mothtrap" with three fields: "Name", "Email address" and "Password".
 5. Submit the form empty. Expected: an error next to each required field.
-6. Enter a weak password, for example `password`. Expected: an error that gives the password rules. A production instance needs 12 characters, mixed case, a number and a symbol.
+6. Enter a short password, for example `password`. Expected: an error that the password must have 12 characters or more. A production instance has no rule for capital letters, numbers or symbols. Then enter `password1234`. Expected on a production instance: "This password is too common. Choose another one." The email of the account gives the same error.
 7. Fill in a name, `owner@example.com` and a strong password. Click "Show the password". Expected: you can read the password. Click "Create your account". Expected: you are logged in and you see the first-event page of "My first project".
 8. Open `<url>/setup` again. Expected: the login page with "This instance is already set up. Log in with your account."
 9. Open `<url>/register`. Expected: 404. Mothtrap has no public sign-up.
@@ -143,7 +144,7 @@ QA steps:
 1. Click "Forgot your password?" on the login page. Expected: "Forgot password" with the field "Email address".
 2. Enter the email of the member and click "Email password reset link". Expected: "We have emailed your password reset link."
 3. Read the email in the container log. Open the reset link. Expected: "Reset password" with the email filled in.
-4. Enter a new strong password two times and click "Reset password". Expected: the login page with "Your password has been reset."
+4. The page asks for the password one time. Enter a new password with 12 characters or more. Click "Show the password". Expected: you can read it. Click "Reset password". Expected: the login page with "Your password has been reset."
 5. Log in with the new password. Expected: the login works. The old password does not work.
 6. Open the same reset link again. Expected: an error that the link is not valid.
 7. Ask for a reset for an email with no account. Expected: a clear answer. Write the exact text in your report.
@@ -174,7 +175,7 @@ QA steps:
 
 QA steps:
 
-1. Open `<url>/settings/security`. Expected: "Confirm password" with one field.
+1. Open `<url>/settings/security`. Expected: "Confirm password" with one field and "Enter your password to continue." When a button sent you to the page, the text also says "Then fill in the form or click the button again."
 2. Enter a wrong password. Expected: an error, and you stay on the page.
 3. Enter the right password. Expected: the security page opens.
 4. Open the security page again in the same session. Expected: no password question.
@@ -189,7 +190,7 @@ QA steps:
 
 1. Open "Settings". Expected: the "Profile" page with "Name" and "Email address", and the navigation "Profile", "Security", "Appearance".
 2. Change the name and click "Save". Expected: "Profile updated." The new name shows in the sidebar.
-3. Change the email to a new `example.com` address and click "Save". Expected: a notice that the email is not verified, with a link to send the verification email.
+3. Change the email to a new `example.com` address. Expected: the field "Current password" shows. Enter the password and click "Save". Expected: a notice that the email is not verified, with a link to send the verification email.
 4. Open `<url>/projects`. Expected: the app goes to "Email verification" with "Resend verification email".
 5. Click "Resend verification email". Read the email in the container log. Open the link. Expected: the email is verified and the dashboard works again.
 6. Enter the email of another user. Expected: an error that the email is taken.
@@ -303,7 +304,7 @@ QA steps:
 
 QA steps:
 
-1. Open the first-event page of a new project. Expected: "Send the first event to <project>", the box "Waiting for the first event" and "What is your app?" with the tab of the platform open. With no platform, the choices have a border, and the text "Your new server key is ready. Choose your app to see it in the steps." is above them.
+1. Open the first-event page of a new project. Expected: "Setup guide" with the name of the project, the box "Waiting for the first event" and "What is your app?" with the tab of the platform open. With no platform, the choices have a border, and the text "Your new server key is ready. Choose your app to see it in the steps." is above them.
 2. Open the tab "Other". Expected: the "Mothtrap URL", the new "Mothtrap server key" and the "Mothtrap browser key", each with a Copy button, and a `curl` command with the server key.
 3. Click each Copy button. Expected: the button shows "Copied", and the clipboard holds the value.
 4. Open each tab of "What is your app?". Expected: each snippet uses the real URL and the real key of this project. No snippet has `mts_...` or an example release. The title "Optional" is above the steps that are not necessary. A back end starts with "Install the SDK." and two lines for `.env`. The last necessary step sends a test error, and "Mothtrap waits for the error." is below it. After one minute, a list says what to check. Reload the page. Expected: the server snippets show `mts_...` with "Make a new server key". Click it. Expected: "Server key 2 is ready. The other keys did not change." and the new key in the snippets.
@@ -352,8 +353,8 @@ QA steps:
 
 QA steps:
 
-1. Open a new link as a guest, for an email with no account. Expected: "Join an organization", "Join Example Inc as member with <email>.", and the fields "Your name", "Password", "Password again".
-2. Enter a name and a strong password two times. Click "Make the account and join". Expected: "You joined Example Inc." and the projects page.
+1. Open a new link as a guest, for an email with no account. Expected: "Join an organization", "Join Example Inc as member with <email>.", and the fields "Your name" and "Password" with "Show the password".
+2. Enter a name and a password with 12 characters or more. Click "Make the account and join". Expected: "You joined Example Inc." and the projects page.
 3. Open the same link again. Expected: "This invitation link does not work. It expired, or somebody used it."
 4. Invite the email of the outsider. Open the link as a guest. Expected: "An account with this email exists. Log in, then open the link again." and "Log in".
 5. Log in as the outsider and open the link. Expected: "Join Example Inc". Click it. Expected: the outsider joins and sees the projects of Example Inc.
@@ -372,14 +373,14 @@ QA steps:
 
 QA steps:
 
-1. Open "Keys" as the owner. Expected: "Client keys" and the section "Mothtrap keys". The section has the "Mothtrap URL" with a Copy button, then the card "Server key" (scope `server`) and the card "Browser key" (scope `browser`).
+1. Open "Keys" as the owner. Expected: the title "Keys". The page has the "Mothtrap URL" with a Copy button, then the card "Server key" and the card "Browser key". The scope shows on a card only when the name does not say it.
 2. Read the server key card. Expected: `mts_`, 28 dots and the last 4 characters of the key. The text "Mothtrap shows a server key one time, when it is new. Rotate this key to see a new value." The card has no Copy button and no "Reveal" button.
-3. Read the browser key card. Expected: the full `mtp_` key with a Copy button, "Active", the rate limit and when the key was last used. Click Copy. Expected: the clipboard holds the key.
-4. Click "Rotate" on the server key. Expected: the dialog "Rotate the key Server key?", which says that Mothtrap shows the new key one time. Click "Rotate the key". Expected: "Key rotated. Update the SDKs that use the old value." and the box "Copy the server key Server key now." with the full value, "Copy the server key" and "Done". Click "Done". Expected: the box goes away, and the card shows only the new hint. Reload the page. Expected: no box.
+3. Read the browser key card. Expected: the full `mtp_` key with a Copy button, "Active", "Allowed origins: any." with "Change", the rate limit and when the key was last used. Click Copy. Expected: the clipboard holds the key.
+4. Click "Rotate" on the server key. Expected: the dialog "Rotate the server key?", which says that Mothtrap shows the new key one time. Click "Rotate the key". Expected: "Key rotated. Update the SDKs that use the old value." and the box "Copy your server key now." with the full value, "Copy the server key" and "Done". Click "Done". Expected: the box goes away, and the card shows only the new hint. Reload the page. Expected: no box.
 5. Send a batch to `POST /api/ingest/v1/batch` with the new server key, with no wait. Expected: `202`. After 5 seconds, send it with the old key. Expected: `403 invalid_key`.
 6. Click "Rotate" on the browser key, then "Rotate the key". Expected: "Key rotated. Update the SDKs that use the old value." The card shows the new `mtp_` key in full. No one-time box shows.
 7. Click "Disable" on the browser key. Expected: "Key disabled. The ingest refuses it within 5 seconds." and "Disabled". After 5 seconds, a batch with the key gets `403 key_disabled`. Click "Enable". Expected: "Key enabled." and the key works again.
-8. Click "Edit" on a Mothtrap key. Change the name and set the rate limit to 5. Expected: "Key saved." The card shows "Limit: 5 events a minute."
+8. Click "Edit" on a Mothtrap key. Change the name and set the rate limit to 5. Expected: "Key saved." The card shows "Limit: 5 events a minute." Clear the limit. Expected: "Limit of the project: 1,000 events a minute." If the project has no limit, the card says "Default limit of the project: 1,000 events a minute."
 9. Send a batch with the server key and the header `Origin: https://shop.example.com`. Expected: `403 server_key_in_browser`. Reload "Keys". Expected: the server key card has the warning "This server key was used from a browser at <time>." and "Rotate it, and use the browser key in the front end." Rotate the server key. Expected: the warning goes away.
 10. Look for Sentry or Rollbar text on the page. Expected: no section, no key and no endpoint URL of Sentry or Rollbar.
 11. As the member, open "Keys". Expected: no edit, rotate or disable controls. The Mothtrap server key shows its hint and "Only an owner or an admin can rotate it."
@@ -438,7 +439,7 @@ QA steps:
 ### F-22 Personal data scrubbing (PII)
 
 - Role: owner, admin set the rules. Every user sees the result.
-- Location: project settings, panel "Personal data (PII)", and the issue page.
+- Location: project settings, "Advanced", "Personal data", and the issue page.
 - Must do: remove the values of sensitive keys, cookies, the `Authorization` header, card numbers, webhook paths, tokens in text and token-like URL path parts before Mothtrap stores an event. Keep `code`, `key`, `true`, `false` and email addresses in the data of the app. The switch "Hide email addresses" is off by default. When it is on, filter each address in new events. Extra key words remove more values. The default rules do not filter a key in "Allowed keys".
 
 QA steps:
@@ -462,7 +463,7 @@ QA steps:
 
 QA steps:
 
-1. Open "Issues" of "Storefront". Expected: "Issues", the tabs "Unresolved" (default), "Resolved", "Muted" and "All", the search field, the filters "Level", "Environment" and "Release", and "Sort by".
+1. Open "Issues" of "Storefront". Expected: "Issues", the tabs "Unresolved" (default), "Resolved", "Muted" and "All", the search field, the filters "Level", "Environment", "Release", "Last seen" and "Assignee", and "Sort by".
 2. Read a row. Expected: a checkbox, the message, the short class name and the place of the error, a level badge, a 24-hour chart, the events, the users, "Last seen" and the assignee. A regression has a "Regression" badge.
 3. Click each tab. Expected: the counts on the tabs match the rows.
 4. Type part of a title in the search field. Expected: the list changes after a short pause, with only the matching issues.
@@ -473,14 +474,20 @@ QA steps:
 9. Send 60 events with 60 different messages to one project. Open its issue list. Expected: "1-50 of N", "Previous" and "Next". "Next" opens the next page.
 10. Open the "Unresolved" tab of "Other API". Expected: "No errors yet." and "Open the setup guide".
 11. Put a bad value in the URL, for example `?status=closed`. Report what the list shows.
-12. Planned: search by tag with `key:value`, for example `browser:Chrome`. Expected: only the issues with that tag value.
-13. Planned: the list updates by itself when a new event arrives.
+12. Type `browser:Chrome` in the search field and press Enter. Expected: only the issues with that tag value, and a chip with a remove button.
+13. Type `user:` and the id, the username or the email of a user that an event has. Press Enter. Expected: only the errors of that user.
+14. Type `url:` and the start of a path, for example `url:/checkout`. Press Enter. Expected: only the errors with that path. A full URL gives the same result, because the search does not read the domain or the query.
+15. Select "Assignee: Assigned to me", then "Nobody", then a member. Expected: each choice shows the matching issues.
+16. Select "Last seen: Last hour", then a custom range. Expected: the list has only the issues with an event in that time.
+17. Press `/`. Expected: the focus moves to the search field.
+18. Search for a user that no event has. Expected: a message that tells why the list is empty and what to do.
+19. Planned: the list updates by itself when a new event arrives.
 
 ### F-24 Bulk actions and Undo
 
 - Role: every user of the organization.
 - Location: the issue list.
-- Must do: select issues and resolve, mute, unresolve or assign them in one action.
+- Must do: select issues and resolve, mute, unresolve, assign or delete them in one action.
 
 QA steps:
 
@@ -513,6 +520,7 @@ QA steps:
 11. Open `?event=00000000000000000000000000000000`. Expected: the issue page with its newest event and the notice "The event of this link is deleted. This is the newest event." Open `?event=abc`. Expected: 404.
 12. Open "Ticket" next to "Assign". Expected: one item for each connected tracker and "Link a ticket". With no integration, an admin sees "Connect GitHub or Linear" and "Link a ticket", and a member sees only "Link a ticket". Link the URL "https://example.com/1". Expected: the dialog stays open with the URL and an error.
 13. Open an issue with a minified frame. Expected: "Minified code. Upload source maps to see the file and line." with the command, a copy button and a link to the client CLI. If the event has no release, the text says that source maps cannot apply to it. Upload the source maps and send the error again. Expected: the source lines and no such text.
+14. Open an issue from the issue list. Expected: the buttons "Previous issue" and "Next issue", in the order of the list. Press `j` and `k`. Expected: the next and the previous issue. At the end of the list, `j` says "Last issue of this page." and `k` says "First issue of this page." Press `e`, `m` and `a`. Expected: resolve, mute and the "Assign" menu. Press `?` or click the keyboard button. Expected: a dialog with the shortcuts. Open an issue from a link outside the list. Expected: no "Next issue" button.
 
 ### F-26 Issue states: resolve, resolve in the next release, mute, unresolve
 
@@ -522,16 +530,36 @@ QA steps:
 
 QA steps:
 
-1. On an unresolved issue, click "Resolve". Expected: "Issue resolved." The badge shows "Resolved", and the button becomes "Unresolve". "Activity" shows "resolved the issue".
-2. Click "Unresolve". Expected: "Issue unresolved." and the state "Unresolved".
-3. Open the chevron "More resolve options" and click "Resolve in the next release". Expected: "Issue resolved in <release>." An event of the same release does not reopen it. An event of a newer release reopens it.
+1. On an unresolved issue, click "Resolve". Expected: "MOTH-<id> resolved." The badge shows "Resolved", and the button becomes "Unresolve". "Activity" shows "resolved the issue".
+2. Click "Unresolve". Expected: "MOTH-<id> unresolved." and the state "Unresolved".
+3. Open the chevron "More resolve options" and click "Resolve in the next release". Expected: "MOTH-<id> resolved in <release>." An event of the same release does not reopen it. An event of a newer release reopens it.
 4. Open an issue with no release. Expected: "Resolve in the next release" is disabled with "The issue has no release."
-5. Click "Mute", then "For 1 hour". Expected: "Issue muted." and "until <time>". The button becomes "Unmute".
-6. Click "Mute", then "Until a date…". Enter a date in the past and click "Mute". Expected: an error that the date must be in the future.
-7. Enter a date in the future. Expected: "Issue muted." with that time.
-8. Click "Mute", then "Until I unmute it". Expected: a mute with no end.
+5. Click "Mute". Expected: "MOTH-<id> muted. It comes back if it gets worse." and "until it gets worse: <number> events in one hour". The number is 10 times the busiest hour, and at least 50. The button becomes "Unmute". Click it, open "More mute options" and click "For 1 hour". Expected: "until <time>". After that time, the issue is "Unresolved", and the rules "A resolved issue comes back" send one alert.
+6. Open "More mute options" and click "Until a date…". Enter a date in the past and click "Mute". Expected: an error that the date must be in the future.
+7. Enter a date in the future. Expected: "MOTH-<id> muted." with that time.
+8. Open "More mute options" and click "Until I unmute it". Expected: "until you unmute it".
 9. Resolve an issue. Send a new event for the same error with no release. Expected: the issue is "Unresolved" again with the badge "Regression".
 10. Mute an issue. Send a new event for it. Expected: the count goes up, and the issue stays muted.
+11. Mute an issue with "Mute". Send its number of events in one hour. Expected: the issue is "Unresolved" again. The header says "It came back because it is <number> times more frequent". The rules "A resolved issue comes back" send one alert with the same reason.
+12. Open "More mute options" and click "Until more events…". Enter 20. Send 20 events. Expected: the issue comes back after the last one.
+
+### F-26a Delete an issue, and discard an error
+
+- Role: admin or owner. A member does not see the button.
+- Location: the "Delete" menu on the issue page and in the bulk bar. The issue list links to "Discarded errors". The project settings link to it too.
+- Must do: remove an issue with its data after a confirm step, and stop the storage of an error that nobody wants to see.
+
+QA steps:
+
+1. Click "Delete", then "Delete…". Expected: a dialog that names the issue and the number of its events. The focus is on "Cancel".
+2. Confirm. Expected: the issue list with "Issue deleted." and with the filters that it had before. Click Back in the browser. Expected: the deleted issue does not show. The issue is not in the list, the search, the REST API or the MCP tools. Its URL answers 404.
+3. Send the same error. Expected: a new issue with one event.
+4. Click "Delete", then "Delete and discard…". Expected: the dialog says that the title and the culprit stay on the page of the discarded errors. Confirm. Expected: the issue list says "1 discarded error is not in this list." Send the same error 3 times. Expected: no new issue and no alert.
+5. Click "1 discarded error". Expected: the error with 3 events, the time of the last one and your name.
+6. Click "Stop the discard". Expected: the row goes away. Send the error again. Expected: a new issue.
+7. Select 2 issues in the list and delete them. Expected: "2 issues deleted."
+8. Open the list in 2 tabs. Delete an issue in the first tab, then delete the same issue in the second tab. Expected: a red toast, "Nothing changed. This issue was already deleted."
+9. Delete each issue of a project. Expected: the list says "No issues." and "Each issue of this project was deleted." The menu does not have "Setup guide".
 
 ### F-27 Assign an issue
 
@@ -541,9 +569,9 @@ QA steps:
 
 QA steps:
 
-1. Click "Assign" and select Ben. Expected: "Issue assigned." The button shows "Ben Example". "Activity" shows "assigned the issue to Ben Example".
+1. Click "Assign" and select Ben. Expected: "MOTH-<id> assigned." The button shows "Ben Example". "Activity" shows "assigned the issue to Ben Example".
 2. Open "Assign" again. Expected: a check next to Ben, and "Remove the assignee".
-3. Click "Remove the assignee". Expected: "Assignee removed."
+3. Click "Remove the assignee". Expected: "Assignee removed from MOTH-<id>."
 4. Open the issue list. Expected: the assignee column matches.
 
 ### F-28 Comments and activity
@@ -596,11 +624,11 @@ QA steps:
 
 QA steps:
 
-1. Open "Settings". Expected: "Project settings" with the project id, the panels "General", "Personal data (PII)" and "Environments", and the section "Delete the project".
-2. Look at "Save the settings" before a change. Expected: disabled.
+1. Open "Settings". Expected: "Project settings" with "Name", "Repository", "Environments", "Discarded errors", a closed part "Advanced" and "Delete the project". The line below "Advanced" gives the present retention, limits and PII rules. If the project has allowed keys, the line names them, for example "Not hidden: password, token." Open it. Expected: these settings, the platform and the project id.
+2. Look at "Save the name" and "Save the advanced settings" before a change. Expected: disabled.
 3. Set "Event retention (days)" to 0, then to 3651. Expected: an error for each value.
-4. Set the retention to 30 and the rate limit to 500. Click "Save the settings". Expected: "Project settings saved." The values stay after a reload.
-5. Clear the rate limit. Save. Expected: no limit.
+4. Set the retention to 30 and the rate limit to 500. Click "Save the advanced settings". Expected: "Project settings saved." The values stay after a reload.
+5. Clear the rate limit. Save. Expected: the field shows "1,000 (default)", and the line below "Advanced" says "At most 1,000 events each minute." With `MOTHTRAP_DEFAULT_RATE_LIMIT=0`, they say "No limit" and "No rate limit."
 6. Click "Delete the project". Expected: a dialog that asks you to type the project name. "Delete" is disabled until the name matches.
 7. Type the name and click "Delete". Expected: "Project <name> deleted." and the projects page. The keys of the project get `403 invalid_key` from the ingest.
 8. As the member, open "Settings". Expected: disabled fields and "Only an admin or an owner can change these settings." No delete section.
@@ -617,7 +645,7 @@ QA steps:
 
 QA steps:
 
-1. Open "Alerts" of "Storefront". Expected: "Alert rules" with 3 rules. Each card shows the name, "Active" or "Paused", a description, the channels, and the last alert.
+1. Open "Alerts" of "Storefront". Expected: "Alerts" with 3 rules. Each card shows the name, "Active" or "Paused", a description, the channels, and the last alert.
 2. Click "New rule". Expected: a dialog with "Name", "Send when" ("A new issue", "A resolved issue comes back", "An issue gets many events"), "Environment", "Level" and "Channels". All active channels are checked.
 3. Select "An issue gets many events". Expected: the fields "Events", "In minutes" and "Cooldown (minutes)" show. The text below the cooldown says that it applies to each issue.
 4. Set "Events" to 0. Expected: an error.
@@ -634,7 +662,7 @@ QA steps:
 
 QA steps:
 
-1. Open "Channels". Expected: "Notification channels" with "Add a channel", the 3 demo channels, and a warning that mail goes to the log.
+1. Open "Channels". Expected: "Channels" with "Add a channel", the 3 demo channels, and the warning "Email is not set up, so email alerts are not sent." with the link "Set up email". The card of a webhook, Slack or Discord channel shows only the host of its URL, for example `https://hooks.slack.com/…`, because the path is a secret.
 2. Click "Add a channel". Expected: the type is "Slack", because this server does not send email. Select "Email". Enter `alerts@example.com`. Click "Add the channel". Expected: a warning that the channel gets no alerts, because this server does not send email. The card has "Add to all alert rules".
 3. Click "Send a test" on the email channel. Expected: "Test email logged, not sent. Set MAIL_MAILER to a mailer that sends email." The email is in the container log.
 4. Click "+ Slack". Enter `https://example.com/hook`. Expected: "The URL must start with https://hooks.slack.com/."
@@ -684,6 +712,21 @@ QA steps:
 8. Click **Revoke token** for `qa-page`. Then call the API with that token. Expected: 401.
 9. As cleo, send `DELETE /settings/tokens/<id>` for a token of ana. Expected: 404.
 
+### F-45 AI agents page
+
+- Role: each user, also a member with the lowest role.
+- Location: `<url>/settings/agents` (**Account**, then **AI agents (MCP)**). The user menu, **Integrations**, the API tokens page and the setup guide of a project with an event have a link to it.
+- Must do: connect Claude Code, Codex, Cursor or another agent to all the projects of the user. Each agent has its own token. Show the token one time. Show when the agent uses it.
+
+QA steps:
+
+1. As cleo, open the page. Expected: "Confirm password" first, then the page with no token value.
+2. Choose each agent. Expected: step 2 and step 3 change. Each command has the URL of the instance and no token. Step 2 has no copy button.
+3. Click **Make a token for Claude Code**. Expected: step 2 has the token. The abilities are `issues:read`, `issues:write`, `projects:read` and `releases:read`, and the expiry is 90 days.
+4. Call `/mcp` with the token. Expected: in about 3 seconds, the page says "Connected", with no reload.
+5. Choose Codex. Make a token and wait for one minute. Expected: the page says what to do. After five minutes, it stops its checks and shows **Check again**.
+6. Reload the page. Expected: no token value. "Your agents" shows the token and its last use.
+
 ### F-36 REST API
 
 - Role: a developer with a token.
@@ -703,7 +746,7 @@ QA steps:
 9. Send `{}`. Expected: 422 "Send status, assignee_id, or both."
 10. Assign the issue to the outsider id. Expected: 422 "The assignee must be a member of the organization of the project."
 11. Call `POST /api/v1/issues/<id>/comments` with a body. Expected: 201. Read `GET /api/v1/issues/<id>/comments`. Expected: the comment.
-12. Use the read-only token for a PATCH. Expected: 403 "This token does not have the issues:write ability."
+12. Use the read-only token for a PATCH. Expected: 403 "This token does not have the issues:write ability." Use the token of step 1 of F-35 for `DELETE /api/v1/issues/<id>`. Expected: 403 "This token does not have the issues:delete ability."
 13. Use the owner token on the project of "Other Corp". Expected: 404, the same as an id that does not exist.
 14. Send more than 300 requests in one minute. Expected: 429 with `Retry-After`.
 15. Compare each response with the OpenAPI file. Expected: the same fields, types and status codes.
@@ -716,7 +759,7 @@ QA steps:
 
 QA steps:
 
-1. Run `<cli> mcp:connect --client=claude`. Expected: the two lines of the README. The token is not in the second line.
+1. Run `<cli> mcp:connect --client=claude`. Expected: the two lines of the README, with `--scope user`. The token is not in the second line.
 2. Call `initialize`, then `tools/list`, with the owner token. Expected: the tools `list-projects`, `list-issues`, `get-issue`, `list-events`, `get-event`, `resolve-issue`, `unresolve-issue`, `mute-issue`, `assign-issue`, `comment-issue` and `list-releases`.
 3. Call `tools/list` with the read-only token. Expected: no write tools. Call `resolve-issue` with this token. Expected: `missing_ability`, and the issue does not change.
 4. Call `get-issue` for a Storefront issue. Expected: the issue, its latest event and the in-app frames, in at most 24,000 characters. Call it again with `section: exceptions`. Expected: all the frames with their variables, in parts.
@@ -724,6 +767,7 @@ QA steps:
 6. Call `mute-issue` with `for_hours: 0`. Expected: an error with a code, a message and a fix.
 7. Call `get-issue` for an issue of "Other Corp". Expected: `issue_not_found`.
 8. Call `/mcp` with no token. Expected: 401.
+9. Call `list-issues` with no `project`. Expected: the unresolved issues of all the projects of the user, the most recent first, and each issue has its `project`. No issue of "Other Corp" is in the list.
 
 ### F-38 Instance-admin MCP server
 
@@ -749,7 +793,7 @@ QA steps:
 QA steps:
 
 1. Run `status`, then `status --json`. Expected: readable text, then valid JSON with the version, the database, the queue and the ingest health.
-2. Run `doctor --json`. Expected: checks with `ok`, `warn` or `fail`, and a fix for each problem.
+2. Run `doctor --json`. Expected: checks with `ok`, `warn` or `fail`, and a fix for each problem. On a new instance with no email channel, `mail` is `ok`. In the first 2 minutes after the start, the heartbeats are `ok`.
 3. Run `project:list --json` and `project:keys example-demo/storefront --json`. Expected: the projects, and the Mothtrap URL, the hint of the server key and the browser key of Storefront. The JSON has no `dsn` and no `rollbar` field. `project:keys` lists only Mothtrap keys.
 4. Run `project:keys no-such-project --json`. Expected: exit code 2 and the error code `project_not_found`.
 5. Run `project:create --name="CLI project" --json`. Expected: a new project with its Mothtrap server key and browser key, and no `dsn` field. A second `project:keys` of the project shows only the hint of the server key. Run it with `--legacy-keys`. Expected: exit code 2, because the option does not exist.

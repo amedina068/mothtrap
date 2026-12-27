@@ -27,7 +27,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             auth => json!({ "user": user.as_ref().map(SharedUser::from) }),
             sidebarOpen => sidebar_open,
             workspace => inertia::lazy(async move || workspace(workspace_user, current_project).await),
-            mail_health => inertia::lazy(async move || if logged_in { mail_health::message() } else { None }),
+            mail_health => inertia::lazy(async move || if logged_in { mail_health::banner() } else { None }),
         })
     }
 
@@ -70,14 +70,15 @@ async fn workspace(user: Option<User>, current_project: Option<ProjectId>) -> la
     };
 
     let projects = queries::projects::live_of_organization(membership.organization.id).await?;
-    let with_issues = queries::projects::with_issues(membership.organization.id).await?;
-    // The menu shows the setup guide until the project has an issue.
+    let not_new = queries::projects::with_a_first_issue(membership.organization.id).await?;
+    // The menu shows the setup guide until the first issue of the project. It does not come back when a
+    // person deletes all the issues.
     let summary = |project: &Project| {
         json!({
             "id": project.id,
             "name": project.name,
             "platform": project.platform,
-            "has_issues": with_issues.contains(&project.id),
+            "had_issue": not_new.contains(&project.id),
         })
     };
     let current = projects

@@ -7,7 +7,7 @@
     "item": [
         {
             "name": "REST API v1",
-            "description": "The Mothtrap API reads the projects, issues, events and releases of one Mothtrap instance, and changes the state of issues. Each instance has its own URL.\n\nSend a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A person can also make a token on the **API tokens** page of the dashboard, and the client CLI gets one with the device login (`POST /auth/device` and `POST /auth/token`, with no token). A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write`, `releases:read` and `releases:write`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.\n\nEach request sees only the projects of the organizations of the token user. A project or an issue of another organization answers 404.\n\nThe `{project}` path segment takes the project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `/projects/acme%2Fweb`. A value of digits is always an id, so a project with the slug `2024` needs the `organization-slug/2024` form. A slug that more than one organization of the user has answers 409, and the message lists each `organization-slug/project-slug`. The `{issue}` path segment takes the issue id or the short id, for example `/issues/MOTH-48213`. A short id with another prefix answers 404.\n\nEach list uses cursor pagination. The response is `{data, meta}`. `meta` has `per_page`, `total`, `next_cursor`, `prev_cursor`, `from` and `to`. A key with no value is null. Send `per_page` (1 to 100, default 25) and the `cursor` from `meta.next_cursor` or `meta.prev_cursor`. A cursor is an opaque string. Send it with the same filters and sort as the first request. A changed cursor, or a cursor of another sort, gets 422.\n\nErrors use the HTTP status code and a JSON body with `message`. A 422 response also has `errors`, with the messages for each field. Each user can send 300 requests a minute (the `MOTHTRAP_API_RATE_LIMIT` setting). A request over the limit gets 429 with a `Retry-After` header.\n\nEach answer has the `Mothtrap-Version` header with the server version, errors included. `GET /me` returns the user, the organizations and the token of a request.\n\nTimes are UTC, in the format `2026-12-11T10:00:00Z`.\n\nThe OpenAPI document: `{{baseUrl}}/docs/api.json`. Set `apiToken` to an API token.",
+            "description": "The Mothtrap API reads the projects, issues, events and releases of one Mothtrap instance, and changes the state of issues. Each instance has its own URL.\n\nSend a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A person can also make a token on the **API tokens** page of the dashboard, and the client CLI gets one with the device login (`POST /auth/device` and `POST /auth/token`, with no token). A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write`, `issues:delete`, `releases:read` and `releases:write`. A write ability does not give `issues:delete`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.\n\nEach request sees only the projects of the organizations of the token user. A project or an issue of another organization answers 404.\n\nThe `{project}` path segment takes the project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `/projects/acme%2Fweb`. A value of digits is always an id, so a project with the slug `2024` needs the `organization-slug/2024` form. A slug that more than one organization of the user has answers 409, and the message lists each `organization-slug/project-slug`. The `{issue}` path segment takes the issue id or the short id, for example `/issues/MOTH-48213`. A short id with another prefix answers 404.\n\nEach list of projects, issues, events, releases, deploys and source maps uses cursor pagination. The response is `{data, meta}`. `meta` has `per_page`, `total`, `next_cursor`, `prev_cursor`, `from` and `to`. A key with no value is null. Send `per_page` (1 to 100, default 25) and the `cursor` from `meta.next_cursor` or `meta.prev_cursor`. A cursor is an opaque string. Send it with the same filters and sort as the first request. A changed cursor, or a cursor of another sort, gets 422. The other lists have all the rows in `data`, with no `meta`.\n\nErrors use the HTTP status code and a JSON body with `message`. A 422 response also has `errors`, with the messages for each field. Each user can send 300 requests a minute (the `MOTHTRAP_API_RATE_LIMIT` setting). A request over the limit gets 429 with a `Retry-After` header.\n\nEach answer has the `Mothtrap-Version` header with the server version, errors included. `GET /me` returns the user, the organizations and the token of a request.\n\nTimes are UTC, in the format `2026-12-11T10:00:00Z`.\n\nThe OpenAPI document: `{{baseUrl}}/docs/api.json`. Set `apiToken` to an API token.",
             "auth": {
                 "type": "bearer",
                 "bearer": [
@@ -44,7 +44,7 @@
                                         "me"
                                     ]
                                 },
-                                "description": "Returns the user of the token, each organization of the user with the role,\nthe token, and the versions of the server. A token with any product ability\ncan call it. An `instance_admin` token gets 403.\nThe organizations are in the order that the user joined them. `POST /projects`\nuses the first organization. `token.abilities` lists the product abilities\nthat the token can use, so a token with no list of abilities shows all six.\nThe answer never holds the secret or the hash of the token.\n\n`GET /api/v1/me` (v1.me.show)."
+                                "description": "Returns the user of the token, each organization of the user with the role,\nthe token, and the versions of the server. A token with any product ability\ncan call it. An `instance_admin` token gets 403.\nThe organizations are in the order that the user joined them. `POST /projects`\nuses the first organization. `token.abilities` lists the product abilities\nthat the token can use, so a token with no list of abilities shows all of them.\nThe answer never holds the secret or the hash of the token.\n\n`GET /api/v1/me` (v1.me.show)."
                             },
                             "response": []
                         }
@@ -80,7 +80,7 @@
                                         "device"
                                     ]
                                 },
-                                "description": "Starts a device login of the client CLI, after the OAuth 2.0 device\nauthorization grant (RFC 8628). The route needs no token. A form body\nand a JSON body both work.\nShow `user_code` and `verification_uri` to the user, or open\n`verification_uri_complete`. A signed-in user approves the login on that\npage. Then poll `POST /auth/token` with `device_code` every `interval`\nseconds, until the login ends or `expires_in` seconds pass.\nThe token gets the product abilities of `abilities`. With no list, it\ngets each product ability. A write ability also gives its read ability.\n`instance_admin` is refused.\nEach client address can start 10 logins a minute.\n\n`POST /api/v1/auth/device` (v1.auth.device).",
+                                "description": "Starts a device login of the client CLI, after the OAuth 2.0 device\nauthorization grant (RFC 8628). The route needs no token. A form body\nand a JSON body both work.\nShow `user_code` and `verification_uri` to the user, or open\n`verification_uri_complete`. A signed-in user approves the login on that\npage. Then poll `POST /auth/token` with `device_code` every `interval`\nseconds, until the login ends or `expires_in` seconds pass.\nThe token gets the product abilities of `abilities`. With no list, it\ngets each product ability but `issues:delete`. A write ability also gives\nits read ability.\n`instance_admin` is refused.\nEach client address can start 10 logins a minute.\n\n`POST /api/v1/auth/device` (v1.auth.device).",
                                 "body": {
                                     "mode": "raw",
                                     "raw": "{\n    \"client_name\": \"mothtrap-cli on laptop\",\n    \"abilities\": [\n        \"issues:write\",\n        \"releases:write\"\n    ]\n}",
@@ -287,7 +287,7 @@
                                         }
                                     ]
                                 },
-                                "description": "Changes the name, the platform, the event retention or the rate limit.\nSend only the fields to change. Only an admin or an owner can do this.\n\n`PATCH /api/v1/projects/{project}` (v1.projects.update).",
+                                "description": "Changes the name, the platform, the event retention, the rate limit, the\nlimit of each issue or `hide_emails`. Send only the fields to change.\nOnly an admin or an owner can do this.\n\n`PATCH /api/v1/projects/{project}` (v1.projects.update).",
                                 "body": {
                                     "mode": "raw",
                                     "raw": "{\n    \"name\": \"Checkout API\",\n    \"event_retention_days\": 30\n}",
@@ -299,12 +299,294 @@
                                 }
                             },
                             "response": []
+                        },
+                        {
+                            "name": "Get the health of a project",
+                            "request": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{baseUrl}}/api/v1/projects/:project/health",
+                                    "host": [
+                                        "{{baseUrl}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "projects",
+                                        ":project",
+                                        "health"
+                                    ],
+                                    "variable": [
+                                        {
+                                            "key": "project",
+                                            "value": "1",
+                                            "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409."
+                                        }
+                                    ]
+                                },
+                                "description": "Tells why a project has no new events, or why its alerts did not arrive: the\ntime of the newest event, the unresolved issues, the events that the server\nrefused in the last 24 hours, the events of the discarded errors, and why the\nserver sends no email.\n\n`GET /api/v1/projects/{project}/health` (v1.projects.health)."
+                            },
+                            "response": []
+                        },
+                        {
+                            "name": "List the members of a project",
+                            "request": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{baseUrl}}/api/v1/projects/:project/members",
+                                    "host": [
+                                        "{{baseUrl}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "projects",
+                                        ":project",
+                                        "members"
+                                    ],
+                                    "variable": [
+                                        {
+                                            "key": "project",
+                                            "value": "1",
+                                            "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409."
+                                        }
+                                    ]
+                                },
+                                "description": "Returns the members of the organization of the project, by name, with no\nemail. Use the `id` as the `assignee_id` of an issue. The list has no\npagination.\n\n`GET /api/v1/projects/{project}/members` (v1.projects.members)."
+                            },
+                            "response": []
+                        }
+                    ]
+                },
+                {
+                    "name": "Alerts",
+                    "description": "An alert rule sends a message to notification channels, for example when an issue is new or comes back.",
+                    "item": [
+                        {
+                            "name": "List the channels of a project",
+                            "request": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{baseUrl}}/api/v1/projects/:project/channels",
+                                    "host": [
+                                        "{{baseUrl}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "projects",
+                                        ":project",
+                                        "channels"
+                                    ],
+                                    "variable": [
+                                        {
+                                            "key": "project",
+                                            "value": "1",
+                                            "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409."
+                                        }
+                                    ]
+                                },
+                                "description": "Returns the notification channels of the organization of the project, by\nname. The answer has no secret: a URL shows only its host. The list has no\npagination. A person adds or changes a channel in the dashboard.\n\n`GET /api/v1/projects/{project}/channels` (v1.projects.channels)."
+                            },
+                            "response": []
+                        },
+                        {
+                            "name": "List alert rules",
+                            "request": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{baseUrl}}/api/v1/projects/:project/alert-rules",
+                                    "host": [
+                                        "{{baseUrl}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "projects",
+                                        ":project",
+                                        "alert-rules"
+                                    ],
+                                    "variable": [
+                                        {
+                                            "key": "project",
+                                            "value": "1",
+                                            "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409."
+                                        }
+                                    ]
+                                },
+                                "description": "Returns the alert rules of the project, by name. The list has no pagination.\n\n`GET /api/v1/projects/{project}/alert-rules` (v1.projects.alertRules.index)."
+                            },
+                            "response": []
+                        },
+                        {
+                            "name": "Create an alert rule",
+                            "request": {
+                                "method": "POST",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    },
+                                    {
+                                        "key": "Content-Type",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{baseUrl}}/api/v1/projects/:project/alert-rules",
+                                    "host": [
+                                        "{{baseUrl}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "projects",
+                                        ":project",
+                                        "alert-rules"
+                                    ],
+                                    "variable": [
+                                        {
+                                            "key": "project",
+                                            "value": "1",
+                                            "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409."
+                                        }
+                                    ]
+                                },
+                                "description": "Creates an alert rule. Only an admin or an owner can do this. A rule with no\nchannel sends no alert.\n\n`POST /api/v1/projects/{project}/alert-rules` (v1.projects.alertRules.store).",
+                                "body": {
+                                    "mode": "raw",
+                                    "raw": "{\n    \"name\": \"Errors in production\",\n    \"trigger\": \"new_issue\",\n    \"environment\": \"production\",\n    \"min_level\": \"error\",\n    \"channel_ids\": [\n        1\n    ]\n}",
+                                    "options": {
+                                        "raw": {
+                                            "language": "json"
+                                        }
+                                    }
+                                }
+                            },
+                            "response": []
+                        },
+                        {
+                            "name": "Update an alert rule",
+                            "request": {
+                                "method": "PATCH",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    },
+                                    {
+                                        "key": "Content-Type",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{baseUrl}}/api/v1/projects/:project/alert-rules/:rule",
+                                    "host": [
+                                        "{{baseUrl}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "projects",
+                                        ":project",
+                                        "alert-rules",
+                                        ":rule"
+                                    ],
+                                    "variable": [
+                                        {
+                                            "key": "project",
+                                            "value": "1",
+                                            "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409."
+                                        },
+                                        {
+                                            "key": "rule",
+                                            "value": "1",
+                                            "description": "The id of the alert rule. A rule of another project answers 404."
+                                        }
+                                    ]
+                                },
+                                "description": "Changes an alert rule. Send only the fields to change. `channel_ids`\nreplaces the full list. Only an admin or an owner can do this.\n\n`PATCH /api/v1/projects/{project}/alert-rules/{rule}` (v1.projects.alertRules.update).",
+                                "body": {
+                                    "mode": "raw",
+                                    "raw": "{\n    \"is_active\": false\n}",
+                                    "options": {
+                                        "raw": {
+                                            "language": "json"
+                                        }
+                                    }
+                                }
+                            },
+                            "response": []
+                        },
+                        {
+                            "name": "Delete an alert rule",
+                            "request": {
+                                "method": "DELETE",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{baseUrl}}/api/v1/projects/:project/alert-rules/:rule",
+                                    "host": [
+                                        "{{baseUrl}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "projects",
+                                        ":project",
+                                        "alert-rules",
+                                        ":rule"
+                                    ],
+                                    "variable": [
+                                        {
+                                            "key": "project",
+                                            "value": "1",
+                                            "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409."
+                                        },
+                                        {
+                                            "key": "rule",
+                                            "value": "1",
+                                            "description": "The id of the alert rule. A rule of another project answers 404."
+                                        }
+                                    ]
+                                },
+                                "description": "Deletes an alert rule. Only an admin or an owner can do this.\n\n`DELETE /api/v1/projects/{project}/alert-rules/{rule}` (v1.projects.alertRules.destroy)."
+                            },
+                            "response": []
                         }
                     ]
                 },
                 {
                     "name": "Issues",
-                    "description": "An issue is a group of events with the same fingerprint. Resolve, mute, assign and comment on issues.",
+                    "description": "An issue is a group of events with the same fingerprint. Resolve, mute, assign, comment on and delete issues.",
                     "item": [
                         {
                             "name": "List issues",
@@ -338,7 +620,7 @@
                                         {
                                             "key": "level",
                                             "value": "",
-                                            "description": "One level: fatal, critical, error, warning, info or debug. The level of an issue is the level of its most severe event since it was new or came back.",
+                                            "description": "fatal, critical, error, warning, info or debug. The level of an issue is the level of its most severe event since it was new or came back. Send level[] more than one time for the issues with one of the levels.",
                                             "disabled": true
                                         },
                                         {
@@ -356,13 +638,49 @@
                                         {
                                             "key": "tag",
                                             "value": "",
-                                            "description": "A tag as key:value, for example browser:Chrome. Only the issues with an event that has this tag. Send tag[] up to 3 times for issues with all the tags. The key ends at the first colon. Key at most 64 characters, value at most 200.",
+                                            "description": "A tag as key:value, for example browser:Chrome. Only the issues with an event that has this tag. The keys browser, os and device also match the names from the user agent. Send tag[] up to 3 times for issues with all the tags. The key ends at the first colon. Key at most 64 characters, value at most 200.",
                                             "disabled": true
                                         },
                                         {
                                             "key": "query",
                                             "value": "",
                                             "description": "Text in the title or the culprit. The case does not matter. A short id of an issue of the project, for example MOTH-48213, also matches that issue.",
+                                            "disabled": true
+                                        },
+                                        {
+                                            "key": "user",
+                                            "value": "",
+                                            "description": "The id, the username or the email of a user of the app. The username and the email do not depend on the case. Only the issues with an event of this user.",
+                                            "disabled": true
+                                        },
+                                        {
+                                            "key": "url",
+                                            "value": "",
+                                            "description": "The start of the path of a request, or a full URL, for example /checkout. The search does not read the domain or the query. A number or a UUID in the path matches each one.",
+                                            "disabled": true
+                                        },
+                                        {
+                                            "key": "assignee",
+                                            "value": "",
+                                            "description": "me, none or the id of a member.",
+                                            "disabled": true
+                                        },
+                                        {
+                                            "key": "seen",
+                                            "value": "",
+                                            "description": "1h, 24h, 7d or 14d. Only the issues with an event in this time before now. It cannot go with from or to.",
+                                            "disabled": true
+                                        },
+                                        {
+                                            "key": "from",
+                                            "value": "",
+                                            "description": "The start of a time range in UTC, for example 2026-12-01T10:00 or 2026-12-01. Only the issues with an event in the range, to the hour.",
+                                            "disabled": true
+                                        },
+                                        {
+                                            "key": "to",
+                                            "value": "",
+                                            "description": "The end of the time range in UTC. A date with no time is the full day.",
                                             "disabled": true
                                         },
                                         {
@@ -392,7 +710,95 @@
                                         }
                                     ]
                                 },
-                                "description": "Returns the issues of a project. The filters are the same as on the\ndashboard. With no `status`, the list has the unresolved issues. The\norder is descending. The list uses cursor pagination.\n\n`GET /api/v1/projects/{project}/issues` (v1.projects.issues.index)."
+                                "description": "Returns the issues of a project. The filters are the same as on the\ndashboard. With no `status`, the list has the unresolved issues. The\norder is descending. The list uses cursor pagination. A query\nparameter that the list does not have answers 422. After an upgrade,\na job adds the old events to the search. While it runs, the answer\nof a `user`, `url` or `tag` filter has `meta.indexing`, the percent\nof the events that the job read, so old issues can be absent.\n\n`GET /api/v1/projects/{project}/issues` (v1.projects.issues.index)."
+                            },
+                            "response": []
+                        },
+                        {
+                            "name": "List discarded errors",
+                            "request": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{baseUrl}}/api/v1/projects/:project/discarded-groups",
+                                    "host": [
+                                        "{{baseUrl}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "projects",
+                                        ":project",
+                                        "discarded-groups"
+                                    ],
+                                    "query": [
+                                        {
+                                            "key": "per_page",
+                                            "value": "25",
+                                            "description": "From 1 to 100.",
+                                            "disabled": true
+                                        },
+                                        {
+                                            "key": "cursor",
+                                            "value": "",
+                                            "description": "The `meta.next_cursor` or `meta.prev_cursor` value of another page.",
+                                            "disabled": true
+                                        }
+                                    ],
+                                    "variable": [
+                                        {
+                                            "key": "project",
+                                            "value": "1",
+                                            "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409."
+                                        }
+                                    ]
+                                },
+                                "description": "Returns the errors that a user deleted and discarded, the newest discard\nfirst. Mothtrap counts their events and does not store them. The list\nuses cursor pagination.\n\n`GET /api/v1/projects/{project}/discarded-groups` (v1.projects.discarded-groups.index)."
+                            },
+                            "response": []
+                        },
+                        {
+                            "name": "Stop a discard",
+                            "request": {
+                                "method": "DELETE",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{baseUrl}}/api/v1/projects/:project/discarded-groups/:group",
+                                    "host": [
+                                        "{{baseUrl}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "projects",
+                                        ":project",
+                                        "discarded-groups",
+                                        ":group"
+                                    ],
+                                    "variable": [
+                                        {
+                                            "key": "project",
+                                            "value": "1",
+                                            "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409."
+                                        },
+                                        {
+                                            "key": "group",
+                                            "value": "1",
+                                            "description": "The `id` from the list of the discarded errors."
+                                        }
+                                    ]
+                                },
+                                "description": "Stops the discard of an error. The next event of the error makes a new\nissue. The events that Mothtrap discarded do not come back. The user of\nthe token must be an admin or an owner of the organization, and the token\nneeds the ability `issues:delete`. Else the answer is 403.\n\n`DELETE /api/v1/projects/{project}/discarded-groups/{group}` (v1.projects.discarded-groups.destroy)."
                             },
                             "response": []
                         },
@@ -470,7 +876,7 @@
                                         }
                                     ]
                                 },
-                                "description": "Changes the status or the assignee. Send `status` with `resolved`,\n`unresolved` or `muted`. With `resolved`, send `in_release` to resolve\nthe issue in a release, or `in_next_release: true` when the fix ships\nin a release after the latest release of the issue. Send only one of\nthe two. `in_release` with\n`in_next_release: false` gets a 422, so send `in_next_release` only\nwhen it is true. With `muted`, `muted_until` is optional and must be in\nthe future. Send `assignee_id` (the id of a member of the organization,\nor null) to change the assignee. Or send `assignee_email` (the email of\na member of the organization, in any case). Send only one of the two.\nA null or empty `assignee_email` removes the assignee, as\n`assignee_id: null` does. An email that is not the email of a member\ngets a 422 on `assignee_email`. An unknown email gets the same 422, so\nthe answer does not show which emails exist. The dashboard and the MCP\ntools use the same rules.\n\n`PATCH /api/v1/issues/{issue}` (v1.issues.update).",
+                                "description": "Changes the status or the assignee. Send `status` with `resolved`,\n`unresolved` or `muted`. With `resolved`, send `in_release` to resolve\nthe issue in a release, or `in_next_release: true` when the fix ships\nin a release after the latest release of the issue. Send only one of\nthe two. `in_release` with\n`in_next_release: false` gets a 422, so send `in_next_release` only\nwhen it is true. With `muted`, select one end of the mute.\n`mute_condition: worse` is the mute of the dashboard button: the issue\ncomes back when 60 minutes have 10 times the events of its busiest hour\nbefore the mute, and at least 50 events. `mute_condition: events` with\n`mute_count` ends the mute after this many more events. `muted_until`\nis a time in the future. With none of them, the mute has no end. Send\n`assignee_id` (the id of a member of the organization,\nor null) to change the assignee. Or send `assignee_email` (the email of\na member of the organization, in any case). Send only one of the two.\nA null or empty `assignee_email` removes the assignee, as\n`assignee_id: null` does. An email that is not the email of a member\ngets a 422 on `assignee_email`. An unknown email gets the same 422, so\nthe answer does not show which emails exist. The dashboard and the MCP\ntools use the same rules.\n\n`PATCH /api/v1/issues/{issue}` (v1.issues.update).",
                                 "body": {
                                     "mode": "raw",
                                     "raw": "{\n    \"status\": \"resolved\"\n}",
@@ -480,6 +886,47 @@
                                         }
                                     }
                                 }
+                            },
+                            "response": []
+                        },
+                        {
+                            "name": "Delete an issue",
+                            "request": {
+                                "method": "DELETE",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{baseUrl}}/api/v1/issues/:issue",
+                                    "host": [
+                                        "{{baseUrl}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "issues",
+                                        ":issue"
+                                    ],
+                                    "query": [
+                                        {
+                                            "key": "discard",
+                                            "value": "false",
+                                            "description": "True to also discard the next events of the error. A value that is not a boolean gets a 422, and the issue stays.",
+                                            "disabled": true
+                                        }
+                                    ],
+                                    "variable": [
+                                        {
+                                            "key": "issue",
+                                            "value": "MOTH-1",
+                                            "description": "The issue id or the short id, for example `48213` or `MOTH-48213`. The prefix is the `MOTHTRAP_ISSUE_PREFIX` setting of the instance, and its case does not matter. A short id with another prefix answers 404."
+                                        }
+                                    ]
+                                },
+                                "description": "Deletes the issue with its events, comments and activity. You cannot\nundo a delete. The answer comes at once, and a job then deletes the\nevents in small steps. Without `discard`, the next event of the error\nmakes a new issue. With `discard=true`, Mothtrap counts the next events\nof the error and does not store them. The title and the culprit then\nstay in the list of the discarded errors, until you stop the discard. A\ndelete without `discard` removes them too. The user of the token must be\nan admin or an owner of the organization, and the token needs the\nability `issues:delete`. Else the answer is 403.\n\n`DELETE /api/v1/issues/{issue}` (v1.issues.destroy)."
                             },
                             "response": []
                         },
@@ -629,7 +1076,7 @@
                                     }
                                 ],
                                 "url": {
-                                    "raw": "{{baseUrl}}/api/v1/projects/:project/events/:eventId",
+                                    "raw": "{{baseUrl}}/api/v1/projects/:project/events/:event",
                                     "host": [
                                         "{{baseUrl}}"
                                     ],
@@ -639,7 +1086,7 @@
                                         "projects",
                                         ":project",
                                         "events",
-                                        ":eventId"
+                                        ":event"
                                     ],
                                     "variable": [
                                         {
@@ -648,13 +1095,13 @@
                                             "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409."
                                         },
                                         {
-                                            "key": "eventId",
+                                            "key": "event",
                                             "value": "",
-                                            "description": ""
+                                            "description": "The event id: the UUID that the SDK logs."
                                         }
                                     ]
                                 },
-                                "description": "Finds an event of the project by its event id (the UUID that the SDK\nlogs) and returns its issue with this event. The shape is the same as\n\"Get an issue\".\n\n`GET /api/v1/projects/{project}/events/{eventId}` (v1.projects.events.show)."
+                                "description": "Finds an event of the project by its event id (the UUID that the SDK\nlogs) and returns its issue with this event. The answer has the fields of\n\"Get an issue\", with no `tickets` and no `suspect_commits`.\n\n`GET /api/v1/projects/{project}/events/{event}` (v1.projects.events.show)."
                             },
                             "response": []
                         }
@@ -822,6 +1269,54 @@
                             "response": []
                         },
                         {
+                            "name": "List the source maps with no release",
+                            "request": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{baseUrl}}/api/v1/projects/:project/source-maps",
+                                    "host": [
+                                        "{{baseUrl}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "projects",
+                                        ":project",
+                                        "source-maps"
+                                    ],
+                                    "query": [
+                                        {
+                                            "key": "per_page",
+                                            "value": "25",
+                                            "description": "From 1 to 100.",
+                                            "disabled": true
+                                        },
+                                        {
+                                            "key": "cursor",
+                                            "value": "",
+                                            "description": "The `meta.next_cursor` or `meta.prev_cursor` value of another page.",
+                                            "disabled": true
+                                        }
+                                    ],
+                                    "variable": [
+                                        {
+                                            "key": "project",
+                                            "value": "1",
+                                            "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409."
+                                        }
+                                    ]
+                                },
+                                "description": "Returns the source maps of the project with no release, by name. A\nbuild with debug ids uploads them. The list uses cursor pagination.\nThe content of a map is never in the answer.\n\n`GET /api/v1/projects/{project}/source-maps` (v1.projects.source-maps.index)."
+                            },
+                            "response": []
+                        },
+                        {
                             "name": "Upload source maps",
                             "request": {
                                 "method": "POST",
@@ -851,7 +1346,7 @@
                                         }
                                     ]
                                 },
-                                "description": "Uploads the source maps of one release. A CI job sends them after the\nbuild and before the deploy. The ingest worker then shows the original\nfile, line and source of each minified JavaScript frame. The request\nis `multipart/form-data`, at most 50 MiB and 20 files. The name of\neach map is `url_prefix` and the file name of the part, for example\n`~/build/assets/app-3f9c2a1b.js.map`. A name that exists in the release\ngets the new content. The upload creates the release when it does not\nexist. Each member of the project can upload. Mothtrap never downloads\na map from the internet, and no route serves the content of a map.\n\n`POST /api/v1/projects/{project}/source-maps` (v1.projects.source-maps.store).",
+                                "description": "Uploads the source maps of a build. A CI job sends them after the\nbuild and before the deploy. The ingest worker then shows the original\nfile, line and source of each minified JavaScript frame. The request\nis `multipart/form-data`, at most 50 MiB and 20 files. The name of\neach map is `url_prefix` and the file name of the part, for example\n`~/build/assets/app-3f9c2a1b.js.map`. A name that exists in the release\ngets the new content. The upload creates the release when it does not\nexist.\n\nWith no `release`, each map must have a `debugId`. An event finds such\na map by `debug_meta`, with any release. The project has one map with\nno release for each debug id, and a second upload replaces it.\n\nIf the project is over its limit of source maps, the server first\nremoves the maps with no release that nothing used for the longest\ntime. It never removes a map of a release, or a map that a build used\nin the last 24 hours. `removed` has the number.\n\nA new map serves the events after at most 30 seconds. Each member of\nthe project can upload. Mothtrap never downloads a map from the\ninternet, and no route serves the content of a map.\n\n`POST /api/v1/projects/{project}/source-maps` (v1.projects.source-maps.store).",
                                 "body": {
                                     "mode": "formdata",
                                     "formdata": [
@@ -872,6 +1367,54 @@
                                             "description": "app-3f9c2a1b.js.map"
                                         }
                                     ]
+                                }
+                            },
+                            "response": []
+                        },
+                        {
+                            "name": "Find the missing source maps",
+                            "request": {
+                                "method": "POST",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    },
+                                    {
+                                        "key": "Content-Type",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{baseUrl}}/api/v1/projects/:project/source-maps/missing",
+                                    "host": [
+                                        "{{baseUrl}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "projects",
+                                        ":project",
+                                        "source-maps",
+                                        "missing"
+                                    ],
+                                    "variable": [
+                                        {
+                                            "key": "project",
+                                            "value": "1",
+                                            "description": "The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409."
+                                        }
+                                    ]
+                                },
+                                "description": "Tells a build which source maps to upload. Send the debug id of each\nmap and the SHA-256 of its content. A debug id is missing when the\nproject has no map with it, or when its newest map has another\ncontent. The other maps get the mark of this build in `updated_at`, at\nmost one time each hour, so the server keeps the maps of a live build.\n\n`POST /api/v1/projects/{project}/source-maps/missing` (v1.projects.source-maps.missing).",
+                                "body": {
+                                    "mode": "raw",
+                                    "raw": "{\n    \"maps\": [\n        {\n            \"debug_id\": \"4243120c-7acc-5cbc-86b7-c8a07c9c045b\",\n            \"sha256\": \"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"\n        }\n    ]\n}",
+                                    "options": {
+                                        "raw": {
+                                            "language": "json"
+                                        }
+                                    }
                                 }
                             },
                             "response": []
@@ -977,7 +1520,7 @@
         },
         {
             "name": "Ingest v1",
-            "description": "The ingest endpoint of the Mothtrap SDKs. `docs/ingest-v1.md` is the full protocol. It is a copy of `protocol/PROTOCOL.md` of the repo `amedina068/mothtrap-protocol`, protocol 1.3. This document gives the same endpoint in OpenAPI form. If the two do not agree, the protocol is correct.\n\nThe request body is a batch of 1 to 100 items. Its schema is `docs/ingest-v1.schema.json`, the same file as `protocol/ingest-v1.schema.json` of the protocol repo. An item is an `event` (protocol 1.0) or a `deploy` (protocol 1.2). Only a server key can send a `deploy`. Protocol 1.3 adds optional fields to the `mechanism` of an exception for linked exceptions and exception groups.\n\nA server key (`mts_...`) goes only in the `Authorization` header. A browser key (`mtp_...`) goes in the `Authorization` header or in the query parameter `key`. With the key in the query and a `text/plain` body, a browser sends the request with no CORS preflight.\n\nA browser key can have a list of allowed origins. Then a request with no `Origin` header, or with an origin that is not in the list, gets `403 origin_not_allowed`. An SDK does not retry this answer. `docs/ingest-v1.md`, section 4, gives the rules.\n\nUntil server v1.0.0, the server also accepts the keys of protocol 1.0 (`rbs_...` and `rbp_...`) and the request header `Rustybar-Protocol`. Each answer has the headers `Mothtrap-Protocol` and `Rustybar-Protocol`. An answer with `Mothtrap-Rate-Limits` also has `Rustybar-Rate-Limits`.\n\nEach error answer has the body `{\"error\": {\"code\", \"message\", \"docs\"}}`. `code` is stable in protocol v1. `docs` is a link to the documentation of the code.\n\nThe OpenAPI document: `{{baseUrl}}/docs/ingest-v1.json`. Set `serverKey` and `browserKey` to the keys of a project. Each send gets a new item id (`{{$guid}}`) and the time of the send.",
+            "description": "The ingest endpoint of the Mothtrap SDKs. `docs/ingest-v1.md` is the full protocol. It is a copy of `protocol/PROTOCOL.md` of the repo `amedina068/mothtrap-protocol`, protocol 1.4. This document gives the same endpoint in OpenAPI form. If the two do not agree, the protocol is correct.\n\nThe request body is a batch of 1 to 100 items. Its schema is `docs/ingest-v1.schema.json`, the same file as `protocol/ingest-v1.schema.json` of the protocol repo. An item is an `event` (protocol 1.0) or a `deploy` (protocol 1.2). Only a server key can send a `deploy`. Protocol 1.3 adds optional fields to the `mechanism` of an exception for linked exceptions and exception groups. Protocol 1.4 adds the optional event field `debug_meta` with the debug ids of the JavaScript files.\n\nA server key (`mts_...`) goes only in the `Authorization` header. A browser key (`mtp_...`) goes in the `Authorization` header or in the query parameter `key`. With the key in the query and a `text/plain` body, a browser sends the request with no CORS preflight.\n\nA browser key can have a list of allowed origins. Then a request with no `Origin` header, or with an origin that is not in the list, gets `403 origin_not_allowed`. An SDK does not retry this answer. `docs/ingest-v1.md`, section 4, gives the rules.\n\nUntil server v1.0.0, the server also accepts the keys of protocol 1.0 (`rbs_...` and `rbp_...`) and the request header `Rustybar-Protocol`. Each answer has the headers `Mothtrap-Protocol` and `Rustybar-Protocol`. An answer with `Mothtrap-Rate-Limits` also has `Rustybar-Rate-Limits`.\n\nEach error answer has the body `{\"error\": {\"code\", \"message\", \"docs\"}}`. `code` is stable in protocol v1. `docs` is a link to the documentation of the code.\n\nThe OpenAPI document: `{{baseUrl}}/docs/ingest-v1.json`. Set `serverKey` and `browserKey` to the keys of a project. Each send gets a new item id (`{{$guid}}`) and the time of the send.",
             "auth": {
                 "type": "bearer",
                 "bearer": [
@@ -1000,7 +1543,7 @@
                             },
                             {
                                 "key": "Mothtrap-Protocol",
-                                "value": "1.3"
+                                "value": "1.4"
                             }
                         ],
                         "body": {
@@ -1051,7 +1594,7 @@
                             }
                         },
                         "url": {
-                            "raw": "{{baseUrl}}/api/ingest/v1/batch?key={{browserKey}}&protocol=1.3",
+                            "raw": "{{baseUrl}}/api/ingest/v1/batch?key={{browserKey}}&protocol=1.4",
                             "host": [
                                 "{{baseUrl}}"
                             ],
@@ -1068,7 +1611,7 @@
                                 },
                                 {
                                     "key": "protocol",
-                                    "value": "1.3"
+                                    "value": "1.4"
                                 }
                             ]
                         },
@@ -1087,7 +1630,7 @@
                             },
                             {
                                 "key": "Mothtrap-Protocol",
-                                "value": "1.3"
+                                "value": "1.4"
                             }
                         ],
                         "body": {
@@ -1163,7 +1706,7 @@
                             },
                             {
                                 "key": "Mothtrap-Protocol",
-                                "value": "1.3"
+                                "value": "1.4"
                             },
                             {
                                 "key": "Content-Encoding",
@@ -1192,7 +1735,7 @@
                                 "batch"
                             ]
                         },
-                        "description": "Postman cannot compress a request body. This request sends the body with no compression, and the `Content-Encoding` header is off. A body that does not decode gets `415 unsupported_encoding`.\n\nA server SDK compresses a body larger than 1 KiB with `gzip`. `zstd` is the other value. To send a gzip body, use curl:\n\n```\ngzip -c batch.json | curl {{baseUrl}}/api/ingest/v1/batch \\\n  -H \"Authorization: Bearer $MOTHTRAP_SERVER_KEY\" \\\n  -H 'Content-Type: application/json' \\\n  -H 'Content-Encoding: gzip' \\\n  -H 'Mothtrap-Protocol: 1.3' \\\n  --data-binary @-\n```"
+                        "description": "Postman cannot compress a request body. This request sends the body with no compression, and the `Content-Encoding` header is off. A body that does not decode gets `415 unsupported_encoding`.\n\nA server SDK compresses a body larger than 1 KiB with `gzip`. `zstd` is the other value. To send a gzip body, use curl:\n\n```\ngzip -c batch.json | curl {{baseUrl}}/api/ingest/v1/batch \\\n  -H \"Authorization: Bearer $MOTHTRAP_SERVER_KEY\" \\\n  -H 'Content-Type: application/json' \\\n  -H 'Content-Encoding: gzip' \\\n  -H 'Mothtrap-Protocol: 1.4' \\\n  --data-binary @-\n```"
                     },
                     "response": []
                 }

@@ -6,7 +6,93 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-The upgrade adds two migrations. `add_regressions_rules` adds the alert rule "Regressions" to each project whose "New issues" rule has no change and that has no rule for regressions. The rule uses the channels of "New issues", so expect an alert when a resolved issue comes back. `add_hide_emails` adds the column `projects.hide_emails` with a constant default. The migrations change no old row. Read [From v0.10 to the next version](docs/UPGRADING.md#from-v010-to-the-next-version) before the upgrade.
+## [0.12.0] - 2026-12-27
+
+The upgrade adds six migrations. Four of them add six empty columns to `issues`, one empty column to `projects`, a small index, and the table `discarded_groups`. They change no old row. Back up the `/data` volume first. Read [From v0.11 to v0.12](docs/UPGRADING.md#from-v011-to-v012) before the upgrade.
+
+One migration adds two tables for the issue search. After the upgrade, a job adds the old events to the search. One more migration changes the table `source_maps`: a map can have no release. After an upload with no release, v0.11.0 cannot read the table, so a return to v0.11.0 needs the backup.
+
+### Added
+
+- **Find the errors of a user.** The issue list has filters for the user of your app (id, username or email), for the URL or path, for the assignee ("Assigned to me", "Nobody" or one member) and for the time ("Last hour" to "Last 14 days", or a range). The search field takes an email or a URL as typed, and also `user:`, `url:` and `key:value`, and `/` moves the focus to it. Each filter is in the URL of the page. An empty list says why, and it removes one filter at a time.
+- **REST API:** `GET /api/v1/projects/{project}/issues` has the new parameters `user`, `url`, `assignee`, `seen`, `from` and `to`. While a job adds the old events, the answer of a search by `user`, `url` or `tag` has `meta.indexing`.
+- **Source maps with no release.** Protocol 1.4 has the event field `debug_meta` with the debug ID of each JavaScript file in the stack. The server finds the source map by this ID, so the release of the event does not matter. The upload accepts maps with no `release` when each map has a debug ID. The Releases page lists them.
+- **REST API:** `POST /api/v1/projects/{project}/source-maps/missing` tells a build which maps to upload. `GET /api/v1/projects/{project}/source-maps` lists the maps with no release.
+- A minified frame on the issue page names the plugin `@mothtrap/vite` first, then the command of the client CLI.
+- "Mute" with one click: the issue is quiet until it gets clearly worse. It comes back when one hour has 10 times the events of its busiest hour before the mute, and at least 50 events. The issue page says what ends the mute. The menu beside the button has the mutes of before (for a time, until a date, and with no end) and a new one: until a number of events.
+- When a mute ends by itself, the rules "A resolved issue comes back" send an alert. The alert and the issue page say why the issue is back. The `issue.regression` webhook then has `mute` in `data`.
+- Delete an issue. An admin or an owner can delete one issue or the selected issues, after one confirmation that says what goes away. The issue goes away at once, and a job deletes its events in small steps, so a delete of a big issue does not stop the ingest or hold the alerts.
+- Delete and discard. Mothtrap counts the next events of the error, stores nothing and sends no alert. The issue list says how many errors are discarded. The page "Discarded errors" has the count, the time of the last event and the user of each one, and one button to stop the discard. The title and the culprit stay on that page until then, and a delete with no discard removes them too.
+- REST API: `mute_condition` and `mute_count` in `PATCH /api/v1/issues/{issue}`, `DELETE /api/v1/issues/{issue}`, and `GET` and `DELETE` on `/api/v1/projects/{project}/discarded-groups`. An issue has the new keys `mute_condition`, `mute_count` and `mute_progress`, and one issue also has `mute_ended`. `{"status": "muted"}` alone still mutes with no end.
+- The token ability `issues:delete`, for the delete of an issue and the stop of a discard with the REST API. `issues:write` does not give it, and the tokens that you have with a list of abilities do not get it. So the text of an event cannot make an AI agent delete an issue. A new token has it only if a person selects it.
+- `MAIL_MAILER=ses` sends the emails with Amazon SES. It needs `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Before, Mothtrap accepted this value but sent no email.
+- If `RESEND_API_KEY` is not set, or if SES has no region, the Channels page and the `mail` check of `mothtrap doctor` say so.
+- When Amazon SES or Resend refuses an email, "Send a test" tells what to correct: the domain, the key or the permission. Mothtrap then does not try again.
+- The page **AI agents (MCP)** in **Account** connects Claude Code, Codex, Cursor or another agent. It makes a token for each agent, shows the commands to copy, and shows when the agent connects. One connection opens all your projects. The user menu and **Integrations** have a link to the page.
+- **MCP:** `get-project` tells an agent why a project has no new events and who gets its alerts. It has the settings, the last event, the events that the server refused with the reason and the fix, the reason when the server sends no email, the environments, the members with their ids, the alert rules and the channels. It has no secret and no email of a member.
+- **MCP:** `create-alert-rule` adds an alert rule. It uses the channels of the general rules of the project, or the only channel of the organization. It never uses the channel of another project. In all other cases, a person must choose the channel in the dashboard. If the project has the rule, the tool returns that rule and changes nothing. If the rule sends no alert, `warning` says why. An environment that the project does not have is an error with the known names. It needs `projects:write` and the admin or owner role. No MCP tool changes, pauses or deletes a rule.
+- **MCP:** `list-issues` has the filters `user`, `url`, `assignee`, `seen`, `from` and `to` of the REST API, for one project and for all your projects. While a job adds the old events to the search, `meta.indexing` tells the agent that an empty list is not final.
+- **MCP:** `mute-issue` takes `mute_condition` and `mute_count`, as the REST API does. The mute then ends when the issue gets clearly worse, or after a number of events.
+- **MCP and REST API:** `get-project` and `GET /api/v1/projects/{project}/health` have `discarded`: the number of the discarded errors and of their events. No MCP tool deletes an issue or starts a discard.
+- **REST API:** `GET /api/v1/projects/{project}/health`, `/members` and `/channels`, and the routes to list, create, change and delete the alert rules of a project.
+- **REST API:** a project has the fields `issue_limit_per_minute`, `scrub_defaults`, `scrub_rules` and `scrub_allow`. `PATCH /api/v1/projects/{project}` and the admin MCP tool `set-setting` change `issue_limit_per_minute`.
+- An issue in the REST API and in the MCP tool `list-issues` has `times_sampled`: the events that Mothtrap only counted.
+- Keyboard shortcuts on the issue page: `e` resolves, `m` mutes, `a` opens "Assign", `j` and `k` go to the next and the previous issue of the last list, and `?` shows the shortcuts. "Next issue" and "Previous issue" are also buttons.
+
+### Changed
+
+- On SQLite, the tag filter reads a table with the distinct tags of each issue, so it is much faster on a large database. After the upgrade, a job adds the old events to this table. Postgres reads the tags of the events, as before.
+- The issue list of one project with all statuses reads each status by its index, so it is faster on a large project.
+- `users_seen` counts a user with only a username or an email. Before, it counted only a user with an `id`.
+- **REST API:** the issue list answers `422` for a query parameter that it does not have.
+- The environment choices of the issue list are the oldest 100 environments, and the release choices have the releases with a deploy or a source map first. So invented names from a public browser key do not hide the real ones. The release control takes a release that is not in the list.
+- An issue keeps at most 100 environments and 1,000 releases for the filters.
+- `source-maps:prune` keeps a map for 90 days or more. It counts the days from the newest build of the project, so the maps of the live build stay. Before, a map that no event used in the event retention went, also when the site used its build.
+- When a project reaches its limit of source maps, an upload removes the oldest maps with no release first. It never removes a map of a release, or a map that a build used in the last 24 hours. The answer has the number in `data.removed`.
+- For one event, the ingest uses at most 50 MB of source maps. The first map always parses. A frame over the limit stays minified, and the issue page says why.
+- When two maps of a project have the same debug ID, the map of the last build wins.
+- `mcp:connect` prints the Claude Code command with `--scope user`. Before, Claude Code added the server only for the folder where you ran the command. See [UPGRADING](docs/UPGRADING.md#mcp).
+- `mcp:connect` tells where the agent stores the token. With `--json`, this text is in `note`.
+- The commands for Codex and Cursor read `MOTHTRAP_CODEX_TOKEN` and `MOTHTRAP_CURSOR_TOKEN`. A permanent `MOTHTRAP_TOKEN` replaces the login of the client CLI. A config that has `MOTHTRAP_TOKEN` continues to work.
+- With no `--token`, `mcp:connect` tells you to run it with `--token=new`. Before, it named `token:create`, which makes a token that can also change projects and write releases, with no expiry.
+- `mcp:connect` starts the instance-admin server in its own Claude Code session. In a session that also has the product server, the text of an error can ask the agent to use an admin tool.
+- **MCP:** `list-issues` with no `project` lists the issues of all your projects, in the same order. Before, `project` was required, and an agent called the tool one time for each project. Each issue has its `project` (id, slug and name).
+- When an MCP tool needs a project, the error tells the agent to call `list-projects`.
+- The end of a mute with a time sends an alert. Before, the issue came back with no message.
+- The instructions of the product MCP server are shorter. The README of the client CLI has its install steps.
+- The MCP servers no longer say that they have resources and prompts, because they have none.
+- **Project settings:** the retention, the limits, the PII rules, the platform and the project id are in the closed part "Advanced". Its first line gives the present values, and no setting is gone. The name has its own button. The branch, the source root and the path prefixes of the repository are in an "Advanced" part too.
+- **Passwords:** a password needs only 12 characters or more. The rule for capital letters, numbers and symbols is gone. In production, the app refuses the 4,000 most common long passwords, one repeated character, a plain sequence such as `123456789012`, and the email of the account. The list is in the binary, so the app asks no other service. It comes from [SecLists](https://github.com/danielmiessler/SecLists) (MIT license). The invitation page and the reset page ask for the password one time and have "Show the password".
+- The pages use the same names as the menu: "Alerts", "Channels", "Keys" and "Setup guide". More pages show their path at the top.
+- The texts of the pages are shorter. The page of a browser key with no list of origins says "Allowed origins: any." in place of a warning.
+- The profile page asks for the current password only after a change of the email address.
+- The message after a change of one issue names the issue, for example "MOTH-3 resolved."
+- The nginx config of the installer and of the README also sends `X-Real-IP`, so `mothtrap doctor` finds nginx when `APP_URL` has http.
+- The link "Set up email" opens a section of the README with only the email variables.
+- The error pages have the logo and the font of the app. The page of a missing issue links to the issues of the project.
+
+### Fixed
+
+- The settings page and the Keys page no longer say "No limit" when a project or a key has no rate limit of its own. They show the limit that applies, for example the default of 1,000 events each minute (`MOTHTRAP_DEFAULT_RATE_LIMIT`).
+- An error in a file that Vite 8 loads with `import()` stays one issue when a build moves the helper code of Vite to another file. The frame of this code is no longer code of the app, and it shows with **All frames**. A small number of errors can get a new issue one time. Read [UPGRADING](docs/UPGRADING.md#source-maps).
+- The issue page no longer asks for source maps for a minified frame that is not code of the app.
+- After the upload of a map with a new debug ID, the next events use it after at most 5 seconds. This helps a server that runs the build in the live folder.
+- After a delete and a new upload of the same source map, the worker reads the map again after at most 30 seconds. Before, it waited one hour.
+- The `export MOTHTRAP_TOKEN` line of `mcp:connect`, `/llms.txt` and the API tokens page has quotes. Without them, a shell reads the `|` of the token as a pipe.
+- On Postgres, the ingest stays fast when one user has nearly all the events, for example a service account. Before, the check of the user could read the full table `events` for each event.
+- The admin MCP tool `invite-user` answers `email_sent: false` when the server sends no email. Before, it answered `true` with `MAIL_MAILER=log`.
+- The Channels page no longer shows parts of a Slack, Discord or webhook URL. It shows only the scheme and the host, because the path is a secret.
+- `mothtrap doctor` gives fewer false warnings. The heartbeats are `ok` in the first 2 minutes after the start. `mail` is `ok` when the server has no mailer and no active email channel. `trusted_proxies` ignores a request that did not come through a proxy, for example `curl` on the server itself. Its text no longer says that the address is a proxy: trust the address only if it is your reverse proxy. The text output of `doctor` and `status` no longer ends with a note about the config of v0.2.0.
+- **MCP:** `path_warning` finds more paths that leave the repository in zsh: an escaped character no longer ends the brackets of a path.
+- The OpenAPI document has the types that the server sends. `GET` and `POST` of a project give an object. `lineno`, `colno` and the count of a tag are integers. `request.data` is any JSON value. The Laravel facts are objects. The document also has the missing `422` and `429` answers.
+
+### Removed
+
+- **The `smtp` mailer.** Mothtrap uses the mailers of the framework: Amazon SES and Resend. With `MAIL_MAILER=smtp`, the new version starts and takes events, but it sends no email. The Channels page and `mothtrap doctor` show a warning. The variables `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SCHEME`, `MAIL_ENCRYPTION` and `MAIL_EHLO_DOMAIN` have no effect. The `failover` mailer now tries Resend, then Amazon SES.
+
+## [0.11.0] - 2026-12-25
+
+The upgrade adds three migrations. `add_regressions_rules` adds the alert rule "Regressions" to each project whose "New issues" rule has no change and that has no rule for regressions. The rule uses the channels of "New issues", so expect an alert when a resolved issue comes back. `add_hide_emails` adds the column `projects.hide_emails` with a constant default. `add_event_clients` adds three empty columns to `events` and the table `issue_clients`. On SQLite, it also replaces an index of `events`, which takes some seconds for each million events. The migrations change no old row. Read [From v0.10 to v0.11](docs/UPGRADING.md#from-v010-to-v011) before the upgrade.
 
 The PII rules now keep the cause of an error. **Email addresses now stay in new events, in the titles of new issues, and in the alerts and tickets of these issues.** To remove them as before, turn on **Hide email addresses** on the settings page of the project. The issues do not change: each error stays in its issue.
 
@@ -15,6 +101,7 @@ The answers of the MCP servers also change. Read [docs/UPGRADING.md](docs/UPGRAD
 ### Added
 
 - Mothtrap reads the browser, the system and the device of the visitor from the `User-Agent` header, for example `Chrome 143`, `iOS 18.2` and `iPhone`. The issue page has them. In the REST API, `client` of the event in `GET /api/v1/issues/{issue}` and in `GET /api/v1/projects/{project}/events/{event}` has them. In the MCP servers, the event of `get-issue` and `get-event` has `client`. A list of events does not have it. An old event has the values too. If a browser hides a fact, the value has no version or is `null`. For example, Windows 11 gives `Windows`.
+- The tag filter of the issue list, the REST API and the MCP servers finds the browser, the system and the device of the user agent, for example `browser:Chrome`, `os:iOS` and `device:iPhone`. The tag summary of the issue page shows them. The names have no version. If the app sends a tag with the same key, the tag of the app wins. Events from before the upgrade are not in the filter.
 - If an event of a browser key has no `User-Agent` header, the server fills it from the HTTP call. The server fills the address of the visitor only when the SDK asks for it, as before.
 - The switch **Hide email addresses** on the settings page of a project. It is off by default, for new and for existing projects. The REST API has the field `hide_emails` in `GET` and `PATCH /api/v1/projects/{project}`. The switch also applies to the names of keys and to the transaction, the logger and the server name. It also applies to the type of an exception and the category of a breadcrumb. The admin MCP tools `get-settings` and `set-setting` have the setting `hide_emails`, and the audit log of the tools records the change.
 - The PII rules filter the path of a webhook of Slack, Discord, Make, Zapier, Telegram and Microsoft Teams, and the token of a Telegram bot. The host stays.
@@ -90,6 +177,14 @@ The answers of the MCP servers also change. Read [docs/UPGRADING.md](docs/UPGRAD
 
 ### Fixed
 
+- A phone number that the app gives in the data of the user stays. Before, some numbers became `[Filtered]`, for example some German and Austrian mobile numbers, because they passed the check of a card number. The number must have `+` before it. The other PII rules and the issues do not change.
+- A stored event with very many values does not use all the memory of the server. An event of 1 MiB with 500,000 numbers used about 200 MB for each read. 5 reads at the same time used more than 800 MB. A person with the browser key of a project can send such an event. Now a read of the event builds at most 50,000 values of its free data, for example `extra` and the local variables. A larger event has `omitted_values` in the REST API and the MCP servers, and the issue page says so. The events that you have do not change. A large real event, with 120 frames and 100 breadcrumbs, has about 7,000 of these values. The tags have their own limits: see "very many tags" below.
+- A new event keeps at most 50,000 values of its free data. An event with 500,000 small values compresses to 1 KB, but the worker needed as much time for it as for hundreds of normal events, and all projects share the worker. The values over the limit used this time and no page showed them. Now the worker keeps the first items of each list and object, before the PII rules. A list or an object that lost items says how many, `contexts.mothtrap.values_omitted` has the number of lost values, and `omitted_values` includes it. The issue of an event does not change.
+- A batch of large events uses much less memory in the server. Before, the worker kept all the parsed events of a batch at the same time. One request with 10 events of 1 MiB could use 480 MiB, and 100 such events could use more than 3 GiB. Thus a person with the public browser key could stop a small server. Now the worker prepares the large events one at a time, and a batch has at most 8 MiB of records, also for a large backlog. The speed for normal events does not change.
+- A batch that the database writes too slowly does not stop the worker. Before, a write of more than 60 seconds was tried again with the same batch with no end, and no later event of any project was stored. Now the worker writes a smaller part of the batch. One event that does not end in time 4 times, with more time for each try, goes to the dead-letter folder. A locked database does not make the batch smaller.
+- An event with very many tags does not use all the memory of the server. The ingest had no limit for the tags, and the tag summary of an issue built each key. One event with 75,000 tags used about 250 MB for each read of its issue, and 4 such events used 670 MB. A person with the browser key of a project can send such an event. Now the ingest keeps at most 200 tags of an event: the first ones, and always `environment`, `release`, `browser`, `os` and `device`. `contexts.mothtrap.tags_omitted` has the number of the others. The database makes the tag summary, with at most 100 keys. It starts at the newest event, and stops after 5,000 events or 50,000 tags. If there are more keys, `omitted_tags` in the REST API and the MCP servers has their number, and the issue page says so. For the events that you have, the issue page shows at most 200 tags of each event. The filter by tag finds each stored tag.
+- The settings page and the page of the alert rules show at most 500 environments, the oldest ones, and say how many more there are. Before, a person with the browser key could make these pages very large, with a new environment in each event.
+- An event that is too large for the database keeps `contexts.mothtrap`, so it still says which data it does not have.
 - The setup guide does not go back to "Waiting for the first event" when the retention deletes the events of a project. It shows the oldest issue.
 - A new key works at once. Before, the ingest answered `403 invalid_key` for up to 5 seconds, and the SDK of a new app then stopped. For a key that it does not know, the ingest now looks in the database one time. Each server process does at most 20 of these reads each second, and 5 for each client address, so wrong keys do not load the database.
 - The event chart had another color in the dark theme. Now it has the gray of the charts in the issue list.
@@ -1179,7 +1274,9 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/amedina068/mothtrap/compare/v0.11.0...v0.12.0
+[0.11.0]: https://github.com/amedina068/mothtrap/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/amedina068/mothtrap/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/amedina068/mothtrap/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/amedina068/mothtrap/compare/v0.9.0...v0.9.1

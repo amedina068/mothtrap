@@ -6,7 +6,9 @@
 # The steps:
 #   1. The old image makes the owner, a project, one issue and a Slack
 #      channel. The issue comes from an event that the script sends to the
-#      Sentry route of the old image with the DSN key of the project.
+#      Sentry route of the old image with the DSN key of the project. The
+#      images of v0.9.0 and later have no Sentry route, so the event goes to
+#      /api/ingest/v1/batch with the browser key.
 #      The old image encrypts the channel config with the key file.
 #      The PHP image uses `rustybar:install` and tinker. A Rust image uses
 #      `install` and `demo`. The images of v0.4.0 and older have the old
@@ -34,11 +36,13 @@
 #   test-upgrade.sh --from-rust v0.6.0 mothtrap:local
 #   test-upgrade.sh --from-rust v0.7.0 mothtrap:local
 #   test-upgrade.sh --from-rust v0.8.0 mothtrap:local
+#   test-upgrade.sh --from-rust v0.11.0 mothtrap:local
 # The script needs docker, curl and python3. It removes its container and
 # its volume at the end. It never prints a key.
 set -eu
 
 from_rust=
+old_sentry_route=1
 if [ "${1:-}" = "--from-rust" ]; then
     tag=${2:?Give the tag of the old Rust image, for example v0.3.7}
     from_rust=1
@@ -54,6 +58,10 @@ if [ -n "$from_rust" ]; then
             old_image="ghcr.io/amedina068/mothtrap:${tag#v}"
             old_cli=mothtrap
             ;;
+    esac
+    case "$tag" in
+        v0.[3-8].*) ;;
+        *) old_sentry_route= ;;
     esac
     port=${2:-48161}
 else
@@ -173,8 +181,13 @@ if [ -n "$from_rust" ]; then
     docker exec "$name" "$old_cli" demo --email="$email" --password="$password" --json > /dev/null
     project=$(sql "select p.id from projects p join organizations o on o.id = p.organization_id
         where o.slug <> 'upgrade' order by p.id limit 1")
-    key=$(sql "select public_key from project_keys where project_id = $project
-        and kind = 'sentry' and is_active = 1 limit 1")
+    if [ -n "$old_sentry_route" ]; then
+        key=$(sql "select public_key from project_keys where project_id = $project
+            and kind = 'sentry' and is_active = 1 limit 1")
+    else
+        key=$(sql "select public_key from project_keys where project_id = $project
+            and kind = 'rustybar' and scope = 'browser' and is_active = 1 order by id limit 1")
+    fi
 else
     # The PHP image of v0.2.0, so it runs the PHP commands.
     email=upgrade@example.com
@@ -194,11 +207,16 @@ else
     " > /dev/null
 fi
 if [ -z "$key" ]; then
-    echo "$old_image gave no DSN key."
+    echo "$old_image gave no key."
     exit 1
 fi
 before=$(issue_count)
-if ! send_event_until_200 "$key" 'before the upgrade' || ! wait_for_issues $((before + 1)); then
+if [ -n "$old_sentry_route" ]; then
+    first_event=send_event_until_200
+else
+    first_event=send_batch_until_202
+fi
+if ! "$first_event" "$key" 'before the upgrade' || ! wait_for_issues $((before + 1)); then
     echo "$old_image did not write the first issue."
     exit 1
 fi

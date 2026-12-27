@@ -465,7 +465,7 @@ async fn the_device_request_refuses_instance_admin_and_unknown_abilities(app: Ap
     for abilities in [
         json!([INSTANCE_ADMIN]),
         json!([INSTANCE_ADMIN, "issues:read"]),
-        json!(["issues:delete"]),
+        json!(["issues:remove"]),
         json!(["*"]),
         json!([]),
     ] {
@@ -512,7 +512,7 @@ async fn an_owner_gets_only_product_abilities(app: Application) -> laravel::Resu
 }
 
 #[laravel::test]
-async fn the_abilities_default_to_each_product_ability(app: Application) -> laravel::Result<()> {
+async fn the_abilities_default_to_each_product_ability_but_the_delete(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let response = app.post(DEVICE).json(json!({ "client_name": "ci runner" })).await;
     response.assert_ok();
@@ -525,12 +525,12 @@ async fn the_abilities_default_to_each_product_ability(app: Application) -> lara
         .with_session(confirmed())
         .await
         .assert_inertia()
-        .equals("authorization.abilities", json!(api_tokens::PRODUCT));
+        .equals("authorization.abilities", json!(api_tokens::default_abilities()));
 
     approve(&app, &user, user_code, "never").await;
     let (status, body) = poll(&app, device_code).await;
     assert_eq!(status, 200, "{body}");
-    assert_eq!(body["token"]["abilities"], json!(api_tokens::PRODUCT));
+    assert_eq!(body["token"]["abilities"], json!(api_tokens::default_abilities()));
     assert_eq!(body["token"]["expires_at"], json!(null));
     assert!(body.get("expires_in").is_none(), "{body}");
     assert_eq!(tokens_of(&user).await?[0].expires_at, None);
@@ -707,11 +707,11 @@ async fn the_cleanup_deletes_the_expired_rows(app: Application) -> laravel::Resu
 }
 
 /// The default test app writes the mail to the log, and then the page makes no reset link.
-fn smtp_app() -> Application {
-    app::testing::configure().with_env("MAIL_MAILER", "smtp").create()
+fn mail_app() -> Application {
+    app::testing::configure_with_mail().create()
 }
 
-#[laravel::test(app = smtp_app)]
+#[laravel::test(app = mail_app)]
 async fn a_password_reset_denies_the_approved_logins_of_the_user(app: Application) -> laravel::Result<()> {
     let user = create!(User::factory() { email: "taylor@example.com" }).await?;
     let other = User::factory().create().await?;

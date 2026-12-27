@@ -1,20 +1,27 @@
 <!--
 This page is a copy. Do not change the text between the start marker and the end marker.
-Source: https://github.com/amedina068/mothtrap-protocol, tag protocol-v1.3.2, file protocol/PROTOCOL.md.
+Source: https://github.com/amedina068/mothtrap-protocol, tag protocol-v1.4.0, file protocol/PROTOCOL.md.
 To change the protocol, change the protocol repo and make a new tag. Then copy the file again between the markers.
 Then change the tag in this page and the SHA-256 value in crates/ingest-core/tests/protocol_v1.rs.
 -->
 
-> **Source.** This page is a copy of [`protocol/PROTOCOL.md`](https://github.com/amedina068/mothtrap-protocol/blob/protocol-v1.3.2/protocol/PROTOCOL.md) of the repo `amedina068/mothtrap-protocol` at the tag `protocol-v1.3.2` (protocol 1.3). The protocol repo is the source of truth. The section [The facts of this server](#the-facts-of-this-server) at the end is not part of the copy. It gives the limits of this server and one anchor for each error code.
+> **Source.** This page is a copy of [`protocol/PROTOCOL.md`](https://github.com/amedina068/mothtrap-protocol/blob/protocol-v1.4.0/protocol/PROTOCOL.md) of the repo `amedina068/mothtrap-protocol` at the tag `protocol-v1.4.0` (protocol 1.4). The protocol repo is the source of truth. The section [The facts of this server](#the-facts-of-this-server) at the end is not part of the copy. It gives the limits of this server and one anchor for each error code.
 
-<!-- protocol/PROTOCOL.md at protocol-v1.3.2: start -->
+<!-- protocol/PROTOCOL.md at protocol-v1.4.0: start -->
 # The Mothtrap ingest protocol, version 1
 
-Status: approved by the owner on 2026-12-16. This copy is the source for the SDKs in this repo. The server repo gets the same text as `docs/ingest-v1.md`.
+The source of this text is `protocol/PROTOCOL.md` in the repo [`amedina068/mothtrap-protocol`](https://github.com/amedina068/mothtrap-protocol). The server repo [`amedina068/mothtrap`](https://github.com/amedina068/mothtrap) has a copy of it in `docs/ingest-v1.md`. The paths `src/`, `crates/`, `tests/` and `docs/` in this text are paths of the server repo.
 
-This file describes protocol 1.3. Mothtrap server v0.5.0 is the first server with protocol 1.1. Server v0.6.0 is the first server with protocol 1.2. Server v0.9.0 is the first server with protocol 1.3.
+This file describes protocol 1.4. Mothtrap server v0.5.0 is the first server with protocol 1.1. Server v0.6.0 is the first server with protocol 1.2. Server v0.9.0 is the first server with protocol 1.3. Server v0.12.0 is the first server with protocol 1.4.
 
-Mothtrap has its own SDKs and its own ingest protocol. This file defines that protocol.
+## Changes in 1.4
+
+Protocol 1.4 adds the optional event field `debug_meta` (section 10, "`debug_meta`"). It gives the debug id of each JavaScript file in the stack of the event. The server finds the source map of a file with this id, so the event and the map need no release.
+
+- The names are the names of the model of the server (`docs/event-model.md`).
+- A server of protocol 1.3 or older drops the field (section 15). Then it finds the maps by release, as before. Thus an SDK can send the field to each server.
+- The schema has the field in `event` (section 11).
+- The planned item types move one minor version: `check_in` is 1.5 and `feedback` is 1.6.
 
 ## Changes in 1.3
 
@@ -25,13 +32,13 @@ Protocol 1.3 adds four optional fields to `exceptions[].mechanism`: `source`, `e
 - `is_exception_group` is true for an `ExceptionGroup` in Python and for an `AggregateError` in JavaScript.
 - A server of protocol 1.2 or older drops the four fields (section 15) and reads the list as a chain. Thus an SDK can send the fields to each server.
 - The schema has the four fields in `exception.mechanism` (section 11).
-- The planned item types move one minor version: `check_in` is 1.4 and `feedback` is 1.5.
+- The planned item types move one minor version: `check_in` is 1.4 and `feedback` is 1.5. Protocol 1.4 moves them again (see "Changes in 1.4").
 
 The fields are a protocol change, not a convention in `mechanism.data`, for these reasons:
 
 - The server model keeps `source`, `exception_id` and `parent_id` as typed fields of the mechanism (`docs/event-model.md`). A key in the free object `mechanism.data` does not go into these fields.
 - The schema can check a field. It cannot check a key in a free object.
-- Each SDK sends the same names. Before protocol 1.3, the Python SDK sent `mechanism.data.relation`, and the Node.js SDK sent no kind of link.
+- Each SDK sends the same names.
 
 ## Changes in 1.2
 
@@ -66,7 +73,7 @@ The old names stay valid until server v1.0.0. These rules apply until then:
 - New events get `contexts.mothtrap`. Events that the server stored before v0.5.0 keep `contexts.rustybar`. Both contexts belong to the server. The server drops both when an SDK sends them.
 - `sdk.name` can start with `mothtrap.` or with `rustybar.`. An SDK of protocol 1.1 sends `mothtrap.`.
 - An SDK reads the `MOTHTRAP_*` env names first. It reads the `RUSTYBAR_*` env names as a fallback. For example, it reads `MOTHTRAP_URL` first, then `RUSTYBAR_URL`.
-- The later item types move one minor version: `deploy` is 1.2, `check_in` is 1.3 and `feedback` is 1.4.
+- The later item types move one minor version: `deploy` is 1.2, `check_in` is 1.3 and `feedback` is 1.4. Protocol 1.3 moves `check_in` and `feedback` again (see "Changes in 1.3").
 
 A server older than v0.5.0 does not allow the header `Mothtrap-Protocol` in its CORS preflight answer. A browser SDK that sends this header to such a server gets no answer. The default browser form (section 4) sends no custom header, so it works with each server.
 
@@ -85,7 +92,7 @@ A server older than v0.5.0 does not allow the header `Mothtrap-Protocol` in its 
 11. The JSON Schema
 12. Other item types
 13. The map to the internal event model
-14. Grouping during the migration window
+14. Grouping
 15. Versioning and compatibility
 16. Sources that we studied
 
@@ -96,8 +103,8 @@ A server older than v0.5.0 does not allow the header `Mothtrap-Protocol` in its 
 The protocol has these goals:
 
 - A Mothtrap outage never affects the app, and an SDK adds no latency to the app. A lost event is acceptable. A slow or broken app is not (section 7).
-- One endpoint, one JSON body shape, one key header. An SDK author can read this file and write a client in one day.
-- The server keeps its event model (`docs/event-model.md`), its grouping and its tables. The protocol is a new input to the same pipeline.
+- One endpoint, one JSON body shape, one key header.
+- The server has its own event model (`docs/event-model.md`), its grouping and its tables. The protocol does not change them (section 13).
 - The server is liberal and the SDK is strict. The server accepts a missing optional field and fills a default. An SDK must send every field that this file marks "SDK must send".
 - A key never goes into the body. The server checks the key before it reads the body.
 
@@ -127,7 +134,7 @@ These words have one meaning in this file:
 | Body | One JSON object, UTF-8 (section 5). |
 | `Content-Type` | `application/json`. A browser can send `text/plain;charset=UTF-8` (section 4). Other types get `415`. |
 | `Content-Encoding` | None, `gzip` or `zstd`. |
-| Protocol header | `Mothtrap-Protocol: 1.3` (the minor version that the SDK speaks). Until server v1.0.0, the server also accepts `Rustybar-Protocol`. |
+| Protocol header | `Mothtrap-Protocol: 1.4` (the minor version that the SDK speaks). Until server v1.0.0, the server also accepts `Rustybar-Protocol`. |
 | `User-Agent` | `<sdk name>/<sdk version>`, for example `mothtrap.php.laravel/1.0.0`. A browser keeps its own `User-Agent`. |
 
 The path has no project id. The key tells the server the project.
@@ -151,7 +158,7 @@ A browser SDK uses the URL that the app gives it. This rule does not apply to br
 
 ### Compression
 
-The decoder of today (`src/ingest/http/body.rs`) also reads `deflate`, `br` and a list such as `gzip, br`. The server keeps that code. The contract of v1 names only `gzip` and `zstd`. An SDK must use only these two.
+The decoder of the server (`src/ingest/http/body.rs`) also reads `deflate`, `br` and a list such as `gzip, br`. The contract of v1 names only `gzip` and `zstd`. An SDK must use only these two.
 
 - A server SDK compresses a body larger than 1 KiB with `gzip`. `zstd` is an option when the runtime has it.
 - A browser SDK does not compress by default, because the header `Content-Encoding` makes a preflight. A browser SDK can compress with `CompressionStream("gzip")` when the app turns it on.
@@ -165,6 +172,8 @@ An SDK collects items and sends them together. These values are the defaults:
 | A PHP request (PHP-FPM) | The request ends. The SDK sends after the response, in the `terminate` phase. |
 | A queue worker or a long command (PHP, Node, Python) | 50 items, or 1 MiB of JSON, or 5 seconds since the first item, or the end of a job. |
 | A browser page | 20 items, or 5 seconds, or the `pagehide` event. |
+
+A long-running server SDK can send the first item after a quiet time early, for example after 100 ms. A quiet time is 5 seconds or more with no send. The items that follow use the values of the table. Thus a stop of the process loses fewer items, and a burst makes only one more request.
 
 On `pagehide`, a browser SDK uses `fetch` with `keepalive: true`. The browser limits all keepalive bodies of a page to 64 KiB. Thus the SDK sends at most 60 KiB on `pagehide` and drops the oldest items over that size.
 
@@ -227,14 +236,14 @@ A key that does not match `^(mt|rb)[sp]_[0-9a-f]{32}$` gets `401` with the code 
 | Action | `server` | `browser` |
 |---|---|---|
 | Send `event` items | yes | yes |
-| Send `feedback` items (protocol 1.5) | yes | yes |
+| Send `feedback` items (protocol 1.6) | yes | yes |
 | Send `deploy` items (protocol 1.2) | yes | no |
-| Send `check_in` items (protocol 1.4) | yes | no |
+| Send `check_in` items (protocol 1.5) | yes | no |
 | Send from a page in a browser (the request has an `Origin` header) | no, `403 server_key_in_browser` | yes |
 | Ask the server to fill `user.ip_address` from the client address | yes | yes |
 | Key in the query string | no | yes |
 
-The `Origin` rule finds a server key that an app put into its front-end bundle by mistake. The server refuses the request and the dashboard shows the refusal on the Keys page (PLAN.md, slice S7). A non-browser client can forge `Origin`. Thus this rule is an aid for honest apps, not a security barrier.
+The `Origin` rule finds a server key that an app put into its front-end bundle by mistake. The server refuses the request and the dashboard shows the refusal on the Keys page. A non-browser client can forge `Origin`. Thus this rule is an aid for honest apps, not a security barrier.
 
 A browser SDK must not send with a server key. If the key starts with `mts_` or `rbs_`, the SDK turns itself off before the first request and logs one error. Thus the secret key does not go into the query string, the access logs or the proxy logs.
 
@@ -251,28 +260,28 @@ The value `rustybar` of `kind` keeps the name of protocol 1.0, because the store
 
 Rules:
 
-- `public_key` holds the full key with its prefix (36 characters). The column is `varchar(64)` and unique.
-- `is_active`, `rate_limit_per_minute` and `last_used_at` keep their meaning.
-- The key cache (`src/ingest/keys.rs`) needs no change. It already finds a key by `public_key` and reads `kind` and `scope`.
-- The v0.4.0 data migration gives each project one `server` key and one `browser` key. `create_project` makes the same two keys for a new project.
+- For a browser key, `public_key` has the full key with its prefix (36 characters). For a server key, `public_key` has only a digest of the key. The column is `varchar(64)` and unique.
+- `docs/schema.md` gives the meaning of `is_active`, `rate_limit_per_minute` and `last_used_at`.
+- The key cache (`src/ingest/keys.rs`) finds a key by `public_key` and reads `kind` and `scope`.
+- A new project gets one `server` key and one `browser` key.
 - The nullable column `allowed_origins` (a JSON list) limits a browser key to the origins of the app. Section 4, "Allowed origins", gives the rules. A server key cannot have the list. Mothtrap server v0.5.0 and older versions do not have the column, so each browser key of these servers accepts each origin.
 
 ### Key checks, in order
 
 1. The path is known. An unknown version, for example `/api/ingest/v2/batch`, gets `404 unknown_version`.
-2. The failure limit of the client address (`FailureLimiter` of today). An address over the limit gets `429 too_many_failures`. The server reads no body.
+2. The failure limit of the client address (`FailureLimiter`). An address over the limit gets `429 too_many_failures`. The server reads no body.
 3. The key is present (`401 missing_key`) and has the correct form (`401 malformed_key`).
 4. The key exists, has `kind = rustybar` and is active (`403 invalid_key` or `403 key_disabled`). One text covers an unknown key, a rotated key and a key of another kind.
 5. The key scope fits the request: `403 key_in_query` or `403 server_key_in_browser`. A browser key with a list of allowed origins needs an `Origin` header with an allowed origin: `403 origin_not_allowed` (section 4).
 6. The spool has room for the project (`429 spool_full`). The server reads no body.
 
-Steps 2 to 6 run before the server reads the body. A refusal at step 3 or 4 adds one failure to the client address, as `refusal.rs` does today.
+Steps 2 to 6 run before the server reads the body. A refusal at step 3 or 4 adds one failure to the client address (`refusal.rs`).
 
 ---
 
 ## 4. CORS for browsers
 
-The ingest CORS middleware (`src/ingest/http/cors.rs`) gives the answers. v1 adds its own header lists.
+The ingest CORS middleware (`src/ingest/http/cors.rs`) gives the answers. The v1 route has its own header lists.
 
 ### Requests with no preflight
 
@@ -282,7 +291,7 @@ A browser sends a "simple" request with no preflight when all of these are true:
 - `Content-Type` is `text/plain;charset=UTF-8`.
 - The request has no `Authorization`, no `Content-Encoding` and no custom header.
 
-The browser SDK uses this form by default. The key goes into `?key=`. The protocol version goes into the query too: `?key=mtp_...&protocol=1.3`. The server reads a `text/plain` body on this route as JSON.
+The browser SDK uses this form by default. The key goes into `?key=`. The protocol version goes into the query too: `?key=mtp_...&protocol=1.4`. The server reads a `text/plain` body on this route as JSON.
 
 ### Preflight answers
 
@@ -388,7 +397,7 @@ Some clients have a wrong clock, mostly browsers. When `sent_at` and the time of
 
 The time of the server is `received_at`, the time when the server received the request. The difference is `received_at` minus `sent_at`. The worker moves each time by the full difference, with its fraction.
 
-`contexts.mothtrap.clock_skew_seconds` is an integer. An event that the server stored before v0.5.0 has it in `contexts.rustybar.clock_skew_seconds`. It is the difference in whole seconds, with the fraction dropped. A positive value means that the clock of the client is behind the clock of the server. A negative value means that the clock of the client is ahead. When the worker does no correction, the event has no `clock_skew_seconds`.
+`contexts.mothtrap.clock_skew_seconds` is an integer. It is the difference in whole seconds, with the fraction dropped. A positive value means that the clock of the client is behind the clock of the server. A negative value means that the clock of the client is ahead. When the worker does no correction, the event has no `clock_skew_seconds`. An event that the server stored before v0.5.0 has the value in `contexts.rustybar.clock_skew_seconds`.
 
 For example, `sent_at` is `10:03:00.300Z` and `received_at` is `10:05:00.300Z`. The difference is 120 seconds. The event `timestamp` `10:02:59.870Z` becomes `10:04:59.870Z`, and `clock_skew_seconds` is `120`.
 
@@ -415,7 +424,7 @@ The server answers `202 Accepted` when the batch has a valid shape and the serve
 
 ```json
 {
-  "protocol": "1.3",
+  "protocol": "1.4",
   "project_id": 12,
   "accepted": 1,
   "rejected": 1,
@@ -434,7 +443,7 @@ The server answers `202 Accepted` when the batch has a valid shape and the serve
 }
 ```
 
-- `accepted` means that the item is in the spool. The worker writes it later. The worker can still drop it, for example a duplicate or an event that is larger than 1 MiB after normalization. The SDK does not see these drops. `/healthz` and the dead-letter folder show them.
+- `accepted` means that the server has the item. The item is in the spool, or it is a repeat of an issue that is over its limit on the server (section 7). The server counts such a repeat and does not store its details. It can hold the count in memory for 2 seconds at most. The worker writes the items of the spool later. The worker can still drop it, for example a duplicate or an event that is larger than 1 MiB after normalization. The SDK does not see these drops. `/healthz` and the dead-letter folder show them.
 - A duplicate `id` gets `accepted` again (section 8).
 - `mothtrap:test` uses `project_id` to print a link to the issue.
 
@@ -482,7 +491,7 @@ Each error answer has this body:
 | `500` | `internal_error` | A fault in the server. | Retry or start an outage pause (section 7). |
 | `503` | `cannot_store` | The server cannot write to the spool. | Retry or start an outage pause (section 7). |
 
-"Turn off the client" means: the SDK sends nothing more in this process. A PHP SDK stores the state in the Laravel cache for 10 minutes, so that other PHP workers stop too.
+"Turn off the client" means: the SDK sends nothing more in this process. A PHP SDK stores the state for 10 minutes in the state store of the outage pause (section 7), so that other PHP workers stop too.
 
 A `401`, `403`, `404` or `405` turns off the client only when the body has a Mothtrap error code: a text in `error.code` of the JSON body. A code that the SDK does not know also counts (section 15). With no code, the answer comes from a proxy or from another server. Then the SDK starts an outage pause (section 7), because a proxy can give such an answer for a short time.
 
@@ -500,7 +509,7 @@ An item can get `status: "rejected"` with one of these codes. The SDK never send
 | `item_too_large` | The JSON of `data` is larger than 1 MiB. |
 | `rate_limited` | The batch has more items than the bucket has tokens. The server accepted the first items and refused the rest. |
 
-The HTTP handler checks only the shape of each item. The worker does the full normalization, as today. An event that the worker cannot normalize goes to the dead-letter folder (`src/ingest/dead_letter.rs`).
+The HTTP handler checks only the shape of each item. The worker does the full normalization. An event that the worker cannot normalize goes to the dead-letter folder (`src/ingest/dead_letter.rs`).
 
 ---
 
@@ -508,9 +517,11 @@ The HTTP handler checks only the shape of each item. The worker does the full no
 
 ### The limits
 
-The limits of today stay: a token bucket for each key and for each project, from `rate_limit_per_minute`, with the default of `MOTHTRAP_DEFAULT_RATE_LIMIT` (`RUSTYBAR_DEFAULT_RATE_LIMIT` until server v1.0.0). One item takes one token. A deploy takes one token, as an event does.
+The server has a token bucket for each key and for each project, from `rate_limit_per_minute`, with the default of `MOTHTRAP_DEFAULT_RATE_LIMIT` (`RUSTYBAR_DEFAULT_RATE_LIMIT` until server v1.0.0). One item takes one token. A deploy takes one token, as an event does.
 
-A batch can take more tokens than the bucket has. Then the server accepts the first items that fit and refuses the rest with the item code `rate_limited`. If no item fits, the answer is `429 rate_limited`. Today a request takes all its tokens or none. The v1 handler needs this partial rule. Without it, a batch of 100 items never fits a limit of 60 events each minute.
+A batch can take more tokens than the bucket has. Then the server accepts the first items that fit and refuses the rest with the item code `rate_limited`. If no item fits, the answer is `429 rate_limited`. Without this partial rule, a batch of 100 items never fits a limit of 60 events each minute.
+
+A server can also have a limit for each issue. A repeat over this limit is `accepted` and takes no token from the bucket of the key and of the project. Thus an error in a loop does not hide the other errors of the project. A repeat from a browser key always takes a token from one bucket or more. An SDK does nothing for this limit.
 
 ### The headers
 
@@ -521,7 +532,7 @@ Each `202`, `422` and `429` answer has these headers:
 | `RateLimit-Limit` | The limit of the tightest bucket, in items each minute. |
 | `RateLimit-Remaining` | The whole tokens that stay in that bucket. |
 | `RateLimit-Reset` | The seconds until the bucket has one token. |
-| `Mothtrap-Protocol` | The highest protocol version of the server, for example `1.3`. |
+| `Mothtrap-Protocol` | The highest protocol version of the server, for example `1.4`. |
 | `Rustybar-Protocol` | The same value as `Mothtrap-Protocol`. The server sends it until v1.0.0. |
 
 The names are the names of the early IETF draft for rate-limit headers. Many HTTP clients read them.
@@ -615,7 +626,7 @@ The log line of a pause has this content:
 - The length of the pause.
 - The fact that the SDK drops the events until the end of the pause.
 
-In PHP, a process often lives for one request only. Thus the pause is in a state store that all the processes of the app share, for example the Laravel cache:
+In PHP, a process often lives for one request only. Thus the pause is in a state store that the processes of the app share. The default is a private folder of files, because a cache server can also be slow or down. All the processes of the same system user on one server share this folder. To share the state between users or servers, an app can select its cache store:
 
 - One process only sends the probe. The other processes continue the pause until the result is known. If the process of the probe ends with no result, another process can send a new probe after 15 seconds. Only one process takes it over. This time is longer than each request timeout.
 - If the store is down or slow, the SDK uses the memory of the process. A fault of the store never reaches the app and never adds a wait on each event.
@@ -631,7 +642,8 @@ The contract scenarios `outage_*` and `app_path_*` test the rules of the app pat
 ## 8. Idempotency
 
 - Each item has a client id (`items[].id`). The SDK makes it with UUID v4 (or v7) when it captures the item. It never makes a new id for a retry.
-- For an event, the id becomes `event_id`. The table `events` has a unique key on `(project_id, event_id)`. The worker of today already drops a second event with the same id and counts it as a duplicate. The issue counters do not change.
+- For an event, the id becomes `event_id`. The table `events` has a unique key on `(project_id, event_id)`. The worker drops a second event with the same id and counts it as a duplicate. The issue counters do not change.
+- A server can count an event and not store it (section 7). Then the table has no row for its id. The server must remember the ids of these events for one full minute or more, so a retry does not change the counters. If this memory is full, or if the server started again, a retry can count two times.
 - The HTTP handler does not look up the id. It answers `accepted` for a duplicate, as for a new item. Thus a retry after a lost answer is safe.
 - A deploy has the same rule in its own table: `deploys` has a unique key on `(project_id, client_id)`. The server keeps the first deploy of an id and drops a second one. The release and its commit do not change for a duplicate.
 - For the later item types, the same rule applies to their own table: a check-in and a feedback each have a unique key on `(project_id, client id)`.
@@ -640,7 +652,7 @@ The contract scenarios `outage_*` and `app_path_*` test the rules of the app pat
 
 ## 9. Size limits
 
-The limits are the limits of today (`crates/ingest-core/src/limits.rs`). v1 adds no new HTTP limit.
+The constants of these limits are in `crates/ingest-core/src/limits.rs`.
 
 | Item | Limit | When the input is larger |
 |---|---|---|
@@ -653,7 +665,7 @@ The limits are the limits of today (`crates/ingest-core/src/limits.rs`). v1 adds
 
 The field limits of the model also apply: 10 exceptions, 250 frames, 100 breadcrumbs, 5 context lines, 8,192 characters for a message, 64 and 200 characters for a tag key and value, and a depth of 5 for a free-form value. `docs/event-model.md`, "Size limits", has the full list. The worker cuts a value over a limit.
 
-An SDK must cut first, before it encodes the event. It must never serialize an unbounded object. One owner app (legendsverse) logged an error report of about 98 MB on 2026-11-06, and the PHP worker ran out of memory. The SDK serializer must stop at depth 5, at 1,024 characters for each free string, at 100 keys for each object, and at 1 MiB for each event.
+An SDK must cut first, before it encodes the event. It must never serialize an unbounded object, because such an object can use all the memory of the app. The SDK serializer must stop at depth 5, at 1,024 characters for each free string, at 100 keys for each object, and at 1 MiB for each event.
 
 ---
 
@@ -690,7 +702,7 @@ A PHP backtrace names each frame with the function that the line calls. An SDK m
 | `logger` | string | no | The logger or the log channel, for example `stack`. Maximum 64 characters. |
 | `transaction` | string | no | The route template, the job or the command, for example `POST /checkout/{order}` or `App\Jobs\SendInvoice`. Maximum 200 characters. |
 | `server_name` | string | no | The host name. A server SDK sends the host name of the machine by default. The app can change it or turn it off with an option. A browser SDK does not send it. |
-| `release` | string | no | For example `comicade@2026.12.16+a1b2c3d` or a git SHA. Maximum 200 characters. |
+| `release` | string | no | For example `shop@2026.12.16+a1b2c3d` or a git SHA. Maximum 200 characters. |
 | `dist` | string | no | The build of a release. Maximum 64 characters. |
 | `environment` | string | no | For example `production`. Maximum 64 characters. |
 | `user` | object | no | See `user`. |
@@ -702,6 +714,7 @@ A PHP backtrace names each frame with the function that the line calls. An SDK m
 | `extra` | object | no | Free-form data, for example the context array of a Laravel log call. |
 | `fingerprint` | array of strings | no | The grouping override. `{{ default }}` means the default hash. |
 | `modules` | object | no | A map of package name to version. Off by default in the SDKs. |
+| `debug_meta` | object | no | Protocol 1.4. The debug ids of the JavaScript files in the stack. See `debug_meta`. |
 
 ### `message`
 
@@ -803,6 +816,43 @@ The contract scenario `in_app_rule` tests this rule.
 
 A server SDK sends `context` for each in-app frame with a file that it can read: the line of the frame, at most 5 lines before it and at most 5 lines after it. The app can send fewer lines with an option. A browser SDK does not send `context`. The contract scenarios `exception_basic` (PHP) and `source_context` test it.
 
+### `debug_meta`
+
+Protocol 1.4. A bundler plugin can put a debug id into a JavaScript file and into its source map. The id is a UUID. The field `debugId` of the map and the comment `//# debugId=<id>` of the file hold it, as in the debug id proposal for ECMA-426.
+
+```json
+"debug_meta": {
+  "images": [
+    {
+      "type": "sourcemap",
+      "code_file": "https://shop.example.com/build/assets/app-3f9c2a1b.js",
+      "debug_id": "85314830-023f-4cf1-a267-535f4e37bb17"
+    }
+  ]
+}
+```
+
+| Field | Type | Notes |
+|---|---|---|
+| `images` | array | At most 100 images. |
+| `images[].type` | string | `sourcemap`. |
+| `images[].code_file` | string | The file. It is the same text as `abs_path` of the frames of the file, with no query and no fragment. 1 to 1,024 characters. |
+| `images[].debug_id` | string | A lowercase UUID with hyphens. |
+
+An SDK obeys these rules:
+
+- It sends one image for each file that has a debug id and a frame in this event.
+- It sends no image for a file with no frame in this event.
+- If no file of the stack has a debug id, it omits `debug_meta`.
+
+The server obeys these rules:
+
+- It keeps the first 100 images. If two images have the same `code_file`, the first one wins.
+- It drops an image with another `type`, with no `code_file` or with a `debug_id` that is not a UUID. It drops a `debug_meta` with a wrong type. It never refuses the event for this field.
+- It looks for the source map with the debug id first. If no map has the id, it looks for the map with the release.
+
+The grouping does not read `debug_meta`. The contract scenario `debug_ids` tests the rules for an SDK.
+
 ### `breadcrumbs[]`
 
 | Field | Type | Notes |
@@ -826,7 +876,7 @@ A server SDK sends `context` for each in-app frame with a file that it can read:
 | `infer_ip` | boolean | The privacy flag. Default false. When true and `ip_address` is missing, the server fills `ip_address` from the client address of the request. |
 | `data` | object | Other fields of the user. |
 
-The SDKs send only `id` by default. `email`, `username`, `name` and the IP address need an option of the app (`send_user_email`, `send_user_ip` and similar). This is the rule of sentry-php (`send_default_pii` is false by default). A later server setting "Do not store IP addresses" (gap 15 of the gap report) removes `ip_address` for a project, also when the SDK sends it.
+The SDKs send only `id` by default. `email`, `username`, `name` and the IP address need an option of the app (`send_user_email`, `send_user_ip` and similar). A later server setting "Do not store IP addresses" will remove `ip_address` for a project, also when the SDK sends it.
 
 ### `request`
 
@@ -861,11 +911,11 @@ The server PII rules (`docs/event-model.md`, "PII rules") run on each event, als
 |---|---|---|
 | `os` | `name`, `version`, `build`, `kernel_version` | Server SDKs, by default. `name` is the name of the OS, for example `Linux`, `Darwin` or `Windows`. `version` is the release of the OS. |
 | `runtime` | `name`, `version` | All SDKs, for example `{"name": "php", "version": "8.4.2"}`. |
-| `browser` | `name`, `version` | The browser SDK, when the browser gives `navigator.userAgentData`. Else the server can parse `User-Agent` (gap 6 of the gap report). |
+| `browser` | `name`, `version` | The browser SDK, when the browser gives `navigator.userAgentData`. Else the server can parse `User-Agent`. |
 | `device` | `family`, `model`, `brand`, `arch` | The browser SDK, when known. |
 | `framework` | `name`, `version`, `route_name`, `route_uri`, `action` | For example Laravel: `{"name": "laravel", "version": "13.2.0", "route_name": "checkout.store", "route_uri": "checkout/{order}", "action": "App\\Http\\Controllers\\CheckoutController@store"}`. Vue: `{"name": "vue", "version": "3.5.13", "component": "CheckoutForm", "lifecycle": "setup function"}`. |
 | `job` | `name`, `id`, `queue`, `connection`, `attempts`, `max_tries` | A queue job, for example a Laravel job. |
-| `command` | `name`, `exit_code` | A console command or a CLI task of any framework. For example: `php artisan comics:import`, a Click or Typer command in Python, or a command of a Node.js CLI. `name` is the name of the command, not the full command line. The arguments are not sent by default. The event `transaction` is the same name. |
+| `command` | `name`, `exit_code` | A console command or a CLI task of any framework. For example: `php artisan orders:import`, a Click or Typer command in Python, or a command of a Node.js CLI. `name` is the name of the command, not the full command line. The arguments are not sent by default. The event `transaction` is the same name. |
 | `app` | `name`, `start_time`, `memory_bytes` | Server SDKs. |
 
 Each other key is a free context. A free context must be an object. The server drops a context that is not an object.
@@ -977,13 +1027,13 @@ The exception fields follow the OpenTelemetry exception conventions: `type` is `
 
 ## 11. The JSON Schema
 
-The server repo gets `docs/ingest-v1.schema.json` (JSON Schema draft 2020-12). The SDK repo keeps a copy, and CI makes sure that the copy is the same as the copy of the pinned server tag. Each SDK test validates the batches of the SDK against it. The schema describes what an SDK must send. The server accepts more (section 1), so the schema is stricter than the server.
+The schema is JSON Schema draft 2020-12. The protocol repo has it in `protocol/ingest-v1.schema.json`, and the server repo has it in `docs/ingest-v1.schema.json`. The CI of the protocol repo makes sure that the two files are the same for the pinned server tag. Each SDK test validates the batches of the SDK against it. The schema describes what an SDK must send. The server accepts more (section 1), so the schema is stricter than the server.
 
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/amedina068/mothtrap-protocol/raw/main/protocol/ingest-v1.schema.json",
-  "title": "Mothtrap ingest batch, protocol 1.3",
+  "title": "Mothtrap ingest batch, protocol 1.4",
   "type": "object",
   "required": ["sent_at", "sdk", "items"],
   "properties": {
@@ -1099,7 +1149,26 @@ The server repo gets `docs/ingest-v1.schema.json` (JSON Schema draft 2020-12). T
           "minItems": 1,
           "items": { "type": "string", "maxLength": 200 }
         },
-        "modules": { "$ref": "#/$defs/stringMap" }
+        "modules": { "$ref": "#/$defs/stringMap" },
+        "debug_meta": {
+          "type": "object",
+          "required": ["images"],
+          "properties": {
+            "images": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "object",
+                "required": ["type", "code_file", "debug_id"],
+                "properties": {
+                  "type": { "type": "string", "enum": ["sourcemap"] },
+                  "code_file": { "type": "string", "minLength": 1, "maxLength": 1024 },
+                  "debug_id": { "$ref": "#/$defs/uuid" }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "message": {
@@ -1240,7 +1309,7 @@ The server repo gets `docs/ingest-v1.schema.json` (JSON Schema draft 2020-12). T
 }
 ```
 
-A test in the server repo compares the numbers in this schema with `crates/ingest-core/src/limits.rs`, as the test of `docs/event-model.schema.json` does today.
+A test in the server repo compares the numbers in this schema with `crates/ingest-core/src/limits.rs`.
 
 ---
 
@@ -1252,13 +1321,13 @@ All item types use the same batch, the same key and the same answers. A server t
 |---|---|---|---|---|
 | `event` | 1.0 | v0.4.0 | server, browser | Errors and log messages. |
 | `deploy` | 1.2 | v0.6.0 | server | A release went to an environment. |
-| `check_in` | 1.4 | later | server | A cron or a scheduled task started, passed or failed. |
-| `feedback` | 1.5 | later | server, browser | A user wrote what happened. |
+| `check_in` | 1.5 | later | server | A cron or a scheduled task started, passed or failed. |
+| `feedback` | 1.6 | later | server, browser | A user wrote what happened. |
 | `log` | later | not planned | server | Log lines as a product, in the OTel log data model. |
 | `session` | later | not planned | server, browser | Release health (crash-free sessions). |
 | `attachment` | later | not planned | server | A file with an event. |
 
-Source maps are not an item type. A CI job uploads them with an API token to the REST API (`/api/v1`), not with an ingest key. PLAN.md gives the order.
+Source maps are not an item type. A CI job uploads them with an API token to the REST API (`/api/v1`), not with an ingest key.
 
 ### `deploy` (protocol 1.2)
 
@@ -1269,13 +1338,13 @@ A deploy script sends one `deploy` item after a release goes to an environment. 
   "type": "deploy",
   "id": "5d6e7f80-9a1b-4c2d-8e3f-4a5b6c7d8e9f",
   "data": {
-    "release": "comicade@2026.12.16+a1b2c3d",
+    "release": "shop@2026.12.16+a1b2c3d",
     "environment": "production",
     "started_at": "2026-12-16T09:58:00Z",
     "finished_at": "2026-12-16T10:00:00Z",
     "commit": {
       "sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
-      "repository": "owner/comicade"
+      "repository": "owner/shop"
     },
     "name": "forge #123",
     "url": "https://forge.example.com/deployments/123"
@@ -1307,14 +1376,16 @@ The server checks a deploy before it accepts it. A deploy with no valid `release
 
 The commit of an event comes from its release only. An event has no commit field. The order is: the commit of a deploy of the release, then a SHA in the release name, then nothing. Thus an app gets commit links when it sends a deploy with a commit, or when it uses the commit SHA as the release name.
 
-### `check_in` (protocol 1.4)
+### `check_in` (protocol 1.5)
+
+This item type is planned. Protocol 1.4 does not have it.
 
 ```json
 {
   "type": "check_in",
   "id": "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
   "data": {
-    "monitor": "comics-import",
+    "monitor": "orders-import",
     "status": "in_progress",
     "run_id": "c0ffee00-1234-4abc-8def-0123456789ab",
     "duration_ms": 0,
@@ -1328,10 +1399,12 @@ The commit of an event comes from its release only. An event has no commit field
 
 - `status` is `in_progress`, `ok` or `error`. A start and its end share one `run_id`.
 - The first check-in of an unknown `monitor` makes the monitor, with its `schedule`.
-- A scheduler task finds a missed run and a run over `max_runtime_minutes`. It writes an `issue_signals` row, so the alerts of today send it.
-- The Laravel SDK adds a schedule macro: `$schedule->command('comics:import')->daily()->mothtrapMonitor()`.
+- A scheduler task finds a missed run and a run over `max_runtime_minutes`. It writes an `issue_signals` row, so the alerts send it.
+- The Laravel SDK will add a schedule macro: `$schedule->command('orders:import')->daily()->mothtrapMonitor()`.
 
-### `feedback` (protocol 1.5)
+### `feedback` (protocol 1.6)
+
+This item type is planned. Protocol 1.4 does not have it.
 
 ```json
 {
@@ -1360,9 +1433,9 @@ A later version can accept OTLP/HTTP JSON logs at `/api/ingest/v1/otlp/logs`. A 
 
 ## 13. The map to the internal event model
 
-A new normalizer in `crates/ingest-core/src/normalize/` turns a v1 event into the model of `crates/ingest-core/src/model.rs`. The scrubber, the grouping, the trim and the store run after it with no change.
+The normalizer `crates/ingest-core/src/normalize/mothtrap.rs` turns a v1 event into the model of `crates/ingest-core/src/model.rs`. The scrubber, the grouping, the trim and the store run after it.
 
-The model gets one new value in two enums. `docs/event-model.md` and `docs/event-model.schema.json` change in the same PR:
+The model has these values for the protocol v1:
 
 - `Protocol::Rustybar` (`"rustybar"`).
 - `Endpoint::Batch` (`"batch"`).
@@ -1373,10 +1446,10 @@ Thus `source` is `{"protocol": "rustybar", "endpoint": "batch"}`. The value `rus
 |---|---|---|
 | `items[].id` | `event_id` | Lowercase. If it is missing, a random UUID v4. |
 | `timestamp` | `timestamp` | RFC 3339 to UTC with 6 fraction digits. Clock correction (section 5). If it is missing, `received_at`. |
-| (server time) | `received_at` | As today. |
+| (server time) | `received_at` | The time when the server received the request. |
 | `level` | `level` | Same values. Unknown or missing: `error`. |
 | `platform` | `platform` | Missing: `other`. |
-| `logger`, `transaction`, `server_name`, `release`, `dist`, `environment` | same names | As today, with the same limits. |
+| `logger`, `transaction`, `server_name`, `release`, `dist`, `environment` | same names | The limits of the model apply. |
 | `message.formatted` | `message.formatted` | |
 | `message.template` | `message.message` | |
 | `message.params` | `message.params` | |
@@ -1393,7 +1466,7 @@ Thus `source` is `{"protocol": "rustybar", "endpoint": "batch"}`. The value `rus
 | `frames[].abs_path` | `abs_path` | |
 | `frames[].line` | `lineno` | |
 | `frames[].column` | `colno` | |
-| `frames[].in_app` | `in_app` | If it is missing, the in-app rule of today. |
+| `frames[].in_app` | `in_app` | If it is missing, the in-app rule of the server. |
 | `frames[].context.pre`, `.line`, `.post` | `pre_context`, `context_line`, `post_context` | |
 | `frames[].vars` | `vars` | |
 | `breadcrumbs[]` | `breadcrumbs[]` | Same fields. Missing `type`: `default`. Missing `level`: `info`. |
@@ -1403,30 +1476,30 @@ Thus `source` is `{"protocol": "rustybar", "endpoint": "batch"}`. The value `rus
 | `user.infer_ip` = true | `user.ip_address` | The client address, when `ip_address` is missing. The flag is not stored. |
 | `user.data` | `user.data` | |
 | `request.method` | `request.method` | Uppercase. |
-| `request.url` | `request.url` | A query string in the URL moves to `query_string`, as today. |
+| `request.url` | `request.url` | A query string in the URL moves to `query_string`. |
 | `request.query` (object) | `request.query_string` | `key=value` pairs, form-encoded, joined with `&`. A list value gives one pair for each value. |
-| `request.query` (string) | `request.query_string` | A leading `?` is removed. |
+| `request.query` (string) | `request.query_string` | The worker removes a leading `?`. |
 | `request.headers`, `request.cookies`, `request.env` | same names | |
 | `request.body` | `request.data` | |
 | `request.body_omitted` | `contexts.mothtrap.request_body_omitted` | |
-| `contexts.os`, `.runtime`, `.browser`, `.device` | same contexts | Typed fields as today. |
+| `contexts.os`, `.runtime`, `.browser`, `.device` | same contexts | Typed fields. |
 | `contexts.*` (other) | `contexts.*` | Free contexts, for example `framework`, `job`, `command`, `app`. |
-| `trace.*` | `contexts.trace.*` | Lowercase hex. A wrong length is dropped, as today. |
+| `trace.*` | `contexts.trace.*` | Lowercase hex. The worker drops a value with a wrong length. |
 | `tags`, `extra`, `fingerprint`, `modules` | same names | |
+| `debug_meta.images[]` | `debug_meta.images[]` | Same fields. The worker drops a bad image. |
 | batch `sdk` | `sdk` | Copied into each event. |
 | (route) | `source` | `{"protocol": "rustybar", "endpoint": "batch"}` |
 
 ### JavaScript frames and hashed bundle names
 
-The gap report (gap 2, bug 1) shows that a Vite bundle such as `assets/app-3f9c2a1b.js` makes a new issue after each deploy. The grouping uses the file basename when a frame has no `module`.
+The name of a Vite bundle, for example `assets/app-3f9c2a1b.js`, changes after a deploy. The grouping uses the file basename when a frame has no `module`. Thus a frame with no `module` makes a new issue after a deploy.
 
-For a v1 event with `platform = javascript`, the normalizer fills `module` of each frame that has none. It takes the path of the URL with no origin and no query, and removes a content hash from the file name. `https://shop.example.com/build/assets/app-3f9c2a1b.js` becomes `build/assets/app.js`. No v1 browser event exists before v0.4.0, so no stored fingerprint changed when the rule came.
+For a v1 event with `platform = javascript`, the normalizer fills `module` of each frame that has none. It takes the path of the URL with no origin and no query, and removes a content hash from the file name. `https://shop.example.com/build/assets/app-3f9c2a1b.js` becomes `build/assets/app.js`.
 
-### The tables do not change
+### The tables and the spool
 
-- `events`, `issues`, `event_tags`, `issue_hourly_counts`, `issue_environments`, `issue_releases`, `releases` and `environments` get the same writes as today.
-- `project_keys` gets new rows with `kind = rustybar`. Its columns do not change in v0.4.0.
-- The spool record (`Meta` in `src/ingest/pipeline/worker.rs`) gets the new `protocol` and `endpoint` values. The worker writes one spool record for each event item. An older binary cannot read these records, so the release notes of v0.4.0 tell the operator to let the spool drain before a downgrade.
+- An event writes into the tables `events`, `issues`, `event_tags`, `issue_hourly_counts`, `issue_environments`, `issue_releases`, `releases` and `environments`. `docs/schema.md` describes them.
+- The spool has one record for each event item (`Meta` in `src/ingest/pipeline/worker.rs`). The record has the `protocol` and the `endpoint` of the model. A server older than v0.4.0 cannot read these records. Before a downgrade to such a version, let the spool drain.
 
 ---
 
@@ -1457,9 +1530,9 @@ A second hash of all the frames lets an event join its issue when only the in-ap
 | Number | Where | Example |
 |---|---|---|
 | The major version of the protocol | The path | `/api/ingest/v1/` |
-| The minor version of the protocol | The header `Mothtrap-Protocol`, both ways | `1.0`, `1.1`, `1.2`, `1.3` |
+| The minor version of the protocol | The header `Mothtrap-Protocol`, both ways | `1.0`, `1.1`, `1.2`, `1.3`, `1.4` |
 
-The Mothtrap version (v0.5.0) and the SDK versions (1.2.3) are separate numbers. Each SDK README gives the oldest protocol minor that it needs and the oldest Mothtrap version that has it.
+The Mothtrap version, for example v0.9.0, and the SDK versions, for example 1.2.3, are separate numbers. Each SDK README gives the oldest protocol minor that it needs and the oldest Mothtrap version that has it.
 
 ### Rules for a minor version (1.x)
 
@@ -1485,7 +1558,7 @@ A change to a rule of SDK behavior that changes no request and no answer adds no
 
 ### Rules for unknown data
 
-- The server drops an unknown field. It does not refuse the event. Thus an SDK of protocol 1.3 works with a server of protocol 1.0, and the new fields have no effect. The server counts the dropped fields in a metric.
+- The server drops an unknown field. It does not refuse the event. Thus an SDK of protocol 1.4 works with a server of protocol 1.0, and the new fields have no effect. The server counts the dropped fields in a metric.
 - The server refuses an unknown item type for each item, with `unsupported_item_type`. It does not refuse the batch.
 - An SDK reads `Mothtrap-Protocol` from the answer, or `Rustybar-Protocol` when the answer has no `Mothtrap-Protocol`. It does not send an item type that the server minor version does not have.
 
@@ -1499,25 +1572,16 @@ A change to a rule of SDK behavior that changes no request and no answer adds no
 
 - A Mothtrap release that changes the protocol changes this file, the schema and the fixtures in the same PR.
 - The golden pairs (`tests/fixtures/raw/` with a `rustybar-` or `mothtrap-` prefix) show the raw batch and the normalized event for each case.
-- The SDK contract suite runs against each server release candidate (PLAN.md).
+- The SDK contract suite runs against each server release candidate.
 
 ---
 
 ## 16. Sources that we studied
 
-We read the docs and the public behavior of these SDKs. We copied no code.
+We read the docs and the public behavior of the SDKs of other error trackers. We compared behavior only, and we copied no code.
 
-| SDK | What we took as a requirement |
-|---|---|
-| sentry-php, sentry-laravel | The name move for PHP frames. `send_default_pii` off by default. `before_send`. The fatal error handler with reserved memory. The send after the response. Context for queue jobs and console commands. Breadcrumbs for logs, SQL (bindings off) and the HTTP client. The `max_request_body_size` policy. The `sentry:test` command. |
-| rollbar-php, rollbar-laravel | The Monolog channel as the main way in the owner apps. `person_fn` and `capture_email`. `max_nesting_depth`. The owner set 5 after a report of 98 MB. `post_server_item` and `post_client_item` scopes. |
-| @sentry/browser | The text/plain request with the key in the query (no preflight). Keepalive on page hide. The `X-Sentry-Rate-Limits` categories. Dedupe of the same error. `ignoreErrors`, `denyUrls`, `allowUrls`. |
-| @sentry/vue | `app.config.errorHandler` with the previous handler kept. The component name and the lifecycle hook in the context. Props off by default. |
-| rollbar.js | Telemetry types (network, log, dom, navigation). The `post_client_item` token. A maximum of items for each page. |
-| OpenTelemetry | The exception attributes (`exception.type`, `exception.message`, `exception.stacktrace`). The log severity numbers. W3C trace context. |
-
-The license note of the gap report also applies here: the Sentry repos use FSL-1.1-Apache-2.0, which is source available. This design compares behavior only.
-<!-- protocol/PROTOCOL.md at protocol-v1.3.2: end -->
+The exception attributes (`exception.type`, `exception.message`, `exception.stacktrace`) and the log severity numbers come from OpenTelemetry. The trace fields come from W3C Trace Context.
+<!-- protocol/PROTOCOL.md at protocol-v1.4.0: end -->
 
 ---
 
@@ -1525,7 +1589,7 @@ The license note of the gap report also applies here: the Sentry repos use FSL-1
 
 This section is part of the Mothtrap server repo. It is not part of the protocol copy above.
 
-The v1 endpoint ships in v0.4.0 (protocol 1.0). Mothtrap v0.5.0 speaks protocol 1.1, v0.6.0 speaks protocol 1.2 with the `deploy` item, and v0.9.0 speaks protocol 1.3 with the linked exceptions. An older server answers `POST /api/ingest/v1/batch` with a plain `404`.
+The v1 endpoint ships in v0.4.0 (protocol 1.0). Mothtrap v0.5.0 speaks protocol 1.1, v0.6.0 speaks protocol 1.2 with the `deploy` item, v0.9.0 speaks protocol 1.3 with the linked exceptions, and v0.12.0 speaks protocol 1.4 with the debug ids. An older server answers `POST /api/ingest/v1/batch` with a plain `404`.
 
 Until v1.0.0, this server also accepts the names of protocol 1.0: the keys `rbs_` and `rbp_`, the request header `Rustybar-Protocol` and the SDK names `rustybar.*`. Each answer has `Mothtrap-Protocol` and `Rustybar-Protocol`, and `Mothtrap-Rate-Limits` and `Rustybar-Rate-Limits` with the same value. The stored values keep the names of protocol 1.0: `project_keys.kind` is `rustybar`, and `source.protocol` of a v1 event is `rustybar`. The events that this server stored before v0.5.0 keep `contexts.rustybar`.
 
@@ -1564,6 +1628,8 @@ Mothtrap v0.8.0 and older also accepted the Sentry and Rollbar SDKs. Mothtrap v0
 ### Linked exceptions and exception groups
 
 The worker copies `source`, `exception_id`, `parent_id` and `is_exception_group` of each `exceptions[].mechanism` into `mechanism` of the model (protocol 1.3). It cuts `source` at 128 characters, the limit of the model. It keeps the ids as the SDK sent them, so an id is a position in the list on the wire, newest first. The worker does not add ids to an event with no `exception_id`.
+
+The worker reads `debug_meta` as section 10 says (protocol 1.4). It also drops an image with a `code_file` of more than 1,024 characters. It removes the query and the fragment of a `code_file`, and it accepts a `debug_id` in uppercase or with no hyphens. An event finds only the source maps of its own project. A map that a build uploads after an event serves the next events after at most 30 seconds.
 
 The issue page shows the exceptions in the order of the wire. If an exception has a `source`, the page shows the source and the type of the parent exception. If an exception has `is_exception_group` true, the page marks it as a group.
 
@@ -1619,7 +1685,7 @@ Section 7 gives the rules. This server applies them as follows:
 
 ### The limit for each issue
 
-Each project has a limit of events for each issue in one clock minute. The default is 100. The limit is on the settings page of the project, and an empty field turns it off. A repeat is an event of an issue over this limit:
+Each project has a limit of events for each issue in one clock minute. The default is 100. The limit is in **Advanced** on the settings page of the project, and an empty field turns it off. A repeat is an event of an issue over this limit:
 
 - The answer for a repeat is `accepted`. The server counts the repeat but does not store its details.
 - A repeat takes no token from the bucket of the key and of the project. A repeat of a browser key takes a token from the bucket of the client address. If the request has no address bucket, the repeat of a browser key takes a token from the key and the project.

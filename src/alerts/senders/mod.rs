@@ -19,7 +19,7 @@ use serde_json::{Map, Value, json};
 use crate::alerts::message::AlertMessage;
 use crate::alerts::webhook_http::HttpFailure;
 use crate::alerts::webhook_url::Refused;
-use crate::mail::smtp::MailFailure;
+use crate::mail::failure::MailFailure;
 use crate::models::NotificationChannel;
 
 /// The fix of the mail warnings: the banner and the result of an email test.
@@ -79,7 +79,8 @@ impl ChannelType {
         }
     }
 
-    /// The destination for the channel list, with no secret part.
+    /// The destination for the pages, the REST API and the MCP tools, with no secret part. Of a
+    /// URL, only the scheme and the host show, because each part of a path can be a secret.
     pub fn target(self, config: &Value) -> String {
         match self {
             Self::Email => email::address(config).to_owned(),
@@ -146,7 +147,7 @@ pub enum SendError {
     Refused(Refused),
     /// The destination answered with an error, or did not answer.
     Http(HttpFailure),
-    /// The mail server refused the email.
+    /// The mail service did not take the email.
     Mail(MailFailure),
     /// The Telegram Bot API refused the message, or did not answer.
     Telegram(telegram::Failure),
@@ -155,7 +156,7 @@ pub enum SendError {
 }
 
 impl SendError {
-    /// Whether another try cannot succeed, for example a permanent refusal of the mail server or
+    /// Whether another try cannot succeed, for example a mail service that needs other settings, or
     /// a Telegram bot that the user blocked.
     pub fn is_permanent(&self) -> bool {
         match self {

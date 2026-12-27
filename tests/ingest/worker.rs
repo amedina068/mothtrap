@@ -9,10 +9,14 @@
 )]
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::ingest_support::*;
 use app::alerts::dispatcher;
+use app::ingest::store::index_old_events;
 use app::models::{AlertRule, AlertRuleChannel, Level, NotificationChannel, Project, ProjectId, SignalKind};
+use app::queries::issue_search::{self, IssueFilters, QueryParams};
 use laravel::model::create;
 use laravel::queue;
 use laravel::testing::prelude::*;
@@ -410,6 +414,57 @@ async fn the_default_and_the_project_pii_rules_apply(laravel: Application) {
         assert_eq!(stored["extra"]["cookie"], "[Filtered]");
         assert_eq!(stored["extra"]["retry"], 1);
         assert_eq!(stored["user"]["email"], "ana@example.com");
+    }
+}
+
+/// The app gives `user.data` on purpose: it stays, but the credentials, the words of the project
+/// and the switch for email addresses apply to it. The user does not change the issue.
+#[laravel::test]
+async fn the_user_data_that_the_app_gives_stays_with_no_credential(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        app.exec(r#"UPDATE projects SET scrub_rules = '["team"]' WHERE id = 1"#)
+            .await;
+        app.reload().await;
+        let mut event = error_event(&new_id(), "KeyError", "refund", 10);
+        event["user"] = json!({"id": "42", "data": {
+            "phone": "+4915123456787",
+            "second_email": "bo@example.com",
+            "plan": "pro",
+            "team": "a",
+            "password": "p",
+            "card": "4111 1111 1111 1111",
+            "site": "https://ana:hunter2@db.example.com/x"
+        }});
+        send_event(&app, &event).await;
+        app.process().await;
+        let stored = app.payload(event["event_id"].as_str().unwrap()).await;
+        assert_eq!(
+            stored["user"]["data"],
+            json!({
+                "phone": "+4915123456787",
+                "second_email": "bo@example.com",
+                "plan": "pro",
+                "team": "[Filtered]",
+                "password": "[Filtered]",
+                "card": "[Filtered]",
+                "site": "https://ana:[Filtered]@db.example.com/x"
+            })
+        );
+
+        app.exec("UPDATE projects SET hide_emails = TRUE WHERE id = 1").await;
+        app.reload().await;
+        event["event_id"] = json!(new_id());
+        send_event(&app, &event).await;
+        app.process().await;
+        let stored = app.payload(event["event_id"].as_str().unwrap()).await;
+        assert_eq!(stored["user"]["data"]["second_email"], "[Filtered]");
+        assert_eq!(stored["user"]["data"]["phone"], "+4915123456787");
+
+        let plain = error_event(&new_id(), "KeyError", "refund", 10);
+        send_event(&app, &plain).await;
+        app.process().await;
+        assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+        assert_eq!(app.count("SELECT times_seen FROM issues").await, 3);
     }
 }
 
@@ -1117,6 +1172,8 @@ fn plain_event() -> app::ingest::store::NewEvent {
         project_platform: None,
         platform: None,
         user_id: None,
+        client: app::ingest::store::ClientNames::default(),
+        search: app::ingest::store::SearchValues::default(),
         payload: Vec::new(),
         payload_size: 0,
         tags: Vec::new(),
@@ -1284,4 +1341,468 @@ async fn a_server_event_does_not_get_the_user_agent_of_the_sdk(laravel: Applicat
 
     let id = event["event_id"].as_str().unwrap();
     assert!(app.payload(id).await.get("request").is_none());
+}
+
+const IPHONE: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1";
+
+/// An event of the visitor with this user agent.
+fn visitor_event(user_agent: &str) -> Value {
+    let mut event = error_event(&new_id(), "E", "f", 1);
+    event["request"] = json!({ "headers": { "User-Agent": user_agent } });
+    event
+}
+
+/// Chrome on an Android phone of this model.
+fn phone(model: &str) -> Value {
+    visitor_event(&format!(
+        "Mozilla/5.0 (Linux; Android 15; {model}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36"
+    ))
+}
+
+/// The rows of a query with one text column.
+async fn texts(sql: &str) -> Vec<String> {
+    let rows = laravel::db::default_connection()
+        .expect("a connection")
+        .query(laravel::db::AssertSqlSafe(sql.to_owned()))
+        .select_as::<(String,)>()
+        .await;
+    rows.expect("the rows").into_iter().map(|row| row.0).collect()
+}
+
+const EVENT_CLIENTS: &str =
+    "SELECT COALESCE(browser, '-') || ' ' || COALESCE(os, '-') || ' ' || COALESCE(device, '-') FROM events ORDER BY id";
+const CLIENT_PAIRS: &str =
+    "SELECT \"key\" || '=' || \"value\" || ' ' || CAST(last_seen_day AS TEXT) FROM issue_clients ORDER BY 1";
+const DEVICES: &str = "SELECT COUNT(*) FROM issue_clients WHERE \"key\" = 'device'";
+const TAG_ROWS: &str = "SELECT \"key\" || '=' || \"value\" FROM event_tags ORDER BY 1";
+
+#[laravel::test]
+async fn the_browser_the_system_and_the_device_go_to_the_event_and_to_the_pairs(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    let day = "2026-12-11 00:00:00";
+    let (first, second) = (visitor_event(IPHONE), visitor_event(IPHONE));
+    for event in [&first, &second, &visitor_event("something else")] {
+        send_event(&app, event).await;
+    }
+    assert_eq!(app.process().await, 3);
+
+    assert_eq!(
+        texts(EVENT_CLIENTS).await,
+        ["Safari iOS iPhone", "Safari iOS iPhone", "- - -"]
+    );
+    let pairs = [
+        format!("browser=Safari {day}"),
+        format!("device=iPhone {day}"),
+        format!("os=iOS {day}"),
+    ];
+    assert_eq!(texts(CLIENT_PAIRS).await, pairs);
+    assert_eq!(texts(TAG_ROWS).await, ["tenant=acme"; 3]);
+    // The payload has only the tags of the app.
+    let id = first["event_id"].as_str().unwrap();
+    assert_eq!(app.payload(id).await["tags"], json!({ "tenant": "acme" }));
+}
+
+#[laravel::test]
+async fn a_tag_of_the_app_wins_over_the_name_from_the_user_agent(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    let mut event = visitor_event(IPHONE);
+    event["tags"] = json!({ "browser": "kiosk", "os": "" });
+    send_event(&app, &event).await;
+    assert_eq!(app.process().await, 1);
+
+    assert_eq!(texts(EVENT_CLIENTS).await, ["- - iPhone"]);
+    assert_eq!(texts(TAG_ROWS).await, ["browser=kiosk", "os="]);
+    assert_eq!(app.count("SELECT COUNT(*) FROM issue_clients").await, 1);
+}
+
+/// Anyone with the public browser key can invent a model, so an issue keeps at most 100 of them.
+#[laravel::test]
+async fn an_issue_keeps_at_most_100_devices(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    app.exec("UPDATE projects SET issue_limit_per_minute = NULL, updated_at = '2026-12-11 09:30:00' WHERE id = 1")
+        .await;
+    app.reload().await;
+
+    for models in [0..60, 40..130, 130..150] {
+        let events: Vec<Value> = models.map(|n| phone(&format!("Model {n}"))).collect();
+        for part in events.chunks(100) {
+            assert_eq!(
+                app.send(batch_request(INGEST_KEY, part)).await.status,
+                StatusCode::ACCEPTED
+            );
+        }
+        assert_eq!(app.process().await, events.len());
+    }
+    assert_eq!(app.count(DEVICES).await, 100);
+    assert_eq!(
+        app.count("SELECT COUNT(*) FROM issue_clients WHERE \"key\" = 'browser'")
+            .await,
+        1
+    );
+    // The event keeps its device.
+    assert_eq!(
+        app.count("SELECT COUNT(*) FROM events WHERE device IS NOT NULL").await,
+        170
+    );
+
+    // Another issue has its own limit.
+    let mut other = phone("Pixel 9");
+    other["fingerprint"] = json!(["other"]);
+    send_event(&app, &other).await;
+    assert_eq!(app.process().await, 1);
+    assert_eq!(app.count(DEVICES).await, 101);
+}
+
+/// Each tag is a row, and the public browser key can send any number of them.
+#[laravel::test]
+async fn an_event_writes_at_most_200_tags(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    let mut event = error_event(&new_id(), "E", "f", 1);
+    let mut plain = error_event(&new_id(), "E", "f", 1);
+    plain["tags"] = json!({ "t1": "v" });
+    event["tags"] = (0..5_000)
+        .map(|n| (format!("t{n}"), json!("v")))
+        .chain([("release".to_owned(), json!("tag"))])
+        .collect::<serde_json::Map<_, _>>()
+        .into();
+
+    send_event(&app, &event).await;
+    send_event(&app, &plain).await;
+    assert_eq!(app.process().await, 2);
+
+    assert_eq!(app.count("SELECT COUNT(*) FROM event_tags").await, 201);
+    assert_eq!(
+        app.count("SELECT COUNT(*) FROM event_tags WHERE key = 'release'").await,
+        1
+    );
+    // The tags do not change the group.
+    assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+}
+
+/// The worker remembers the names of the day, so a batch with known names adds no query.
+#[laravel::test]
+async fn a_known_name_costs_no_query(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    let queries = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&queries);
+    laravel::db::listen(move |query| {
+        if query.sql.contains("issue_clients") {
+            count.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+
+    for (event, expected) in [
+        // The lookup, the count and the insert.
+        (visitor_event("curl/8.5.0"), 3),
+        (visitor_event("curl/8.5.0"), 0),
+        (visitor_event("Wget/1.21.4"), 3),
+        (visitor_event("curl/8.5.0"), 0),
+    ] {
+        queries.store(0, Ordering::Relaxed);
+        send_event(&app, &event).await;
+        assert_eq!(app.process().await, 1);
+        assert_eq!(queries.load(Ordering::Relaxed), expected);
+    }
+    assert_eq!(app.count("SELECT COUNT(*) FROM issue_clients").await, 2);
+}
+
+/// The retention reads the last day of a pair.
+#[laravel::test]
+async fn a_pair_keeps_the_day_of_its_newest_event(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    for (now, day) in [
+        ("2026-12-11T10:00:00Z", "2026-12-11 00:00:00"),
+        ("2026-12-13T10:00:00Z", "2026-12-13 00:00:00"),
+        ("2026-12-12T10:00:00Z", "2026-12-13 00:00:00"),
+    ] {
+        app.set_time(now);
+        send_event(&app, &visitor_event("curl/8.5.0")).await;
+        assert_eq!(app.process().await, 1);
+        assert_eq!(texts(CLIENT_PAIRS).await, [format!("browser=curl {day}")]);
+    }
+}
+
+/// The ingest reads the first index entry from a user and an issue. The collation of the database
+/// gives that order, so ids that are almost the same must stay different users.
+#[laravel::test]
+async fn the_user_count_keeps_ids_that_are_almost_the_same_apart(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    let users = [
+        "b", "B", "a", "ána", "ana", "Ana", "an-a", "an a", "10", "9", "a", "Ana", "an-a", "9",
+    ];
+    let mut events: Vec<Value> = Vec::new();
+    for (function, ids) in [("pay", &users[..]), ("refund", &["Ana", "zoe", "Ana"][..])] {
+        for id in ids {
+            let mut event = error_event(&new_id(), "UserError", function, 1);
+            event["user"]["id"] = json!(id);
+            events.push(event);
+        }
+        let mut event = error_event(&new_id(), "UserError", function, 1);
+        event.as_object_mut().unwrap().remove("user");
+        events.push(event);
+    }
+
+    // One record for each event: the ingest reads the users of the records before it.
+    for event in &events {
+        assert_eq!(send_event(&app, event).await.status, StatusCode::ACCEPTED);
+        app.process().await;
+    }
+
+    let users_seen = "SELECT users_seen FROM issues WHERE culprit LIKE";
+    assert_eq!(app.count(&format!("{users_seen} '%pay%'")).await, 10);
+    assert_eq!(app.count(&format!("{users_seen} '%refund%'")).await, 2);
+}
+
+/// The search finds the users and the path of each issue. The key of a user is its id, else its
+/// username, else its email, and `users_seen` counts it one time.
+#[laravel::test]
+async fn the_worker_stores_the_users_and_the_path_of_each_issue(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        let event = |user: Value| {
+            let mut event = error_event(&new_id(), "KeyError", "refund", 10);
+            event["user"] = user;
+            event["request"] = json!({"url": "https://shop.example.com/orders/5531?page=2"});
+            event
+        };
+        for user in [
+            json!({"email": "Ana@example.com"}),
+            json!({"email": "ana@example.com"}),
+            json!({"username": "Bo", "email": "bo@example.com"}),
+        ] {
+            send_event(&app, &event(user)).await;
+        }
+        app.process().await;
+        send_event(&app, &event(json!({"email": "ana@example.com"}))).await;
+        app.process().await;
+
+        assert_eq!(app.count("SELECT users_seen FROM issues").await, 2);
+        for value in ["ana@example.com", "bo", "bo@example.com"] {
+            let rows = format!("SELECT COUNT(*) FROM issue_terms WHERE kind = 'user' AND value = '{value}'");
+            assert_eq!(app.count(&rows).await, 1, "{value}");
+        }
+        assert_eq!(
+            app.text("SELECT value FROM issue_terms WHERE kind = 'path'")
+                .await
+                .as_deref(),
+            Some("/orders/{id}")
+        );
+        // The tag filter of Postgres reads `event_tags`, so the table has no tag there.
+        assert_eq!(
+            app.text("SELECT value FROM issue_terms WHERE kind = 't:tenant'")
+                .await
+                .as_deref(),
+            (app.backend != Backend::Postgres).then_some("acme")
+        );
+    }
+}
+
+/// A browser key is public, so the names of one issue have a limit: the environments that it has
+/// stay, and its newest releases stay.
+#[laravel::test]
+async fn an_issue_keeps_a_limited_number_of_environments_and_releases(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        let event = |environment: String, release: &str| {
+            let mut event = error_event(&new_id(), "KeyError", "refund", 10);
+            event["environment"] = json!(environment);
+            event["release"] = json!(release);
+            event
+        };
+        send_event(&app, &event("production".to_owned(), "shop@1")).await;
+        app.process().await;
+        let events: Vec<Value> = (0..105).map(|n| event(format!("env-{n}"), "shop@1")).collect();
+        for event in &events {
+            send_event(&app, event).await;
+        }
+        app.process().await;
+        assert_eq!(app.count("SELECT COUNT(*) FROM issue_environments").await, 100);
+        assert_eq!(
+            app.count("SELECT COUNT(*) FROM issue_environments WHERE environment = 'production'")
+                .await,
+            1
+        );
+
+        app.exec(
+            "INSERT INTO issue_releases (project_id, issue_id, \"release\") \
+             WITH RECURSIVE n(i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < 1000) \
+             SELECT 1, (SELECT id FROM issues), 'old-' || i FROM n",
+        )
+        .await;
+        send_event(&app, &event("production".to_owned(), "shop@2")).await;
+        app.process().await;
+        assert_eq!(app.count("SELECT COUNT(*) FROM issue_releases").await, 1000);
+        assert_eq!(
+            app.count("SELECT COUNT(*) FROM issue_releases WHERE \"release\" = 'shop@2'")
+                .await,
+            1
+        );
+    }
+}
+
+/// A person can send 1,000 invented releases with a browser key. The releases of the app stay: a
+/// release with a deploy or a source map never goes, and of the other ones the newest goes first.
+#[laravel::test]
+async fn invented_releases_do_not_remove_the_releases_of_the_app(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        let event = |release: &str| {
+            let mut event = error_event(&new_id(), "KeyError", "refund", 10);
+            event["release"] = json!(release);
+            event
+        };
+        for release in ["shop@deployed", "shop@mapped", "shop@plain"] {
+            send_event(&app, &event(release)).await;
+        }
+        app.process().await;
+        app.exec(
+            "INSERT INTO deploys (project_id, release_id, client_id, environment, deployed_at, created_at) \
+             SELECT 1, id, '00000000-0000-7000-8000-000000000001', 'production', CURRENT_TIMESTAMP, \
+             CURRENT_TIMESTAMP FROM releases WHERE version = 'shop@deployed'",
+        )
+        .await;
+        app.exec(
+            "INSERT INTO source_maps (project_id, release_id, name, source_file, sha256, size, created_at, updated_at) \
+             SELECT 1, id, 'app.js', 'app.js', 'x', 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP FROM releases \
+             WHERE version = 'shop@mapped'",
+        )
+        .await;
+
+        // 997 invented releases fill the issue to its limit. The events would pass the rate limit.
+        app.exec(
+            "INSERT INTO releases (project_id, version, created_at, updated_at) \
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 997) \
+             SELECT 1, 'fake-' || i, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP FROM n",
+        )
+        .await;
+        app.exec(
+            "INSERT INTO issue_releases (project_id, issue_id, \"release\") \
+             SELECT 1, (SELECT id FROM issues), version FROM releases WHERE version LIKE 'fake-%'",
+        )
+        .await;
+        for release in ["fake-a", "fake-b", "shop@now"] {
+            send_event(&app, &event(release)).await;
+            app.process().await;
+        }
+
+        assert_eq!(app.count("SELECT COUNT(*) FROM issue_releases").await, 1000);
+        for release in ["shop@deployed", "shop@mapped", "shop@plain", "shop@now"] {
+            let rows = format!("SELECT COUNT(*) FROM issue_releases WHERE \"release\" = '{release}'");
+            assert_eq!(app.count(&rows).await, 1, "{release}");
+        }
+    }
+}
+
+/// One issue with the releases `<prefix>1` to `<prefix><count>`, in the order of their numbers.
+async fn issue_with_releases(app: &mut TestApp, prefix: &str, count: u32) {
+    let mut first = error_event(&new_id(), "KeyError", "refund", 10);
+    first.as_object_mut().expect("an object").remove("release");
+    send_event(app, &first).await;
+    app.process().await;
+    add_releases(app, prefix, count).await;
+}
+
+/// Adds releases to the issue with SQL, up to the limit of an issue.
+async fn add_releases(app: &TestApp, prefix: &str, count: u32) {
+    app.exec(&format!(
+        "INSERT INTO releases (project_id, version, created_at, updated_at) \
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {count}) \
+         SELECT 1, '{prefix}' || i, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP FROM n ORDER BY i"
+    ))
+    .await;
+    app.exec(&format!(
+        "INSERT INTO issue_releases (project_id, issue_id, \"release\") \
+         SELECT 1, (SELECT id FROM issues), version FROM releases WHERE version LIKE '{prefix}%'"
+    ))
+    .await;
+}
+
+/// Sends one event of the issue for each release, in order.
+async fn send_releases(app: &mut TestApp, releases: impl IntoIterator<Item = String>) {
+    for release in releases {
+        let mut event = error_event(&new_id(), "KeyError", "refund", 10);
+        event["release"] = json!(release);
+        assert_eq!(send_event(app, &event).await.status, StatusCode::ACCEPTED);
+    }
+    app.process().await;
+}
+
+/// How many of the releases `<prefix><first>` to `<prefix><last>` the issue has.
+async fn releases_of_issue(app: &TestApp, prefix: &str, first: u32, last: u32) -> i64 {
+    let names: Vec<String> = (first..=last).map(|n| format!("'{prefix}{n}'")).collect();
+    app.count(&format!(
+        "SELECT COUNT(*) FROM issue_releases WHERE \"release\" IN ({})",
+        names.join(", ")
+    ))
+    .await
+}
+
+/// A long normal life: the issue keeps its oldest 500 releases and its newest 500.
+#[laravel::test]
+async fn an_issue_keeps_its_oldest_and_its_newest_releases(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        issue_with_releases(&mut app, "r-", 1000).await;
+
+        send_releases(&mut app, (1001..=1200).map(|n| format!("r-{n}"))).await;
+
+        assert_eq!(app.count("SELECT COUNT(*) FROM issue_releases").await, 1000);
+        assert_eq!(releases_of_issue(&app, "r-", 1, 500).await, 500);
+        assert_eq!(releases_of_issue(&app, "r-", 501, 700).await, 0);
+        assert_eq!(releases_of_issue(&app, "r-", 701, 1200).await, 500);
+    }
+}
+
+/// A browser key is public. 1,500 invented releases do not remove the releases that the issue had,
+/// and a real release that comes after them is still there after 100 more.
+#[laravel::test]
+async fn a_flood_of_releases_does_not_remove_the_old_and_the_next_releases(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        issue_with_releases(&mut app, "real-", 100).await;
+        add_releases(&app, "fake-", 900).await;
+
+        send_releases(&mut app, (901..=1500).map(|n| format!("fake-{n}"))).await;
+
+        assert_eq!(releases_of_issue(&app, "real-", 1, 100).await, 100);
+
+        send_releases(&mut app, ["today-1".to_owned()]).await;
+        send_releases(&mut app, (1501..=1600).map(|n| format!("fake-{n}"))).await;
+
+        assert_eq!(releases_of_issue(&app, "today-", 1, 1).await, 1);
+        assert_eq!(releases_of_issue(&app, "real-", 1, 100).await, 100);
+        assert_eq!(app.count("SELECT COUNT(*) FROM issue_releases").await, 1000);
+    }
+}
+
+/// **Hide email addresses** keeps `user.email` (docs/event-model.md, "Email addresses"), so the search
+/// finds the user by it, in a new event and in an old one.
+#[laravel::test]
+async fn the_search_finds_the_email_of_a_user_when_the_project_hides_addresses(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        app.exec("UPDATE projects SET hide_emails = TRUE WHERE id = 1").await;
+        app.reload().await;
+        let mut event = error_event(&new_id(), "KeyError", "refund", 10);
+        event["user"] = json!({"email": "ana@example.com"});
+        send_event(&app, &event).await;
+        app.process().await;
+
+        assert_eq!(issues_of_user("ana@example.com").await, 1, "a new event");
+        // The job that adds the old events reads the same event.
+        app.exec("DELETE FROM issue_terms").await;
+        app.exec(
+            "UPDATE search_backfill SET first_event_id = 0, end_event_id = 0, before_event_id = 0, finished_at = NULL",
+        )
+        .await;
+        index_old_events(10).await.expect("the job reads the event");
+        assert_eq!(issues_of_user("ana@example.com").await, 1, "an old event");
+    }
+}
+
+/// The issues of project 1 that the search finds by this user.
+async fn issues_of_user(user: &str) -> u64 {
+    let query = QueryParams::parse(Some(&format!("user={user}")));
+    let filters = IssueFilters::from_params(&query).expect("valid filters");
+
+    issue_search::search(ProjectId::from(1), &filters)
+        .await
+        .expect("the search")
+        .count()
+        .await
+        .expect("the count")
 }

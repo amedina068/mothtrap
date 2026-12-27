@@ -5,13 +5,13 @@ info:
   description: |-
     The Mothtrap API reads the projects, issues, events and releases of one Mothtrap instance, and changes the state of issues. Each instance has its own URL.
 
-    Send a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A person can also make a token on the **API tokens** page of the dashboard, and the client CLI gets one with the device login (`POST /auth/device` and `POST /auth/token`, with no token). A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write`, `releases:read` and `releases:write`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.
+    Send a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A person can also make a token on the **API tokens** page of the dashboard, and the client CLI gets one with the device login (`POST /auth/device` and `POST /auth/token`, with no token). A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write`, `issues:delete`, `releases:read` and `releases:write`. A write ability does not give `issues:delete`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.
 
     Each request sees only the projects of the organizations of the token user. A project or an issue of another organization answers 404.
 
     The `{project}` path segment takes the project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `/projects/acme%2Fweb`. A value of digits is always an id, so a project with the slug `2024` needs the `organization-slug/2024` form. A slug that more than one organization of the user has answers 409, and the message lists each `organization-slug/project-slug`. The `{issue}` path segment takes the issue id or the short id, for example `/issues/MOTH-48213`. A short id with another prefix answers 404.
 
-    Each list uses cursor pagination. The response is `{data, meta}`. `meta` has `per_page`, `total`, `next_cursor`, `prev_cursor`, `from` and `to`. A key with no value is null. Send `per_page` (1 to 100, default 25) and the `cursor` from `meta.next_cursor` or `meta.prev_cursor`. A cursor is an opaque string. Send it with the same filters and sort as the first request. A changed cursor, or a cursor of another sort, gets 422.
+    Each list of projects, issues, events, releases, deploys and source maps uses cursor pagination. The response is `{data, meta}`. `meta` has `per_page`, `total`, `next_cursor`, `prev_cursor`, `from` and `to`. A key with no value is null. Send `per_page` (1 to 100, default 25) and the `cursor` from `meta.next_cursor` or `meta.prev_cursor`. A cursor is an opaque string. Send it with the same filters and sort as the first request. A changed cursor, or a cursor of another sort, gets 422. The other lists have all the rows in `data`, with no `meta`.
 
     Errors use the HTTP status code and a JSON body with `message`. A 422 response also has `errors`, with the messages for each field. Each user can send 300 requests a minute (the `MOTHTRAP_API_RATE_LIMIT` setting). A request over the limit gets 429 with a `Retry-After` header.
 
@@ -33,8 +33,11 @@ tags:
     name: Projects
     description: 'A project receives the errors of one app. Each project has a Mothtrap server key and a Mothtrap browser key.'
   -
+    name: Alerts
+    description: 'An alert rule sends a message to notification channels, for example when an issue is new or comes back.'
+  -
     name: Issues
-    description: 'An issue is a group of events with the same fingerprint. Resolve, mute, assign and comment on issues.'
+    description: 'An issue is a group of events with the same fingerprint. Resolve, mute, assign, comment on and delete issues.'
   -
     name: Events
     description: 'An event is one error or message that an SDK sent. The retention job deletes old events. The issues stay.'
@@ -54,7 +57,7 @@ paths:
         can call it. An `instance_admin` token gets 403.
         The organizations are in the order that the user joined them. `POST /projects`
         uses the first organization. `token.abilities` lists the product abilities
-        that the token can use, so a token with no list of abilities shows all six.
+        that the token can use, so a token with no list of abilities shows all of them.
         The answer never holds the secret or the hash of the token.
       summary: 'Show the user and the token'
       tags:
@@ -124,6 +127,7 @@ paths:
                               enum:
                                 - 'issues:read'
                                 - 'issues:write'
+                                - 'issues:delete'
                                 - 'projects:read'
                                 - 'projects:write'
                                 - 'releases:read'
@@ -195,7 +199,8 @@ paths:
         page. Then poll `POST /auth/token` with `device_code` every `interval`
         seconds, until the login ends or `expires_in` seconds pass.
         The token gets the product abilities of `abilities`. With no list, it
-        gets each product ability. A write ability also gives its read ability.
+        gets each product ability but `issues:delete`. A write ability also gives
+        its read ability.
         `instance_admin` is refused.
         Each client address can start 10 logins a minute.
       summary: 'Start a device login'
@@ -220,11 +225,12 @@ paths:
                     enum:
                       - 'issues:read'
                       - 'issues:write'
+                      - 'issues:delete'
                       - 'projects:read'
                       - 'projects:write'
                       - 'releases:read'
                       - 'releases:write'
-                  description: 'The product abilities of the token. Leave it out for each product ability.'
+                  description: 'The product abilities of the token. Leave it out for each product ability but `issues:delete`.'
               required:
                 - client_name
             example:
@@ -450,6 +456,24 @@ paths:
                           type:
                             - integer
                             - 'null'
+                        issue_limit_per_minute:
+                          type:
+                            - integer
+                            - 'null'
+                          description: 'The events of one issue in one minute that keep their details. Mothtrap only counts the others. Null means no limit.'
+                        scrub_defaults:
+                          type: boolean
+                          description: 'When true, the PII rules filter the secrets and the personal data of a new event. The default is true.'
+                        scrub_rules:
+                          type: array
+                          description: 'The more names of keys that the PII rules filter.'
+                          items:
+                            type: string
+                        scrub_allow:
+                          type: array
+                          description: 'The names of keys that the PII rules do not filter.'
+                          items:
+                            type: string
                         hide_emails:
                           type: boolean
                           description: When true, the PII rules also filter each email address of a new event. The email of the user and the tags stay. The default is false.
@@ -468,6 +492,10 @@ paths:
                         - platform
                         - event_retention_days
                         - rate_limit_per_minute
+                        - issue_limit_per_minute
+                        - scrub_defaults
+                        - scrub_rules
+                        - scrub_allow
                         - hide_emails
                         - grouping_version
                         - created_at
@@ -517,6 +545,8 @@ paths:
               description: 'The number of seconds to wait before you send the request again.'
               schema:
                 type: integer
+        422:
+          $ref: '#/components/responses/ValidationException'
         401:
           $ref: '#/components/responses/AuthenticationException'
         403:
@@ -577,8 +607,72 @@ paths:
                 type: object
                 properties:
                   data:
-                    type: array
-                    items: {  }
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                      organization_id:
+                        type: integer
+                      name:
+                        type: string
+                      slug:
+                        type: string
+                      platform:
+                        type:
+                          - string
+                          - 'null'
+                      event_retention_days:
+                        type: integer
+                      rate_limit_per_minute:
+                        type:
+                          - integer
+                          - 'null'
+                      issue_limit_per_minute:
+                        type:
+                          - integer
+                          - 'null'
+                        description: 'The events of one issue in one minute that keep their details. Mothtrap only counts the others. Null means no limit.'
+                      scrub_defaults:
+                        type: boolean
+                        description: 'When true, the PII rules filter the secrets and the personal data of a new event. The default is true.'
+                      scrub_rules:
+                        type: array
+                        description: 'The more names of keys that the PII rules filter.'
+                        items:
+                          type: string
+                      scrub_allow:
+                        type: array
+                        description: 'The names of keys that the PII rules do not filter.'
+                        items:
+                          type: string
+                      hide_emails:
+                        type: boolean
+                        description: When true, the PII rules also filter each email address of a new event. The email of the user and the tags stay. The default is false.
+                      grouping_version:
+                        type: integer
+                        description: The version of the grouping rules that this server uses for each new event. You cannot change it.
+                      created_at:
+                        type:
+                          - string
+                          - 'null'
+                      connection:
+                        $ref: '#/components/schemas/ProjectConnection'
+                    required:
+                      - id
+                      - organization_id
+                      - name
+                      - slug
+                      - platform
+                      - event_retention_days
+                      - rate_limit_per_minute
+                      - issue_limit_per_minute
+                      - scrub_defaults
+                      - scrub_rules
+                      - scrub_allow
+                      - hide_emails
+                      - grouping_version
+                      - created_at
+                      - connection
                 required:
                   - data
         429:
@@ -638,8 +732,72 @@ paths:
                 type: object
                 properties:
                   data:
-                    type: array
-                    items: {  }
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                      organization_id:
+                        type: integer
+                      name:
+                        type: string
+                      slug:
+                        type: string
+                      platform:
+                        type:
+                          - string
+                          - 'null'
+                      event_retention_days:
+                        type: integer
+                      rate_limit_per_minute:
+                        type:
+                          - integer
+                          - 'null'
+                      issue_limit_per_minute:
+                        type:
+                          - integer
+                          - 'null'
+                        description: 'The events of one issue in one minute that keep their details. Mothtrap only counts the others. Null means no limit.'
+                      scrub_defaults:
+                        type: boolean
+                        description: 'When true, the PII rules filter the secrets and the personal data of a new event. The default is true.'
+                      scrub_rules:
+                        type: array
+                        description: 'The more names of keys that the PII rules filter.'
+                        items:
+                          type: string
+                      scrub_allow:
+                        type: array
+                        description: 'The names of keys that the PII rules do not filter.'
+                        items:
+                          type: string
+                      hide_emails:
+                        type: boolean
+                        description: When true, the PII rules also filter each email address of a new event. The email of the user and the tags stay. The default is false.
+                      grouping_version:
+                        type: integer
+                        description: The version of the grouping rules that this server uses for each new event. You cannot change it.
+                      created_at:
+                        type:
+                          - string
+                          - 'null'
+                      connection:
+                        $ref: '#/components/schemas/ProjectConnection'
+                    required:
+                      - id
+                      - organization_id
+                      - name
+                      - slug
+                      - platform
+                      - event_retention_days
+                      - rate_limit_per_minute
+                      - issue_limit_per_minute
+                      - scrub_defaults
+                      - scrub_rules
+                      - scrub_allow
+                      - hide_emails
+                      - grouping_version
+                      - created_at
+                      - connection
                 required:
                   - data
         429:
@@ -670,8 +828,9 @@ paths:
     patch:
       operationId: v1.projects.update
       description: |-
-        Changes the name, the platform, the event retention or the rate limit.
-        Send only the fields to change. Only an admin or an owner can do this.
+        Changes the name, the platform, the event retention, the rate limit, the
+        limit of each issue or `hide_emails`. Send only the fields to change.
+        Only an admin or an owner can do this.
       summary: 'Update a project'
       tags:
         - Projects
@@ -719,6 +878,13 @@ paths:
                     - 'null'
                   minimum: 1.0
                   maximum: 1000000.0
+                issue_limit_per_minute:
+                  type:
+                    - integer
+                    - 'null'
+                  minimum: 1.0
+                  maximum: 1000000.0
+                  description: 'The events of one issue in one minute that keep their details. Mothtrap only counts the others. Null means no limit.'
                 hide_emails:
                   type: boolean
                   description: When true, the PII rules also filter each email address of a new event. The email of the user and the tags stay. The default is false.
@@ -754,6 +920,24 @@ paths:
                         type:
                           - integer
                           - 'null'
+                      issue_limit_per_minute:
+                        type:
+                          - integer
+                          - 'null'
+                        description: 'The events of one issue in one minute that keep their details. Mothtrap only counts the others. Null means no limit.'
+                      scrub_defaults:
+                        type: boolean
+                        description: 'When true, the PII rules filter the secrets and the personal data of a new event. The default is true.'
+                      scrub_rules:
+                        type: array
+                        description: 'The more names of keys that the PII rules filter.'
+                        items:
+                          type: string
+                      scrub_allow:
+                        type: array
+                        description: 'The names of keys that the PII rules do not filter.'
+                        items:
+                          type: string
                       hide_emails:
                         type: boolean
                         description: When true, the PII rules also filter each email address of a new event. The email of the user and the tags stay. The default is false.
@@ -772,6 +956,10 @@ paths:
                       - platform
                       - event_retention_days
                       - rate_limit_per_minute
+                      - issue_limit_per_minute
+                      - scrub_defaults
+                      - scrub_rules
+                      - scrub_allow
                       - hide_emails
                       - grouping_version
                       - created_at
@@ -804,13 +992,333 @@ paths:
           $ref: '#/components/responses/AuthenticationException'
         403:
           $ref: '#/components/responses/AuthorizationException'
+  '/projects/{project}/health':
+    get:
+      operationId: v1.projects.health
+      description: |-
+        Tells why a project has no new events, or why its alerts did not arrive: the
+        time of the newest event, the unresolved issues, the events that the server
+        refused in the last 24 hours, the events of the discarded errors, and why the
+        server sends no email.
+      summary: 'Get the health of a project'
+      tags:
+        - Projects
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.'
+          example: '1'
+          schema:
+            type: string
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ProjectHealth'
+                required:
+                  - data
+        429:
+          $ref: '#/components/responses/TooManyRequests'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        409:
+          $ref: '#/components/responses/AmbiguousProjectSlug'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
+  '/projects/{project}/members':
+    get:
+      operationId: v1.projects.members
+      description: |-
+        Returns the members of the organization of the project, by name, with no
+        email. Use the `id` as the `assignee_id` of an issue. The list has no
+        pagination.
+      summary: 'List the members of a project'
+      tags:
+        - Projects
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.'
+          example: '1'
+          schema:
+            type: string
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProjectMember'
+                required:
+                  - data
+        429:
+          $ref: '#/components/responses/TooManyRequests'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        409:
+          $ref: '#/components/responses/AmbiguousProjectSlug'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
+  '/projects/{project}/channels':
+    get:
+      operationId: v1.projects.channels
+      description: |-
+        Returns the notification channels of the organization of the project, by
+        name. The answer has no secret: a URL shows only its host. The list has no
+        pagination. A person adds or changes a channel in the dashboard.
+      summary: 'List the channels of a project'
+      tags:
+        - Alerts
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.'
+          example: '1'
+          schema:
+            type: string
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Channel'
+                required:
+                  - data
+        429:
+          $ref: '#/components/responses/TooManyRequests'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        409:
+          $ref: '#/components/responses/AmbiguousProjectSlug'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
+  '/projects/{project}/alert-rules':
+    get:
+      operationId: v1.projects.alertRules.index
+      description: |-
+        Returns the alert rules of the project, by name. The list has no pagination.
+      summary: 'List alert rules'
+      tags:
+        - Alerts
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.'
+          example: '1'
+          schema:
+            type: string
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AlertRule'
+                required:
+                  - data
+        429:
+          $ref: '#/components/responses/TooManyRequests'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        409:
+          $ref: '#/components/responses/AmbiguousProjectSlug'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
+    post:
+      operationId: v1.projects.alertRules.store
+      description: |-
+        Creates an alert rule. Only an admin or an owner can do this. A rule with no
+        channel sends no alert.
+      summary: 'Create an alert rule'
+      tags:
+        - Alerts
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.'
+          example: '1'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewAlertRule'
+            example:
+              name: 'Errors in production'
+              trigger: new_issue
+              environment: production
+              min_level: error
+              channel_ids:
+                - 1
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AlertRule'
+                required:
+                  - data
+        422:
+          $ref: '#/components/responses/ValidationException'
+        429:
+          $ref: '#/components/responses/TooManyRequests'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        409:
+          $ref: '#/components/responses/AmbiguousProjectSlug'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
+  '/projects/{project}/alert-rules/{rule}':
+    patch:
+      operationId: v1.projects.alertRules.update
+      description: |-
+        Changes an alert rule. Send only the fields to change. `channel_ids`
+        replaces the full list. Only an admin or an owner can do this.
+      summary: 'Update an alert rule'
+      tags:
+        - Alerts
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.'
+          example: '1'
+          schema:
+            type: string
+        -
+          name: rule
+          in: path
+          required: true
+          description: 'The id of the alert rule. A rule of another project answers 404.'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertRuleChanges'
+            example:
+              is_active: false
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AlertRule'
+                required:
+                  - data
+        422:
+          $ref: '#/components/responses/ValidationException'
+        429:
+          $ref: '#/components/responses/TooManyRequests'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        409:
+          $ref: '#/components/responses/AmbiguousProjectSlug'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
+    delete:
+      operationId: v1.projects.alertRules.destroy
+      description: |-
+        Deletes an alert rule. Only an admin or an owner can do this.
+      summary: 'Delete an alert rule'
+      tags:
+        - Alerts
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.'
+          example: '1'
+          schema:
+            type: string
+        -
+          name: rule
+          in: path
+          required: true
+          description: 'The id of the alert rule. A rule of another project answers 404.'
+          schema:
+            type: integer
+      responses:
+        204:
+          description: ''
+        429:
+          $ref: '#/components/responses/TooManyRequests'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        409:
+          $ref: '#/components/responses/AmbiguousProjectSlug'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
   '/projects/{project}/issues':
     get:
       operationId: v1.projects.issues.index
       description: |-
         Returns the issues of a project. The filters are the same as on the
         dashboard. With no `status`, the list has the unresolved issues. The
-        order is descending. The list uses cursor pagination.
+        order is descending. The list uses cursor pagination. A query
+        parameter that the list does not have answers 422. After an upgrade,
+        a job adds the old events to the search. While it runs, the answer
+        of a `user`, `url` or `tag` filter has `meta.indexing`, the percent
+        of the events that the job read, so old issues can be absent.
       summary: 'List issues'
       tags:
         - Issues
@@ -833,7 +1341,7 @@ paths:
         -
           name: level
           in: query
-          description: 'One level: fatal, critical, error, warning, info or debug. The level of an issue is the level of its most severe event since it was new or came back.'
+          description: 'fatal, critical, error, warning, info or debug. The level of an issue is the level of its most severe event since it was new or came back. Send level[] more than one time for the issues with one of the levels.'
           schema:
             type: string
         -
@@ -851,13 +1359,49 @@ paths:
         -
           name: tag
           in: query
-          description: 'A tag as key:value, for example browser:Chrome. Only the issues with an event that has this tag. Send tag[] up to 3 times for issues with all the tags. The key ends at the first colon. Key at most 64 characters, value at most 200.'
+          description: 'A tag as key:value, for example browser:Chrome. Only the issues with an event that has this tag. The keys browser, os and device also match the names from the user agent. Send tag[] up to 3 times for issues with all the tags. The key ends at the first colon. Key at most 64 characters, value at most 200.'
           schema:
             type: string
         -
           name: query
           in: query
           description: 'Text in the title or the culprit. The case does not matter. A short id of an issue of the project, for example MOTH-48213, also matches that issue.'
+          schema:
+            type: string
+        -
+          name: user
+          in: query
+          description: 'The id, the username or the email of a user of the app. The username and the email do not depend on the case. Only the issues with an event of this user.'
+          schema:
+            type: string
+        -
+          name: url
+          in: query
+          description: 'The start of the path of a request, or a full URL, for example /checkout. The search does not read the domain or the query. A number or a UUID in the path matches each one.'
+          schema:
+            type: string
+        -
+          name: assignee
+          in: query
+          description: 'me, none or the id of a member.'
+          schema:
+            type: string
+        -
+          name: seen
+          in: query
+          description: '1h, 24h, 7d or 14d. Only the issues with an event in this time before now. It cannot go with from or to.'
+          schema:
+            type: string
+        -
+          name: from
+          in: query
+          description: 'The start of a time range in UTC, for example 2026-12-01T10:00 or 2026-12-01. Only the issues with an event in the range, to the hour.'
+          schema:
+            type: string
+        -
+          name: to
+          in: query
+          description: 'The end of the time range in UTC. A date with no time is the full day.'
           schema:
             type: string
         -
@@ -945,6 +1489,25 @@ paths:
                           type:
                             - string
                             - 'null'
+                        mute_condition:
+                          type:
+                            - string
+                            - 'null'
+                          enum:
+                            - worse
+                            - events
+                            - null
+                          description: 'The event that ends the mute. Null for a mute with a time or with no end.'
+                        mute_count:
+                          type:
+                            - integer
+                            - 'null'
+                          description: 'The count that ends the mute: the events in 60 minutes for `worse`, or the events after the mute for `events`.'
+                        mute_progress:
+                          type:
+                            - integer
+                            - 'null'
+                          description: 'The events after the mute, for `events`.'
                         first_seen:
                           type:
                             - string
@@ -957,6 +1520,9 @@ paths:
                           type: integer
                         users_seen:
                           type: integer
+                        times_sampled:
+                          type: integer
+                          description: 'The events of `times_seen` that Mothtrap only counted, because the issue was over `issue_limit_per_minute`. Their details are not stored.'
                         first_release:
                           type:
                             - string
@@ -992,6 +1558,9 @@ paths:
                         - resolved_in_release
                         - resolved_in_next_release
                         - muted_until
+                        - mute_condition
+                        - mute_count
+                        - mute_progress
                         - first_seen
                         - last_seen
                         - times_seen
@@ -999,6 +1568,7 @@ paths:
                         - first_release
                         - last_release
                         - assignee
+                        - times_sampled
                   meta:
                     type: object
                     properties:
@@ -1045,6 +1615,178 @@ paths:
               description: 'The number of seconds to wait before you send the request again.'
               schema:
                 type: integer
+        422:
+          $ref: '#/components/responses/ValidationException'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        409:
+          $ref: '#/components/responses/AmbiguousProjectSlug'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
+  '/projects/{project}/discarded-groups':
+    get:
+      operationId: v1.projects.discarded-groups.index
+      description: |-
+        Returns the errors that a user deleted and discarded, the newest discard
+        first. Mothtrap counts their events and does not store them. The list
+        uses cursor pagination.
+      summary: 'List discarded errors'
+      tags:
+        - Issues
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.'
+          example: '1'
+          schema:
+            type: string
+        -
+          name: per_page
+          in: query
+          description: 'From 1 to 100.'
+          schema:
+            type: integer
+            default: 25
+        -
+          name: cursor
+          in: query
+          description: 'The `meta.next_cursor` or `meta.prev_cursor` value of another page.'
+          schema:
+            type: string
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        title:
+                          type: string
+                        culprit:
+                          type:
+                            - string
+                            - 'null'
+                        level:
+                          type: string
+                          enum:
+                            - fatal
+                            - critical
+                            - error
+                            - warning
+                            - info
+                            - debug
+                        events:
+                          type: integer
+                          description: 'The events that Mothtrap counted and did not store.'
+                        last_event_at:
+                          type:
+                            - string
+                            - 'null'
+                        discarded_by:
+                          type:
+                            - object
+                            - 'null'
+                          description: 'The user who discarded the error. Null when the user is deleted.'
+                          properties:
+                            id:
+                              type: integer
+                            name:
+                              type: string
+                          required:
+                            - id
+                            - name
+                        discarded_at:
+                          type: string
+                      required:
+                        - id
+                        - title
+                        - culprit
+                        - level
+                        - events
+                        - last_event_at
+                        - discarded_by
+                        - discarded_at
+                  meta:
+                    type: object
+                    properties:
+                      per_page:
+                        type: integer
+                      total:
+                        type: 'null'
+                      next_cursor:
+                        type:
+                          - string
+                          - 'null'
+                      prev_cursor:
+                        type:
+                          - string
+                          - 'null'
+                      from:
+                        type: 'null'
+                      to:
+                        type: 'null'
+                    required:
+                      - per_page
+                      - total
+                      - next_cursor
+                      - prev_cursor
+                      - from
+                      - to
+                required:
+                  - data
+                  - meta
+        422:
+          $ref: '#/components/responses/ValidationException'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        409:
+          $ref: '#/components/responses/AmbiguousProjectSlug'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
+  '/projects/{project}/discarded-groups/{group}':
+    delete:
+      operationId: v1.projects.discarded-groups.destroy
+      description: |-
+        Stops the discard of an error. The next event of the error makes a new
+        issue. The events that Mothtrap discarded do not come back. The user of
+        the token must be an admin or an owner of the organization, and the token
+        needs the ability `issues:delete`. Else the answer is 403.
+      summary: 'Stop a discard'
+      tags:
+        - Issues
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.'
+          example: '1'
+          schema:
+            type: string
+        -
+          name: group
+          in: path
+          required: true
+          description: 'The `id` from the list of the discarded errors.'
+          schema:
+            type: integer
+      responses:
+        204:
+          description: 'The discard stopped.'
         404:
           $ref: '#/components/responses/ModelNotFoundException'
         409:
@@ -1146,6 +1888,53 @@ paths:
                             type:
                               - string
                               - 'null'
+                          mute_condition:
+                            type:
+                              - string
+                              - 'null'
+                            enum:
+                              - worse
+                              - events
+                              - null
+                            description: 'The event that ends the mute. Null for a mute with a time or with no end.'
+                          mute_count:
+                            type:
+                              - integer
+                              - 'null'
+                            description: 'The count that ends the mute: the events in 60 minutes for `worse`, or the events after the mute for `events`.'
+                          mute_progress:
+                            type:
+                              - integer
+                              - 'null'
+                            description: 'The events after the mute, for `events`.'
+                          mute_ended:
+                            type:
+                              - object
+                              - 'null'
+                            description: 'Why a muted issue came back by itself. Null when a person changed the status after it.'
+                            properties:
+                              condition:
+                                type: string
+                                enum:
+                                  - worse
+                                  - events
+                                  - date
+                                description: '`date` is the end of a mute with a time.'
+                              count:
+                                type: integer
+                                description: 'The events in 60 minutes for `worse`, or the events after the mute for `events` and `date`. A `date` mute from v0.11 or before has no count.'
+                              usual:
+                                type: integer
+                                description: 'The events of the busiest hour before the mute. Only for `worse`.'
+                              muted_at:
+                                type: string
+                              event_id:
+                                type:
+                                  - string
+                                  - 'null'
+                                description: 'The event that ended the mute. For `date`, the newest event of the issue.'
+                            required:
+                              - condition
                           first_seen:
                             type:
                               - string
@@ -1158,6 +1947,9 @@ paths:
                             type: integer
                           users_seen:
                             type: integer
+                          times_sampled:
+                            type: integer
+                            description: 'The events of `times_seen` that Mothtrap only counted, because the issue was over `issue_limit_per_minute`. Their details are not stored.'
                           first_release:
                             type:
                               - string
@@ -1193,6 +1985,10 @@ paths:
                           - resolved_in_release
                           - resolved_in_next_release
                           - muted_until
+                          - mute_condition
+                          - mute_count
+                          - mute_progress
+                          - mute_ended
                           - first_seen
                           - last_seen
                           - times_seen
@@ -1200,6 +1996,7 @@ paths:
                           - first_release
                           - last_release
                           - assignee
+                          - times_sampled
                       event:
                         type:
                           - object
@@ -1244,6 +2041,9 @@ paths:
                               - 'null'
                           payload_size:
                             type: integer
+                          omitted_values:
+                            type: integer
+                            description: 'The number of values of a very large event that this answer does not have. Absent when the answer has each value. A list or an object with more items says how many.'
                           message:
                             type:
                               - string
@@ -1386,11 +2186,11 @@ paths:
                                       - 'null'
                                   lineno:
                                     type:
-                                      - string
+                                      - integer
                                       - 'null'
                                   colno:
                                     type:
-                                      - string
+                                      - integer
                                       - 'null'
                                   in_app:
                                     type: boolean
@@ -1423,6 +2223,9 @@ paths:
                                       - branch
                                       - null
                                     description: '`commit` when the link opens the commit of the release. `branch` when the link opens the default branch, so the line can be different. It is null when `source_url` is null.'
+                                  source_map_skipped:
+                                    type: boolean
+                                    description: 'True when the ingest did not read the source map of the frame, because the maps of the event are over 50 MB. The other frames do not have this field.'
                                 required:
                                   - filename
                                   - abs_path
@@ -1498,6 +2301,7 @@ paths:
                             - data
                       tags:
                         type: array
+                        description: 'The top values of each tag, from the newest events of the issue: at most 5,000 events and 50,000 tags.'
                         items:
                           type: object
                           properties:
@@ -1513,7 +2317,7 @@ paths:
                                   value:
                                     type: string
                                   count:
-                                    type: string
+                                    type: integer
                                   share:
                                     type: number
                                 required:
@@ -1524,6 +2328,9 @@ paths:
                             - key
                             - total
                             - values
+                      omitted_tags:
+                        type: integer
+                        description: 'The number of tag keys that `tags` does not have. Absent when `tags` has each key. It counts the tags that the summary reads: at most 200 of each event, and at most 50,000 in all.'
                       user:
                         type:
                           - object
@@ -1564,9 +2371,7 @@ paths:
                             type: object
                             additionalProperties: {  }
                           data:
-                            type:
-                              - string
-                              - 'null'
+                            description: 'The body of the request: the text, or the JSON value that the SDK sent.'
                           env:
                             type: object
                             additionalProperties: {  }
@@ -1598,19 +2403,22 @@ paths:
                               - null
                           route:
                             type:
-                              - array
+                              - object
                               - 'null'
-                            items: {  }
+                            description: 'The HTTP route: `method`, `uri`, `name`, `action` and `url`. An absent key has no value.'
+                            additionalProperties: {  }
                           queue_job:
                             type:
-                              - array
+                              - object
                               - 'null'
-                            items: {  }
+                            description: 'The queue job: `job`, `queue`, `connection`, `attempts`, `max_tries` and `message_id`. An absent key has no value.'
+                            additionalProperties: {  }
                           command:
                             type:
-                              - array
+                              - object
                               - 'null'
-                            items: {  }
+                            description: 'The Artisan command or the scheduled task: `name`, `input`, `exit_code`, `scheduled` and `expression`. An absent key has no value.'
+                            additionalProperties: {  }
                           versions:
                             type: object
                             properties:
@@ -1831,8 +2639,13 @@ paths:
         in a release after the latest release of the issue. Send only one of
         the two. `in_release` with
         `in_next_release: false` gets a 422, so send `in_next_release` only
-        when it is true. With `muted`, `muted_until` is optional and must be in
-        the future. Send `assignee_id` (the id of a member of the organization,
+        when it is true. With `muted`, select one end of the mute.
+        `mute_condition: worse` is the mute of the dashboard button: the issue
+        comes back when 60 minutes have 10 times the events of its busiest hour
+        before the mute, and at least 50 events. `mute_condition: events` with
+        `mute_count` ends the mute after this many more events. `muted_until`
+        is a time in the future. With none of them, the mute has no end. Send
+        `assignee_id` (the id of a member of the organization,
         or null) to change the assignee. Or send `assignee_email` (the email of
         a member of the organization, in any case). Send only one of the two.
         A null or empty `assignee_email` removes the assignee, as
@@ -1922,6 +2735,25 @@ paths:
                         type:
                           - string
                           - 'null'
+                      mute_condition:
+                        type:
+                          - string
+                          - 'null'
+                        enum:
+                          - worse
+                          - events
+                          - null
+                        description: 'The event that ends the mute. Null for a mute with a time or with no end.'
+                      mute_count:
+                        type:
+                          - integer
+                          - 'null'
+                        description: 'The count that ends the mute: the events in 60 minutes for `worse`, or the events after the mute for `events`.'
+                      mute_progress:
+                        type:
+                          - integer
+                          - 'null'
+                        description: 'The events after the mute, for `events`.'
                       first_seen:
                         type:
                           - string
@@ -1934,6 +2766,9 @@ paths:
                         type: integer
                       users_seen:
                         type: integer
+                      times_sampled:
+                        type: integer
+                        description: 'The events of `times_seen` that Mothtrap only counted, because the issue was over `issue_limit_per_minute`. Their details are not stored.'
                       first_release:
                         type:
                           - string
@@ -1969,6 +2804,9 @@ paths:
                       - resolved_in_release
                       - resolved_in_next_release
                       - muted_until
+                      - mute_condition
+                      - mute_count
+                      - mute_progress
                       - first_seen
                       - last_seen
                       - times_seen
@@ -1976,6 +2814,7 @@ paths:
                       - first_release
                       - last_release
                       - assignee
+                      - times_sampled
                 required:
                   - data
         429:
@@ -2001,6 +2840,48 @@ paths:
           $ref: '#/components/responses/AuthenticationException'
         422:
           $ref: '#/components/responses/ValidationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
+    delete:
+      operationId: v1.issues.destroy
+      description: |-
+        Deletes the issue with its events, comments and activity. You cannot
+        undo a delete. The answer comes at once, and a job then deletes the
+        events in small steps. Without `discard`, the next event of the error
+        makes a new issue. With `discard=true`, Mothtrap counts the next events
+        of the error and does not store them. The title and the culprit then
+        stay in the list of the discarded errors, until you stop the discard. A
+        delete without `discard` removes them too. The user of the token must be
+        an admin or an owner of the organization, and the token needs the
+        ability `issues:delete`. Else the answer is 403.
+      summary: 'Delete an issue'
+      tags:
+        - Issues
+      parameters:
+        -
+          name: issue
+          in: path
+          required: true
+          description: 'The issue id or the short id, for example `48213` or `MOTH-48213`. The prefix is the `MOTHTRAP_ISSUE_PREFIX` setting of the instance, and its case does not matter. A short id with another prefix answers 404.'
+          example: 'MOTH-1'
+          schema:
+            type: string
+        -
+          name: discard
+          in: query
+          description: 'True to also discard the next events of the error. A value that is not a boolean gets a 422, and the issue stays.'
+          schema:
+            type: boolean
+            default: false
+      responses:
+        204:
+          description: 'The issue is deleted.'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        422:
+          $ref: '#/components/responses/ValidationException'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
         403:
           $ref: '#/components/responses/AuthorizationException'
   '/issues/{issue}/events':
@@ -2144,6 +3025,8 @@ paths:
               description: 'The number of seconds to wait before you send the request again.'
               schema:
                 type: integer
+        422:
+          $ref: '#/components/responses/ValidationException'
         404:
           $ref: '#/components/responses/ModelNotFoundException'
         401:
@@ -2327,13 +3210,13 @@ paths:
           $ref: '#/components/responses/AuthenticationException'
         403:
           $ref: '#/components/responses/AuthorizationException'
-  '/projects/{project}/events/{eventId}':
+  '/projects/{project}/events/{event}':
     get:
       operationId: v1.projects.events.show
       description: |-
         Finds an event of the project by its event id (the UUID that the SDK
-        logs) and returns its issue with this event. The shape is the same as
-        "Get an issue".
+        logs) and returns its issue with this event. The answer has the fields of
+        "Get an issue", with no `tickets` and no `suspect_commits`.
       summary: 'Get an event'
       tags:
         - Events
@@ -2347,9 +3230,10 @@ paths:
           schema:
             type: string
         -
-          name: eventId
+          name: event
           in: path
           required: true
+          description: 'The event id: the UUID that the SDK logs.'
           schema:
             type: string
       responses:
@@ -2418,6 +3302,53 @@ paths:
                             type:
                               - string
                               - 'null'
+                          mute_condition:
+                            type:
+                              - string
+                              - 'null'
+                            enum:
+                              - worse
+                              - events
+                              - null
+                            description: 'The event that ends the mute. Null for a mute with a time or with no end.'
+                          mute_count:
+                            type:
+                              - integer
+                              - 'null'
+                            description: 'The count that ends the mute: the events in 60 minutes for `worse`, or the events after the mute for `events`.'
+                          mute_progress:
+                            type:
+                              - integer
+                              - 'null'
+                            description: 'The events after the mute, for `events`.'
+                          mute_ended:
+                            type:
+                              - object
+                              - 'null'
+                            description: 'Why a muted issue came back by itself. Null when a person changed the status after it.'
+                            properties:
+                              condition:
+                                type: string
+                                enum:
+                                  - worse
+                                  - events
+                                  - date
+                                description: '`date` is the end of a mute with a time.'
+                              count:
+                                type: integer
+                                description: 'The events in 60 minutes for `worse`, or the events after the mute for `events` and `date`. A `date` mute from v0.11 or before has no count.'
+                              usual:
+                                type: integer
+                                description: 'The events of the busiest hour before the mute. Only for `worse`.'
+                              muted_at:
+                                type: string
+                              event_id:
+                                type:
+                                  - string
+                                  - 'null'
+                                description: 'The event that ended the mute. For `date`, the newest event of the issue.'
+                            required:
+                              - condition
                           first_seen:
                             type:
                               - string
@@ -2430,6 +3361,9 @@ paths:
                             type: integer
                           users_seen:
                             type: integer
+                          times_sampled:
+                            type: integer
+                            description: 'The events of `times_seen` that Mothtrap only counted, because the issue was over `issue_limit_per_minute`. Their details are not stored.'
                           first_release:
                             type:
                               - string
@@ -2465,6 +3399,10 @@ paths:
                           - resolved_in_release
                           - resolved_in_next_release
                           - muted_until
+                          - mute_condition
+                          - mute_count
+                          - mute_progress
+                          - mute_ended
                           - first_seen
                           - last_seen
                           - times_seen
@@ -2472,6 +3410,7 @@ paths:
                           - first_release
                           - last_release
                           - assignee
+                          - times_sampled
                       event:
                         type:
                           - object
@@ -2516,6 +3455,9 @@ paths:
                               - 'null'
                           payload_size:
                             type: integer
+                          omitted_values:
+                            type: integer
+                            description: 'The number of values of a very large event that this answer does not have. Absent when the answer has each value. A list or an object with more items says how many.'
                           message:
                             type:
                               - string
@@ -2658,11 +3600,11 @@ paths:
                                       - 'null'
                                   lineno:
                                     type:
-                                      - string
+                                      - integer
                                       - 'null'
                                   colno:
                                     type:
-                                      - string
+                                      - integer
                                       - 'null'
                                   in_app:
                                     type: boolean
@@ -2695,6 +3637,9 @@ paths:
                                       - branch
                                       - null
                                     description: '`commit` when the link opens the commit of the release. `branch` when the link opens the default branch, so the line can be different. It is null when `source_url` is null.'
+                                  source_map_skipped:
+                                    type: boolean
+                                    description: 'True when the ingest did not read the source map of the frame, because the maps of the event are over 50 MB. The other frames do not have this field.'
                                 required:
                                   - filename
                                   - abs_path
@@ -2770,6 +3715,7 @@ paths:
                             - data
                       tags:
                         type: array
+                        description: 'The top values of each tag, from the newest events of the issue: at most 5,000 events and 50,000 tags.'
                         items:
                           type: object
                           properties:
@@ -2785,7 +3731,7 @@ paths:
                                   value:
                                     type: string
                                   count:
-                                    type: string
+                                    type: integer
                                   share:
                                     type: number
                                 required:
@@ -2796,6 +3742,9 @@ paths:
                             - key
                             - total
                             - values
+                      omitted_tags:
+                        type: integer
+                        description: 'The number of tag keys that `tags` does not have. Absent when `tags` has each key. It counts the tags that the summary reads: at most 200 of each event, and at most 50,000 in all.'
                       user:
                         type:
                           - object
@@ -2836,9 +3785,7 @@ paths:
                             type: object
                             additionalProperties: {  }
                           data:
-                            type:
-                              - string
-                              - 'null'
+                            description: 'The body of the request: the text, or the JSON value that the SDK sent.'
                           env:
                             type: object
                             additionalProperties: {  }
@@ -2870,19 +3817,22 @@ paths:
                               - null
                           route:
                             type:
-                              - array
+                              - object
                               - 'null'
-                            items: {  }
+                            description: 'The HTTP route: `method`, `uri`, `name`, `action` and `url`. An absent key has no value.'
+                            additionalProperties: {  }
                           queue_job:
                             type:
-                              - array
+                              - object
                               - 'null'
-                            items: {  }
+                            description: 'The queue job: `job`, `queue`, `connection`, `attempts`, `max_tries` and `message_id`. An absent key has no value.'
+                            additionalProperties: {  }
                           command:
                             type:
-                              - array
+                              - object
                               - 'null'
-                            items: {  }
+                            description: 'The Artisan command or the scheduled task: `name`, `input`, `exit_code`, `scheduled` and `expression`. An absent key has no value.'
+                            additionalProperties: {  }
                           versions:
                             type: object
                             properties:
@@ -3079,6 +4029,8 @@ paths:
               description: 'The number of seconds to wait before you send the request again.'
               schema:
                 type: integer
+        422:
+          $ref: '#/components/responses/ValidationException'
         404:
           $ref: '#/components/responses/ModelNotFoundException'
         409:
@@ -3393,18 +4345,114 @@ paths:
         403:
           $ref: '#/components/responses/AuthorizationException'
   '/projects/{project}/source-maps':
+    get:
+      operationId: v1.projects.source-maps.index
+      description: |-
+        Returns the source maps of the project with no release, by name. A
+        build with debug ids uploads them. The list uses cursor pagination.
+        The content of a map is never in the answer.
+      summary: 'List the source maps with no release'
+      tags:
+        - Releases
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.'
+          example: '1'
+          schema:
+            type: string
+        -
+          name: per_page
+          in: query
+          description: 'From 1 to 100.'
+          schema:
+            type: integer
+            default: 25
+        -
+          name: cursor
+          in: query
+          description: 'The `meta.next_cursor` or `meta.prev_cursor` value of another page.'
+          schema:
+            type: string
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SourceMap'
+                  meta:
+                    type: object
+                    properties:
+                      per_page:
+                        type: integer
+                      total:
+                        type: 'null'
+                      next_cursor:
+                        type:
+                          - string
+                          - 'null'
+                      prev_cursor:
+                        type:
+                          - string
+                          - 'null'
+                      from:
+                        type: 'null'
+                      to:
+                        type: 'null'
+                    required:
+                      - per_page
+                      - total
+                      - next_cursor
+                      - prev_cursor
+                      - from
+                      - to
+                required:
+                  - data
+                  - meta
+        422:
+          $ref: '#/components/responses/ValidationException'
+        429:
+          $ref: '#/components/responses/TooManyRequests'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        409:
+          $ref: '#/components/responses/AmbiguousProjectSlug'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
     post:
       operationId: v1.projects.source-maps.store
       description: |-
-        Uploads the source maps of one release. A CI job sends them after the
+        Uploads the source maps of a build. A CI job sends them after the
         build and before the deploy. The ingest worker then shows the original
         file, line and source of each minified JavaScript frame. The request
         is `multipart/form-data`, at most 50 MiB and 20 files. The name of
         each map is `url_prefix` and the file name of the part, for example
         `~/build/assets/app-3f9c2a1b.js.map`. A name that exists in the release
         gets the new content. The upload creates the release when it does not
-        exist. Each member of the project can upload. Mothtrap never downloads
-        a map from the internet, and no route serves the content of a map.
+        exist.
+
+        With no `release`, each map must have a `debugId`. An event finds such
+        a map by `debug_meta`, with any release. The project has one map with
+        no release for each debug id, and a second upload replaces it.
+
+        If the project is over its limit of source maps, the server first
+        removes the maps with no release that nothing used for the longest
+        time. It never removes a map of a release, or a map that a build used
+        in the last 24 hours. `removed` has the number.
+
+        A new map serves the events after at most 30 seconds. Each member of
+        the project can upload. Mothtrap never downloads a map from the
+        internet, and no route serves the content of a map.
       summary: 'Upload source maps'
       tags:
         - Releases
@@ -3427,7 +4475,7 @@ paths:
                 release:
                   type: string
                   maxLength: 200
-                  description: 'The release version, exactly as the SDK sends it.'
+                  description: 'The release version, exactly as the SDK sends it. Omit it when each map has a debug id.'
                 url_prefix:
                   type: string
                   maxLength: 512
@@ -3442,7 +4490,6 @@ paths:
                     format: binary
                   description: 'The source maps (version 3). A map can have `debugId`.'
               required:
-                - release
                 - 'files[]'
             example:
               release: 'shop@1.4.0'
@@ -3460,7 +4507,10 @@ paths:
                     type: object
                     properties:
                       release:
-                        type: object
+                        description: 'Null for an upload with no release.'
+                        type:
+                          - object
+                          - 'null'
                         properties:
                           id:
                             type: integer
@@ -3473,15 +4523,106 @@ paths:
                         type: array
                         items:
                           $ref: '#/components/schemas/SourceMap'
+                      removed:
+                        type: integer
+                        description: 'The number of old maps that the server removed to make room.'
                     required:
                       - release
                       - files
+                      - removed
                 required:
                   - data
         422:
           $ref: '#/components/responses/ValidationException'
+        429:
+          $ref: '#/components/responses/TooManyRequests'
         413:
           description: 'The request is larger than 50 MiB, or it has more than 20 files.'
+        404:
+          $ref: '#/components/responses/ModelNotFoundException'
+        409:
+          $ref: '#/components/responses/AmbiguousProjectSlug'
+        401:
+          $ref: '#/components/responses/AuthenticationException'
+        403:
+          $ref: '#/components/responses/AuthorizationException'
+  '/projects/{project}/source-maps/missing':
+    post:
+      operationId: v1.projects.source-maps.missing
+      description: |-
+        Tells a build which source maps to upload. Send the debug id of each
+        map and the SHA-256 of its content. A debug id is missing when the
+        project has no map with it, or when its newest map has another
+        content. The other maps get the mark of this build in `updated_at`, at
+        most one time each hour, so the server keeps the maps of a live build.
+      summary: 'Find the missing source maps'
+      tags:
+        - Releases
+      parameters:
+        -
+          name: project
+          in: path
+          required: true
+          description: 'The project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `acme%2Fweb`. A value of digits is always an id. A slug works when only one organization of the user has it. Else the answer is 409.'
+          example: '1'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                maps:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  items:
+                    type: object
+                    properties:
+                      debug_id:
+                        type: string
+                        format: uuid
+                      sha256:
+                        type: string
+                        pattern: '^[0-9A-Fa-f]{64}$'
+                        description: 'The SHA-256 of the map, as hex.'
+                    required:
+                      - debug_id
+                      - sha256
+              required:
+                - maps
+            example:
+              maps:
+                -
+                  debug_id: '4243120c-7acc-5cbc-86b7-c8a07c9c045b'
+                  sha256: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08'
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      missing:
+                        type: array
+                        items:
+                          type: string
+                          format: uuid
+                        description: 'The debug ids to upload, in the order of the request and each one time.'
+                    required:
+                      - missing
+                required:
+                  - data
+        422:
+          $ref: '#/components/responses/ValidationException'
+        429:
+          $ref: '#/components/responses/TooManyRequests'
         404:
           $ref: '#/components/responses/ModelNotFoundException'
         409:
@@ -3519,6 +4660,8 @@ paths:
       responses:
         204:
           description: 'The map is removed.'
+        429:
+          $ref: '#/components/responses/TooManyRequests'
         404:
           $ref: '#/components/responses/ModelNotFoundException'
         409:
@@ -3609,6 +4752,8 @@ paths:
                   - meta
         422:
           $ref: '#/components/responses/ValidationException'
+        429:
+          $ref: '#/components/responses/TooManyRequests'
         404:
           $ref: '#/components/responses/ModelNotFoundException'
         409:
@@ -3649,7 +4794,7 @@ components:
           type:
             - string
             - 'null'
-          description: 'The last time that the ingest used the map.'
+          description: 'The last time that the ingest used the map for an event.'
         created_at:
           type:
             - string
@@ -3658,6 +4803,7 @@ components:
           type:
             - string
             - 'null'
+          description: 'The last build that has the map: its upload, or its request for the missing maps.'
       required:
         - id
         - name
@@ -3755,6 +4901,22 @@ components:
             - string
             - 'null'
           format: date-time
+        mute_condition:
+          type:
+            - string
+            - 'null'
+          enum:
+            - worse
+            - events
+            - null
+          description: 'The event that ends the mute. Do not send it with `muted_until`.'
+        mute_count:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 1000000
+          description: 'The number of events for `mute_condition: events`. The condition `worse` has no count.'
         assignee_id:
           type:
             - integer
@@ -3776,6 +4938,361 @@ components:
         - resolved
         - muted
       title: IssueStatus
+    AlertRule:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        trigger:
+          type: string
+          enum:
+            - new_issue
+            - regression
+            - threshold
+          description: '`new_issue`: the first event of an issue. `regression`: a resolved issue that comes back. `threshold`: `threshold_count` events of one issue in `threshold_window_minutes`.'
+        threshold_count:
+          type:
+            - integer
+            - 'null'
+          description: 'Required with `threshold`.'
+        threshold_window_minutes:
+          type:
+            - integer
+            - 'null'
+          description: 'Required with `threshold`.'
+        environment:
+          type:
+            - string
+            - 'null'
+          description: 'Null for each environment.'
+        min_level:
+          type:
+            - string
+            - 'null'
+          enum:
+            - fatal
+            - critical
+            - error
+            - warning
+            - info
+            - debug
+            - null
+          description: 'The lowest level that sends an alert. Null for each level.'
+        cooldown_minutes:
+          type: integer
+          description: 'Only a threshold rule uses it. After an alert for an issue, the rule sends no alert for this issue in this time.'
+        is_active:
+          type: boolean
+        last_fired_at:
+          type:
+            - string
+            - 'null'
+          description: 'The time of the last alert.'
+        channel_ids:
+          type: array
+          description: 'The ids of the channels, from "List the channels of a project".'
+          items:
+            type: integer
+      required:
+        - id
+        - name
+        - trigger
+        - threshold_count
+        - threshold_window_minutes
+        - environment
+        - min_level
+        - cooldown_minutes
+        - is_active
+        - last_fired_at
+        - channel_ids
+    NewAlertRule:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 255.0
+        trigger:
+          type: string
+          enum:
+            - new_issue
+            - regression
+            - threshold
+          description: '`new_issue`: the first event of an issue. `regression`: a resolved issue that comes back. `threshold`: `threshold_count` events of one issue in `threshold_window_minutes`.'
+        threshold_count:
+          type:
+            - integer
+            - 'null'
+          minimum: 1.0
+          maximum: 10000000.0
+          description: 'Required with `threshold`.'
+        threshold_window_minutes:
+          type:
+            - integer
+            - 'null'
+          minimum: 1.0
+          maximum: 10080.0
+          description: 'Required with `threshold`.'
+        environment:
+          type:
+            - string
+            - 'null'
+          maxLength: 64.0
+          description: 'Null for each environment.'
+        min_level:
+          type:
+            - string
+            - 'null'
+          enum:
+            - fatal
+            - critical
+            - error
+            - warning
+            - info
+            - debug
+            - null
+          description: 'The lowest level that sends an alert. Null for each level.'
+        cooldown_minutes:
+          type: integer
+          minimum: 0.0
+          maximum: 10080.0
+          description: 'Only a threshold rule uses it. After an alert for an issue, the rule sends no alert for this issue in this time.'
+          default: 60
+        is_active:
+          type: boolean
+          default: true
+        channel_ids:
+          type: array
+          description: 'The ids of the channels, from "List the channels of a project".'
+          items:
+            type: integer
+      required:
+        - name
+        - trigger
+        - channel_ids
+    AlertRuleChanges:
+      type: object
+      description: 'A missing field keeps its value.'
+      properties:
+        name:
+          type: string
+          maxLength: 255.0
+        trigger:
+          type: string
+          enum:
+            - new_issue
+            - regression
+            - threshold
+          description: '`new_issue`: the first event of an issue. `regression`: a resolved issue that comes back. `threshold`: `threshold_count` events of one issue in `threshold_window_minutes`.'
+        threshold_count:
+          type:
+            - integer
+            - 'null'
+          minimum: 1.0
+          maximum: 10000000.0
+          description: 'Required with `threshold`.'
+        threshold_window_minutes:
+          type:
+            - integer
+            - 'null'
+          minimum: 1.0
+          maximum: 10080.0
+          description: 'Required with `threshold`.'
+        environment:
+          type:
+            - string
+            - 'null'
+          maxLength: 64.0
+          description: 'Null for each environment.'
+        min_level:
+          type:
+            - string
+            - 'null'
+          enum:
+            - fatal
+            - critical
+            - error
+            - warning
+            - info
+            - debug
+            - null
+          description: 'The lowest level that sends an alert. Null for each level.'
+        cooldown_minutes:
+          type: integer
+          minimum: 0.0
+          maximum: 10080.0
+          description: 'Only a threshold rule uses it. After an alert for an issue, the rule sends no alert for this issue in this time.'
+        is_active:
+          type: boolean
+        channel_ids:
+          type: array
+          description: 'The ids of the channels, from "List the channels of a project".'
+          items:
+            type: integer
+    Channel:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        type:
+          type: string
+          description: 'For example `slack`, `email` or `webhook`.'
+        target:
+          type: string
+          description: 'Where the alerts go, with no secret: the email address, the Telegram chat id, or the host of the URL.'
+        is_active:
+          type: boolean
+          description: 'False when a person paused the channel. Then it sends no alert.'
+        last_error:
+          type:
+            - string
+            - 'null'
+          description: 'The error of the last alert that did not arrive. Null after a good delivery.'
+        last_error_at:
+          type:
+            - string
+            - 'null'
+          description: 'The time of `last_error`.'
+      required:
+        - id
+        - name
+        - type
+        - target
+        - is_active
+        - last_error
+        - last_error_at
+    ProjectMember:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        role:
+          type: string
+          enum:
+            - owner
+            - admin
+            - member
+      required:
+        - id
+        - name
+        - role
+    ProjectHealth:
+      type: object
+      properties:
+        last_event_at:
+          type:
+            - string
+            - 'null'
+          description: 'The time of the newest event. Null when the project never had an event.'
+        unresolved_issues:
+          type: integer
+        lost_events:
+          type: array
+          description: 'The events that the server refused in the last 24 hours, one row for each reason. The real number can be higher.'
+          items:
+            type: object
+            properties:
+              reason:
+                type: string
+                enum:
+                  - key_limit
+                  - project_limit
+                  - address_limit
+                  - server_busy
+                  - too_large
+                  - invalid
+                  - not_stored
+              count:
+                type: integer
+              last_at:
+                type: string
+                description: 'The time of the newest one.'
+              fix:
+                type: string
+                description: 'What a person can do.'
+            required:
+              - reason
+              - count
+              - last_at
+              - fix
+        discarded:
+          type: object
+          description: 'The errors that a user deleted and discarded, and their events after that. The server only counts these events. The list of the discarded errors has the number of each one.'
+          properties:
+            groups:
+              type: integer
+              description: 'The number of the discarded errors.'
+            events:
+              type: integer
+              description: 'The events of all the discarded errors, each since its discard.'
+          required:
+            - groups
+            - events
+        mail_problem:
+          type:
+            - string
+            - 'null'
+          description: 'Why the server sends no email. Null when it sends email.'
+      required:
+        - last_event_at
+        - unresolved_issues
+        - lost_events
+        - discarded
+        - mail_problem
+    ProjectKeys:
+      type: object
+      properties:
+        url:
+          type: string
+        server_key:
+          type:
+            - string
+            - 'null'
+          description: 'The full server key, only in the answer of `POST /projects`. Else null.'
+        server_key_hint:
+          type:
+            - string
+            - 'null'
+        browser_key:
+          type:
+            - string
+            - 'null'
+        browser_key_allowed_origins:
+          type: array
+          description: 'An empty list accepts each origin.'
+          items:
+            type: string
+      required:
+        - url
+        - server_key
+        - server_key_hint
+        - browser_key
+        - browser_key_allowed_origins
+    ProjectConnection:
+      type: object
+      description: 'The values that an SDK needs. `rustybar` has the same fields as `mothtrap` and stays until v1.0.0.'
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        slug:
+          type: string
+        mothtrap:
+          $ref: '#/components/schemas/ProjectKeys'
+        rustybar:
+          $ref: '#/components/schemas/ProjectKeys'
+      required:
+        - id
+        - name
+        - slug
+        - mothtrap
+        - rustybar
   responses:
     OAuthError:
       description: 'A device login error (RFC 8628 and RFC 6749)'
@@ -3869,3 +5386,20 @@ components:
                 description: 'Error overview.'
             required:
               - message
+    TooManyRequests:
+      description: 'Too many requests'
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message:
+                type: string
+                description: 'Error overview.'
+            required:
+              - message
+      headers:
+        Retry-After:
+          description: 'The number of seconds to wait before you send the request again.'
+          schema:
+            type: integer

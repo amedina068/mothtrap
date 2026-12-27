@@ -15,8 +15,8 @@ use laravel::time::Timestamp;
 use serde_json::{Value, json};
 
 use crate::models::{
-    IssueStatus, KeyKind, KeyScope, KeyValue, Organization, OrganizationId, Project, ProjectId, ProjectKey, User,
-    UserId,
+    Issue, IssueStatus, KeyKind, KeyScope, KeyValue, Organization, OrganizationId, Project, ProjectId, ProjectKey,
+    User, UserId,
 };
 use crate::services::project_urls;
 use crate::support::utc::iso8601;
@@ -122,11 +122,35 @@ pub async fn describe(project: &Project) -> laravel::Result<Value> {
     Ok(described.pop().unwrap_or(Value::Null))
 }
 
+/// The issues of a project in numbers.
 #[derive(db::FromRow)]
-struct IssueTotals {
+pub struct IssueTotals {
     project_id: ProjectId,
-    unresolved: i64,
-    last_seen: Option<Timestamp>,
+    pub unresolved: i64,
+    /// The time of the newest event. The delete of old events does not change it.
+    pub last_seen: Option<Timestamp>,
+}
+
+/// The totals of each project that has an issue. A deleted issue does not count.
+pub async fn issue_totals(project_ids: &[ProjectId]) -> laravel::Result<HashMap<ProjectId, IssueTotals>> {
+    if project_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let (unresolved, deleted) = (IssueStatus::Unresolved.as_str(), Issue::DELETED_STATUS);
+    let project_ids = project_ids.to_vec();
+
+    Ok(db::query!(
+        "SELECT project_id, \
+         SUM(CASE WHEN status = {unresolved} THEN 1 ELSE 0 END) AS unresolved, \
+         MAX(last_seen) AS last_seen \
+         FROM issues WHERE project_id IN ({...project_ids}) AND status <> {deleted} GROUP BY project_id"
+    )
+    .select_as::<IssueTotals>()
+    .await?
+    .into_iter()
+    .map(|row| (row.project_id, row))
+    .collect())
 }
 
 /// The fields of `describe` for each project, in the order of `projects`. It reads the keys, the
@@ -148,22 +172,7 @@ pub async fn describe_many(projects: &[Project]) -> laravel::Result<Vec<Value>> 
             .map(|organization| (organization.id, organization))
             .collect()
     };
-    let totals: HashMap<ProjectId, IssueTotals> = if ids.is_empty() {
-        HashMap::new()
-    } else {
-        let unresolved = IssueStatus::Unresolved.as_str();
-        db::query!(
-            "SELECT project_id, \
-             SUM(CASE WHEN status = {unresolved} THEN 1 ELSE 0 END) AS unresolved, \
-             MAX(last_seen) AS last_seen \
-             FROM issues WHERE project_id IN ({...ids}) GROUP BY project_id"
-        )
-        .select_as::<IssueTotals>()
-        .await?
-        .into_iter()
-        .map(|row| (row.project_id, row))
-        .collect()
-    };
+    let totals = issue_totals(&ids).await?;
 
     Ok(projects
         .iter()
@@ -221,6 +230,16 @@ pub async fn keys(project: &Project) -> laravel::Result<Vec<Value>> {
 /// organizations use gives the oldest project. A project with a delete in progress is not found.
 pub async fn find(reference: &str) -> laravel::Result<Option<Project>> {
     find_among(reference, None).await
+}
+
+/// The live projects of the organizations where the user is a member now.
+pub async fn of_user(user_id: UserId) -> laravel::Result<Vec<Project>> {
+    Project::query()
+        .filter(Project::organization_id.is_in(organization_ids(user_id).await?))
+        .filter(Project::deleted_at.is_null())
+        .order_by(Project::id)
+        .get()
+        .await
 }
 
 /// The ids of the organizations where the user is a member.

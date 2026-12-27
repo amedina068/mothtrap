@@ -432,3 +432,34 @@ async fn a_full_spool_refuses_records() {
     assert!(spool.is_full());
     assert_matches!(spool.append(1, vec![b"x".to_vec()]).await, Err(SpoolError::Full));
 }
+
+#[tokio::test]
+async fn a_read_stops_at_the_byte_limit_of_a_batch() {
+    let dir = tempfile::tempdir().unwrap();
+    let (spool, mut reader) = Spool::open(dir.path(), 1 << 30, 1 << 30).unwrap();
+    let mib = |size: usize, byte: u8| vec![byte; size * 1024 * 1024];
+    // The third record does not fit the first batch. The fifth does not fit after the fourth.
+    let records = vec![mib(3, 1), mib(3, 2), mib(3, 3), mib(7, 4), mib(2, 5)];
+    spool.append(1, records.clone()).await.unwrap();
+
+    let mut batches = Vec::new();
+    loop {
+        let read = reader.read(500).unwrap();
+        let Some(last) = read.last() else { break };
+        reader.ack(last.end, read.len() as u64).unwrap();
+        batches.push(
+            read.iter()
+                .map(|record| (record.bytes[0], record.bytes.len()))
+                .collect::<Vec<_>>(),
+        );
+    }
+
+    let of = |range: std::ops::Range<usize>| {
+        records[range]
+            .iter()
+            .map(|record| (record[0], record.len()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(batches, vec![of(0..2), of(2..3), of(3..4), of(4..5)]);
+    assert_eq!(spool.pending(), 0);
+}

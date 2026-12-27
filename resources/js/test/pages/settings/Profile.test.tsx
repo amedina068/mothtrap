@@ -42,6 +42,18 @@ describe('Profile', () => {
         ).not.toBeInTheDocument();
     });
 
+    it('asks for the password only after the email address changes', () => {
+        render(<Profile mustVerifyEmail={false} />);
+        expect(screen.queryByLabelText('Current password')).toBeNull();
+
+        const email = screen.getByLabelText('Email address');
+        fireEvent.change(email, { target: { value: 'new@example.com' } });
+        expect(screen.getByLabelText('Current password')).toBeVisible();
+
+        fireEvent.change(email, { target: { value: 'ana@example.com' } });
+        expect(screen.queryByLabelText('Current password')).toBeNull();
+    });
+
     it('shows a field error next to its field', () => {
         setFormState({
             errors: { email: 'The email has already been taken.' },

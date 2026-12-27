@@ -7,7 +7,7 @@ use app::models::{
     Event, Issue, IssueStatus, KeyKind, Level, Organization, OrganizationUser, PersonalAccessToken, Project, ProjectId,
     ProjectKey, User,
 };
-use app::services::api_tokens::PRODUCT;
+use app::services::api_tokens::default_abilities;
 use app::support::event_payload;
 use cli_support::{is_mothtrap_key, run_json};
 use laravel::db::{self, col};
@@ -207,11 +207,11 @@ async fn install_with_a_token_returns_created_then_exists_and_a_working_claude_l
     assert_eq!(json["data"]["status"], "created");
     let token = json["data"]["token"].clone();
     assert_eq!(token["name"], "agent");
-    assert_eq!(token["abilities"], json!(PRODUCT));
+    assert_eq!(token["abilities"], json!(default_abilities()));
 
     let connect = &json["data"]["connect"];
     let keys: Vec<&str> = connect.as_object().unwrap().keys().map(String::as_str).collect();
-    assert_eq!(keys, ["mcp_url", "token_env", "env", "claude", "codex"]);
+    assert_eq!(keys, ["mcp_url", "token_env", "env", "claude", "codex", "codex_env"]);
     assert_eq!(connect["mcp_url"], "http://localhost/mcp");
     assert_eq!(
         connect["env"],
@@ -219,8 +219,12 @@ async fn install_with_a_token_returns_created_then_exists_and_a_working_claude_l
     );
     assert_eq!(
         connect["codex"],
-        "codex mcp add mothtrap --url http://localhost/mcp --bearer-token-env-var MOTHTRAP_TOKEN"
+        "codex mcp add mothtrap --url http://localhost/mcp --bearer-token-env-var MOTHTRAP_CODEX_TOKEN"
     );
+    assert!(connect["codex_env"].as_str().unwrap().starts_with(&format!(
+        "export MOTHTRAP_CODEX_TOKEN='{}' && ",
+        token["value"].as_str().unwrap()
+    )));
     tools_list_answers_for(
         &app,
         connect["claude"].as_str().unwrap(),
@@ -248,7 +252,7 @@ async fn install_with_a_token_returns_created_then_exists_and_a_working_claude_l
 /// Runs the `claude mcp add` line the way Claude Code does: the URL is the argument after the
 /// server name, and the header takes the token from `MOTHTRAP_TOKEN`.
 async fn tools_list_answers_for(app: &Application, claude_line: &str, token: &str) {
-    let prefix = "claude mcp add --transport http mothtrap ";
+    let prefix = "claude mcp add --scope user --transport http mothtrap ";
     let suffix = " --header \"Authorization: Bearer ${MOTHTRAP_TOKEN}\"";
     assert!(
         claude_line.starts_with(prefix) && claude_line.ends_with(suffix),
@@ -293,7 +297,7 @@ async fn install_without_a_token_and_an_empty_token_name(app: Application) -> la
         .await
         .assert_successful()
         .assert_output_contains("export MOTHTRAP_TOKEN=")
-        .assert_output_contains("claude mcp add --transport http mothtrap");
+        .assert_output_contains("claude mcp add --scope user --transport http mothtrap");
 
     Ok(())
 }

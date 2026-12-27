@@ -252,12 +252,12 @@ async fn the_page_closes_after_the_setup(app: Application) -> laravel::Result<()
     Ok(())
 }
 
-fn smtp_app() -> Application {
-    app::testing::configure().with_env("MAIL_MAILER", "smtp").create()
+fn mail_app() -> Application {
+    app::testing::configure_with_mail().create()
 }
 
 /// The server sends email, so the owner gets the alerts of the first project with no other step.
-#[laravel::test(app = smtp_app)]
+#[laravel::test(app = mail_app)]
 async fn the_owner_gets_an_email_channel_when_the_server_sends_mail(app: Application) -> laravel::Result<()> {
     let token = instance_setup::token()?;
 

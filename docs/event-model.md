@@ -67,7 +67,7 @@ The worker serializes the event as UTF-8 JSON and compresses it with gzip. It wr
 | `fingerprint` | array of strings | no | The grouping fingerprint from the SDK. `{{ default }}` keeps its meaning. |
 | `sdk` | object | no | The SDK or notifier that sent the event. |
 | `modules` | object | no | A map of package name to version. |
-| `debug_meta` | object | no | `{"images": [...]}`: the debug ids of the minified files. Each image has `type` (`sourcemap`), `code_file` (the URL of the file) and `debug_id` (a lowercase UUID). At most 100 images. Only stored events of v0.8.0 and older from the Sentry JavaScript SDKs have it. The protocol v1 has no `debug_meta`. |
+| `debug_meta` | object | no | `{"images": [...]}`: the debug ids of the minified files. Each image has `type` (`sourcemap`), `code_file` (the URL of the file) and `debug_id` (a lowercase UUID). At most 100 images. Protocol 1.4 has it. For a file with two images, the first one stays. A bad image goes, and the event stays. |
 | `source` | object | yes | The protocol and the route: `{"protocol": "rustybar", "endpoint": "batch"}` for the protocol v1. The value `rustybar` keeps the name of protocol 1.0, because the stored events have it. Stored events of v0.8.0 and older can also have `{"protocol": "sentry", "endpoint": "envelope" or "store"}` or `{"protocol": "rollbar", "endpoint": "item"}`. |
 
 If an event has no message and no exception after normalization, the worker sets `message.formatted` to `<unlabeled event>`.
@@ -125,6 +125,7 @@ The frames are oldest first. The last frame is the frame that raised the excepti
 | `context_line` | string | The source line of the frame. |
 | `post_context` | array of strings | The source lines after `context_line`. |
 | `vars` | object | The local variables. |
+| `source_map_skipped` | boolean | True when the worker did not read the source map of the frame, because of the limit of one event. See "Source maps". With no such limit, the frame does not have the field. |
 
 The worker drops the other frame keys, for example `raw_function`, `platform`, and `instruction_addr`.
 
@@ -198,6 +199,10 @@ The worker drops a context that is not an object. The worker writes `trace_id`, 
 
 A tag value that is not a string becomes a string. If a key has more than 64 characters, the worker drops the tag.
 
+An event keeps at most 200 tags. The worker keeps the first ones, in the order that the SDK sends them. It always keeps the tags that the server reads: `environment`, `release`, `browser`, `os` and `device`. If the worker drops tags for this limit, `contexts.mothtrap.tags_omitted` has the number of them. A key that comes two times counts one time.
+
+The limit exists because each tag is a row in `event_tags`, and the browser key of a project is public. A tag is for a value that a person searches. For other data, use `extra`.
+
 ### The client of the visitor
 
 `ingest_core::client` reads the browser, the system and the device from the `User-Agent` header of `request`. It uses the header after the PII rules, so a filtered header gives nothing.
@@ -212,6 +217,8 @@ The issue page, the REST API and the MCP answers have the values in `event.clien
 
 - **When.** The server reads the header each time that it shows an event. The payload does not have the values. Thus an old event has the values too. A value that is not known is `null`.
 - **The grouping.** The hash of an issue does not use these values.
+- **The filter and the tag summary.** The worker also stores the names with no version, for example `Chrome`, `iOS` and `iPhone`. The filters `browser:Chrome`, `os:iOS` and `device:iPhone` find them, and the tag summary of the issue page shows them. If the app sends a tag `browser`, `os` or `device`, that tag wins for the event. An event from before this version has no stored names.
+- **The limit of the filter.** The filter finds at most 100 browsers, 100 systems and 100 devices of an issue. The tag summary has no such limit.
 - **Bots and libraries.** `browser` can also be a bot, for example `Googlebot`, or an HTTP library, for example `curl 8`. A bot has no system and no device, because it copies them from a phone.
 - **Browsers in apps.** `browser` is the name of the app, for example `Instagram 345`. For an app that is not known, it is `Android WebView` or `WKWebView`.
 - **Other Chromium browsers.** If a Chromium browser is not in the list of the parser, `browser` shows it as `Chrome`.
@@ -270,7 +277,7 @@ These rules apply now:
 - `user.id` is always a string. When `user.infer_ip` is true and `user.ip_address` is missing, `ip_address` is the client address of the HTTP request. The model does not keep `infer_ip`. Other keys of `user` are dropped. `user.data` keeps the free-form data.
 - `request.body` maps to `request.data`. `request.query` maps to `request.query_string`. An object gives form-encoded `key=value` pairs joined with `&`, and a list value gives one pair for each value (`items=12&items=15`). A string loses one leading `?`. A query string in `request.url` moves to `query_string` when `query` is missing.
 - `contexts.os`, `runtime`, `browser` and `device` get their typed fields. Each other context that is an object is a free context. The server drops the `mothtrap`, the `rustybar` and the `trace` contexts of the SDK. The top-level `trace` object becomes `contexts.trace`, with only `trace_id`, `span_id` and `parent_span_id`.
-- `contexts.mothtrap` holds the facts of the server: `clock_skew_seconds` and `request_body_omitted` (the `request.body_omitted` of the SDK). The events that the server stored before v0.5.0 have these facts in `contexts.rustybar`. The dashboard, the API and the MCP servers show each context as it is stored, so both names show.
+- `contexts.mothtrap` holds the facts of the server: `clock_skew_seconds`, `request_body_omitted` (the `request.body_omitted` of the SDK), `tags_omitted` (see "`tags`") and `values_omitted` (see "The values of a very large event"). The events that the server stored before v0.5.0 have these facts in `contexts.rustybar`. The dashboard, the API and the MCP servers show each context as it is stored, so both names show.
 - The clock correction: when `sent_at` of the batch and `received_at` differ by more than 60 seconds, the worker moves `timestamp` and each breadcrumb `timestamp` by the difference. `clock_skew_seconds` is an integer: `received_at` minus `sent_at`, in whole seconds, with the fraction dropped. A positive value means that the clock of the client is behind. If a moved time is outside the years 0001 to 9999, the event gets `received_at`.
 - The module rule of JavaScript frames: in an event with `platform = javascript`, a frame with no `module` gets the path of its `abs_path` (else `filename`) with no origin, no query and no content hash. The content hash follows a `-` or a `.` at the end of the file name. It is 8 to 32 lowercase hex characters with a digit (webpack), or 8 characters of `A-Za-z0-9_-` with a digit or an uppercase letter (Rollup, Vite, esbuild). `https://shop.example.com/build/assets/app-3f9c2a1b.js` becomes `build/assets/app.js`.
 - The normalizer drops each field that the protocol does not define.
@@ -305,24 +312,34 @@ Mothtrap v0.8.0 and older also accepted the Sentry and Rollbar SDKs. The stored 
 
 ## Source maps
 
-A CI job uploads the source maps of a release through `/api/v1` (`ARCHITECTURE.md`, "Source maps"). The worker applies them after the normalization and before the PII scrubber and the grouping.
+A build or a CI job uploads the source maps through `/api/v1` (`ARCHITECTURE.md`, "Source maps"). The worker applies them after the normalization and before the PII scrubber and the grouping.
 
 - A frame gets a lookup when its `abs_path`, else its `filename`, with no query and no fragment, ends with `.js`, `.mjs`, `.cjs` or `.jsx`.
-- The map of a frame is the map of the release of the event whose `source_file` is the full URL, then `~/` and the path of the URL.
-- The worker looks up the token at `lineno - 1` and `colno - 1`. A token on another line, or with no source, gives no change.
+- If `debug_meta` has an image whose `code_file` is the URL of the frame, the worker looks for the map of the project with this debug id. The release has no part. When more maps have the id, the map of the last build wins.
+- With no such map, the map of a frame is the map of the release of the event whose `source_file` is the full URL, then `~/` and the path of the URL.
+- The worker looks up the token at `lineno - 1` and `colno - 1`. A position has no source in two cases:
+  - Its token has no source.
+  - The map comes from the debug id, and the position has no token: the line has no token, or the position is before the first token of its line. Such a map is of exactly this file.
+- When the map comes from the release and the name of the file, it can be of another build. So a position with no token stays as the event sent it.
+- A frame whose position has no source is code of the bundler when it obeys the two conditions below. An example is the code that Vite 8 puts around each `import()`. The worker sets `in_app` to false and changes no other field. The frame does not decide the issue (see "Grouping").
+  - Its function has no name, or it is the start of an async call in Firefox (`promise callback*load`).
+  - A newer frame of the same stack trace is in-app and has a source in its map.
+- In all other cases, a frame whose position has no source stays as the event sent it. When a plugin of a build changes a module and gives no map, the map has no token for the module. The code is of the app, so a person must see the frame. A newer frame of a library (`node_modules`) is not sufficient, because a module of the app can call a library too.
+- Vite and Rolldown make no map for the files that have only their own code. So a script at a URL with no map is also code of the bundler when its name is `preload-helper`, `modulepreload-polyfill` or `rolldown-runtime` with a content hash, for example `preload-helper-Cz78mqem.js` or `preload-helper.Cz78mqem.js`. With no content hash, the file can be of the app, so the frame stays.
 - A frame with a token gets the original `lineno` and `colno`. `filename` and `module` get the source path of the map with no `webpack://<name>/`, `webpack:///`, `vite://`, `./` or leading `../`. `abs_path` keeps the URL of the bundle. A path with a `node_modules` folder sets `in_app` to false.
 - `function` gets the name of the token at the call site of the caller frame (the frame before it). With no such name, the minified name stays.
 - `pre_context`, `context_line` and `post_context` come from `sourcesContent`: 5 lines on each side.
 - When the map has the original source, the worker also reads the names of the functions and the classes around the line. The grouping and the culprit use them. The stored event does not have them.
 - A frame of the bundle with no token gets the module rule of JavaScript frames (see "The protocol v1 input"), so the grouping does not change with the content hash.
 - A stack trace with at least one changed frame keeps its minified frames in `raw_stacktrace`. A raw frame has only `filename`, `abs_path`, `module`, `function`, `lineno`, `colno` and `in_app`.
-- With no map, the frames do not change, and the event has no `raw_stacktrace`.
+- For one event, the worker uses at most 50 MB of map files. The first map always parses. Each different map of the event counts one time, also when it is in the memory of the worker. Thus the result does not depend on the memory. A frame whose map does not fit stays as the event sent it, with `source_map_skipped`.
+- With no map, the frames do not change, and the event has no `raw_stacktrace`. The only exception is the `in_app` of the files of the bundler.
 
 The grouping reads the changed frames. An issue of minified events from before the upload does not join the issue of the new events.
 
 ## In-app frames
 
-If a frame has `in_app`, the worker keeps the value. If a frame has no `in_app`, the worker sets it with this rule. A frame is not in-app when its `abs_path`, or else its `filename`, matches one of these conditions:
+If a frame has `in_app`, the worker keeps the value. Only a source map and the files of a bundler can change it to false (see "Source maps"). If a frame has no `in_app`, the worker sets it with this rule. A frame is not in-app when its `abs_path`, or else its `filename`, matches one of these conditions:
 
 - The path contains `/vendor/`, `/node_modules/`, `/site-packages/`, or `/dist-packages/`.
 - The path starts with `/usr/lib/` or `/usr/local/lib/`.
@@ -363,6 +380,8 @@ If the event has an in-app frame, the hash has these parts for each exception, n
 
 If the event has exceptions but no in-app frame, the hash has the type, the normalized message, and the place and the function of each frame. There is no `secondary_hash`.
 
+The code of a bundler (see "Source maps") is not in-app, and the next build can put it into another file. So its frames count only in `secondary_hash`. If all the frames of an event are in the files of a bundler, the hash has the type and the normalized message. Two errors with a different type or message are thus two issues.
+
 If the event has no exception, the hash has the normalized message.
 
 If the event has an exception group, the order of the exceptions and a copy of an exception do not change the hash. The title and the culprit come from the first cause of the group, because each group has the same type and message.
@@ -394,6 +413,9 @@ Known limits:
 
 - With no source map, each build of a minified bundle can give a new name to a function. Then the error makes a new issue. A server bundle with a hash in its file name, for example `cart-BSAFX8RB.js`, also makes a new issue for each build. Upload the source maps to prevent this.
 - When a function moves to another file, its next error makes a new issue.
+- When a plugin of a build gives no map for a module, a function with no name in this module counts as code of the bundler if it calls a function of the app with a source. The frame stays in the full stack trace.
+- When the newest frame has no source, the code of a bundler counts as code of the app. An example is a CSS file that did not load for an `import()`. If the next build moves this code to another file, or gives its functions other short names, the error makes a new issue. Firefox shows this case most, because it gives more frames of this code.
+- When the source maps have no debug ids, a position with no token counts as code of the app. An example is the code of a bundler in a build with `minify: false`. Use the plugin `@mothtrap/vite` to prevent this.
 - When a library update adds, removes or renames a library frame, an error with no in-app frame makes a new issue.
 - When you edit the source line of a function with no name, the next event makes a new issue.
 - When two functions with no name have the same type of error, the same source line, the same line that opens the function and the same file, their errors are one issue. The event has 5 lines above the source line, so a route that opens more than 5 lines above does not count when there is no source map.
@@ -454,7 +476,7 @@ The scrubber runs after the normalization and before the worker writes the event
    - `token`, `tokens`, `session`, or `sessions` before a last word `count`, `limit`, `lifetime`, `minutes`, or `seconds`, for example `token_count`.
    - `boarding_pass`.
    - `code` in an object with the name `country`, `currency`, `postal`, `zip`, `error`, `errors`, `status`, or `exception`, for example `errors[0].code`. `key` in an object with the name `sort` or `cache`.
-4. **Card numbers.** In a string, a card number becomes `[Filtered]`. A card number has the first digits of a card brand, a length of that brand (13 to 19 digits), and a correct check digit (Luhn). One space or one hyphen between two digits is part of the number. A card number starts and ends at a group of digits, so a part of a longer number does not match. The digits of a UUID stay. A number of 15 digits stays when its key has the word `imei`, because the number of a phone can look like a card number. A number that starts with 94 must not have more digits before or after it. The number of a parcel in the United States has this form.
+4. **Card numbers.** In a string, a card number becomes `[Filtered]`. A card number has the first digits of a card brand, a length of that brand (13 to 19 digits), and a correct check digit (Luhn). One space or one hyphen between two digits is part of the number. A card number starts and ends at a group of digits, so a part of a longer number does not match. The digits of a UUID stay. A number of 15 digits stays when its key has the word `imei`, because the number of a phone can look like a card number. A number that starts with 94 must not have more digits before or after it. The number of a parcel in the United States has this form. In `user.data`, a number with `+` before it and at most 15 digits is a phone number, so it stays. The `+` must not be after a letter, a digit, or another `+`, because there it can be the space of a query. A later group of the number must not start a card number. So the card numbers in `name=Ana+378282246310005` and in `+52 4222222222222` become `[Filtered]`.
 5. **Secrets in text.** In a string, these values become `[Filtered]`:
    - The password in the user info of a URL: `postgres://app:hunter2@db/app` becomes `postgres://app:[Filtered]@db/app`. If the user is an email address, or if there is no password, the full login becomes `[Filtered]`. The password goes to the last `@` before the host, so it can have an `@`, a `/`, a `?`, or a `#`. The same rule applies to a URL that is percent-encoded one or two times.
    - The password before a host with no scheme: `app:hunter2@db.example.com:5432` becomes `app:[Filtered]@db.example.com:5432`. The password can also have the characters `@ , ; = & ? # ( ) / [ ] { } < >`, a quote, and a backslash, but not `:`. An address in a path or in brackets stays, for example `localhost:80/users/ana@example.com` and `to:<ana@example.com>`. An address after a label stays, for example `to:ana@example.com`. If the text after the label has uppercase letters, lowercase letters, and digits, it is a password.
@@ -494,7 +516,7 @@ The scrubber runs after the normalization and before the worker writes the event
 
 ### Email addresses
 
-An email address tells who has the error, so it stays by default. `projects.hide_emails` is the switch **Hide email addresses** on the settings page of the project. The default is false. An owner or an admin can also change it with `PATCH /api/v1/projects/{project}`.
+An email address tells who has the error, so it stays by default. `projects.hide_emails` is the switch **Hide email addresses** in **Advanced** on the settings page of the project. The default is false. An owner or an admin can also change it with `PATCH /api/v1/projects/{project}`.
 
 If the switch is on, each email address in the places of rule 5 becomes `[Filtered]`. The switch also applies to these names:
 
@@ -521,6 +543,29 @@ The message can be a part of the hash of an issue. For the hash, the scrubber ma
 - A key word of `projects.scrub_rules` wins over the list.
 
 CAUTION: Do not allow `code`, `key`, or `token`. In the query and the body, these names have one-time codes and tokens.
+
+### The data of the user
+
+The app gives `user.data` on purpose. Thus personal data in it stays, for example a phone number, a second email address, an address and a plan.
+
+These rules apply to `user.data`:
+
+- Rule 3, for the value of a key such as `password`, `token`, `api_key`, `cookie`, `pin`, `otp`, `sms_code`, or `verification_code`.
+- Rule 4, for a card number in a string.
+- Rule 5, for a secret in a string, for example the login of a URL.
+- The words of the project (`projects.scrub_rules`).
+- The switch **Hide email addresses**.
+
+These rules do not find each secret. These values stay:
+
+- A card number as a JSON number, for example `{"card": 4111111111111111}`.
+- The value of a key with the name `code`, `key`, or `reset_code`. In a string, `code=483920` becomes `[Filtered]`.
+- A reset token in the path of a URL, because rule 6 does not read `user.data`.
+- A card number of at most 15 digits that rule 4 reads as a phone number, for example `card=+378282246310005`.
+
+A phone number without `+` that passes the card check becomes `[Filtered]`. Rule 3 also has the names `ssn` and `clabe`, so their values become `[Filtered]`. `projects.scrub_allow` can allow each of the two names. Rules 4 and 5 still apply to an allowed value. So an allowed `clabe` that passes the card check is still filtered.
+
+`user.id`, `user.email`, `user.username`, `user.name` and `user.ip_address` stay. The project words do not change them.
 
 ### Where the rules apply
 
@@ -564,6 +609,7 @@ The rules apply to `tags`, because a tag can have a secret. A tag such as `api_k
 | `pre_context`, `post_context` | 5 lines each | The worker keeps the 5 lines nearest to `context_line`. |
 | A source line | 1,024 characters | Cut. |
 | `message.formatted`, `message.message`, `exception.values[].value` | 8,192 characters | Cut. |
+| `tags` | 200 tags | The worker keeps the first 200 and the tags that the server reads. `contexts.mothtrap.tags_omitted` has the number of the others. |
 | A tag key | 64 characters | The worker drops the tag. |
 | A tag value | 200 characters | Cut. |
 | `release` | 200 characters | Cut. |
@@ -571,10 +617,30 @@ The rules apply to `tags`, because a tag can have a secret. A tag such as `api_k
 | `transaction` | 200 characters | Cut. |
 | `platform` | 32 characters | Cut. |
 | `user.id` | 128 characters | Cut. |
+| The free data of the event | 50,000 values | The worker keeps the first items of each list and object. See "The values of a very large event". |
 | The depth of a free-form value | 5 levels | A deeper value becomes the string `[Truncated]`. |
 | A string in a free-form value | 1,024 characters | Cut. |
 
 A cut string ends with `...`. Its full length is the limit. The other string limits are in the JSON Schema (`maxLength`).
+
+### The values of a very large event
+
+An event of 1 MiB can have hundreds of thousands of values, for example a list of 500,000 numbers. One value costs much more memory and time than its bytes. So an event has at most 50,000 values of free data (`ingest_core::values::MAX_VALUES`). The free data is the data under these keys: `extra`, `contexts`, `user`, `request`, `tags`, `modules`, `vars`, `data`, `params`, `fingerprint`, `sdk` and `debug_meta`. The exceptions, the frames with their source lines and the breadcrumbs do not count, because the limits above apply to them.
+
+If the free data has more values, each list and object keeps its first items. The first of these numbers that makes the free data fit applies to all of them: 10,000, 1,000, 250, 100, 30, 10, 3, 1 and 0. A list that lost items ends with the text `<count> more items are not shown`. An object has that text in the key `[not shown]`. In `contexts`, the note is a context with that name.
+
+The worker applies the limit after the other limits of this section and before the PII rules:
+
+- `contexts.mothtrap.values_omitted` has the number of values that the event lost.
+- The `fingerprint`, the messages, the exceptions and the frames do not change, so the event stays in its issue. The variables of a frame are free data.
+- An event keeps 100 contexts or more, because the server reads some of them.
+- An object keeps the keys that the PII rules or the server need to read the other keys: `state`, `grant_type`, `redirect_uri`, `code_verifier` and `User-Agent`. With the number 0, it keeps none of them, because it has no other key.
+- The headers of the request always keep `Content-Type`, also with the number 0. The PII rules read it to know the format of a body that is a string.
+- Some PII rules must look at the items of a list or an object to know that it is a secret, for example under the key `password_error`. If such a list or object lost items, it becomes `[Filtered]`. This also applies when a value in the object lost items.
+
+An event from before this limit has all its values in the database. A read of it applies the same limit and does not change the stored event. A read is the issue page, the REST API, the MCP servers and the tickets. `omitted_values` in the REST API and the MCP servers has the number of values that the event lost in the worker and in the read. The issue page shows a note with that number.
+
+An event from before the limit of 200 tags can have thousands of tags. A read shows the first 200 of them, with the same text for the others.
 
 ### Event too large
 
@@ -586,7 +652,7 @@ The HTTP handler refuses a raw event of more than 1 MiB. After normalization, th
 4. `extra`.
 5. All breadcrumbs except the newest 10.
 6. `pre_context` and `post_context` of all frames.
-7. All contexts except `os`, `runtime`, `browser`, `device`, and `trace`.
+7. All contexts except `os`, `runtime`, `browser`, `device`, `trace`, and `mothtrap`.
 
 If the JSON is still larger than 1 MiB, the worker drops the event and logs a warning.
 

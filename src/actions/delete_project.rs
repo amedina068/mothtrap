@@ -6,9 +6,12 @@
 //! and deletes the project row last. The foreign keys cascade the few rows that are left: the
 //! releases, the environments and the alert rules.
 
+use std::time::Instant;
+
 use laravel::db;
 
 use crate::actions::prune_events;
+use crate::actions::purge_issues::TERM_STEP;
 use crate::jobs::PurgeProject;
 use crate::models::{Project, ProjectId, ProjectKey};
 use crate::support::{transaction, utc};
@@ -86,6 +89,19 @@ pub async fn purge_rows(project_id: ProjectId, batch_size: i64, max_batches: usi
             return Ok(Progress::Done);
         }
 
+        // The search rows go first, in steps: an issue can have one for each user.
+        let step = Instant::now();
+        let terms = db::query!(
+            "DELETE FROM issue_terms WHERE (issue_id, kind, value) IN \
+             (SELECT issue_id, kind, value FROM issue_terms WHERE issue_id IN ({...ids}) LIMIT {TERM_STEP})"
+        )
+        .delete()
+        .await?;
+        if terms == u64::from(TERM_STEP) {
+            prune_events::pause_after(step.elapsed()).await;
+            continue;
+        }
+
         db::query!("DELETE FROM issue_hourly_counts WHERE issue_id IN ({...ids})")
             .delete()
             .await?;
@@ -96,6 +112,9 @@ pub async fn purge_rows(project_id: ProjectId, batch_size: i64, max_batches: usi
             .delete()
             .await?;
         db::query!("DELETE FROM issue_releases WHERE issue_id IN ({...ids})")
+            .delete()
+            .await?;
+        db::query!("DELETE FROM issue_clients WHERE issue_id IN ({...ids})")
             .delete()
             .await?;
         db::query!("DELETE FROM issue_signals WHERE issue_id IN ({...ids})")

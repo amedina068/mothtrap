@@ -35,7 +35,7 @@ pub async fn find_in_project(project_id: ProjectId, text: &str) -> laravel::Resu
         return Ok(None);
     };
     let issue = Issue::query()
-        .filter(Issue::id.eq(id) & Issue::project_id.eq(project_id))
+        .filter(Issue::id.eq(id) & Issue::project_id.eq(project_id) & Issue::is_live())
         .first()
         .await?;
 

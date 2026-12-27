@@ -113,6 +113,7 @@ fn the_limits_match_the_json_schema() {
         max(&defs["exceptionValue"]["properties"]["value"]["maxLength"]),
         limits::MAX_MESSAGE_CHARS
     );
+    assert_eq!(max(&schema["properties"]["tags"]["maxProperties"]), limits::MAX_TAGS);
     assert_eq!(
         max(&schema["properties"]["tags"]["propertyNames"]["maxLength"]),
         limits::MAX_TAG_KEY_CHARS

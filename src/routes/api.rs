@@ -4,13 +4,14 @@ use laravel::http::middleware::LimitUploads;
 
 use crate::actions::device_authorizations::{POLL_LIMIT, START_LIMIT};
 use crate::http::handlers::api::{
-    deploys, device_authorizations, device_tokens, events, issues, me, projects, releases, source_maps,
+    alert_rules, deploys, device_authorizations, device_tokens, discarded_groups, events, issues, me, projects,
+    releases, source_maps,
 };
 use crate::http::middleware::{
     add_version_header, authenticate_token, ensure_product_ability, ensure_token_ability, throttle_token,
 };
 use crate::services::api_tokens::{
-    ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ, RELEASES_WRITE,
+    ISSUES_DELETE, ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ, RELEASES_WRITE,
 };
 use crate::services::source_maps::MAX_REQUEST_BYTES;
 
@@ -58,8 +59,39 @@ pub fn routes(route: &mut Router, rate_limit: u32) {
                 .middleware(ensure_token_ability(PROJECTS_WRITE));
 
             route
+                .get("/projects/{project}/health", projects::health)
+                .middleware(ensure_token_ability(PROJECTS_READ));
+            route
+                .get("/projects/{project}/members", projects::members)
+                .middleware(ensure_token_ability(PROJECTS_READ));
+            route
+                .get("/projects/{project}/channels", projects::channels)
+                .middleware(ensure_token_ability(PROJECTS_READ));
+            route
+                .get("/projects/{project}/alert-rules", alert_rules::index)
+                .middleware(ensure_token_ability(PROJECTS_READ));
+            route
+                .post("/projects/{project}/alert-rules", alert_rules::store)
+                .middleware(ensure_token_ability(PROJECTS_WRITE));
+            route
+                .patch("/projects/{project}/alert-rules/{rule}", alert_rules::update)
+                .middleware(ensure_token_ability(PROJECTS_WRITE));
+            route
+                .delete("/projects/{project}/alert-rules/{rule}", alert_rules::destroy)
+                .middleware(ensure_token_ability(PROJECTS_WRITE));
+
+            route
                 .get("/projects/{project}/issues", issues::index)
                 .middleware(ensure_token_ability(ISSUES_READ));
+            route
+                .get("/projects/{project}/discarded-groups", discarded_groups::index)
+                .middleware(ensure_token_ability(ISSUES_READ));
+            route
+                .delete(
+                    "/projects/{project}/discarded-groups/{group}",
+                    discarded_groups::destroy,
+                )
+                .middleware(ensure_token_ability(ISSUES_DELETE));
             route
                 .get("/projects/{project}/events/{event}", events::show)
                 .middleware(ensure_token_ability(ISSUES_READ));
@@ -77,6 +109,12 @@ pub fn routes(route: &mut Router, rate_limit: u32) {
                 .get("/projects/{project}/releases/{release}/source-maps", source_maps::index)
                 .middleware(ensure_token_ability(RELEASES_READ));
             route
+                .get("/projects/{project}/source-maps", source_maps::index_with_no_release)
+                .middleware(ensure_token_ability(RELEASES_READ));
+            route
+                .post("/projects/{project}/source-maps/missing", source_maps::missing)
+                .middleware(ensure_token_ability(RELEASES_WRITE));
+            route
                 .post("/projects/{project}/source-maps", source_maps::store)
                 .middleware((
                     ensure_token_ability(RELEASES_WRITE),
@@ -92,6 +130,9 @@ pub fn routes(route: &mut Router, rate_limit: u32) {
             route
                 .patch("/issues/{issue}", issues::update)
                 .middleware(ensure_token_ability(ISSUES_WRITE));
+            route
+                .delete("/issues/{issue}", issues::destroy)
+                .middleware(ensure_token_ability(ISSUES_DELETE));
             route
                 .get("/issues/{issue}/events", issues::events)
                 .middleware(ensure_token_ability(ISSUES_READ));

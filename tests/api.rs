@@ -943,3 +943,161 @@ async fn no_answer_and_no_page_holds_the_digest_of_a_server_key(app: Application
 
     Ok(())
 }
+
+/// The `OpenAPI` document, and the checks of an answer against it.
+struct OpenApi(Value);
+
+impl OpenApi {
+    fn read() -> Self {
+        Self(serde_json::from_str(include_str!("../docs/api/openapi.json")).expect("openapi.json is JSON"))
+    }
+
+    /// The faults of the body of `GET path`: a field with another type, a missing field and a field
+    /// that the document does not have.
+    fn faults(&self, path: &str, body: &Value) -> Vec<String> {
+        let schema = &self.0["paths"][path]["get"]["responses"]["200"]["content"]["application/json"]["schema"];
+        if !schema.is_object() {
+            return vec![format!("{path}: not in the document")];
+        }
+        let mut faults = Vec::new();
+        self.check(schema, body, path, &mut faults);
+        faults.sort();
+        faults.dedup();
+
+        faults
+    }
+
+    fn check(&self, schema: &Value, value: &Value, at: &str, faults: &mut Vec<String>) {
+        if let Some(name) = schema["$ref"].as_str() {
+            let target = self.0.pointer(name.trim_start_matches('#'));
+            return self.check(target.expect("the reference exists"), value, at, faults);
+        }
+
+        let kind = match value {
+            Value::Null => "null",
+            Value::Bool(_) => "boolean",
+            Value::Number(number) if number.is_f64() => "number",
+            Value::Number(_) => "integer",
+            Value::String(_) => "string",
+            Value::Array(_) => "array",
+            Value::Object(_) => "object",
+        };
+        let is_kind = |name: &Value| name == kind || (name == "number" && kind == "integer");
+        let fits = match &schema["type"] {
+            Value::Null => true,
+            Value::Array(names) => names.iter().any(is_kind),
+            name => is_kind(name),
+        };
+        if !fits {
+            faults.push(format!("{at}: {kind}, not {}", schema["type"]));
+            return;
+        }
+        if schema["enum"].as_array().is_some_and(|values| !values.contains(value)) {
+            faults.push(format!("{at}: {value} is not in the enum"));
+        }
+
+        match value {
+            Value::Array(items) => {
+                for item in items {
+                    self.check(&schema["items"], item, &format!("{at}[]"), faults);
+                }
+            }
+            Value::Object(fields) => {
+                for name in schema["required"].as_array().into_iter().flatten() {
+                    let name = name.as_str().unwrap_or_default();
+                    if !fields.contains_key(name) {
+                        faults.push(format!("{at}.{name}: missing"));
+                    }
+                }
+                for (name, field) in fields {
+                    let known = &schema["properties"][name];
+                    if known.is_object() {
+                        self.check(known, field, &format!("{at}.{name}"), faults);
+                    } else if schema["properties"].is_object() && schema["additionalProperties"].is_null() {
+                        faults.push(format!("{at}.{name}: not in the document"));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The document tells the types that the server sends. A generated client breaks on a wrong type.
+#[laravel::test]
+async fn the_openapi_types_are_the_types_of_the_answers(app: Application) -> laravel::Result<()> {
+    let (owner, organization, mut project) = workspace(Role::Owner).await?;
+    update!(project {
+        scrub_rules: Some(json!(["iban"]))
+    })
+    .await?;
+    let channel = create!(app::models::NotificationChannel {
+        organization_id: organization.id,
+        channel_type: "slack",
+        name: "General",
+        config: json!({ "url": "https://hooks.slack.com/services/x" }),
+    })
+    .await?;
+    let now = app::support::utc::now();
+    db::table("project_event_losses")
+        .insert(values! { project_id: project.id, hour: now, reason: "invalid", count: 2, last_at: now })
+        .await?;
+    let token = token(&owner, &["projects:write", "issues:write"]).await;
+    app.post(format!("/api/v1/projects/{}/alert-rules", project.id))
+        .token(&token)
+        .json(
+            json!({ "name": "Storm", "trigger": "threshold", "threshold_count": 5, "threshold_window_minutes": 1,
+            "environment": "production", "min_level": "error", "channel_ids": [channel.id] }),
+        )
+        .await
+        .assert_status(201);
+
+    let mut paths = Vec::new();
+    for name in ["", "/health", "/members", "/channels", "/alert-rules"] {
+        paths.push((
+            format!("/projects/{{project}}{name}"),
+            format!("/projects/{}{name}", project.id),
+        ));
+    }
+    paths.push(("/projects".to_owned(), "/projects".to_owned()));
+    for name in [
+        "rustybar-laravel-request",
+        "laravel-queue-job",
+        "python-chained-exception",
+        "rustybar-vue-error",
+        "message-only",
+    ] {
+        let mut payload = fixture(name);
+        if name == "rustybar-laravel-request" {
+            payload["request"]["data"] = json!({ "items": [1, 2] });
+        }
+        if name == "message-only" {
+            payload["contexts"]["command"] = json!({ "name": "queue:work", "exit_code": 1 });
+            payload["contexts"]["framework"] = json!({ "name": "laravel", "version": "13.0.0" });
+        }
+        let issue = create_issue(project.id, NewIssue::titled(name)).await?;
+        let (event, event_id) = create_event(issue, payload).await?;
+        add_tag(event, "browser", "Chrome").await?;
+        paths.push(("/issues/{issue}".to_owned(), format!("/issues/{issue}")));
+        paths.push((
+            "/projects/{project}/events/{event}".to_owned(),
+            format!("/projects/{}/events/{event_id}", project.id),
+        ));
+    }
+    paths.push((
+        "/projects/{project}/issues".to_owned(),
+        format!("/projects/{}/issues", project.id),
+    ));
+
+    let document = OpenApi::read();
+    let mut faults = Vec::new();
+    for (path, url) in paths {
+        let response = app.get(format!("/api/v1{url}")).token(&token).await;
+        faults.extend(document.faults(&path, &response.assert_ok().json()));
+    }
+    faults.sort();
+    faults.dedup();
+    assert!(faults.is_empty(), "{faults:#?}");
+
+    Ok(())
+}

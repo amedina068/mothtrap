@@ -2,6 +2,8 @@
 //! its arguments with the Laravel messages, finds the project or the issue among the projects of
 //! the token user, and calls the same queries and actions as the REST API and the dashboard.
 
+use std::collections::HashMap;
+
 use laravel::db::{self, col};
 use laravel::prelude::*;
 use laravel::str::Uuid;
@@ -9,7 +11,7 @@ use laravel::validation::{InvalidInput, Sometimes};
 use serde_json::{Map, Value, json};
 
 use super::compact::{self, Section, Source};
-use super::{ambiguous_project, error, forbidden, issue_not_found, notice, ok, project_not_found};
+use super::{ambiguous_project, error, forbidden, issue_not_found, notice, ok, project, project_not_found};
 use crate::actions::issues::change_state::{NOT_A_MEMBER, member_by_email};
 use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
 use crate::integrations::github::paths::{self, PathRules};
@@ -18,9 +20,10 @@ use crate::mcp::args::invalid_arguments;
 use crate::mcp::args::{Args, Rule};
 use crate::mcp::text::{Cleaner, LIST_TEXT_CHARS, json_chars, truncated};
 use crate::models::{
-    Event, Issue, IssueComment, IssueId, IssueStatus, OrganizationId, OrganizationUser, Project, ProjectId, Release,
+    Event, Issue, IssueComment, IssueId, IssueStatus, MuteCondition, OrganizationId, OrganizationUser, Project,
+    ProjectId, Release,
 };
-use crate::queries::issue_search::{IssueFilters, QueryParams};
+use crate::queries::issue_search::{self, API_PARAMETERS, IssueFilters, QueryParams};
 use crate::queries::{deploys, issue_detail, issue_history, keyset_pages, release_summary};
 use crate::services::api_tokens::ApiToken;
 use crate::services::page::{self, CursorPage, CursorValue, Keyset, Order};
@@ -79,6 +82,7 @@ pub(super) async fn run(token: &ApiToken, name: &str, arguments: &Map<String, Va
     let args = Args::new(arguments);
     let result = match name {
         "list-projects" => list_projects(token, &args).await,
+        "get-project" => project::get_project(token, &args).await,
         "list-issues" => list_issues(token, &args).await,
         "get-issue" => get_issue(token, &args).await,
         "list-events" => list_events(token, &args).await,
@@ -90,6 +94,7 @@ pub(super) async fn run(token: &ApiToken, name: &str, arguments: &Map<String, Va
         "comment-issue" => comment_issue(token, &args).await,
         "list-releases" => list_releases(token, &args).await,
         "list-deploys" => list_deploys(token, &args).await,
+        "create-alert-rule" => project::create_alert_rule(token, &args).await,
         _ => return Ok(error("unknown_tool", &format!("The tool {name} does not exist."), "")),
     };
 
@@ -131,7 +136,7 @@ async fn find_issue(token: &ApiToken, id: IssueId) -> laravel::Result<Option<(Is
 }
 
 /// The project of the `project` argument, or the error for the caller.
-async fn find_project(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Result<Project, ToolOutput>> {
+pub(super) async fn find_project(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Result<Project, ToolOutput>> {
     let reference = args.str("project").unwrap_or_default();
 
     Ok(match project_access::find_by_reference(&token.user, reference).await? {
@@ -142,7 +147,7 @@ async fn find_project(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Resu
 }
 
 /// The answer with `truncated` as its last key when the cleaner cut a text.
-fn with_truncated(mut answer: Value, cleaner: Cleaner, how: &str) -> Value {
+pub(super) fn with_truncated(mut answer: Value, cleaner: Cleaner, how: &str) -> Value {
     if cleaner.cut > 0 {
         answer["truncated"] = truncated(cleaner.cut, how);
     }
@@ -192,14 +197,20 @@ async fn list_projects(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
 }
 
 async fn list_issues(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
-    let rules: [(&str, &[Rule]); 10] = [
-        ("project", &[Rule::Required, Rule::Str, Rule::Max(255)]),
+    // The search checks the values, with the messages of the REST API. A user and an assignee can be
+    // the number of an id.
+    let rules: [(&str, &[Rule]); 14] = [
+        ("project", &[Rule::Str, Rule::Max(255)]),
         ("status", &[Rule::Str]),
         ("level", &[]),
         ("environment", &[Rule::Str]),
         ("release", &[Rule::Str]),
         ("tag", &[]),
         ("query", &[Rule::Str]),
+        ("url", &[Rule::Str]),
+        ("seen", &[Rule::Str]),
+        ("from", &[Rule::Str]),
+        ("to", &[Rule::Str]),
         ("sort", &[Rule::Str]),
         ("per_page", &[Rule::Integer]),
         ("cursor", &[Rule::Str]),
@@ -209,39 +220,56 @@ async fn list_issues(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolO
         return Ok(output);
     }
 
-    let project = match find_project(token, args).await? {
-        Ok(project) => project,
-        Err(output) => return Ok(output),
+    let one_project = args.str("project").is_some_and(|project| !project.trim().is_empty());
+    let projects = if one_project {
+        match find_project(token, args).await? {
+            Ok(project) => vec![project],
+            Err(output) => return Ok(output),
+        }
+    } else {
+        projects::of_user(token.user.id).await?
     };
     let filters = match IssueFilters::from_params(&filter_params(args)) {
-        Ok(filters) => filters,
+        Ok(filters) => filters.for_viewer(token.user.id),
         Err(invalid) => return Ok(invalid_arguments(&invalid.message)),
     };
-    let Ok(page) = keyset_pages::issues(project.id, &filters, per_page(args), args.str("cursor")).await? else {
+    let project_ids: Vec<ProjectId> = projects.iter().map(|project| project.id).collect();
+    let Ok(page) = keyset_pages::issues(&project_ids, &filters, per_page(args), args.str("cursor")).await? else {
         return Ok(bad_cursor());
     };
     let mut data = issue_detail::issue_fields_many(&page.items).await?;
     let mut cleaner = Cleaner::new(LIST_TEXT_CHARS);
+    let by_id: HashMap<ProjectId, &Project> = projects.iter().map(|project| (project.id, project)).collect();
 
-    for issue in &mut data {
-        cleaner.fields(issue, &ISSUE_TEXTS);
+    for (fields, issue) in data.iter_mut().zip(&page.items) {
+        cleaner.fields(fields, &ISSUE_TEXTS);
+
+        if let Some(project) = by_id.get(&issue.project_id) {
+            fields["project"] = json!({ "id": project.id, "slug": project.slug, "name": project.name });
+        }
     }
 
-    let answer = with_first(
-        "project",
-        json!({ "id": project.id, "slug": project.slug }),
-        page_value(page, data)?,
-    );
+    let mut page = page_value(page, data)?;
+    // Only while the job adds the old events. An empty list is then not "no errors".
+    if let Some(percent) = issue_search::indexing_percent(&filters).await? {
+        page["meta"]["indexing"] = percent.into();
+    }
+    let answer = if one_project {
+        let project = &projects[0];
+        with_first("project", json!({ "id": project.id, "slug": project.slug }), page)
+    } else {
+        Value::Object(page)
+    };
 
     Ok(ok(with_truncated(answer, cleaner, FULL_ISSUE)))
 }
 
-/// The filters of `list-issues` as the query string of the dashboard: text as `key=value`, a
-/// list as `key[]=value`. A null or empty value is no filter.
+/// The filters of `list-issues` as the query string of the REST API, with all its names: text as
+/// `key=value`, a list as `key[]=value`. A null or empty value is no filter.
 fn filter_params(args: &Args<'_>) -> QueryParams {
     let mut query = form_urlencoded::Serializer::new(String::new());
 
-    for key in ["status", "level", "environment", "release", "tag", "query", "sort"] {
+    for key in API_PARAMETERS {
         match args.get(key) {
             None => {}
             Some(Value::String(text)) if text.is_empty() => {}
@@ -347,7 +375,6 @@ async fn event_detail(tool: &str, issue: &Issue, event: Option<Event>, args: &Ar
     }
 
     let mut detail = issue_detail::for_issue(issue, event).await?;
-    detail["issue"]["times_sampled"] = json!(issue.times_sampled);
     let event_id = detail["event"]["event_id"].as_str().map(str::to_owned);
     let rules = path_rules(issue, &detail).await?;
 
@@ -532,9 +559,9 @@ async fn has_pair(table: &str, column: &str, issue_id: IssueId, value: Option<&s
 
 /// The message of each event: the type and value of the exception that the app raised last, or
 /// the log message.
-async fn messages(ids: Vec<i64>) -> laravel::Result<std::collections::HashMap<i64, Option<String>>> {
+async fn messages(ids: Vec<i64>) -> laravel::Result<HashMap<i64, Option<String>>> {
     if ids.is_empty() {
-        return Ok(std::collections::HashMap::new());
+        return Ok(HashMap::new());
     }
 
     let events = Event::query().filter(Event::id.is_in(ids)).get().await?;
@@ -580,7 +607,7 @@ async fn get_event(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOut
     let Some(event) = event else {
         return Ok(not_found());
     };
-    let Some(issue) = Issue::find(event.issue_id).await? else {
+    let Some(issue) = Issue::find_live(event.issue_id).await? else {
         return Ok(not_found());
     };
 
@@ -595,7 +622,7 @@ async fn change(token: &ApiToken, issue_id: IssueId, input: StateChangeInput) ->
     let change = IssueStateChange::from_input(&input)?;
 
     issues::change_one(&project, issue.id, &token.user, &change).await?;
-    let issue = Issue::find(issue.id).await?.or_abort(404)?;
+    let issue = Issue::find_live(issue.id).await?.or_abort(404)?;
 
     let mut fields = issue_detail::issue_fields(&issue).await?;
     let mut cleaner = Cleaner::new(LIST_TEXT_CHARS);
@@ -610,6 +637,8 @@ fn state_input(status: Option<IssueStatus>) -> StateChangeInput {
         in_release: None,
         in_next_release: Sometimes::Missing,
         muted_until: None,
+        mute_condition: None,
+        mute_count: None,
         assignee_id: Sometimes::Missing,
     }
 }
@@ -658,7 +687,7 @@ async fn unresolve_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<T
 }
 
 async fn mute_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOutput> {
-    let rules: [(&str, &[Rule]); 4] = [
+    let rules: [(&str, &[Rule]); 6] = [
         ("issue_id", &[Rule::Required]),
         ("until", &[Rule::Prohibited]),
         (
@@ -671,6 +700,11 @@ async fn mute_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOu
             ],
         ),
         ("muted_until", &[Rule::Date, Rule::AfterNow]),
+        (
+            "mute_condition",
+            &[Rule::In(&["worse", "events"]), Rule::Prohibits("for_hours")],
+        ),
+        ("mute_count", &[Rule::Integer]),
     ];
 
     if let Err(message) = args.validate_with(&rules, &[("until.prohibited", "Use muted_until.")]) {
@@ -689,6 +723,13 @@ async fn mute_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOu
         }
         None => args.str("muted_until").map(str::to_owned),
     };
+    // `IssueStateChange` checks these two together, as for the REST API.
+    input.mute_condition = match args.str("mute_condition") {
+        Some("worse") => Some(MuteCondition::Worse),
+        Some(_) => Some(MuteCondition::Events),
+        None => None,
+    };
+    input.mute_count = args.i64("mute_count");
 
     change(token, issue_id, input).await
 }

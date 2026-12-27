@@ -2,12 +2,13 @@
 //! deploy of each release, 25 on a page, newest first. The page of one release shows its commit and
 //! its deploys.
 
+use laravel::db::{self, FromRow};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::models::{Deploy, SourceMap};
+use crate::models::{Deploy, ProjectId, SourceMap};
 use crate::queries::{deploys, release_summary};
 use crate::services::project_access::ProjectMember;
 use crate::services::{code_links, page, release_commits};
@@ -30,6 +31,7 @@ pub async fn index(ProjectMember { project, .. }: ProjectMember) -> laravel::Res
         props! {
             project => json!({ "id": project.id, "name": project.name }),
             releases => page::from_offset(&releases, rows),
+            sourceMaps => maps_with_no_release(project.id).await?,
         },
     ))
 }
@@ -84,6 +86,37 @@ pub async fn show(
             sourceMaps => source_maps(release.id).await?,
         },
     ))
+}
+
+/// The most source maps that the releases page lists.
+const NEWEST_MAPS: u64 = 25;
+
+/// The source maps with no release: the newest 25, the count and the total size.
+async fn maps_with_no_release(project_id: ProjectId) -> laravel::Result<serde_json::Value> {
+    let of_project = SourceMap::project_id.eq(project_id) & SourceMap::release_id.is_null();
+    let maps = SourceMap::query()
+        .filter(of_project)
+        .order_by(SourceMap::updated_at.desc())
+        .order_by(SourceMap::id.desc())
+        .limit(NEWEST_MAPS)
+        .get()
+        .await?;
+    let sizes = db::query!(
+        "SELECT COUNT(*) AS total, CAST(COALESCE(SUM(size), 0) AS BIGINT) AS total_size FROM source_maps \
+         WHERE project_id = {project_id} AND release_id IS NULL"
+    )
+    .select_one_as::<Sizes>()
+    .await?;
+    let (total, total_size) = sizes.map_or((0, 0), |sizes| (sizes.total, sizes.total_size));
+    let rows: Vec<serde_json::Value> = maps.iter().map(SourceMap::fields).collect();
+
+    Ok(json!({ "data": rows, "total": total, "total_size": total_size }))
+}
+
+#[derive(FromRow)]
+struct Sizes {
+    total: i64,
+    total_size: i64,
 }
 
 /// The most source maps that the release page lists.

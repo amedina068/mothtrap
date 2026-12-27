@@ -1,6 +1,7 @@
 import { Link, useForm } from '@inertiajs/react';
 import { ExternalLink } from 'lucide-react';
 
+import { Advanced } from '@/components/common/Advanced';
 import { Banner } from '@/components/common/Banner';
 import { Field, FieldShell } from '@/components/common/Field';
 import { SelectField } from '@/components/common/SelectField';
@@ -44,6 +45,20 @@ const PREFIX_EXAMPLES = [
     ['Envoyer or Deployer', '/home/forge/shop/releases/*/'],
     ['Laravel Vapor', '/var/task/'],
 ] as const;
+
+/** The present branch, folder and prefixes, for the closed part. */
+function repositorySummary(link: RepositoryLink | null): string {
+    const prefixes = link?.strip_prefixes?.length ?? 0;
+    const parts = [
+        `The default branch is ${link?.default_branch ?? 'main'}.`,
+        link?.source_root && `The source root is ${link.source_root}.`,
+        prefixes === 0
+            ? 'Mothtrap finds the path prefixes.'
+            : `${prefixes} path ${prefixes === 1 ? 'prefix' : 'prefixes'}.`,
+    ];
+
+    return parts.filter(Boolean).join(' ');
+}
 
 /** The first error of a list field, for example `strip_prefixes.2`. */
 function listError(
@@ -241,93 +256,115 @@ function LinkForm({
                     disabled={disabled}
                 />
             )}
-            <div className="grid items-start gap-6 sm:grid-cols-2">
-                <Field
-                    name="default_branch"
-                    label="Default branch"
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={form.data.default_branch}
-                    onChange={(event) =>
-                        form.setData('default_branch', event.target.value)
-                    }
-                    hint="A link opens this branch when the release has no commit."
-                    error={errors.default_branch}
-                    disabled={disabled}
-                />
-                <Field
-                    name="source_root"
-                    label="Source root (optional)"
-                    placeholder="apps/shop"
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={form.data.source_root}
-                    onChange={(event) =>
-                        form.setData('source_root', event.target.value)
-                    }
-                    hint="The folder of the app in a monorepo."
-                    error={errors.source_root}
-                    disabled={disabled}
-                />
-            </div>
-            <FieldShell
-                id="strip_prefixes"
-                label="Path prefixes (optional)"
-                hint={
-                    <>
-                        One prefix on each line, at most 10. Mothtrap removes
-                        the first prefix that matches from the full path of a
-                        frame. A <code className="font-mono">*</code> matches
-                        one folder.
-                    </>
-                }
-                error={listError(errors, 'strip_prefixes')}
-            >
-                {(control) => (
-                    <Textarea
-                        {...control}
-                        name="strip_prefixes"
-                        rows={3}
-                        spellCheck={false}
-                        className="font-mono"
-                        placeholder="/var/www/html/"
-                        value={form.data.strip_prefixes}
-                        onChange={(event) =>
-                            form.setData('strip_prefixes', event.target.value)
-                        }
-                        disabled={disabled}
-                    />
+            <Advanced
+                summary={repositorySummary(link)}
+                hasError={Boolean(
+                    errors.default_branch ??
+                    errors.source_root ??
+                    listError(errors, 'strip_prefixes'),
                 )}
-            </FieldShell>
-            <table className="text-sm">
-                <caption className="sr-only">Prefix examples</caption>
-                <thead className="text-left text-muted-foreground">
-                    <tr>
-                        <th scope="col" className="pr-4 pb-1 font-medium">
-                            Host
-                        </th>
-                        <th scope="col" className="pb-1 font-medium">
-                            Prefix
-                        </th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {PREFIX_EXAMPLES.map(([host, prefix]) => (
-                        <tr key={host}>
-                            <td className="py-0.5 pr-4 text-muted-foreground">
-                                {host}
-                            </td>
-                            <td className="py-0.5 font-mono text-[0.8125rem] break-all">
-                                {prefix}
-                            </td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
+            >
+                <div className="flex flex-col gap-6">
+                    <div className="grid items-start gap-6 sm:grid-cols-2">
+                        <Field
+                            name="default_branch"
+                            label="Default branch"
+                            autoComplete="off"
+                            spellCheck={false}
+                            value={form.data.default_branch}
+                            onChange={(event) =>
+                                form.setData(
+                                    'default_branch',
+                                    event.target.value,
+                                )
+                            }
+                            hint="A link opens this branch when the release has no commit."
+                            error={errors.default_branch}
+                            disabled={disabled}
+                        />
+                        <Field
+                            name="source_root"
+                            label="Source root (optional)"
+                            placeholder="apps/shop"
+                            autoComplete="off"
+                            spellCheck={false}
+                            value={form.data.source_root}
+                            onChange={(event) =>
+                                form.setData('source_root', event.target.value)
+                            }
+                            hint="The folder of the app in a monorepo."
+                            error={errors.source_root}
+                            disabled={disabled}
+                        />
+                    </div>
+                    <FieldShell
+                        id="strip_prefixes"
+                        label="Path prefixes (optional)"
+                        hint={
+                            <>
+                                One prefix on each line, at most 10. Mothtrap
+                                removes the first prefix that matches from the
+                                full path of a frame. A{' '}
+                                <code className="font-mono">*</code> matches one
+                                folder.
+                            </>
+                        }
+                        error={listError(errors, 'strip_prefixes')}
+                    >
+                        {(control) => (
+                            <Textarea
+                                {...control}
+                                name="strip_prefixes"
+                                rows={3}
+                                spellCheck={false}
+                                className="font-mono"
+                                placeholder="/var/www/html/"
+                                value={form.data.strip_prefixes}
+                                onChange={(event) =>
+                                    form.setData(
+                                        'strip_prefixes',
+                                        event.target.value,
+                                    )
+                                }
+                                disabled={disabled}
+                            />
+                        )}
+                    </FieldShell>
+                    <table className="text-sm">
+                        <caption className="sr-only">Prefix examples</caption>
+                        <thead className="text-left text-muted-foreground">
+                            <tr>
+                                <th
+                                    scope="col"
+                                    className="pr-4 pb-1 font-medium"
+                                >
+                                    Host
+                                </th>
+                                <th scope="col" className="pb-1 font-medium">
+                                    Prefix
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {PREFIX_EXAMPLES.map(([host, prefix]) => (
+                                <tr key={host}>
+                                    <td className="py-0.5 pr-4 text-muted-foreground">
+                                        {host}
+                                    </td>
+                                    <td className="py-0.5 font-mono text-[0.8125rem] break-all">
+                                        {prefix}
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </Advanced>
             {canUpdate && (
                 <div className="flex flex-wrap gap-3">
                     <Button
                         type="submit"
+                        variant="secondary"
                         loading={form.processing}
                         disabled={!form.isDirty && link !== null}
                     >
@@ -368,7 +405,8 @@ function Preview({
                 <span className="font-mono text-foreground">
                     {preview.release ?? 'none'}
                 </span>
-                . If an app frame has no link, add a path prefix.
+                . If an app frame has no link, open Advanced and add a path
+                prefix.
             </p>
             {preview.frames.length === 0 ? (
                 <p className="text-sm text-muted-foreground">

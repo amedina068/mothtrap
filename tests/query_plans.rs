@@ -7,8 +7,10 @@
 mod support;
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use app::actions::{optimize_database, prune_events};
+use app::actions::issues::worse;
+use app::actions::{optimize_database, prune_events, purge_issues};
 use app::ingest::store::{self, sql};
 use app::models::{Issue, IssueId, ProjectId, Role};
 use app::queries::{issue_detail, keyset_pages, release_summary};
@@ -24,9 +26,10 @@ enum Arg {
     Int(i64),
     Text(&'static str),
     Time,
+    TenMinutesAgo,
     Uuid,
 }
-use Arg::{Int, Text, Time, Uuid};
+use Arg::{Int, TenMinutesAgo, Text, Time, Uuid};
 
 struct Seeded {
     project_id: ProjectId,
@@ -37,9 +40,15 @@ fn is_postgres() -> laravel::Result<bool> {
     Ok(db::default_connection()?.driver() == Driver::Postgres)
 }
 
-/// An issue with 2,000 events, 200 small issues, two tags for each event and 3 releases. One user
-/// has each tenth event of the project.
+/// An issue with 2,000 events, 200 small issues with 1,000 events, two tags for each event and 3
+/// releases. One user has each tenth event of the project.
 async fn seed() -> laravel::Result<Seeded> {
+    seed_events(3_000).await
+}
+
+/// The seed with `total` events. The first issue has 2,000 of them. The events after the first 3,000
+/// have an older release, which is not on the release page.
+async fn seed_events(total: usize) -> laravel::Result<Seeded> {
     let (_, _, project) = workspace(Role::Owner).await?;
     let issue_id = create_issue(project.id, NewIssue::default()).await?;
     let mut issues = vec![issue_id];
@@ -54,7 +63,7 @@ async fn seed() -> laravel::Result<Seeded> {
 
     let now = laravel::now().timestamp();
 
-    for chunk in (0..3_000_usize).collect::<Vec<_>>().chunks(500) {
+    for chunk in (0..total).collect::<Vec<_>>().chunks(500) {
         let rows: Vec<Values> = chunk
             .iter()
             .map(|&n| {
@@ -65,7 +74,14 @@ async fn seed() -> laravel::Result<Seeded> {
                     .set("event_id", laravel::str::uuid())
                     .set("received_at", utc::civil(now - (n as i64 * 60).seconds()))
                     .set("environment", "production")
-                    .set("release", format!("1.{}.0", n % 3))
+                    .set(
+                        "release",
+                        if n < 3_000 {
+                            format!("1.{}.0", n % 3)
+                        } else {
+                            "0.9.0".to_owned()
+                        },
+                    )
                     .set("level", "error")
                     .set(
                         "user_id",
@@ -163,6 +179,7 @@ async fn plan(sql: &str, args: &[Arg]) -> laravel::Result<String> {
             Int(value) => statement.bind(*value),
             Text(value) => statement.bind(*value),
             Time => statement.bind(utc::now()),
+            TenMinutesAgo => statement.bind(utc::now().checked_sub(10.minutes())?),
             Uuid => statement.bind(laravel::str::uuid()),
         };
     }
@@ -185,16 +202,28 @@ fn assert_uses(plan: &str, index: &str, postgres: bool) {
     if postgres {
         assert!(!plan.contains("Seq Scan on event"), "{plan}");
     } else {
-        assert!(!plan.contains("TEMP B-TREE FOR ORDER BY"), "{plan}");
+        // Also not for the last term: a burst puts many events in one second.
+        assert!(!plan.contains("ORDER BY"), "{plan}");
         assert!(!plan.lines().any(|line| line.starts_with("SCAN event")), "{plan}");
     }
 }
 
-const BY_TIME: &str = "events_issue_id_received_at_index";
+/// The index of the events of an issue in their order. The one of SQLite also has the names from the
+/// user agent.
+fn by_time(postgres: bool) -> &'static str {
+    if postgres {
+        "events_issue_id_received_at_index"
+    } else {
+        "events_issue_id_received_at_client_index"
+    }
+}
 
 #[laravel::test]
 async fn the_issue_page_reads_the_neighbours_and_the_tags_by_index(_app: Application) -> laravel::Result<()> {
-    let seeded = seed().await?;
+    // The other issues need many events here. With 3,000 events, the issue has two thirds of each
+    // index, so all of another index costs almost the same. The rows that the other tests rolled back
+    // stay in the index files, and they then changed the choice of Postgres.
+    let seeded = seed_events(8_000).await?;
     let postgres = is_postgres()?;
     let middle: laravel::str::Uuid = db::table("events")
         .filter(col("issue_id").eq(seeded.issue.id))
@@ -210,8 +239,20 @@ async fn the_issue_page_reads_the_neighbours_and_the_tags_by_index(_app: Applica
 
     let older = find(&sent, &["received_at", "<="]);
     let newer = find(&sent, &["received_at", ">="]);
-    let tags = find(&sent, &["CROSS JOIN event_tags"]);
+    let tags = find(&sent, &["WITH newest AS", "event_tags"]);
     let release = find(&sent, &["SELECT \"release\" FROM events"]);
+
+    // Postgres compiles a query with a high cost first. For this one, that took 2 seconds.
+    let sent = sent.lock().expect("the log").clone();
+    let before = sent
+        .iter()
+        .position(|sql| *sql == tags)
+        .and_then(|at| sent.get(at.checked_sub(1)?));
+    assert_eq!(
+        before.is_some_and(|sql| sql == "SET LOCAL jit = off"),
+        postgres,
+        "{sent:#?}"
+    );
 
     for analyzed in [false, true] {
         if analyzed {
@@ -220,7 +261,7 @@ async fn the_issue_page_reads_the_neighbours_and_the_tags_by_index(_app: Applica
 
         for sql in [&older, &newer] {
             let plan = plan(sql, &[issue, Time, Time, Int(1)]).await?;
-            assert_uses(&plan, BY_TIME, postgres);
+            assert_uses(&plan, by_time(postgres), postgres);
             if !postgres {
                 // The index starts at the time of the event.
                 assert!(
@@ -230,13 +271,28 @@ async fn the_issue_page_reads_the_neighbours_and_the_tags_by_index(_app: Applica
             }
         }
 
-        let plan_of_tags = plan(&tags, &[issue, Int(5_000)]).await?;
-        assert_uses(&plan_of_tags, BY_TIME, postgres);
-        if !postgres {
-            assert!(plan_of_tags.contains("event_tags_event_id_index"), "{plan_of_tags}");
-        }
+        // The places of the values need a sort, so `assert_uses` is not for this plan.
+        let plan_of_tags = plan(&tags, &[issue]).await?;
+        assert!(plan_of_tags.contains("event_tags_event_id_index"), "{plan_of_tags}");
+        assert!(!plan_of_tags.contains("Seq Scan on event"), "{plan_of_tags}");
+        assert!(!plan_of_tags.contains("SCAN event"), "{plan_of_tags}");
+        // On SQLite, the names are after the payload in the row, so a read of the row reads the
+        // payload too.
+        let newest = if postgres {
+            ""
+        } else {
+            "SEARCH events USING COVERING INDEX "
+        };
+        assert!(
+            plan_of_tags.contains(&format!("{newest}{}", by_time(postgres))),
+            "{plan_of_tags}"
+        );
 
-        assert_uses(&plan(&release, &[issue, Int(5_000)]).await?, BY_TIME, postgres);
+        assert_uses(
+            &plan(&release, &[issue, Int(5_000)]).await?,
+            by_time(postgres),
+            postgres,
+        );
     }
 
     Ok(())
@@ -262,9 +318,137 @@ async fn a_page_of_events_starts_at_the_cursor(_app: Application) -> laravel::Re
 
         let issue = Int(seeded.issue.id.get());
         let plan = plan(&second, &[issue, Time, Time, Time, Int(26)]).await?;
-        assert_uses(&plan, BY_TIME, postgres);
+        assert_uses(&plan, by_time(postgres), postgres);
         if !postgres {
             assert!(plan.contains("received_at<?"), "{plan}");
+        }
+    }
+
+    Ok(())
+}
+
+/// The latest event, and the count of a threshold rule.
+#[laravel::test]
+async fn the_newest_events_of_an_issue_need_no_sort(_app: Application) -> laravel::Result<()> {
+    let seeded = seed_events(8_000).await?;
+    let postgres = is_postgres()?;
+    let sent = record();
+    issue_detail::latest_event_query(seeded.issue.id).limit(1).get().await?;
+    let latest = find(&sent, &["received_at", "events"]);
+    let count = sql::convert(
+        "SELECT COUNT(*) FROM (SELECT 1 FROM events WHERE issue_id = ? AND received_at >= ? LIMIT ?) x",
+        postgres,
+    );
+    let issue = Int(seeded.issue.id.get());
+
+    for analyzed in [false, true] {
+        if analyzed {
+            analyze().await?;
+        }
+
+        assert_uses(&plan(&latest, &[issue, Int(1)]).await?, by_time(postgres), postgres);
+        assert_uses(
+            &plan(&count, &[issue, Time, Int(10)]).await?,
+            by_time(postgres),
+            postgres,
+        );
+    }
+
+    Ok(())
+}
+
+/// "Mute until it gets worse" reads the last minutes of the issue, which can have millions of events.
+#[laravel::test]
+async fn a_mute_reads_the_last_minutes_of_an_issue_by_index(_app: Application) -> laravel::Result<()> {
+    let seeded = seed_events(8_000).await?;
+    let postgres = is_postgres()?;
+    add_sampled_counts(seeded.project_id, seeded.issue.id).await?;
+    if postgres {
+        analyze().await?;
+    }
+    let sent = record();
+    worse::usual_events(seeded.issue.id, seeded.issue.first_seen).await?;
+    let stored = find(&sent, &["FROM events"]);
+    let counted = find(&sent, &["issue_sampled_counts"]);
+    let issue = Int(seeded.issue.id.get());
+    // Postgres can also read the last minutes of all the issues with the index of the time. Each index
+    // reads only the last minutes.
+    let reads_the_last_minutes = |plan: &str| {
+        if postgres {
+            !plan.contains("Seq Scan")
+                && plan
+                    .lines()
+                    .any(|line| line.contains("Index Cond") && line.contains("bucket >"))
+        } else {
+            plan.contains("sqlite_autoindex_issue_sampled_counts_1 (issue_id=? AND bucket>?)")
+        }
+    };
+
+    for analyzed in [false, true] {
+        if analyzed {
+            analyze().await?;
+        }
+
+        let plan_of_stored = plan(&stored, &[Time, Time, Time, issue, TenMinutesAgo, Int(10_000)]).await?;
+        assert_uses(&plan_of_stored, by_time(postgres), postgres);
+        assert!(!plan_of_stored.contains("Sort"), "{plan_of_stored}");
+        let plan_of_counted = plan(&counted, &[Time, Time, Time, issue, TenMinutesAgo]).await?;
+        assert!(reads_the_last_minutes(&plan_of_counted), "{plan_of_counted}");
+    }
+
+    if !postgres {
+        return Ok(());
+    }
+
+    // A prepared statement can get a plan that does not know the values.
+    let database = db::default_connection()?;
+    for statement in [
+        "SET LOCAL enable_seqscan = on".to_owned(),
+        "SET LOCAL plan_cache_mode = force_generic_plan".to_owned(),
+        format!("PREPARE stored AS {stored}"),
+        format!("PREPARE counted AS {counted}"),
+    ] {
+        database.query(db::AssertSqlSafe(statement)).statement().await?;
+    }
+    let (now, id) = (utc::now(), seeded.issue.id);
+    let explain = async |call: String| -> laravel::Result<String> {
+        Ok(database
+            .query(db::AssertSqlSafe(format!("EXPLAIN EXECUTE {call}")))
+            .select_as::<String>()
+            .await?
+            .join("\n"))
+    };
+    let plan_of_stored = explain(format!("stored ('{now}', '{now}', '{now}', {id}, '{now}', 10000)")).await?;
+    assert_uses(&plan_of_stored, by_time(postgres), postgres);
+    let plan_of_counted = explain(format!("counted ('{now}', '{now}', '{now}', {id}, '{now}')")).await?;
+    assert!(reads_the_last_minutes(&plan_of_counted), "{plan_of_counted}");
+    database.query("DEALLOCATE ALL").statement().await?;
+
+    Ok(())
+}
+
+/// One day of counts for the issue, and one hour of counts for each of 20 other issues.
+async fn add_sampled_counts(project: ProjectId, issue: IssueId) -> laravel::Result<()> {
+    let mut issues = vec![(issue, 8_640)];
+    for _ in 0..20 {
+        issues.push((create_issue(project, NewIssue::default()).await?, 360));
+    }
+
+    let now = utc::now();
+    for (issue, buckets) in issues {
+        for chunk in (0..buckets).collect::<Vec<i64>>().chunks(500) {
+            let rows = chunk
+                .iter()
+                .map(|n| {
+                    Ok(Values::new()
+                        .set("issue_id", issue)
+                        .set("bucket", now.checked_sub((n * 10).seconds())?)
+                        .set("level", "error")
+                        .set("environment", "production")
+                        .set("count", 5))
+                })
+                .collect::<laravel::Result<Vec<Values>>>()?;
+            db::table("issue_sampled_counts").insert(rows).await?;
         }
     }
 
@@ -288,10 +472,79 @@ async fn the_ingest_reads_one_index_entry_for_the_user_of_an_issue(_app: Applica
         let plan = plan(&sql, &[project, Text("service"), issue]).await?;
         assert_uses(&plan, "events_project_id_user_id_issue_id_index", postgres);
         if !postgres {
-            assert!(plan.contains("user_id=? AND issue_id=?"), "{plan}");
+            assert!(plan.contains("COVERING INDEX"), "{plan}");
+            assert!(plan.contains("(project_id=? AND (user_id,issue_id)>(?,?))"), "{plan}");
         }
     }
 
+    Ok(())
+}
+
+/// The ingest sends a prepared statement, and Postgres can select a plan that does not know the
+/// values. With one user in nearly all the events, that plan read the full table for each event.
+#[laravel::test]
+async fn the_user_of_an_issue_uses_the_index_when_postgres_does_not_know_the_values(
+    _app: Application,
+) -> laravel::Result<()> {
+    if !is_postgres()? {
+        return Ok(());
+    }
+
+    let (_, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let (project_id, now) = (project.id, utc::now());
+    db::query!(
+        "INSERT INTO events (project_id, issue_id, event_id, received_at, level, user_id, payload, payload_size) \
+         SELECT {project_id}, {issue}, gen_random_uuid(), {now}, 'error', 'service', '', 0 \
+         FROM generate_series(1, 5000)"
+    )
+    .statement()
+    .await?;
+    analyze().await?;
+
+    let database = db::default_connection()?;
+    let sql = sql::convert(store::ISSUE_SAW_USER, true);
+    for statement in [
+        "SET LOCAL plan_cache_mode = force_generic_plan".to_owned(),
+        format!("PREPARE saw_user (bigint, text, bigint) AS {sql}"),
+    ] {
+        database.query(db::AssertSqlSafe(statement)).statement().await?;
+    }
+    let plan = database
+        .query(db::AssertSqlSafe(format!(
+            "EXPLAIN EXECUTE saw_user ({project_id}, 'service', {issue})"
+        )))
+        .select_as::<String>()
+        .await?
+        .join("\n");
+    database.query("DEALLOCATE saw_user").statement().await?;
+
+    assert!(plan.contains("events_project_id_user_id_issue_id_index"), "{plan}");
+    assert!(!plan.contains("Seq Scan") && !plan.contains("Sort"), "{plan}");
+
+    Ok(())
+}
+
+/// The purge asks for the next deleted issue before each step. The partial index has only the deleted
+/// issues.
+#[laravel::test]
+async fn the_purge_finds_the_deleted_issues_with_the_partial_index(_app: Application) -> laravel::Result<()> {
+    seed().await?;
+    let sent = record();
+    purge_issues::purge("chain", 1, Duration::ZERO).await?;
+    let with_counts = find(&sent, &["issue_hourly_counts", "deleted_at"]);
+    let oldest = find(&sent, &["SELECT id FROM issues WHERE deleted_at IS NOT NULL ORDER BY"]);
+
+    for analyzed in [false, true] {
+        if analyzed {
+            analyze().await?;
+        }
+
+        for sql in [&with_counts, &oldest] {
+            let plan = plan(sql, &[]).await?;
+            assert!(plan.contains("issues_deleted_index"), "{plan}");
+        }
+    }
     Ok(())
 }
 
@@ -318,7 +571,9 @@ async fn an_event_of_an_issue_reads_the_unique_event_id_index(_app: Application)
 
 #[laravel::test]
 async fn the_release_page_and_the_prune_read_the_index_only(_app: Application) -> laravel::Result<()> {
-    let seeded = seed().await?;
+    // The project needs events of other releases. If the page reads all the events of the project,
+    // each index that starts with the project costs almost the same on Postgres.
+    let seeded = seed_events(8_000).await?;
     let postgres = is_postgres()?;
     let releases = release_summary::releases_page(seeded.project_id).await?.into_items();
     assert_eq!(releases.len(), 3);

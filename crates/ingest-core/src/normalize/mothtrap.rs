@@ -40,10 +40,12 @@ use crate::limits::{
     MAX_USER_EMAIL_CHARS, MAX_USER_ID_CHARS,
 };
 use crate::model::{
-    Breadcrumb, Contexts, Event, Exception, ExceptionList, Frame, FrameNotes, Level, Mechanism, Message, Object,
-    Protocol, Request, Sdk, Source, Stacktrace, TraceContext, User,
+    Breadcrumb, Contexts, DebugImage, DebugMeta, Event, Exception, ExceptionList, Frame, FrameNotes, Level, Mechanism,
+    Message, Object, Protocol, Request, Sdk, Source, Stacktrace, TraceContext, User,
 };
+use crate::symbolicate::{self, MAX_DEBUG_IMAGES, SOURCEMAP_IMAGE};
 use crate::time::{self, Time, parse_value, to_model};
+use crate::values;
 
 /// The SDK name of a batch with no `sdk` object.
 pub const UNKNOWN_SDK: &str = "unknown";
@@ -54,6 +56,9 @@ pub const CLOCK_TOLERANCE_SECONDS: i64 = 60;
 
 /// The context of the server facts about the event.
 pub const SERVER_CONTEXT: &str = "mothtrap";
+
+/// The server fact with the number of values that `values::limit` removed from the event.
+pub const VALUES_OMITTED: &str = "values_omitted";
 
 /// The context of the server facts in protocol 1.0. The events that the
 /// server stored before v0.5.0 have it.
@@ -105,6 +110,11 @@ pub fn normalize(data: &Value, batch: &Batch, received: &Received) -> Result<Eve
         server_facts.insert("request_body_omitted".into(), Value::String(omitted));
     }
 
+    let (tags, tags_omitted) = get("tags").and_then(tags).unzip();
+    if let Some(omitted) = tags_omitted.filter(|omitted| *omitted > 0) {
+        server_facts.insert("tags_omitted".into(), Value::from(omitted));
+    }
+
     let platform = platform(get("platform"));
     let mut event = Event {
         event_id: received.event_id.clone(),
@@ -125,12 +135,12 @@ pub fn normalize(data: &Value, batch: &Batch, received: &Received) -> Result<Eve
         user: get("user").and_then(|value| user(value, received.client_ip.as_deref())),
         request: with_user_agent(request_input.and_then(request), received.user_agent.as_deref()),
         contexts: contexts(get("contexts"), get("trace"), server_facts),
-        tags: get("tags").and_then(tags),
+        tags,
         extra: free_object(get("extra")),
         fingerprint: get("fingerprint").and_then(fingerprint),
         sdk: Some(batch_sdk(batch.sdk.as_ref())),
         modules: string_map(get("modules")),
-        debug_meta: None,
+        debug_meta: get("debug_meta").and_then(debug_meta),
         source: Source {
             protocol: Protocol::Rustybar,
             endpoint: received.endpoint,
@@ -141,8 +151,46 @@ pub fn normalize(data: &Value, batch: &Batch, received: &Received) -> Result<Eve
         fill_javascript_modules(&mut event);
     }
     finish(&mut event);
+    let omitted = values::limit(&mut event);
+    if omitted > 0 {
+        let contexts = event.contexts.get_or_insert_with(|| context_map(&Map::new(), &[]));
+        let server_facts = contexts.other.entry(SERVER_CONTEXT.into()).or_default();
+        server_facts.insert(VALUES_OMITTED.into(), Value::from(omitted));
+    }
 
     Ok(event)
+}
+
+/// `debug_meta` of protocol 1.4: the source maps of the first 100 images. A bad image goes. For a file
+/// with two images, the first one stays. The name of a file has no query, because the lookup of a frame
+/// does not read it, and a query can have a secret.
+fn debug_meta(value: &Value) -> Option<DebugMeta> {
+    let sent = value.get("images")?.as_array()?;
+    let mut images: Vec<DebugImage> = Vec::new();
+    for image in sent.iter().take(MAX_DEBUG_IMAGES).filter_map(debug_image) {
+        if images.iter().all(|kept| kept.code_file != image.code_file) {
+            images.push(image);
+        }
+    }
+    (!images.is_empty()).then_some(DebugMeta { images })
+}
+
+fn debug_image(value: &Value) -> Option<DebugImage> {
+    let image = value.as_object()?;
+    if image.get("type")?.as_str()? != SOURCEMAP_IMAGE {
+        return None;
+    }
+    let sent = image.get("code_file")?.as_str()?;
+    let code_file = symbolicate::without_query(sent);
+    if code_file.is_empty() || sent.chars().nth(MAX_PATH_CHARS).is_some() {
+        return None;
+    }
+
+    Some(DebugImage {
+        ty: SOURCEMAP_IMAGE.into(),
+        code_file: code_file.to_owned(),
+        debug_id: symbolicate::debug_id(image.get("debug_id")?.as_str()?)?,
+    })
 }
 
 /// The clock correction of `docs/ingest-v1.md`, section 5: `received_at`
@@ -307,6 +355,7 @@ fn frame(map: &Map<String, Value>, platform: &str) -> Frame {
         context_line: context.and_then(|context| context_line(context.get("line"))),
         post_context: context.and_then(|context| post_context(context.get("post"))),
         vars: free_object(map.get("vars")),
+        source_map_skipped: false,
         notes: FrameNotes {
             outside_app,
             ..FrameNotes::default()
@@ -569,6 +618,7 @@ fn without_content_hash(stem: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::limits::MAX_TAGS;
     use crate::model::Endpoint;
     use serde_json::json;
 
@@ -1021,6 +1071,51 @@ mod tests {
         assert_eq!(request.env.as_ref().unwrap()["REMOTE_ADDR"], "10.0.0.1");
         assert_eq!(request.cookies.as_ref().unwrap()["theme"], "dark");
         assert_eq!(server_context(&event).unwrap()["request_body_omitted"], "too_large");
+    }
+
+    #[test]
+    fn an_event_keeps_its_first_200_tags_and_says_how_many_it_does_not_have() {
+        let names = |event: &Event| -> Vec<String> { event.tags.as_ref().unwrap().keys().cloned().collect() };
+        let omitted = |event: &Event| server_context(event).and_then(|facts| facts.get("tags_omitted").cloned());
+        let mut tags = Object::new();
+        for n in 0..MAX_TAGS {
+            // The order of the SDK is not the order of the alphabet.
+            tags.insert(format!("t{}", MAX_TAGS - n), json!("v"));
+        }
+
+        let full = normalize(&json!({ "tags": tags }), &batch(), &received()).unwrap();
+        assert_eq!(names(&full).len(), MAX_TAGS);
+        assert_eq!(omitted(&full), None);
+
+        // The tags that the server reads stay, also at the end.
+        for key in ["more", "environment", "release", "browser", "os", "device"] {
+            tags.insert(key.into(), json!("last"));
+        }
+        let pairs: Vec<Value> = tags.iter().map(|(key, value)| json!([key, value])).collect();
+        for tags in [json!(tags), json!(pairs)] {
+            let event = normalize(&json!({ "tags": tags }), &batch(), &received()).unwrap();
+            let kept = event.tags.as_ref().unwrap();
+
+            assert_eq!(kept.len(), MAX_TAGS);
+            assert_eq!(omitted(&event), Some(json!(6)));
+            for key in ["environment", "release", "browser", "os", "device"] {
+                assert_eq!(kept.get(key).map(String::as_str), Some("last"), "{key}");
+            }
+            assert!(kept.contains_key("t200") && kept.contains_key("t6"));
+            for key in ["t5", "t1", "more"] {
+                assert!(!kept.contains_key(key), "{key}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_tag_that_comes_two_times_counts_one_time() {
+        let mut pairs: Vec<Value> = (0..MAX_TAGS).map(|n| json!([format!("t{n}"), "a"])).collect();
+        pairs.extend([json!(["t0", "b"]), json!(["more", "a"]), json!(["more", "b"])]);
+        let event = normalize(&json!({ "tags": pairs }), &batch(), &received()).unwrap();
+
+        assert_eq!(event.tags.as_ref().unwrap()["t0"], "b");
+        assert_eq!(server_context(&event).unwrap()["tags_omitted"], 1);
     }
 
     #[test]

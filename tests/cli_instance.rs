@@ -7,12 +7,13 @@ use std::path::PathBuf;
 
 use app::ingest::config::IngestConfig;
 use app::ingest::store::schema::EXPECTED_MIGRATION;
-use app::models::{IssueId, ProjectId};
+use app::models::{IssueId, NotificationChannel, ProjectId};
 use app::services::{heartbeats, ingest_health};
 use app::support::utc;
 use cli_support::{first_project, owner, run_json};
 use laravel::db::{self, col, values};
 use laravel::http::client::{self, HttpFake};
+use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
@@ -292,7 +293,8 @@ async fn the_status_text_has_one_line_for_each_part(app: Application) {
     ] {
         result.assert_output_contains(label);
     }
-    result.assert_output_contains(app::services::mcp_connect::V020_CONFIG_NOTE);
+    // The note about an MCP config of v0.2.0 said nothing to a new instance.
+    result.assert_output_missing("v0.2.0");
     // v0.3.1 removed the storage link check. The status has no line for it.
     result.assert_output_missing("Storage link");
 }
@@ -343,9 +345,12 @@ async fn the_checks_of_a_new_install(app: Application) -> laravel::Result<()> {
         assert_eq!(check(&json, id)["status"], "ok", "{id}");
     }
 
-    // MAIL_MAILER=log in the tests: the mail stays on this server.
-    assert_eq!(check(&json, "mail")["status"], "warn");
-    assert_ne!(check(&json, "mail")["fix"], "");
+    // MAIL_MAILER=log in the tests: the mail stays on this server. No channel needs it, so this is
+    // not a problem of a new install, and the message still says it.
+    assert_eq!(check(&json, "mail")["status"], "ok");
+    let mail = check(&json, "mail")["message"].as_str().unwrap().to_owned();
+    assert!(mail.contains("This server does not send email"), "{mail}");
+    assert!(mail.contains("MAIL_FROM_ADDRESS"), "{mail}");
 
     let summary = &json["data"]["summary"];
     let total = summary["ok"].as_u64().unwrap() + summary["warn"].as_u64().unwrap() + summary["fail"].as_u64().unwrap();
@@ -535,10 +540,67 @@ async fn the_doctor_text_has_a_fix_line_for_each_problem(app: Application) {
     assert!(output.contains("owner"));
     assert!(output.contains("Fix: "));
     assert!(output.contains(" ok, ") && output.contains(" warn, ") && output.contains(" fail."));
-    assert!(output.contains(app::services::mcp_connect::V020_CONFIG_NOTE));
-    // The mail fix names the button of the app, not the MCP admin tool.
-    assert!(output.contains("click \"Send a test\" on an email channel"), "{output}");
-    assert!(!output.contains("send-test-email"), "{output}");
+    assert!(!output.contains("v0.2.0"), "{output}");
+}
+
+/// An email channel with no mailer is a real problem: its alerts go nowhere.
+#[laravel::test]
+async fn doctor_warns_about_the_mail_when_an_email_channel_is_on(app: Application) -> laravel::Result<()> {
+    let _http = healthy();
+    let user = owner().await?;
+    let project = first_project().await?;
+    let mut channel = create!(NotificationChannel {
+        organization_id: project.organization_id,
+        name: "On call",
+        channel_type: "email",
+        config: json!({ "address": user.email }),
+        is_active: true,
+    })
+    .await?;
+
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
+    let mail = check(&json, "mail");
+    assert_eq!(mail["status"], "warn", "{mail}");
+    // The fix names the button of the app, not the MCP admin tool.
+    let fix = mail["fix"].as_str().unwrap();
+    assert!(fix.contains("click \"Send a test\" on an email channel"), "{fix}");
+    assert!(!fix.contains("send-test-email"), "{fix}");
+
+    // A channel that is off sends nothing.
+    update!(channel { is_active: false }).await?;
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
+    assert_eq!(check(&json, "mail")["status"], "ok");
+
+    Ok(())
+}
+
+/// The first beat comes up to one minute after the start, so a new server is not a problem. The
+/// check does not hide a worker that never starts.
+#[laravel::test(app = database_queue_app)]
+async fn doctor_waits_for_the_first_heartbeats_after_a_start(app: Application) -> laravel::Result<()> {
+    let _http = healthy();
+    heartbeats::server_started().await?;
+
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
+    for id in ["queue_heartbeat", "scheduler_heartbeat"] {
+        let beat = check(&json, id);
+        assert_eq!(beat["status"], "ok", "{beat}");
+        assert!(
+            beat["message"]
+                .as_str()
+                .unwrap()
+                .contains("started less than 2 minutes ago"),
+            "{beat}"
+        );
+    }
+
+    app.travel(121.seconds());
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
+    for id in ["queue_heartbeat", "scheduler_heartbeat"] {
+        assert_eq!(check(&json, id)["status"], "warn", "{id}");
+    }
+
+    Ok(())
 }
 
 #[laravel::test]
@@ -587,7 +649,15 @@ async fn an_old_command_name_is_unknown(app: Application) {
     }
 }
 
-#[laravel::test]
+/// An app with a public https address. The app itself serves only http, so a request for this host
+/// went through a proxy.
+fn https_app() -> Application {
+    app::testing::configure()
+        .with_env("APP_URL", "https://errors.example.com")
+        .create()
+}
+
+#[laravel::test(app = https_app)]
 async fn doctor_warns_about_requests_from_an_untrusted_private_address(app: Application) {
     let _http = healthy();
 
@@ -602,6 +672,7 @@ async fn doctor_warns_about_requests_from_an_untrusted_private_address(app: Appl
     // does not trust it, so it removes the X-Forwarded-For header.
     app.get("/login")
         .with_ip([172, 18, 0, 77])
+        .header("host", "errors.example.com")
         .header("x-forwarded-for", "203.0.113.10")
         .await;
 
@@ -616,11 +687,65 @@ async fn doctor_warns_about_requests_from_an_untrusted_private_address(app: Appl
         proxies["fix"].as_str().unwrap().contains("TRUSTED_PROXIES=172.18.0.77"),
         "{proxies}"
     );
+    // A client on the private network can send the headers of a proxy too.
+    assert!(
+        proxies["fix"]
+            .as_str()
+            .unwrap()
+            .starts_with("Only if 172.18.0.77 is your reverse proxy, "),
+        "{proxies}"
+    );
+    assert!(
+        !proxies["message"].as_str().unwrap().contains("A reverse proxy at"),
+        "{proxies}"
+    );
 
     // After one day the record is old, and the check is ok again.
     app.travel(25.hours());
     let (_, json, _) = run_json(&app, &["doctor"]).await;
     assert_eq!(check(&json, "trusted_proxies")["status"], "ok");
+}
+
+/// Docker sends the request of a browser on the host from its gateway, a private address. No proxy
+/// is there, so the doctor has nothing to say.
+#[laravel::test(app = https_app)]
+async fn doctor_does_not_warn_about_a_direct_request_from_a_private_address(app: Application) {
+    let _http = healthy();
+
+    for host in ["localhost:8080", "127.0.0.1:8080"] {
+        app.get("/login").with_ip([172, 17, 0, 1]).header("host", host).await;
+    }
+
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
+    let proxies = check(&json, "trusted_proxies");
+    assert_eq!(proxies["status"], "ok", "{proxies}");
+}
+
+/// An instance with an http address has no https sign. A header that only a proxy adds is one.
+#[laravel::test]
+async fn doctor_knows_a_proxy_by_its_headers(app: Application) {
+    let _http = healthy();
+
+    app.get("/login").with_ip([172, 17, 0, 1]).await;
+    let (_, json, _) = run_json(&app, &["doctor"]).await;
+    assert_eq!(check(&json, "trusted_proxies")["status"], "ok");
+
+    for (last, header) in [(2, "via"), (3, "x-real-ip"), (4, "x-forwarded-server")] {
+        app.get("/login")
+            .with_ip([172, 17, 0, last])
+            .header(header, "192.0.2.1")
+            .await;
+        let (_, json, _) = run_json(&app, &["doctor"]).await;
+        let proxies = check(&json, "trusted_proxies");
+        assert_eq!(proxies["status"], "warn", "{header}: {proxies}");
+        assert!(
+            proxies["message"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("172.17.0.{last}")),
+            "{proxies}"
+        );
+    }
 }
 
 /// A request from a trusted proxy with no X-Forwarded-For, for example `curl` on the host to the
@@ -638,8 +763,11 @@ async fn doctor_does_not_warn_about_a_trusted_proxy_with_no_forwarded_client(app
     let proxies = check(&json, "trusted_proxies");
     assert_eq!(proxies["status"], "ok", "{proxies}");
 
-    // Another private address is still an untrusted sender.
-    app.get("/login").with_ip([172, 19, 0, 5]).await;
+    // Another private address is still an untrusted proxy.
+    app.get("/login")
+        .with_ip([172, 19, 0, 5])
+        .header("via", "1.1 proxy.example.com")
+        .await;
     let (_, json, _) = run_json(&app, &["doctor"]).await;
     let proxies = check(&json, "trusted_proxies");
     assert_eq!(proxies["status"], "warn", "{proxies}");

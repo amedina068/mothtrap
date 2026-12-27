@@ -39,27 +39,26 @@ pub fn editable(config: &Value) -> Value {
     json!({ "url": { "value": null, "set": !stored_url(config).is_empty() } })
 }
 
-/// The masked stored URL, see [`mask`].
+/// The scheme and the host of the stored URL, with `…` for all the rest.
 pub fn target(config: &Value) -> String {
-    mask(stored_url(config))
+    let (scheme, authority, _) = split(stored_url(config));
+
+    format!("{scheme}://{authority}/…")
 }
 
-/// The scheme, the host and the path with `…` for the last path segment. The token of a Slack or
-/// Discord URL is the last segment, so no part of it shows. The query is never shown.
+/// The URL for a debug text of the server: the scheme, the host and the path, with `…` for the last
+/// path segment. The token of a Slack or Discord URL is the last segment, so no part of it shows.
+/// The query is never shown.
 ///
 /// The token of a Telegram Bot API URL is the first segment (`/bot<token>/sendMessage`), so the
 /// mask of that host is `https://api.telegram.org/bot…`.
 pub fn mask(url: &str) -> String {
-    let (scheme, rest) = url.split_once("://").unwrap_or(("https", url));
-    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let authority = &rest[..authority_end];
-    let authority = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    let (scheme, authority, path_and_more) = split(url);
 
     if authority.eq_ignore_ascii_case(super::telegram::API_HOST) {
         return format!("{scheme}://{authority}/bot…");
     }
 
-    let path_and_more = &rest[authority_end..];
     let path_end = path_and_more.find(['?', '#']).unwrap_or(path_and_more.len());
     let path = path_and_more[..path_end].trim_end_matches('/');
     let path = match path.rfind('/') {
@@ -69,6 +68,20 @@ pub fn mask(url: &str) -> String {
     };
 
     format!("{scheme}://{authority}{path}")
+}
+
+/// The scheme, the host with its port, and the text after them. The user and the password of the
+/// URL are not in a part. A web client reads `\` as `/`.
+fn split(url: &str) -> (&str, &str, &str) {
+    let (scheme, rest) = match url.split_once(':') {
+        Some((scheme, rest)) if rest.starts_with(['/', '\\']) => (scheme, rest.trim_start_matches(['/', '\\'])),
+        _ => ("https", url),
+    };
+    let end = rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len());
+    let (authority, path_and_more) = rest.split_at(end);
+    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+
+    (scheme, host, path_and_more)
 }
 
 /// Posts the payload to the stored URL. It sends through [`post_checked`].
@@ -149,4 +162,40 @@ pub async fn post_checked(
     })
     .await
     .map_err(PostError::Http)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// A web client reads `\` as `/`, so a stored URL can have it before the secret.
+    #[test]
+    fn no_target_shows_the_text_after_a_backslash() {
+        for (url, host) in [
+            ("https://hooks.example.com\\SECRET", "https://hooks.example.com/…"),
+            ("https:\\\\hooks.example.com\\SECRET", "https://hooks.example.com/…"),
+            (
+                "https:\\\\hooks.example.com:8443/SECRET",
+                "https://hooks.example.com:8443/…",
+            ),
+            (
+                "https://user:SECRET@hooks.example.com\\@SECRET",
+                "https://hooks.example.com/…",
+            ),
+        ] {
+            assert_eq!(target(&json!({ "url": url })), host, "{url}");
+            assert_eq!(mask(url), host, "{url}");
+        }
+
+        assert_eq!(
+            mask("https://hooks.example.com/services\\SECRET"),
+            "https://hooks.example.com/…"
+        );
+        assert_eq!(
+            mask("https://hooks.example.com/services/SECRET"),
+            "https://hooks.example.com/services/…"
+        );
+    }
 }

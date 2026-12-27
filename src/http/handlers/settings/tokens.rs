@@ -14,7 +14,7 @@ use serde_json::json;
 
 use crate::http::toast_success;
 use crate::models::{PersonalAccessToken, User};
-use crate::services::api_tokens::{self, InvalidTokenRequest};
+use crate::services::api_tokens::{self, InvalidTokenRequest, NewToken};
 use crate::services::project_urls;
 use crate::support::utc;
 
@@ -115,12 +115,17 @@ pub async fn store(
         token_id = created.token.id,
         "The user created an API token on the token page."
     );
+    flash_new(&created)?;
+
+    Ok(Redirect::to(PAGE))
+}
+
+/// Shows the value of a new token one time.
+pub fn flash_new(created: &NewToken) -> laravel::Result<()> {
     inertia::flash(
         "api_token",
         json!({ "id": created.token.id, "name": created.token.name, "value": created.plain_text }),
-    )?;
-
-    Ok(Redirect::to(PAGE))
+    )
 }
 
 /// `DELETE /settings/tokens/{token}`: revokes one token of the user.

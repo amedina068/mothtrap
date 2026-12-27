@@ -106,6 +106,21 @@ impl NewIssue {
     }
 }
 
+pub async fn create_discarded_group(project_id: ProjectId, title: &str) -> laravel::Result<i64> {
+    db::table("discarded_groups")
+        .insert_get_id(
+            values! {
+                project_id: project_id,
+                fingerprint: format!("{:x}", random_suffix()),
+                title: title,
+                level: "error",
+                created_at: app_utc::now(),
+            },
+            "id",
+        )
+        .await
+}
+
 pub async fn create_issue(project_id: ProjectId, issue: NewIssue) -> laravel::Result<IssueId> {
     let now = app_utc::now();
     let last_seen = issue.last_seen.unwrap_or(now);
@@ -217,6 +232,40 @@ pub async fn add_tag(event_id: i64, key: &str, value: &str) -> laravel::Result<(
     db::table("event_tags")
         .insert(values! { event_id: event_id, project_id: project_id, issue_id: issue_id, key: key, value: value })
         .await?;
+    db::table("issue_terms")
+        .insert_or_ignore(values! {
+            project_id: project_id,
+            issue_id: issue_id,
+            kind: format!("t:{key}"),
+            value: value,
+            last_seen_day: app_utc::now(),
+        })
+        .await?;
+
+    Ok(())
+}
+
+/// The browser, the system or the device of an event, as the ingest writes it: the column of the
+/// event and the pair of the issue. `key` is the name of the column.
+pub async fn add_client(event_id: i64, key: &str, value: &str) -> laravel::Result<()> {
+    let (project_id, issue_id): (ProjectId, IssueId) = db::table("events")
+        .select(["project_id", "issue_id"])
+        .filter(col("id").eq(event_id))
+        .first()
+        .await?
+        .expect("the event exists");
+
+    db::table("events")
+        .filter(col("id").eq(event_id))
+        .update(db::Values::new().set(key, value))
+        .await?;
+    db::query!(
+        "INSERT INTO issue_clients (project_id, issue_id, key, value, last_seen_day) \
+         VALUES ({project_id}, {issue_id}, {key}, {value}, '2026-12-11 00:00:00') \
+         ON CONFLICT (issue_id, key, value) DO NOTHING"
+    )
+    .insert()
+    .await?;
 
     Ok(())
 }
@@ -236,6 +285,22 @@ pub async fn add_release(project_id: ProjectId, version: &str) -> laravel::Resul
 
     db::table("releases")
         .insert(values! { project_id: project_id, version: version, created_at: now, updated_at: now })
+        .await?;
+
+    Ok(())
+}
+
+/// A group that a user discarded, with the number of the events that the ingest did not store.
+pub async fn discarded_group(project_id: ProjectId, fingerprint: &str, events: i64) -> laravel::Result<()> {
+    db::table("discarded_groups")
+        .insert(values! {
+            project_id: project_id,
+            fingerprint: fingerprint,
+            title: "Discarded title",
+            level: "error",
+            events: events,
+            created_at: app_utc::now(),
+        })
         .await?;
 
     Ok(())

@@ -69,6 +69,20 @@ impl Platform {
     }
 }
 
+/// The section of the SDK documentation that tells how to send the user of the app. `platform` is
+/// the value of `projects.platform`.
+pub fn user_docs(platform: Option<&str>) -> &'static str {
+    match platform {
+        Some("laravel") => "https://github.com/amedina068/mothtrap-laravel#identify-the-user",
+        Some("php") => "https://github.com/amedina068/mothtrap-php#identify-the-user",
+        Some("python" | "django" | "fastapi") => "https://github.com/amedina068/mothtrap-python#identify-the-user",
+        Some("node") => "https://github.com/amedina068/mothtrap-js/tree/main/node#identify-the-user",
+        Some("vue") => "https://github.com/amedina068/mothtrap-js/tree/main/vue#identify-the-user",
+        Some("react") => "https://github.com/amedina068/mothtrap-js/tree/main/react#identify-the-user",
+        _ => "https://github.com/amedina068/mothtrap-js/tree/main/browser#identify-the-user",
+    }
+}
+
 /// One choice of the platform select.
 #[derive(Debug, Clone, Serialize)]
 pub struct PlatformOption {

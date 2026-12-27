@@ -29,7 +29,7 @@ async function openIssues(page: Page, search = ''): Promise<void> {
 
 function searchBox(page: Page) {
     return page.getByRole('searchbox', {
-        name: 'Search the title and the culprit',
+        name: 'Search errors, users or URLs',
     });
 }
 
@@ -95,7 +95,7 @@ test.describe('issue filters', () => {
         // QA-non-technical-1 and QA-non-technical-6.
         await expect(searchBox(page)).toHaveAttribute(
             'placeholder',
-            'Search the title and the culprit (the function or file of the error)',
+            'Search errors, users or URLs',
         );
 
         const reload = page.waitForRequest(
@@ -246,6 +246,164 @@ test.describe('issue filters', () => {
         ).toBeVisible();
     });
 
+    test('takes a tag and a user from the search field with the keyboard', async ({
+        page,
+    }) => {
+        test.slow();
+        await openIssues(page);
+        await page.keyboard.press('/');
+        await expect(searchBox(page)).toBeFocused();
+
+        await searchBox(page).pressSequentially('server_name:web-1');
+        await expect(page.getByText('Press Enter to filter.')).toBeVisible();
+        await searchBox(page).press('Enter');
+
+        await expect(
+            page.getByRole('button', {
+                name: 'Remove the tag filter server_name: web-1',
+            }),
+        ).toBeVisible();
+        await expect(searchBox(page)).toHaveValue('');
+        await expect(page.getByRole('table')).toBeVisible();
+
+        await searchBox(page).fill('user:nobody@example.com');
+        await searchBox(page).press('Enter');
+
+        await expect(page).toHaveURL(/user=nobody(%40|@)example\.com/);
+        await expect(
+            page.getByText('No issue matches all these filters.'),
+        ).toBeVisible();
+        await expect(
+            page.getByRole('button', {
+                name: 'Remove user: nobody@example.com',
+            }),
+        ).toBeVisible();
+
+        await page
+            .getByRole('button', {
+                name: 'Remove the filter user: nobody@example.com',
+            })
+            .click();
+        await page.getByLabel('Assignee', { exact: true }).selectOption('none');
+        await expect(page).toHaveURL(/assignee=none/);
+        await page.getByLabel('Last seen', { exact: true }).selectOption('14d');
+        await expect(page).toHaveURL(/seen=14d/);
+
+        await checkEveryViewport(page, 'issues-search');
+    });
+
+    test('filters by an email with no key, and Back from an issue, reload and a shared URL keep it', async ({
+        page,
+        context,
+    }) => {
+        await openIssues(page);
+        await searchBox(page).focus();
+        await expect(
+            page.getByRole('list', { name: 'Search examples' }),
+        ).toBeVisible();
+        await checkEveryViewport(page, 'issues-search-examples');
+        await page.setViewportSize({ width: 1280, height: 800 });
+
+        await searchBox(page).pressSequentially('ana@example.com');
+        await searchBox(page).press('Enter');
+
+        const chip = page.getByRole('button', {
+            name: 'Remove the filter user: ana@example.com',
+        });
+        await expect(chip).toBeVisible();
+        await expect(page).toHaveURL(/\/issues\?user=ana(%40|@)example\.com$/);
+        const shared = page.url();
+
+        await page
+            .getByRole('button', {
+                name: 'Search the titles for ana@example.com instead',
+            })
+            .click();
+        await expect(page).toHaveURL(/\/issues\?query=ana(%40|@)example\.com$/);
+        await expect(chip).toHaveCount(0);
+
+        // A change of a filter replaces the history entry, so Back goes from an
+        // issue to the list with its filters.
+        await openIssues(page, new URL(shared).search);
+        await page.getByRole('table').getByRole('link').first().click();
+        await expect(page).toHaveURL(/\/issues\/\d+/);
+        await page.goBack();
+        await expect(chip).toBeVisible();
+        await expect(searchBox(page)).toHaveValue('');
+        await page.reload();
+        await expect(chip).toBeVisible();
+
+        const other = await context.newPage();
+        await other.goto(shared);
+        await expect(
+            other.getByRole('button', {
+                name: 'Remove the filter user: ana@example.com',
+            }),
+        ).toBeVisible();
+        await other.close();
+    });
+
+    test('keeps the filters when "To" is before "From", and removes one filter of an empty list', async ({
+        page,
+    }) => {
+        await openIssues(
+            page,
+            '?level=debug&environment=staging&query=no-such-title',
+        );
+
+        await expect(
+            page.getByText('No issue matches all these filters.'),
+        ).toBeVisible();
+        await checkEveryViewport(page, 'issues-filters-empty');
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await page.getByRole('button', { name: 'Remove level: debug' }).click();
+        await expect(page).toHaveURL(
+            /\/issues\?environment=staging&query=no-such-title$/,
+        );
+
+        await page
+            .getByLabel('Last seen', { exact: true })
+            .selectOption('custom');
+        const from = page.getByLabel('From', { exact: true });
+        await from.fill('2027-01-10T12:00');
+        await from.press('Enter');
+        await expect(page).toHaveURL(/from=2027-01-10/);
+        await expect(from).toBeFocused();
+        const before = page.url();
+
+        const to = page.getByLabel('To', { exact: true });
+        await to.fill('2027-01-09T12:00');
+        await to.press('Enter');
+        await expect(page.getByText('To must be after From')).toBeVisible();
+        await expect(to).toBeFocused();
+        expect(page.url()).toBe(before);
+        await expect(
+            page.getByRole('list', { name: 'Active filters' }),
+        ).toContainText('2027-01-10 12:00');
+
+        await page.getByRole('button', { name: 'Clear the filters' }).click();
+        await expect(page).toHaveURL(/\/issues$/);
+        await expect(from).toHaveCount(0);
+    });
+
+    test('shows the path that the URL search uses, and one wrong filter keeps the others', async ({
+        page,
+    }) => {
+        await openIssues(
+            page,
+            `?url=${encodeURIComponent('https://shop.test/orders/5/refund')}&status=closed`,
+        );
+
+        await expect(
+            page.getByText(
+                'The status filter is not valid. The list uses the other filters.',
+            ),
+        ).toBeVisible();
+        await expect(
+            page.getByRole('list', { name: 'Active filters' }),
+        ).toContainText('/orders/{id}/refund');
+    });
+
     test('shows a toast that names a filter that is not valid', async ({
         page,
     }) => {
@@ -255,7 +413,7 @@ test.describe('issue filters', () => {
         await expect(page).toHaveURL(/\/issues$/);
         await expect(
             page.getByText(
-                'The status filter is not valid. The list shows the unresolved issues.',
+                'The status filter is not valid. The list uses the other filters.',
             ),
         ).toBeVisible();
     });

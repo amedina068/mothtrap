@@ -7,9 +7,11 @@ mod support;
 use app::actions::delete_project::{self, Progress};
 use app::jobs::PurgeProject;
 use app::models::{KeyKind, KeyScope, Project, Role};
+use laravel::db::{self, Driver, col};
 use laravel::model::create;
 use laravel::queue;
 use laravel::testing::prelude::*;
+use std::time::{Duration, Instant};
 use support::{count, event, issue, key, project_workspace, utc};
 
 /// Two issues with two events each, and two keys.
@@ -21,7 +23,32 @@ async fn project_with_events(project: &Project) -> laravel::Result<()> {
         let issue_id = issue(project, title, Some("1.0.0")).await?;
         event(project, issue_id, Some("1.0.0"), utc(2026, 12, 10, 10)).await?;
         event(project, issue_id, None, utc(2026, 12, 11, 10)).await?;
+        let project_id = project.id;
+        db::query!(
+            "INSERT INTO issue_clients (project_id, issue_id, key, value, last_seen_day) \
+             VALUES ({project_id}, {issue_id}, 'browser', 'Chrome', '2026-12-11 00:00:00')"
+        )
+        .insert()
+        .await?;
     }
+
+    Ok(())
+}
+
+/// The database deletes the pairs with the issue.
+#[laravel::test]
+async fn the_delete_of_an_issue_deletes_its_browsers(_app: Application) -> laravel::Result<()> {
+    let (_, _, project) = project_workspace(Role::Owner).await?;
+    project_with_events(&project).await?;
+    let first: i64 = db::query!("SELECT MIN(id) FROM issues")
+        .scalar()
+        .await?
+        .expect("an issue");
+    assert_eq!(count("issue_clients").await?, 2);
+
+    db::table("issues").filter(col("id").eq(first)).delete().await?;
+
+    assert_eq!(count("issue_clients").await?, 1);
 
     Ok(())
 }
@@ -59,6 +86,7 @@ async fn delete_the_project_with_its_events(app: Application) -> laravel::Result
     assert!(Project::find(project.id).await?.is_none());
     assert_eq!(count("events").await?, 1);
     assert_eq!(count("event_tags").await?, 1);
+    assert_eq!(count("issue_clients").await?, 0);
     assert_eq!(count("issues").await?, 1);
     assert_eq!(count("project_keys").await?, 0);
     assert!(Project::find(kept.id).await?.is_some());
@@ -130,6 +158,36 @@ async fn the_purge_deletes_the_rows_in_batches(_app: Application) -> laravel::Re
 
     // A second job for a project that is gone does nothing.
     assert_eq!(delete_project::purge_rows(project.id, 2, 3).await?, Progress::Done);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_purge_deletes_the_search_rows_of_a_large_issue_in_steps(_app: Application) -> laravel::Result<()> {
+    let (_, _, project) = project_workspace(Role::Owner).await?;
+    project_with_events(&project).await?;
+    let project_id = project.id;
+    db::query!(
+        "INSERT INTO issue_terms (project_id, issue_id, kind, value, last_seen_day) \
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 22000) \
+         SELECT {project_id}, (SELECT MIN(id) FROM issues), 'user', 'u' || i, CURRENT_TIMESTAMP FROM n"
+    )
+    .statement()
+    .await?;
+
+    // Two batches delete the events, and the third one the first 5,000 rows of the search.
+    let start = Instant::now();
+    assert_eq!(delete_project::purge_rows(project.id, 4, 3).await?, Progress::More);
+    assert_eq!(count("issue_terms").await?, 17000);
+    assert_eq!(count("issues").await?, 2);
+
+    while delete_project::purge_rows(project.id, 4, 3).await? == Progress::More {}
+
+    assert_eq!(count("issue_terms").await?, 0);
+    // A pause follows each of the 4 full steps, so the ingest can write. SQLite waits 100 ms or more.
+    if db::default_connection()?.driver() == Driver::Sqlite {
+        assert!(start.elapsed() >= Duration::from_millis(400), "{:?}", start.elapsed());
+    }
 
     Ok(())
 }

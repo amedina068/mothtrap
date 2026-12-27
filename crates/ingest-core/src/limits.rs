@@ -19,6 +19,9 @@ pub const MAX_CONTEXT_LINES: usize = 5;
 pub const MAX_CONTEXT_LINE_CHARS: usize = 1024;
 /// `message.formatted`, `message.message` and `exception.values[].value`.
 pub const MAX_MESSAGE_CHARS: usize = 8192;
+/// The maximum tags of one event. The worker keeps the first ones, and always
+/// the tags of `normalize::SERVER_TAGS`.
+pub const MAX_TAGS: usize = 200;
 /// A tag key. The worker drops a tag with a longer key.
 pub const MAX_TAG_KEY_CHARS: usize = 64;
 /// A tag value.

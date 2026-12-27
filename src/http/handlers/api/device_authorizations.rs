@@ -15,7 +15,8 @@ use crate::services::project_urls;
 pub struct DeviceRequest {
     /// The name of the client, for example `mothtrap-cli on laptop`. The token gets this name.
     pub client_name: Option<String>,
-    /// The product abilities of the token. With no list, the token gets each product ability.
+    /// The product abilities of the token. With no list, the token gets each product ability
+    /// but `issues:delete`.
     pub abilities: Option<Vec<String>>,
 }
 

@@ -5,9 +5,9 @@
 
 mod support;
 
-use app::models::{Organization, OrganizationUser, Project, Release, Role, User};
+use app::models::{AlertRule, Organization, OrganizationUser, Project, Release, Role, SignalKind, User};
 use app::services::api_tokens::{
-    self, ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ, RELEASES_WRITE,
+    self, ISSUES_DELETE, ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ, RELEASES_WRITE,
 };
 use laravel::db::{self, values};
 use laravel::http::Method;
@@ -19,6 +19,7 @@ async fn full_token(user: &User) -> String {
     let abilities = [
         ISSUES_READ,
         ISSUES_WRITE,
+        ISSUES_DELETE,
         PROJECTS_READ,
         PROJECTS_WRITE,
         RELEASES_READ,
@@ -47,6 +48,18 @@ async fn source_map(project: &Project, release: &Release, number: usize) -> lara
             "id",
         )
         .await
+}
+
+/// The DELETE route removes a rule, so each request has its own.
+async fn alert_rule(project: &Project) -> laravel::Result<i64> {
+    let rule = create!(AlertRule {
+        project_id: project.id,
+        name: "A rule",
+        trigger: SignalKind::NewIssue,
+    })
+    .await?;
+
+    Ok(rule.id)
 }
 
 /// The project in each path form: the id, the slug and `organization%2Fslug`.
@@ -88,12 +101,16 @@ async fn each_project_route_accepts_the_id_the_slug_and_the_organization_slug(ap
             for form in project_forms(&organization, &project) {
                 maps += 1;
                 let source_map = source_map(&project, &release, maps).await?;
+                let group = create_discarded_group(project.id, "Error: poll").await?;
+                let rule = alert_rule(&project).await?;
                 let uri = route
                     .uri
                     .replace("{project}", &form)
                     .replace("{event}", &event)
                     .replace("{release}", &release.id.to_string())
-                    .replace("{source_map}", &source_map.to_string());
+                    .replace("{rule}", &rule.to_string())
+                    .replace("{source_map}", &source_map.to_string())
+                    .replace("{group}", &group.to_string());
                 assert!(!uri.contains('{'), "{uri}: the test has no value for a parameter");
 
                 let request = app.request(method.clone(), &uri).token(&token);
@@ -117,7 +134,7 @@ async fn each_project_route_accepts_the_id_the_slug_and_the_organization_slug(ap
         }
     }
 
-    assert!(checked.len() >= 9, "the test found only {checked:?}");
+    assert!(checked.len() >= 16, "the test found only {checked:?}");
 
     Ok(())
 }
@@ -126,7 +143,6 @@ async fn each_project_route_accepts_the_id_the_slug_and_the_organization_slug(ap
 async fn each_issue_route_accepts_the_id_and_the_short_id(app: Application) -> laravel::Result<()> {
     let (user, _, project) = workspace(Role::Owner).await?;
     let token = full_token(&user).await;
-    let issue = create_issue(project.id, NewIssue::default()).await?;
     let mut checked = Vec::new();
 
     for route in app.routes().iter() {
@@ -142,8 +158,10 @@ async fn each_issue_route_accepts_the_id_and_the_short_id(app: Application) -> l
             let method = Method::from_bytes(method.as_bytes()).expect("a route method");
             let mut statuses = Vec::new();
 
-            for form in [issue.to_string(), format!("MOTH-{issue}"), format!("moth-{issue}")] {
-                let uri = route.uri.replace("{issue}", &form);
+            for prefix in ["", "MOTH-", "moth-"] {
+                // A delete takes the issue away, so each request has its own issue.
+                let issue = create_issue(project.id, NewIssue::default()).await?;
+                let uri = route.uri.replace("{issue}", &format!("{prefix}{issue}"));
                 let request = app.request(method.clone(), &uri).token(&token);
                 let request = if method == Method::GET {
                     request

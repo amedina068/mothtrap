@@ -7,6 +7,7 @@ import { ErrorState } from '@/components/common/ErrorState';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { Pagination } from '@/components/common/Pagination';
 import { BulkBar } from '@/components/issues/list/BulkBar';
+import { DiscardedNotice } from '@/components/issues/list/DiscardedNotice';
 import { FreshPill } from '@/components/issues/list/FreshPill';
 import { IssueFilters } from '@/components/issues/list/IssueFilters';
 import { IssueListEmpty } from '@/components/issues/list/IssueListEmpty';
@@ -37,18 +38,24 @@ import {
     withIssueFilters,
     withoutFilters,
 } from '@/lib/issue-filters';
+import { rememberIssueList } from '@/lib/issue-history';
 import { show as projectShow } from '@/routes/projects';
 import { index as alertsIndex } from '@/routes/projects/alerts';
 import { index as issuesIndex } from '@/routes/projects/issues';
 import type { SilentAlerts } from '@/types/channels';
-import type { ListVisit, Page } from '@/types/common';
-import type { FilterOptions, IssueRow, StatusCounts } from '@/types/issues';
+import type { IssueListNotes, ListVisit, Page } from '@/types/common';
+import type {
+    DiscardedTotals,
+    FilterOptions,
+    IssueRow,
+    StatusCounts,
+} from '@/types/issues';
 import type { Member } from '@/types/members';
 import type { EventLoss, ProjectRef } from '@/types/projects';
 
 type IssuesIndexProps = {
     project: ProjectRef;
-    issues: Page<IssueRow>;
+    issues: Page<IssueRow> & { meta: IssueListNotes };
     // Deferred props: undefined until the second request loads them.
     issues_total?: number;
     statusCounts?: StatusCounts;
@@ -56,12 +63,15 @@ type IssuesIndexProps = {
     members?: Member[];
     /** The events that the server lost in the last 24 hours. */
     losses: EventLoss[];
+    discarded: DiscardedTotals | null;
     silent_alerts: SilentAlerts | null;
     can: { update: boolean; manage: boolean };
     /** The server time of the rows. The poll sends it back as `since`. */
     as_of: string;
     /** Optional: the poll loads it. The issues with an event after `as_of`. */
     fresh?: number;
+    /** The filters as the server read them, for the path of `url`. */
+    filters: { url: string; url_path: string };
 };
 
 // Module constants, so the poll gets the same arrays on each render.
@@ -84,6 +94,11 @@ const SHORTCUT_HELP: Record<string, ShortcutHelp> = {
         label: 'Resolve the selected issues, or the issue with the focus',
         button: 'Resolve in the bar of the selected issues',
     },
+    '/': {
+        key: '/',
+        label: 'Search the issues',
+        button: 'Tab to the search field',
+    },
     '?': {
         key: '?',
         label: 'Show the keyboard shortcuts',
@@ -102,14 +117,25 @@ export default function Index({
     filters_options,
     members,
     losses,
+    discarded,
     silent_alerts,
     can,
     as_of,
     fresh,
+    filters: read,
 }: IssuesIndexProps) {
     // The URL owns the status, the sort, the page and the filters.
-    const urlFilters = parseIssueFilters(usePage().url);
+    const { url, props } = usePage();
+    const { workspace } = props;
+    const urlFilters = parseIssueFilters(url);
     const issuesPath = issuesIndex(project.id).url;
+    const listQuery = serializeIssueFilters(urlFilters);
+
+    // The delete on the issue page comes back to this list.
+    useEffect(() => {
+        rememberIssueList(project.id, listQuery);
+    }, [project.id, listQuery]);
+
     // The newest list visit, until it finishes. A new visit cancels the
     // visit before it, so each change builds on the newest requested
     // filters, not on the URL of the last finished visit. Then two
@@ -131,6 +157,7 @@ export default function Index({
     const { changeIssueState } = useMutation();
     const [helpOpen, setHelpOpen] = useState(false);
     const [showingFresh, setShowingFresh] = useState(false);
+    const search = useRef<HTMLInputElement>(null);
     // The poll reads the newest `as_of` before each request.
     const asOf = useRef(as_of);
 
@@ -197,6 +224,7 @@ export default function Index({
             ...(can.update
                 ? [{ ...SHORTCUT_HELP.e, run: resolveTargets }]
                 : []),
+            { ...SHORTCUT_HELP['/'], run: () => search.current?.focus() },
             { ...SHORTCUT_HELP['?'], run: () => setHelpOpen(true) },
         ],
         [can.update, resolveTargets],
@@ -263,6 +291,10 @@ export default function Index({
         show(withoutFilters(filters));
     }
 
+    function showAllStatuses(): void {
+        show(withIssueFilters(filters, { status: 'all' }));
+    }
+
     // The rows and the empty state show the finished visit, so they read
     // the filters of the URL.
     let list;
@@ -323,7 +355,11 @@ export default function Index({
                         projectId={project.id}
                         filters={urlFilters}
                         counts={undefined}
+                        notes={issues.meta}
+                        onShowAll={showAllStatuses}
                         onClearFilters={clearFilters}
+                        onChange={show}
+                        members={members}
                     />
                 }
             >
@@ -332,7 +368,12 @@ export default function Index({
                         projectId={project.id}
                         filters={urlFilters}
                         counts={statusCounts}
+                        hadIssue={workspace?.project?.had_issue}
+                        notes={issues.meta}
+                        onShowAll={showAllStatuses}
                         onClearFilters={clearFilters}
+                        onChange={show}
+                        members={members}
                     />
                 )}
             </Deferred>
@@ -358,7 +399,8 @@ export default function Index({
                         Issues
                     </h1>
                     <p className="wrap-anywhere text-muted-foreground sm:text-sm">
-                        The errors of {project.name}, grouped by fingerprint.
+                        Find the errors of {project.name} by title, user, URL or
+                        tag.
                     </p>
                 </header>
 
@@ -376,6 +418,8 @@ export default function Index({
                     losses={losses}
                     canManage={can.manage}
                 />
+
+                <DiscardedNotice projectId={project.id} discarded={discarded} />
 
                 <FreshPill
                     count={fresh ?? 0}
@@ -416,6 +460,13 @@ export default function Index({
                     options={filters_options}
                     onChange={show}
                     onOpen={openShortId}
+                    members={members}
+                    indexing={issues.meta.indexing}
+                    // The props are of the last visit, so another URL has no path yet.
+                    urlPath={
+                        read.url === filters.url ? read.url_path : undefined
+                    }
+                    searchRef={search}
                     loading={loading}
                     showClear={failure !== null || issues.data.length > 0}
                 />
@@ -441,6 +492,7 @@ export default function Index({
                                   )
                         }
                         members={members}
+                        canDelete={can.manage}
                         onClear={() => {
                             selection.toggleAll(false);
                             document.getElementById(SELECT_ALL_ID)?.focus();
@@ -453,8 +505,8 @@ export default function Index({
                 <ShortcutsDialog
                     open={helpOpen}
                     onOpenChange={setHelpOpen}
-                    shortcuts={hotkeys.map(
-                        (hotkey) => SHORTCUT_HELP[hotkey.key],
+                    shortcuts={Object.values(SHORTCUT_HELP).filter(
+                        (help) => can.update || help.key !== 'e',
                     )}
                 />
             </div>

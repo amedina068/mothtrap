@@ -60,7 +60,7 @@ test.describe('alert rules page', () => {
         await page.goto(`/projects/${storefront?.id}/alerts`);
 
         await expect(
-            page.getByRole('heading', { level: 1, name: 'Alert rules' }),
+            page.getByRole('heading', { level: 1, name: 'Alerts' }),
         ).toBeVisible();
 
         // A rule card has an h2. The channel names are list items too.
@@ -99,7 +99,7 @@ test.describe('alert rules page', () => {
         await page.goto(`/projects/${projects[0].id}/alerts`);
 
         await expect(
-            page.getByRole('heading', { level: 1, name: 'Alert rules' }),
+            page.getByRole('heading', { level: 1, name: 'Alerts' }),
         ).toBeVisible();
         await expect(
             page.getByText('Only an owner or an admin can change the rules.'),
@@ -126,7 +126,7 @@ test.describe('alert rules page', () => {
             created = { id: await createProject(page, name), name };
             await page.goto(`/projects/${created.id}/alerts`);
             await expect(
-                page.getByRole('heading', { level: 1, name: 'Alert rules' }),
+                page.getByRole('heading', { level: 1, name: 'Alerts' }),
             ).toBeVisible();
         });
 
@@ -213,7 +213,7 @@ test.describe('alert rules page', () => {
             await expect(rule).toHaveCount(0);
             // The delete button left with its row. Focus goes to the h1.
             await expect(
-                page.getByRole('heading', { level: 1, name: 'Alert rules' }),
+                page.getByRole('heading', { level: 1, name: 'Alerts' }),
             ).toBeFocused();
 
             await checkEveryViewport(page, 'alerts-index-empty');

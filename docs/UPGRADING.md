@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, and from v0.10 to the next version. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, from v0.10 to v0.11, and from v0.11 to v0.12. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -143,17 +143,18 @@ The rules that put events into issues are new. There is nothing to configure, an
 
   A message with a secret in one of the new forms also changes, for example `password: 'x'`, `password: abc123` or `url='https://a.test/?token=x'`. In JSON text, `code` with 3 or fewer digits stays, for example `{"code":404}`. A longer number can be a code of one use from an SMS, so it does not stay. A message with `password=?`, `session=true` or `key=null` keeps its value now.
 - **What to do.** If a new issue has the same error as an old issue, resolve the old issue. An alert rule "A new issue" can send one alert for each of these errors. If the old issue is muted, the new one is not, so mute it again.
-- **A key that you need.** If the server filters a key that has no secret, open the settings page of the project and add the key to **Allowed keys**. For a form or a URL, write the full name, for example `user[token_type]`. The change applies to new events.
+- **A key that you need.** If the server filters a key that has no secret, open **Advanced** on the settings page of the project and add the key to **Allowed keys**. For a form or a URL, write the full name, for example `user[token_type]`. The change applies to new events.
 - **A downgrade to v0.9.2.** v0.9.2 does not know the new rules. Each error that had an event after the upgrade makes a new issue with its alert. If the old issue is muted, the new one is not. The new issues stay after the next upgrade.
 
-## From v0.10 to the next version
+## From v0.10 to v0.11
 
-Back up the `/data` volume first, as for each upgrade. The upgrade adds two migrations, and they run in this order:
+Back up the `/data` volume first, as for each upgrade. The section 0.11.0 of [CHANGELOG.md](../CHANGELOG.md) has all the changes. The upgrade adds four migrations, and they run in this order:
 
 1. `2026_12_24_000300_add_regressions_rules` adds the alert rule "Regressions" to the projects. It adds rows only.
-2. `2026_12_24_000400_add_hide_emails` adds the column `projects.hide_emails` with the default false. It changes no old row. The ingest waits for this migration and keeps the new events in the spool.
+2. `2026_12_24_000400_add_hide_emails` adds the column `projects.hide_emails` with the default false. It changes no old row.
+3. `2026_12_25_000100_add_event_clients` adds the columns `browser`, `os` and `device` to `events`, and the table `issue_clients`. It changes no old row. On SQLite, it also builds a new index of `events` and removes the old one. For 3,000,000 events, 4.7 GB, this took 18 seconds on a laptop, and the file grew by 0.1 GB. On Postgres, it builds no index of `events`, so it is fast on a large table. The ingest waits for this migration and keeps the new events in the spool.
 
-A downgrade to v0.10 is not tested. The new alert rules stay and continue to work. v0.10 does not read the new column, and the column has a default.
+A downgrade to v0.10 is not tested. The new alert rules stay and continue to work. v0.10 does not read the new columns and the new table.
 
 ### The PII rules
 
@@ -168,6 +169,9 @@ A downgrade to v0.10 is not tested. The new alert rules stay and continue to wor
 
 - **`client` in the answers.** The event in `GET /api/v1/issues/{issue}` and in `GET /api/v1/projects/{project}/events/{event}` has the new key `client` with `browser`, `os` and `device`. The event of the MCP tools `get-issue` and `get-event` has it too. A list of events does not have it. An old event also has the key.
 - **The user agent of a browser event.** If an event of a browser key has no `User-Agent` header, the server now stores the header of the HTTP call. To store no user agent, add the key word `user-agent` to the PII rules of the project. Then the value is `[Filtered]`.
+- **At most 200 tags.** The server stores at most 200 tags of an event, and `contexts.mothtrap.tags_omitted` has the number of the others. If an app sends more tags, put the data in `extra`. The events that you have keep their tags, and the filter finds them. The issue page and the answers show at most 100 tag keys of an issue, and `omitted_tags` has the number of the others.
+- **At most 50,000 values.** The server stores at most 50,000 values of the free data of an event, for example of `extra` and of the local variables. In a larger event, each list and object keeps its first items and says how many it lost. `contexts.mothtrap.values_omitted` has the number of lost values, and `omitted_values` in the answers includes it. A large real event has about 7,000 values. The events that you have do not change.
+- **The filters `browser:Chrome`, `os:iOS` and `device:iPhone`.** They find the new events. An old event has no value in the filter or in the tag summary, but `client` on its page shows the values.
 
 ### Alerts
 
@@ -190,3 +194,89 @@ These changes are for the clients of the MCP servers.
 - **The code locations.** An entry of `code_locations` has no `abs_path` and no `module`. It has `context_line` only when its frame is not in the answer. If a client reads them, read the frame that `exception` and `index` name: `exception` is the key `exception` of an entry of `exceptions`, and `index` is the key `index` of its frame. The list also has the frames of the cause exceptions.
 - **The file paths.** If a client puts a path in a shell command, read the keys of its location or its frame. If it has `path_note`, put the path in single quotes. In PowerShell, also use `-LiteralPath`. If it has `path_warning`, do not use the path. `cmd.exe` has no single quotes, so do not use a path with `path_note` there.
 - **The token of `mcp:connect --token=new`.** The new token cannot change a project or write a release. The tokens that you have do not change. If a script needs the other abilities, use `token:create --abilities=<list>`.
+
+## From v0.11 to v0.12
+
+CAUTION: Make the backup of [Backup](../README.md#backup) before the upgrade. The installer makes no backup. After an upload of source maps with no release, v0.11 cannot read the table `source_maps`. A return to v0.11 then needs this backup.
+
+The upgrade adds six migrations, and they run in this order:
+
+1. `2026_12_26_000100_add_mute_conditions_to_issues_table` adds five empty columns to `issues`.
+2. `2026_12_26_000200_add_deleted_at_to_issues_table` adds the empty column `issues.deleted_at` and a partial index. The index has no row at the start.
+3. `2026_12_26_000300_create_discarded_groups_table` creates an empty table.
+4. `2026_12_26_000400_add_issues_deleted_at_to_projects_table` adds the empty column `projects.issues_deleted_at`.
+5. `2026_12_27_000100_allow_source_maps_with_no_release` lets a source map have no release. On SQLite, it copies the table `source_maps`, which has one small row for each map. On Postgres, it changes the column and adds an index that is empty at first. If it cannot lock the table in 5 seconds, it stops and changes nothing. Then start the upgrade again.
+6. `2026_12_28_000100_create_issue_search_tables` creates the table `issue_terms`, which is empty, and the table `search_backfill`.
+
+The ingest waits for the migrations and keeps the new events in the spool. The migrations change no old row and do not touch `events`, so they are fast on a database with millions of events. A downgrade to v0.11 is not tested. If you deleted an issue less than one hour ago, wait until its events are gone before a downgrade. v0.11 does not know the status `deleted`.
+
+### Source maps
+
+- **Source maps with no release.** An event of protocol 1.4 finds its map by the debug ID of the file. The plugin `@mothtrap/vite` uploads the maps in each build. The uploads with a release continue to work, and there is no step for you.
+- **The daily prune keeps the maps longer.** A map stays for 90 days or more after its last use, and the days end at the newest build of the project. A project can thus use more disk space, up to `MOTHTRAP_SOURCE_MAP_PROJECT_MB`.
+- **A full project.** An upload now removes the oldest maps with no release to make room. It never removes a map of a release. If there is still no room, the upload gets `422`, as before.
+- **A limit for one event.** For one event, the ingest uses at most 50 MB of source maps. The first map always parses. The issue page says when some frames stay minified because of this limit.
+- **The code of a bundler.** A frame in the helper code of Vite 8 or Rolldown is no longer code of the app. This can change the group of an error only for browser apps that have such a frame. An app that you build with Vite 8 and that uses `import()` is the usual case. The issues and the events that you have do not change.
+  - Most errors stay in their issue, because the next event finds it by all its frames.
+  - An error whose only app frames were in the files `preload-helper`, `modulepreload-polyfill` or `rolldown-runtime` of a build opens a new issue one time.
+  - If a build after the upgrade moves the helper code to another file, or gives it another short name, an error with an older issue opens a new issue one time. After that, such a build does not change the issue.
+  - The rule finds the helper code in all builds only when the source maps have debug IDs. The plugin `@mothtrap/vite` adds them.
+
+### Issue search
+
+- **Old errors come in after the start.** A job reads the events that you have, the newest first, and adds their users and URLs to the search. On SQLite, it also adds their tags. The app and the ingest work during the job. In a test with 5 million events, the job read about 400 events per second, so it needs some hours for a database of this size. The issue list shows the percent until the job ends. The job needs the queue worker and the scheduler.
+- **More than one server.** If more than one server uses the same database, stop all of them before the upgrade. The search does not find the events that v0.11 writes at the same time as v0.12.
+- **A return to v0.11.** v0.11 does not write the search. If you return to v0.11 and then upgrade again, each start of the server finds the events of that time, and the job adds them.
+- **Disk space.** The table `issue_terms` has one row for each distinct user and path of an issue, and on SQLite for each tag value. In a test with 5 million events and 30 million tags on SQLite, it used about 2.5 GB of a database of 10 GB.
+- **More users.** An app that sends only `username` or `email` for a user showed `0` users. The new events count these users, and the job counts them for the old events.
+- **The REST API.** `GET /api/v1/projects/{project}/issues` now answers `422` for a query parameter that it does not have. Before, it ignored the parameter.
+- **Limits of one issue.** An issue keeps at most 100 environments and 1,000 releases for the filters. At 1,000 releases, the issue keeps its oldest 500, and of the newer ones the oldest goes first. A deploy or a source map always keeps a release.
+
+### Mute, delete and discard
+
+- **More alerts.** When a mute with a time ends, the rules "A resolved issue comes back" send an alert. Before, the issue came back with no message. This also applies to the mutes that you have. An issue that a person muted with no end stays muted.
+- **The "Mute" button.** One click now mutes the issue until it gets clearly worse. Before, the button opened a menu. The menu is now beside the button, and "Until I unmute it" is its last item.
+- **The REST API.** `{"status": "muted"}` alone still mutes with no end. To mute as the button does, also send `"mute_condition": "worse"`.
+- **The token ability `issues:delete`.** The new REST routes that delete an issue and stop a discard need this new ability. Your tokens with a list of abilities do not get it, so an agent or a script cannot delete with them. A token with no list of abilities (`*`) gets it. A new token has it only if you select it on the page **API tokens** or name it in `token:create --abilities`. The tokens of `install --with-token`, of `mcp:connect --token=new` and of the device login of the CLI do not have it.
+- **The `issue.regression` webhook.** For an issue whose mute ended, `data` has `mute` with `condition`, `count` and `muted_at`. If a client reads `issue.regression` as "a fix did not work", ignore the messages that have `data.mute`.
+
+### Email
+
+Mothtrap no longer sends with SMTP. If `MAIL_MAILER` is `smtp` or `failover`, change the mailer to Amazon SES or Resend. See [Set up email](../README.md#set-up-email) for the variables. Until the change, the instance takes events, but the emails do not leave the server. The Channels page and `mothtrap doctor` show a warning.
+
+### API tokens
+
+- **`projects:write` gives more power.** A token with `projects:write` can now also create, change and delete the alert rules of a project. The user of the token must be an admin or an owner. If a token must not do this, make a new token without `projects:write` and revoke the old one.
+- **`projects:read` shows more.** A token with `projects:read` can now read the names, ids and roles of the members, the alert rules, and the channels with no secret. An email channel shows its address, as the dashboard does.
+- **The token of `mcp:connect --token=new`.** It does not have `projects:write`, so it cannot use `create-alert-rule`.
+
+### MCP
+
+If you added Mothtrap to Claude Code before this version, the server is only in the folder where you ran the command. To use it in all your folders:
+
+1. In the old folder, run `claude mcp remove mothtrap`.
+2. Open **Account**, then **AI agents (MCP)**, and do the steps.
+
+Codex and Cursor need no change. A config that has the name `MOTHTRAP_TOKEN` continues to work.
+
+The tools have new arguments and fields. The calls that you have continue to work.
+
+- `list-issues` takes `user`, `url`, `assignee`, `seen`, `from` and `to`, with the values of the REST API. After the upgrade, a job adds the old events to the search. Until it ends, a search by `user`, `url` or `tag` has `meta.indexing`, the percent of the old events in the search. An empty list is then not final.
+- `mute-issue` takes `mute_condition` and `mute_count`. A call with only `issue_id` still mutes with no end.
+- The `health` of `get-project` and of `GET /api/v1/projects/{project}/health` has the new field `discarded`.
+
+If a script uses the output of `mcp:connect` or `install --with-token`, change the script:
+
+- The commands for Codex, Cursor and other agents have the variables `MOTHTRAP_CODEX_TOKEN`, `MOTHTRAP_CURSOR_TOKEN` and `MOTHTRAP_AGENT_TOKEN`. Set the variable that the field `token_env` names. For `connect.codex` of the install command, run `connect.codex_env` first.
+- The text output has other comment lines, and it starts the admin server in its own Claude Code session. In the JSON output, the old fields stay, and the fields `note`, `save_env`, `admin.claude_session` and `admin.warning` are new.
+
+### A generated API client
+
+The OpenAPI document had some wrong types. If you generated a client from it, generate the client again. The answers of the server keep their types.
+
+### Settings, passwords and doctor
+
+- **Project settings.** The retention, the limits and the PII rules are now in **Advanced** on the settings page of the project. The values do not change.
+- **Passwords.** A new password needs 12 characters or more. The app refuses a common password, for example `password1234`, and the email of the account. The passwords that you have continue to work.
+- **`doctor`.** The `mail` check is `ok` when the server has no mailer and no active email channel. If a script expects `warn` there, change the script. A `trusted_proxies` warning that v0.11 recorded goes away with the upgrade.
+- **The nginx config.** The new config of the installer also sends `X-Real-IP`. With an http `APP_URL`, `doctor` finds nginx only by this header. A config that you have continues to work. To add the header, put `proxy_set_header X-Real-IP $remote_addr;` in the `location` block.

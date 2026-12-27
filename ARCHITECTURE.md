@@ -82,7 +82,7 @@ teams                         team_user
 projects
 ├── id, organization_id (FK), team_id (FK, nullable), name, slug, platform
 ├── grouping_version, scrub_defaults (bool), scrub_rules (json), scrub_allow (json), hide_emails (bool, default false)
-└── rate_limit_per_minute, issue_limit_per_minute (default 100), event_retention_days (default 90)
+└── rate_limit_per_minute, issue_limit_per_minute (default 100), event_retention_days (default 90), issues_deleted_at
 
 project_event_losses          (primary key: project_id, hour, reason; written by Rust)
 └── project_id (FK), hour, reason, count, last_at
@@ -101,8 +101,8 @@ deploys                       (written by Rust, protocol 1.2)
 ├── environment, commit_sha, commit_repository, name, url
 └── started_at, finished_at, deployed_at, created_at
 
-source_maps                   (unique: release_id, name)
-├── id, project_id (FK), release_id (FK), name, source_file
+source_maps                   (unique: release_id, name; with no release: project_id, debug_id)
+├── id, project_id (FK), release_id (FK, nullable), name, source_file
 ├── debug_id (lowercase UUID, nullable), sha256 (names the file on disk), size
 └── last_used_at, created_at, updated_at
 
@@ -155,8 +155,8 @@ deploy_commit_scans           (one for each deploy with a commit)
 issues
 ├── id, project_id, fingerprint (unique in a project), secondary_hash, grouping_version
 ├── title, culprit, level, platform
-├── status (unresolved|resolved|muted), is_regression, regressed_at, resolved_at
-├── resolved_in_release, muted_until, assigned_user_id (FK)
+├── status (unresolved|resolved|muted|deleted), is_regression, regressed_at, resolved_at
+├── resolved_in_release, muted_until, mute_condition, mute_target, assigned_user_id (FK), deleted_at
 └── first_seen, last_seen, times_seen, times_sampled, users_seen, first_release, last_release
 
 events
@@ -171,10 +171,17 @@ event_tags                    issue_hourly_counts
 issue_sampled_counts          (primary key: issue_id, bucket, level, environment)
 └── issue_id (FK), bucket (10 seconds), level, environment, count
 
+discarded_groups              (unique: project_id, fingerprint)
+├── id, project_id (FK), fingerprint, secondary_hash, grouping_version, title, culprit, level
+└── events, last_event_at, discarded_by_user_id (FK, null on delete), created_at
+
 issue_environments            issue_releases
 └── project_id, issue_id,     └── project_id, issue_id, release
     environment                   (primary key: issue_id, release)
     (primary key: issue_id, environment)
+
+issue_clients                 (primary key: issue_id, key, value)
+└── project_id, issue_id (FK), key (browser, os or device), value, last_seen_day
 ```
 
 ### Alerts and collaboration
@@ -252,9 +259,11 @@ Handlers in `src/http/handlers/` stay small. A handler validates the input, call
 The write operations.
 
 - `create_instance_owner`: creates the owner, the first organization and the first project. The setup page and `install` both use it. `create_first_owner` takes a cache lock and checks again in the transaction, so two requests cannot make two owners.
+- `alert_rules`: checks, creates and changes the alert rules. The dashboard and the REST API use `RuleInput`, and a `PATCH` puts its fields on the stored rule and checks the result with the same rules. `create_missing_alert_rule` is for `create-alert-rule`: a second call returns the rule that exists.
 - `create_project`: creates a project with a Mothtrap server key and a browser key, so an SDK can send at once.
 - `invitations::invite`: makes an invitation link (7 days) for an email and a role. The Members page and the `invite-user` MCP tool use it. The table keeps only the SHA-256 of the token.
-- `issues`: resolve, unresolve, mute, assign and comment on an issue. The dashboard, the REST API and the MCP server use the same actions. `issues::tickets` creates, links and unlinks the tickets of an issue.
+- `issues`: resolve, unresolve, mute, assign, comment on and delete an issue. The dashboard, the REST API and the MCP server use the same actions. The MCP server has no delete and no mute condition. `issues::tickets` creates, links and unlinks the tickets of an issue.
+- `purge_issues`: deletes the rows of the deleted issues in small steps. `discarded_groups` stops a discard. "Mute, delete and discard" below gives the rules.
 - `project_repositories`: saves or removes the repository link of a project.
 - `linear_integration`: connects Linear, saves the default team, removes the key, and records a key that Linear refused.
 - `device_authorizations`: the device login of the client CLI (RFC 8628). `start` makes a device code and a user code, `find_pending`, `approve` and `deny` serve the approval page, `poll` answers the CLI, and `prune` deletes the expired rows. "Device login" below gives the rules.
@@ -281,6 +290,8 @@ The write operations.
 | `integrations::linear` | The Linear GraphQL calls, the URL parser of Linear issues and the error texts. "Tickets" below gives the rules. |
 | `services::issue_tickets` | The ticket providers of a project, the draft of a new ticket and the `tickets` field. "Tickets" below gives the rules. |
 | `services::suspect_commits` | The state of the suspect commit lookup of an issue, the queue of `FindSuspectCommits`, the limit of 100 lookups for each project in each hour, and the `suspect_commits` value of the issue page, the REST API and the MCP server. |
+| `queries::project_overview` | The health, the members and the channels of a project, for the REST API and the MCP tool `get-project`. It has no secret and no email of a member. `ChannelType::public_target` shows only the host of a URL, because each other part of a webhook URL can be a secret. |
+| `queries::channels::for_new_rule` | The channels of a rule that an agent adds: the channels of the general rules of the project, else the only channel of the organization. It never reads the channels of another project, because such a channel can belong to another client. In all other cases, `NoChannel` says why a person must act. |
 | `queries::*` | The read queries that do not fit one model, for example the issue list, the issue detail and the project stats. |
 
 ### Console commands (`src/console/`)
@@ -330,7 +341,7 @@ SDK ──HTTP──> app :8000 ──/api/ingest/v1/batch──> ingest handler
 4. The worker applies the uploaded source maps to the JavaScript frames (see "Source maps").
 5. The worker removes PII with the default rules (when `scrub_defaults` is true) and the `scrub_rules` of the project. The default rules do not filter the keys in `scrub_allow`. They filter email addresses only when `hide_emails` is true. The message for the hash keeps the rules of v0.10.0, so a change of the rules does not change the issues.
 6. The worker computes the fingerprint (see "Grouping").
-7. The worker writes in batches, one short transaction for each batch: insert the event and its tags, upsert the issue, add to `issue_hourly_counts`, and insert the new (issue, environment) and (issue, release) pairs. On SQLite, the first statement of the transaction takes the write lock.
+7. The worker reads a batch from the spool: up to 500 records, with at most 8 MiB together. A parsed event can be 40 times larger than its record. Thus the worker parses and finishes the records in groups of at most 1 MiB, or one larger record, and keeps only the compressed events. Then it writes in batches, one short transaction for each batch: insert the event and its tags, upsert the issue, add to `issue_hourly_counts`, and insert the new (issue, environment) and (issue, release) pairs. On SQLite, the first statement of the transaction takes the write lock. A write has a time limit of 60 seconds. If a batch reaches the limit, the next batch has one half of the records, down to one record. Each batch that the worker finishes makes the limit of records one quarter larger again. If one event reaches the limit alone, each next try has two times more time: 120, 240 and 480 seconds. After 4 time limits, the worker moves the event to the dead-letter folder. A try does not count if the database does not answer a ping. A wait for a lock ends at 30 seconds on Postgres and after the busy timeout on SQLite. Thus a locked database does not make the batch smaller.
 8. The worker writes an `issue_signals` row for a new issue, a regression, a rise of the issue level or a threshold match. The level of an issue is the level of its most severe event. A regression sets it to the level of the event that opened the issue. An event that does not open a resolved issue does not change it. A threshold rule with a `min_level` counts only the events of that level or more severe, because the browser key is public and one forged `fatal` event raises the level of an issue.
 9. The alert dispatcher reads the signals with `processed_at IS NULL`, sends the notifications and sets `processed_at`.
 
@@ -351,7 +362,21 @@ A loop sends the same error many times. It must not use the limit that the other
 
 **Lost events.** Each refusal after the key check, and each event that the worker drops, adds to a counter in memory (`ingest::losses`). The `ingest-losses` tick adds the counters to `project_event_losses` every 2 seconds: one row for each project, hour and reason. It is not a part of `ingest-counts`, because the repeats must not wait for the database. The issue list shows them (`queries::event_losses`).
 
-A regression: an event for a resolved issue sets `status = unresolved` and `is_regression = true` in the same transaction. If `resolved_in_release` is set, only an event from another release is a regression. A muted issue gets its events but no state change.
+A regression: an event for a resolved issue sets `status = unresolved` and `is_regression = true` in the same transaction. If `resolved_in_release` is set, only an event from another release is a regression. A muted issue gets its events, and an event can end its mute (see "Mute, delete and discard").
+
+### Mute, delete and discard
+
+**Mute.** The "Mute" button has one behavior: the issue is quiet until it gets clearly worse (`actions::issues::worse`). The issue comes back when 60 minutes have 10 times the events of its busiest hour before the mute, and at least 50 events. The events with no details count too. The busiest hour comes from the hourly counts of 30 days. When the error started a short time before the mute, its rate now gives the hour. The rate is the highest one of the last 1, 2, 5 and 10 minutes, so a new storm of an old error does not end its own mute. The times of less than 10 minutes need 50 events. The menu beside the button has the other ends: a time, a number of events, and no end.
+
+`ingest::store::mutes` ends the mute in the transaction of the event. First it compares the events after the mute with the target. Then it reads the counts of two clock hours, and only an issue near its target reads its events. So a muted loop costs one small read for each batch. On Postgres, more than one process can write, so the writer first locks the row of an issue with such a mute. Then the first record that reaches the target ends the mute. In a loop, one record can have many events, so the count in the alert can be higher than the target.
+
+The command `issues:unmute` ends a mute with a time (`actions::unmute_issues`). For the alert rules, each issue that comes back is a regression, and the signal has the reason in `mute`. The issue page and the alert say why it came back. A mute with no end sends nothing, because only a person ends it.
+
+**Delete.** An admin or an owner can delete an issue. The request changes only the issue row: it sets `deleted_at` and the status `deleted`, and it removes the two hashes. Each page and route hides the issue at once, and the next event of the error makes a new issue. The job `PurgeIssues` then deletes the rows of all the deleted issues: 500 events in each transaction, a wait as long as the transaction (on SQLite at least 100 ms), and at most 5 seconds in each run. So the ingest gets at least one half of the write time. After 5 seconds, the job queues its next run behind the waiting alerts. Each delete starts a new chain of runs, and the chain before it stops before its next step, so an alert waits for one run at most. The cache has the name of the newest chain. The daily prune starts a new chain when a deleted issue is older than one day. The server log keeps the issue id and the user id of each delete.
+
+The first delete also sets `projects.issues_deleted_at`. A project with no issue left then does not look like a new project, and the setup guide does not come back.
+
+**Discard.** "Delete and discard" also adds the hashes, the title and the culprit to `discarded_groups`, in the same transaction. They stay there until a person stops the discard. The ingest looks there only for an event that matches no issue, so a known error costs nothing more. It counts the event on the group and stores nothing. The event still uses the limits, because only the worker knows its group. The issue list says how many errors are discarded and how many events they had. Its link opens the page "Discarded errors", which has the list and one button to stop each discard.
 
 ### Alert delivery
 
@@ -366,7 +391,7 @@ The code is in `src/alerts/`, `src/jobs/` and `src/mail/`.
    - **Link.** An alert for a rise or a threshold links to the event of the signal (`event.url` in the webhook body), because the issue page opens on the newest event. If the database does not have the event, the alert links to the issue. If the retention deletes the event after the alert, the link opens the newest event with a notice. `issue.url` is always the page of the issue.
 3. In one transaction, the pass sets `processed_at` on the signal, queues one `SendAlertNotification` job for each channel, and sets `last_fired_at` on the matched rules. The transaction changes the signal only when `processed_at` is null, so two dispatchers never send the same signal. A `new_issue` signal of a project with a linked repository also queues `FindSuspectCommits` in this transaction, also when no rule matches. "Suspect commits" below gives the job. The queue gets the jobs after the commit. If the queue refuses a job at that time, the pass logs an error and does not run the signal again, so no channel gets the alert two times. If the process stops between the commit and the queue, that alert is lost. A signal with no match also gets `processed_at`. A signal that fails 5 times also gets `processed_at`.
 4. The job sends through `alerts::deliver`. A failure writes a safe text to `last_error`. The text holds a status code, never the answer of the destination or an address.
-5. The job has 3 tries, 10 s, 60 s and 300 s apart, and a 60 s limit. A permanent refusal fails the job with no other try. A permanent refusal is a 5xx reply of the mail server, or a 400, 401, 403 or 404 answer of Telegram. A Telegram 429 with `parameters.retry_after` releases the job for that wait (at most 3600 s). The release counts as a try.
+5. The job has 3 tries, 10 s, 60 s and 300 s apart, and a 60 s limit. A permanent refusal fails the job with no other try. A permanent refusal is a reply of the mail service that asks for other settings, or a 400, 401, 403 or 404 answer of Telegram. A Telegram 429 with `parameters.retry_after` releases the job for that wait (at most 3600 s). The release counts as a try.
 
 A channel can deliver when it is active, and when it is not an email channel on a server that sends no email. `queries::channels` has the one definition (`can_deliver`). The rules that a new channel joins, the channels of a new project, the messages after a save and the notices on the pages use it. A new channel of the channels page joins the rules of all the projects that reach no one. A new channel of the setup guide or of the alert rules joins only the rules of its project. The dispatcher sends to each active channel, so the log mailer still writes the emails to the log.
 
@@ -378,7 +403,7 @@ The webhook client (`alerts::webhook_http`) is the only network path of the URL 
 
 `notification_channels.config` holds the address, the URL, the signing secret and the Telegram bot token and chat ID. It uses the format of the Laravel `encrypted:array` cast, so the rows of v0.2.0 still decrypt. The plain text is the JSON object of the config. The cipher is AES-256-CBC with an HMAC-SHA256, with the key in `APP_KEY`. The column holds the base64 of the envelope `{"iv", "value", "mac", "tag"}`. A read tries `APP_KEY`, then each key in `APP_PREVIOUS_KEYS`.
 
-The framework has no SMTP transport. `mail::smtp` adds the `smtp` mailer with `lettre`. It reads `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SCHEME`, `MAIL_ENCRYPTION` and `MAIL_EHLO_DOMAIN`. `smtps`, `ssl` or port 465 use TLS from the first byte. Other settings use STARTTLS when the server offers it. Each command waits at most 10 s, and a send at most 30 s. The `failover` mailer tries `smtp`, then `log`.
+The emails use the `ses` and `resend` mailers of the framework, behind one guard (`mail::services`). The guard ends a send after 25 s and replaces the reply of the service with a fixed text (`mail::failure`). The framework stores the text of an error in `failed_jobs` and in the log, and a reply can hold an address or the AWS account. A refusal because of the domain, the key or the permission gets no other try. All other errors do. `services::mail_health` finds a mailer that cannot send: `log`, or a mailer with a variable that is not set. The old name `smtp` is a mailer that refuses each email, so an instance that still has it starts.
 
 The schedule is in `src/console/mod.rs`: `events:prune` each day at 03:15, `integrations:prune` at 03:30, `source-maps:prune` at 03:45, the statistics of the SQLite query planner (`optimize_database`) at 04:00, `issues:unmute` each minute, the queue of `ExpandReleaseCommit` every 5 minutes, the queue of the deploy scans (`ScanReleaseCommits`) each minute, and the two heartbeats each minute. The framework prunes the database cache, so the app has no cache prune task.
 
@@ -420,7 +445,7 @@ An issue of a Sentry or Rollbar SDK keeps its own fingerprint, so the same error
 | `GET /dashboard` | Goes to `/projects`. `auth` and `verified` middleware. |
 | `/projects`, `/members`, `/channels` | The projects of the organization, the members and the invitations, and the notification channels. |
 | `/integrations` | The GitHub App of the instance and the GitHub installations of the organization. "GitHub App" below gives the flows. |
-| `/projects/{project}/...` | The issues, an issue page, the releases, a release page with its deploys (`/releases/{release}`), the alert rules, the keys, the settings and the repository link of one project. Each handler takes an extractor of `http::access` (`ProjectMember`, `ProjectManager` or `ProjectIssue`), which checks the access before the handler runs. |
+| `/projects/{project}/...` | The issues, an issue page, the releases, a release page with its deploys (`/releases/{release}`), the alert rules, the keys, the settings, the discarded errors and the repository link of one project. Each handler takes an extractor of `http::access` (`ProjectMember`, `ProjectManager` or `ProjectIssue`), which checks the access before the handler runs. |
 | `GET /projects/{project}/first-event` | The first-run page of a project (`handlers::first_event`). It answers 404 for a user of another organization. |
 | `/settings/*` | Profile, security (password and two-factor), API tokens and appearance. The token page shows a new token one time. |
 | `GET, PUT, DELETE /device` | The approval page of the device login (`handlers::settings::device_authorizations`). Verified email and password confirmation, as the token page. `PUT` approves, `DELETE` denies. |
@@ -476,15 +501,19 @@ The client CLI gets a token with the OAuth 2.0 device authorization grant (RFC 8
 A CI job uploads the source maps of a JavaScript build. `.council/source-maps/PLAN.md` gives the design.
 
 - `POST /api/v1/projects/{project}/source-maps` takes `multipart/form-data`: `release` (the version), `url_prefix` (default `~/`) and `files[]` (1 to 20 maps, at most 50 MiB in all). The token needs `releases:write`, and each member of the project can upload. The upload creates the release when it does not exist. A name that exists in the release gets the new content.
+- With no `release`, each map must have a debug id. The row has a null `release_id`, and its key is (`project_id`, `debug_id`). A partial unique index keeps this key, so a second upload replaces the row. An event finds the map by `debug_meta`, with any release.
+- `POST /api/v1/projects/{project}/source-maps/missing` takes the debug id and the SHA-256 of up to 1,000 maps, and answers the ids that a build must upload. It compares each SHA-256 with the newest map of the id. It writes `updated_at` of the other maps at most one time each hour, so the prune and a full project keep the maps of a live build. After that write, it reads which maps still exist.
 - The name of a map is `url_prefix` and the file name of the part, for example `~/build/assets/app-3f9c2a1b.js.map`. `services::source_maps::name` refuses an absolute path, another scheme, a `..` segment, a backslash, a control character and a name longer than 1,024 bytes. `source_file` is the name with no `.map`, else the `file` key of the map in the folder of the name.
 - The upload reads only the header of each map (`version: 3`, `mappings` or `sections`, `file`, `debugId`). The content goes to `MOTHTRAP_SOURCE_MAP_DIR` (default `storage/app/source-maps`) at `<project id>/<sha256>.map`, through a temporary file and a rename. The name of the upload is never part of a path.
-- A project holds at most `MOTHTRAP_SOURCE_MAP_PROJECT_MB` of maps (default 1,024). An upload over the limit gets `422` and stores no row.
+- A project holds at most `MOTHTRAP_SOURCE_MAP_PROJECT_MB` of maps (default 1,024). An upload over the limit gets `422` and stores no row. Before that, an upload removes maps with no release until the new maps fit. First go the maps that no event used in the last 24 hours, the oldest use first. Then go the others, the oldest build first. It never removes a map of a release, or a map that a build used in the last 24 hours. An event cannot protect a map, because the debug ids are public and any person can send an event. On Postgres, the removal tests the time of the build again, so a map that another build marks at that moment stays. The upload then chooses again one time.
 - `GET /api/v1/projects/{project}/releases/{release}/source-maps` lists the maps of a release, and `DELETE /api/v1/projects/{project}/source-maps/{source_map}` removes one. No route serves the content of a map, because a map holds source code. The release page lists the maps (the prop `sourceMaps`: 200 rows at most, the count and the total size).
-- The ingest worker applies the maps (`ingest::source_maps` and `ingest_core::symbolicate`, with the crate `sourcemap` of getsentry). The parse step runs on a blocking thread. Then one async step reads the rows of each new (project, release) pair and each new debug id, and keeps them for 30 seconds. Then a second blocking step applies the maps, scrubs and groups. The HTTP path of the ingest does not change.
-- A frame finds its map by the release of the event and the URL: the full URL, then `~/` and the path (the Mothtrap browser SDK). Before v0.9.0, the events of the Sentry JavaScript SDKs also found a map by the debug id of their `debug_meta` image. `docs/event-model.md`, "Source maps", gives the frame rules. The original path goes into `filename` and the bundle URL stays in `abs_path`, so the code links work for JavaScript. The minified frames stay in `raw_stacktrace`.
-- The parsed maps stay in an LRU cache of `MOTHTRAP_SOURCE_MAP_CACHE_MB` (default 256). The weight of a map is 3 times its file size. A larger map is parsed for one batch only. A map that does not read or parse leaves the frames minified and logs one warning each hour. The worker writes `last_used_at` at most one time each hour for each map.
+- The ingest worker applies the maps (`ingest::source_maps` and `ingest_core::symbolicate`, with the crate `sourcemap` of getsentry). The parse step runs on a blocking thread. Then one async step reads the rows of each new (project, release) pair and each new debug id (500 ids in one query), and keeps them for 30 seconds. The answer that a debug id has no map stays for 5 seconds, because a server that builds in the live folder can send errors before the upload ends. The rows of at most 10,000 releases and 10,000 debug ids stay in memory, because the keys come from the events. Then a second blocking step applies the maps, scrubs and groups. The HTTP path of the ingest does not change.
+- A frame first finds its map by the debug id of its file in `debug_meta` (protocol 1.4). When more maps of the project have the id, the last upload wins. Else a frame finds its map by the release of the event and the URL: the full URL, then `~/` and the path. The ids come from a public key, so the lookup always has the project. `docs/event-model.md`, "Source maps", gives the frame rules. The original path goes into `filename` and the bundle URL stays in `abs_path`, so the code links work for JavaScript. The minified frames stay in `raw_stacktrace`.
+- A position with no source in its map is code of the bundler when its function has no name and a newer frame of the app has a source. With a map of a debug id, a position with no token also has no source. A map of a release can be of another build, so there the frame stays. A file such as `preload-helper-<hash>.js` with no map is also code of the bundler. `ingest_core::symbolicate` sets `in_app` to false and `FrameNotes::bundler`. The grouping then reads the frame only in the secondary hash, so an event still finds its older issue.
+- The parsed maps stay in an LRU cache of `MOTHTRAP_SOURCE_MAP_CACHE_MB` (default 256). The weight of a map is 3 times its file size. A larger map stays for one batch at most, and a batch keeps the maps of one event (50 MB of files) outside the cache. A map that does not read or parse leaves the frames minified and logs one warning each hour. The worker tries a missing file again after 30 seconds, because a new upload can write it. The worker writes `last_used_at` at most one time each hour for each map.
+- One event uses at most 50 MB of map files. The first map always parses. A map in memory counts too, so the frames and the issue of an event do not depend on the memory. A frame over the limit gets `source_map_skipped`.
 - `queries::issue_detail` gives each exception `raw_frames`: the minified frames, most recent first, with no code link, or null. The issue page and the REST API read it. The MCP tools `get-issue` and `get-event` give it in the section `exceptions`. The stack trace of the issue page shows the original frames, and the button **Show minified frames** shows `raw_frames`.
-- `source-maps:prune` removes each map whose `last_used_at`, else `created_at`, is older than the event retention of its project. Then it removes the files and the project folders that no row names, and the temporary files older than one hour. `--dry-run` removes nothing. The purge of a deleted project removes its folder.
+- `source-maps:prune` removes each map that no upload, no build and no event used for the event retention of its project, or for 90 days when the retention is shorter. The days end at the newest upload of the project, not today. Thus the maps of the newest build always stay. Then it removes the files and the project folders that no row names, and the temporary files older than one hour. `--dry-run` removes nothing. The purge of a deleted project removes its folder.
 
 ## Code links
 
@@ -585,10 +614,10 @@ A member creates a ticket of an issue in GitHub or Linear, or links the URL of a
 - The app has its own session login, password reset, email verification and two-factor authentication (`src/http/handlers/`). The sessions are in the database.
 - There is no public registration. The setup page creates the owner. An owner or an admin invites other people on the Members page. The page shows the invitation link one time, and the person opens it to make an account or to join with an existing account.
 - The secret, QR code and recovery codes routes of two-factor authentication answer only before the confirmation. After the confirmation, they answer 404. The recovery codes show one time after the confirmation and after a new set is made.
-- The owner (`users.is_owner`) runs the instance. The CLI-only actions are: create the owner, promote or demote a user, rotate keys, revoke all tokens and delete data.
+- The owner (`users.is_owner`) runs the instance. The CLI-only actions are: create the owner, promote or demote a user, revoke all tokens and delete data. An admin of the organization rotates a key on the Keys page.
 - In an organization, a user has the role `owner`, `admin` or `member`. A request for a project checks that the user belongs to the organization of the project. Otherwise it answers 404.
 
-API tokens (`services::api_tokens`) have abilities: `issues:read`, `issues:write`, `projects:read`, `projects:write`, `releases:read` and `releases:write`. `releases:write` uploads and removes source maps. The `instance_admin` ability is only for the admin MCP route, and its token expires in 7 days or less. `api_tokens::AGENT` is the smaller list of `mcp:connect --token=new`: it cannot change a project or write a release.
+API tokens (`services::api_tokens`) have abilities: `issues:read`, `issues:write`, `issues:delete`, `projects:read`, `projects:write`, `releases:read` and `releases:write`. `releases:write` uploads and removes source maps. `issues:delete` deletes issues and stops a discard. `issues:write` does not give it, and `api_tokens::default_abilities` does not have it, because many tokens go to an agent and a person cannot undo a delete. The `instance_admin` ability is only for the admin MCP route, and its token expires in 7 days or less. `api_tokens::AGENT` is the smaller list of `mcp:connect --token=new`: it cannot delete an issue, change a project or write a release.
 
 ### The Text from Outside in the MCP Answers
 
@@ -598,6 +627,7 @@ The browser key of a project is public, so any person can send an event. Its tit
 - `mcp::text::Cleaner` shows each control character and each invisible character as a code, for example `<U+202E>`. In a field of one line, a line break is a code too. A cut text ends in `…`, and the answer has `truncated`. The work stops at the limit of the text, so a long text costs no more than a short one.
 - `mcp::product::compact` makes the answers of `get-issue` and `get-event` from `queries::issue_detail`. An answer has at most 24,000 characters of JSON, with the escapes. The summary gives the space in the order of importance: the issue, the messages, the crash frame with its source lines, the code locations, the frame of the root cause, and then the other parts. No part has space of its own, so the space that a part does not use goes to the next one. At the end, each part that is not complete grows. `omitted` has the counts of each part that is not complete. A section is a list of items with a stable order, so `offset` reads the event in parts. A copy of a value stops at the limit, and a section makes only the items of its part. As a result, an event of 1 MB adds almost no memory to an answer.
 - `mcp::product::locations` makes `code_locations`. The sender writes the paths, so an attacker can name any file. The path of the sender stays as evidence. `repository_path` is the path to open. `mcp::product::safe_path` gives each path one of three levels. A plain path is one name in bash, zsh and PowerShell, with quotes and with no quotes. A path with a mark such as `(shop)` or `$id` has `path_note`, and it is one name only in single quotes. PowerShell commands read `[slug]` as a wildcard, also in single quotes, so they need `-LiteralPath` too. A scheme such as `webpack:` or `node:` must be in the list of known schemes, because PowerShell reads `env:NAME` as a variable of the environment. All the other paths have `path_warning` and no `repository_path`. The known limit: a path with `path_note` that is not in single quotes can run a command, for example `src/a&id`. The module finds the usual forms, but it does not promise more.
+- `mcp::product::project` makes the answer of `get-project`. It uses the first size of `SIZES` that fits in 24,000 characters. `omitted` counts the rows that are not in the answer and names the REST routes that have them.
 - `queries::issue_history` reads the comments and the activity oldest first, so an offset stays correct when a new row arrives.
 - The admin tools `read-recent-errors` and `get-queue-health` use the same cleaner, because a log can quote an event.
 - `mcp::product::call` answers `missing_ability` for a tool that `tools/list` hides. Only a name that no tool has is the protocol error `-32602`.

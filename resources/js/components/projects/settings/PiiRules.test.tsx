@@ -50,7 +50,7 @@ describe('PiiRules', () => {
         const input = screen.getByLabelText('Allowed keys');
         expect(input).toHaveAttribute('aria-invalid', 'true');
         expect(input).toHaveAccessibleDescription(
-            /do not filter a key with exactly this name.*An allowed key can have letters only\.$/,
+            /^Keys with these exact names are not hidden.*Do not add a key that can have a secret\. An allowed key can have letters only\.$/,
         );
         expect(screen.getByLabelText('Extra key words')).not.toHaveAttribute(
             'aria-invalid',
@@ -86,10 +86,24 @@ describe('PiiRules', () => {
         const box = screen.getByLabelText('Hide email addresses');
         expect(box).not.toBeChecked();
         expect(box).toHaveAccessibleDescription(
-            'Filter each address in new events. The email of the user and the tags stay.',
+            'Hides each address in new events. The email of the user and the tags stay.',
         );
         fireEvent.click(box);
         expect(onHideEmailsChange).toHaveBeenLastCalledWith(true);
+    });
+
+    it('links to the full list of the default rules', () => {
+        renderRules();
+
+        expect(
+            screen.getByLabelText('Use the default rules'),
+        ).toHaveAccessibleDescription(
+            'Hides passwords, tokens, cookies and card numbers. Full list',
+        );
+        expect(screen.getByRole('link', { name: 'Full list' })).toHaveAttribute(
+            'href',
+            expect.stringContaining('docs/event-model.md#pii-rules'),
+        );
     });
 
     it('needs the default rules to hide email addresses', () => {

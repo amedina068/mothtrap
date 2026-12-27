@@ -319,6 +319,10 @@ pub struct Frame {
     /// The local variables.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vars: Option<Object>,
+    /// True when the frame has a source map that the worker did not read, because the maps of the event
+    /// are over the limit of one event.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub source_map_skipped: bool,
     /// The facts for the grouping. The JSON of the event does not have them.
     #[serde(skip)]
     pub notes: FrameNotes,
@@ -328,9 +332,12 @@ pub struct Frame {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FrameNotes {
     /// The server, and not the SDK, says that the frame is not code of the app: it is the entry
-    /// script of a framework, or native code with no file. Version 1 of the grouping still reads
-    /// such a frame as code of the app.
+    /// script of a framework, native code with no file, or code of the bundler. Version 1 of the
+    /// grouping still reads such a frame as code of the app.
     pub outside_app: bool,
+    /// The bundler wrote the code of the frame, for example the code of Vite around `import()`. The
+    /// next build can put it into another file, so its file does not decide the issue.
+    pub bundler: bool,
     /// A source map gave the place of the frame but no name, and `function` is a name of the build.
     pub build_name: bool,
     /// The functions and the classes around the line in the original source of the map.

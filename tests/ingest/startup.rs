@@ -127,6 +127,71 @@ async fn the_worker_waits_for_the_first_load_of_the_keys(laravel: Application) {
     assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 1);
 }
 
+/// The check for events of an old version can fail. The worker writes no batch before the check
+/// succeeds, because a batch moves the mark above the events of the old version, and no later start
+/// can find them.
+#[laravel::test]
+async fn the_worker_waits_until_it_checked_for_events_of_an_old_version(laravel: Application) {
+    let mut app = TestApp::new(&laravel).await;
+    let first = json!({"message": "Before the return", "platform": "python"});
+    assert_eq!(send_event(&app, &first).await.status, StatusCode::ACCEPTED);
+    app.process().await;
+    // The job ended, and then an old version stored the event: the mark does not have it.
+    app.exec(
+        "UPDATE search_backfill SET first_event_id = 0, end_event_id = 1, before_event_id = 1, \
+         finished_at = CURRENT_TIMESTAMP, last_event_id = 0",
+    )
+    .await;
+    let old = app.count("SELECT MAX(id) FROM events").await;
+    // The check cannot open the job. A batch can still write its mark.
+    match app.backend {
+        Backend::Sqlite => {
+            app.exec(
+                "CREATE TRIGGER block_check BEFORE UPDATE OF first_event_id ON search_backfill \
+                 BEGIN SELECT RAISE(ABORT, 'blocked'); END",
+            )
+            .await;
+        }
+        Backend::Postgres => {
+            app.exec(
+                "CREATE FUNCTION block_check() RETURNS trigger LANGUAGE plpgsql AS \
+                 'BEGIN RAISE EXCEPTION ''blocked''; END'",
+            )
+            .await;
+            app.exec(
+                "CREATE TRIGGER block_check BEFORE UPDATE OF first_event_id ON search_backfill \
+                 FOR EACH ROW EXECUTE FUNCTION block_check()",
+            )
+            .await;
+        }
+    }
+    // The restart also sets the check on each tick, so the test does not wait 2 seconds.
+    let app = app.with_settings(|s| s.schema_poll = Duration::ZERO).await;
+    let second = json!({"message": "After the return", "platform": "python"});
+    assert_eq!(send_event(&app, &second).await.status, StatusCode::ACCEPTED);
+
+    laravel.tick(WORKER_TICK).await.expect("the tick runs");
+
+    assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 1);
+    assert_eq!(app.state.spool().pending(), 1, "the event stays in the spool");
+    assert_eq!(report(&app)["worker"]["status"], "waiting", "{}", report(&app));
+
+    let drop = match app.backend {
+        Backend::Sqlite => "DROP TRIGGER block_check",
+        Backend::Postgres => "DROP TRIGGER block_check ON search_backfill",
+    };
+    app.exec(drop).await;
+    laravel.tick(WORKER_TICK).await.expect("the tick runs");
+
+    assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 2);
+    // The job has the event of the old version again.
+    let range = format!(
+        "SELECT COUNT(*) FROM search_backfill WHERE finished_at IS NULL AND first_event_id <= {old} \
+         AND end_event_id = {old} + 1"
+    );
+    assert_eq!(app.count(&range).await, 1);
+}
+
 /// Two processes on one spool folder write and delete the same segment files. The second start
 /// must fail with a clear message.
 #[laravel::test]

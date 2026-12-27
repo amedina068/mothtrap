@@ -4,7 +4,7 @@
 mod cli_support;
 
 use app::models::{PersonalAccessToken, User};
-use app::services::api_tokens::{self, PRODUCT};
+use app::services::api_tokens;
 use cli_support::{first_project, owner, run_json};
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -15,13 +15,25 @@ fn list(items: &[&str]) -> Vec<String> {
 }
 
 #[laravel::test]
-async fn create_gives_the_first_owner_every_product_ability_by_default(app: Application) -> laravel::Result<()> {
+async fn create_gives_the_first_owner_every_product_ability_but_the_delete_by_default(
+    app: Application,
+) -> laravel::Result<()> {
     let owner = owner().await?;
     let (code, json, _) = run_json(&app, &["token:create", "--name=agent"]).await;
 
     assert_eq!(code, 0);
     let token = &json["data"]["token"];
-    assert_eq!(token["abilities"], json!(PRODUCT));
+    assert_eq!(
+        token["abilities"],
+        json!([
+            "issues:read",
+            "issues:write",
+            "projects:read",
+            "projects:write",
+            "releases:read",
+            "releases:write"
+        ])
+    );
     assert_eq!(token["user"], json!({ "id": owner.id, "email": "owner@example.com" }));
     assert!(token["expires_at"].is_null());
 
@@ -264,7 +276,6 @@ async fn the_cli_and_mcp_share_the_created_token_json(app: Application) -> larav
         .expect("a valid token request");
     let json = api_tokens::created_json(&created, &owner)?;
 
-    assert_eq!(api_tokens::default_abilities(), PRODUCT);
     assert_eq!(json["value"], created.plain_text);
     assert_eq!(json["name"], "agent");
     assert_eq!(json["user"]["email"], owner.email);

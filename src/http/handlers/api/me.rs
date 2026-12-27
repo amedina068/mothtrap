@@ -11,7 +11,7 @@ use crate::services::{current_organization, instance_status};
 use crate::support::utc;
 
 /// The token shows its id, name, abilities and times. Never its secret or its hash. `abilities`
-/// lists the product abilities that the token can use, so a token with no list shows all six.
+/// lists the product abilities that the token can use, so a token with no list shows all of them.
 pub async fn show(token: ApiToken) -> laravel::Result<Response> {
     let organizations: Vec<_> = current_organization::memberships(&token.user)
         .await?

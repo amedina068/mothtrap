@@ -246,6 +246,31 @@ describe('TagSummary', () => {
         expect(button).toHaveAccessibleName('Show 8 tags');
     });
 
+    it('says how many more tags the events have', () => {
+        const { rerender } = render(
+            <TagSummary tags={tags} issuesPath={issuesPath} />,
+        );
+        expect(screen.queryByText(/more tags?/)).not.toBeInTheDocument();
+
+        rerender(
+            <TagSummary tags={tags} omitted={1200} issuesPath={issuesPath} />,
+        );
+        expect(
+            screen.getByText(
+                'The events have 1,200 more tags. The page does not show them.',
+            ),
+        ).toBeInTheDocument();
+
+        rerender(
+            <TagSummary tags={tags} omitted={1} issuesPath={issuesPath} />,
+        );
+        expect(
+            screen.getByText(
+                'The events have 1 more tag. The page does not show it.',
+            ),
+        ).toBeInTheDocument();
+    });
+
     it('shows 7 characters of a commit and keeps the full value in the link', () => {
         const sha = '9f2c1ab47de05b3c8a61f0d2e7b94c5a13d8e6f0';
         render(
@@ -273,15 +298,29 @@ describe('TagSummary', () => {
     });
 
     it('names the limit only when the counts can leave out events', () => {
-        const { rerender } = render(
-            <TagSummary tags={tags} issuesPath={issuesPath} events={5000} />,
+        const summary = (events: number, omitted = 0) => (
+            <TagSummary
+                tags={tags}
+                omitted={omitted}
+                issuesPath={issuesPath}
+                events={events}
+            />
         );
-        expect(screen.queryByText(/5,000/)).not.toBeInTheDocument();
+        const text = 'Newest events, at most 5,000';
+        const { rerender } = render(summary(5000));
+        expect(screen.queryByText(text)).not.toBeInTheDocument();
 
-        rerender(
-            <TagSummary tags={tags} issuesPath={issuesPath} events={5001} />,
-        );
-        expect(screen.getByText('Newest 5,000 events')).toBeInTheDocument();
+        rerender(summary(5001));
+        expect(screen.getByText(text)).toBeInTheDocument();
+
+        // The server also stops after 50,000 tags. An event has each key one
+        // time at most, so 500 events with 100 keys cannot have more.
+        const more = 100 - tags.length;
+        rerender(summary(500, more));
+        expect(screen.queryByText(text)).not.toBeInTheDocument();
+
+        rerender(summary(501, more));
+        expect(screen.getByText(text)).toBeInTheDocument();
     });
 
     it('shows no copy button on a tag value', () => {

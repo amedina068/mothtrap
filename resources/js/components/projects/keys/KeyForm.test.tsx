@@ -84,7 +84,11 @@ const browserKey: ProjectKey = {
     allowed_origins: ['https://shop.example.com'],
 };
 
-function renderForm(projectKey: ProjectKey) {
+function renderForm(
+    projectKey: ProjectKey,
+    projectRateLimit: number | null = null,
+    defaultRateLimit: number | null = 1000,
+) {
     const onOpenChange = vi.fn();
     const onFlash = vi.fn();
 
@@ -94,6 +98,8 @@ function renderForm(projectKey: ProjectKey) {
             onOpenChange={onOpenChange}
             projectId={7}
             projectKey={projectKey}
+            projectRateLimit={projectRateLimit}
+            defaultRateLimit={defaultRateLimit}
             onFlash={onFlash}
         />,
     );
@@ -140,6 +146,33 @@ describe('KeyForm', () => {
             },
         ]);
     });
+
+    it.each<[number | null, number | null, string, string]>([
+        [
+            600,
+            1000,
+            '600 (project)',
+            'The limit of the project also applies: 600 events each minute.',
+        ],
+        [
+            null,
+            1000,
+            '1,000 (default)',
+            'If it is empty, the default of the project applies: 1,000 events each minute. A limit here replaces the default.',
+        ],
+        [null, null, 'No limit', 'If it is empty, the key has no limit.'],
+    ])(
+        'says which limit applies with the project limit %s and the default %s',
+        (projectLimit, defaultLimit, placeholder, hint) => {
+            renderForm(browserKey, projectLimit, defaultLimit);
+
+            const field = screen.getByLabelText(
+                'Rate limit (events each minute)',
+            );
+            expect(field).toHaveAttribute('placeholder', placeholder);
+            expect(field).toHaveAccessibleDescription(hint);
+        },
+    );
 
     it('edits the allowed origins of a browser key, one origin on each line', () => {
         renderForm(browserKey);

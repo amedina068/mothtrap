@@ -280,7 +280,29 @@ async fn list_users_returns_every_user(_app: Application) -> laravel::Result<()>
     Ok(())
 }
 
+fn mail_app() -> Application {
+    app::testing::configure_with_mail().create()
+}
+
+/// The log mailer writes the email to the log of the server, so the person gets no email.
 #[laravel::test]
+async fn invite_user_says_that_the_log_mailer_sends_no_email(_app: Application) -> laravel::Result<()> {
+    owner().await?;
+    let _mail = mail::fake();
+
+    let data = payload("invite-user", json!({ "email": "new@example.com", "confirm": true })).await;
+
+    assert_eq!(data["status"], "created");
+    assert_eq!(data["email_sent"], false);
+    assert_eq!(
+        data["email_error"],
+        "The email was not sent. Give invite_url to the person."
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = mail_app)]
 async fn invite_user_makes_an_organization_invitation_and_sends_the_link(_app: Application) -> laravel::Result<()> {
     let owner = owner().await?;
     let mail = mail::fake();
@@ -375,7 +397,7 @@ async fn create_api_token_returns_a_preview_and_expires_in_90_days_by_default(
     assert_eq!(preview["confirm_required"], true);
     assert_eq!(preview["preview"]["action"], "create");
     assert_eq!(preview["preview"]["user"]["email"], "owner@example.com");
-    assert_eq!(preview["preview"]["abilities"], json!(PRODUCT));
+    assert_eq!(preview["preview"]["abilities"], json!(api_tokens::default_abilities()));
     assert_eq!(&preview["preview"]["expires_at"].as_str().unwrap()[..10], day(90));
     assert_eq!(PersonalAccessToken::query().count().await?, 0);
 
@@ -398,7 +420,7 @@ async fn token_tools_create_product_tokens_only_and_revoke_after_a_preview(_app:
     owner().await?;
 
     let data = payload("create-api-token", json!({ "name": "agent", "confirm": true })).await;
-    assert_eq!(data["token"]["abilities"], json!(PRODUCT));
+    assert_eq!(data["token"]["abilities"], json!(api_tokens::default_abilities()));
     let id = data["token"]["id"].as_i64().unwrap();
 
     let admin_token = failure(
@@ -461,6 +483,16 @@ async fn settings_change_only_through_the_allowlist_and_after_a_preview(_app: Ap
     .await;
     assert!(first_project().await?.rate_limit_per_minute.is_none());
 
+    for (value, stored) in [("25", Some(25)), ("none", None)] {
+        let changed = payload(
+            "set-setting",
+            json!({ "project": "shop", "key": "issue_limit_per_minute", "value": value, "confirm": true }),
+        )
+        .await;
+        assert_eq!(changed["status"], "changed");
+        assert_eq!(first_project().await?.issue_limit_per_minute, stored);
+    }
+
     let hidden = payload(
         "set-setting",
         json!({ "project": "shop", "key": "hide_emails", "value": "true", "confirm": true }),
@@ -477,6 +509,10 @@ async fn settings_change_only_through_the_allowlist_and_after_a_preview(_app: Ap
         ),
         (
             json!({ "project": "shop", "key": "event_retention_days", "value": "0", "confirm": true }),
+            "invalid_setting_value",
+        ),
+        (
+            json!({ "project": "shop", "key": "issue_limit_per_minute", "value": "0", "confirm": true }),
             "invalid_setting_value",
         ),
         (

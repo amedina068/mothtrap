@@ -2,7 +2,6 @@ use laravel::cookie::EncryptCookies;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::{SpoofMethods, TokenMismatch};
 use laravel::prelude::*;
-use laravel::validation::PasswordRule;
 use laravel::{inertia, model};
 
 use crate::config::env_names;
@@ -12,7 +11,9 @@ use crate::http::middleware::{HandleInertiaRequests, encrypt_history, redirect_t
 use crate::ingest::Ingest;
 use crate::ingest::http::except_ingest::ExceptIngest;
 use crate::models::User;
+use crate::services::heartbeats;
 use crate::services::local_rate_limit::LocalRateLimits;
+use crate::services::password_rules;
 use crate::services::proxy_trust::ProxyTrust;
 use crate::{routes, view};
 
@@ -25,15 +26,14 @@ pub fn configure() -> ApplicationBuilder {
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
         })
-        .with_config(|config, env| {
-            crate::mail::smtp::configure_mail(&mut config.mail, env);
+        .with_config(|config, _| {
+            crate::mail::services::configure(&mut config.mail);
         })
         .with_services(|app| {
-            let rule = password_rule(app.config().app.env.is_production());
-            app.instance(rule);
+            crate::mail::services::register(app);
+            app.instance(password_rules::rule(app.config().app.env.is_production()));
             app.instance(LocalRateLimits::default());
             app.instance(ProxyTrust::default());
-            crate::mail::smtp::register(app);
             app.singleton(async |app| Ingest::from_config(app.config()).await);
         })
         .with_ticks(|ticks, _| {
@@ -70,6 +70,16 @@ pub fn configure() -> ApplicationBuilder {
                 .name(crate::ingest::LOSSES_TICK)
                 .when(laravel::foundation::Host::is_server)
                 .run_on_shutdown();
+            // One time at start: `doctor` then knows that the first heartbeats are still to come.
+            ticks
+                .every(3650.days(), async || {
+                    if let Err(error) = heartbeats::server_started().await {
+                        tracing::debug!(error = %format_args!("{error:#}"), "The app cannot record its start.");
+                    }
+                })
+                .name("server-started")
+                .when(laravel::foundation::Host::is_server)
+                .immediately();
             // The server, the queue worker and the long-running commands log the old variable
             // names one time, at start.
             ticks
@@ -145,16 +155,6 @@ pub fn for_command(app: ApplicationBuilder, command: Option<&str>) -> Applicatio
 
 pub fn create() -> Application {
     configure().create()
-}
-
-/// The password rules of each form: strict in production,
-/// and no extra rule in other environments.
-fn password_rule(production: bool) -> PasswordRule {
-    if production {
-        PasswordRule::min(12).letters().mixed_case().numbers().symbols()
-    } else {
-        PasswordRule::min(1)
-    }
 }
 
 /// Logs one warning when a variable has its old `RUSTYBAR_*` name, one time in each process.

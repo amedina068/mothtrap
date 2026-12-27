@@ -5,14 +5,14 @@
 pub mod mothtrap;
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use serde_json::{Map, Value};
 
 use crate::limits::{
     KEEP_OLDEST_FRAMES, MAX_CONTEXT_LINE_CHARS, MAX_CONTEXT_LINES, MAX_CONTEXT_VALUE_CHARS, MAX_DEPTH,
     MAX_FINGERPRINT_PART_CHARS, MAX_FRAMES, MAX_FREE_STRING_CHARS, MAX_PLATFORM_CHARS, MAX_SDK_NAME_CHARS,
-    MAX_SDK_PACKAGE_NAME_CHARS, MAX_SDK_VERSION_CHARS, MAX_TAG_KEY_CHARS, MAX_TAG_VALUE_CHARS, MAX_URL_CHARS,
+    MAX_SDK_PACKAGE_NAME_CHARS, MAX_SDK_VERSION_CHARS, MAX_TAG_KEY_CHARS, MAX_TAG_VALUE_CHARS, MAX_TAGS, MAX_URL_CHARS,
 };
 use crate::model::{
     Contexts, DeviceContext, Endpoint, Event, Frame, Level, Message, NamedContext, Object, Sdk, SdkPackage, StringMap,
@@ -621,12 +621,8 @@ pub(crate) fn is_empty(contexts: &Contexts) -> bool {
 
 /// The keys of a context that are not typed fields, as a free-form object.
 fn rest(context: &Map<String, Value>, typed: &[&str]) -> Map<String, Value> {
-    let rest: Map<String, Value> = context
-        .iter()
-        .filter(|(key, _)| !typed.contains(&key.as_str()))
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect();
-    free_map(&rest)
+    let rest = context.iter().filter(|(key, _)| !typed.contains(&key.as_str()));
+    rest.map(|(key, value)| (key.clone(), free_value(value, 1))).collect()
 }
 
 pub(crate) fn named_context(context: &Map<String, Value>) -> NamedContext {
@@ -670,15 +666,40 @@ pub(crate) fn hex_id(value: Option<&Value>, length: usize) -> Option<String> {
     (id.len() == length && id.chars().all(|c| c.is_ascii_hexdigit())).then_some(id)
 }
 
-pub(crate) fn tags(value: &Value) -> Option<StringMap> {
+/// The tags that the server reads itself. They win over an event column or
+/// over the user agent, so an event with too many tags keeps them.
+const SERVER_TAGS: [&str; 5] = ["environment", "release", "browser", "os", "device"];
+
+/// The first `MAX_TAGS` tags in the order of the SDK, and the number of the
+/// other tags.
+pub(crate) fn tags(value: &Value) -> Option<(StringMap, usize)> {
     let mut tags = StringMap::new();
+    // The tags that can go again, the last one at the end.
+    let mut usual: Vec<String> = Vec::new();
+    let mut omitted: HashSet<String> = HashSet::new();
     let mut add = |key: &str, value: &Value| {
         if key.is_empty() || key.chars().count() > MAX_TAG_KEY_CHARS {
             return;
         }
-        if let Some(value) = scalar_string(value) {
-            tags.insert(key.to_owned(), cut_owned(value, MAX_TAG_VALUE_CHARS));
+        let Some(value) = scalar_string(value) else {
+            return;
+        };
+        let is_usual = !SERVER_TAGS.contains(&key);
+        if !tags.contains_key(key) {
+            if tags.len() >= MAX_TAGS {
+                let last = if is_usual { None } else { usual.pop() };
+                let Some(last) = last else {
+                    omitted.insert(key.to_owned());
+                    return;
+                };
+                tags.remove(&last);
+                omitted.insert(last);
+            }
+            if is_usual {
+                usual.push(key.to_owned());
+            }
         }
+        tags.insert(key.to_owned(), cut_owned(value, MAX_TAG_VALUE_CHARS));
     };
     match value {
         Value::Object(map) => {
@@ -697,7 +718,7 @@ pub(crate) fn tags(value: &Value) -> Option<StringMap> {
         }
         _ => return None,
     }
-    (!tags.is_empty()).then_some(tags)
+    (!tags.is_empty()).then_some((tags, omitted.len()))
 }
 
 pub(crate) fn fingerprint(value: &Value) -> Option<Vec<String>> {
@@ -862,6 +883,7 @@ mod tests {
                 context_line: None,
                 post_context: None,
                 vars: None,
+                source_map_skipped: false,
                 notes: FrameNotes::default(),
             }
         });

@@ -102,7 +102,7 @@ describe('StackTrace', () => {
         expect(screen.queryByText('chargeCard')).not.toBeInTheDocument();
     });
 
-    it('tells how to upload the source maps of a minified frame', () => {
+    it('names the plugin for Vite first, then the upload command', () => {
         const raw = symbolicated();
         const minified = { ...raw, frames: raw.raw_frames!, raw_frames: null };
         const { rerender } = render(
@@ -113,16 +113,20 @@ describe('StackTrace', () => {
             />,
         );
 
+        const plugin = screen.getByText(
+            'npm install --save-dev @mothtrap/vite',
+        );
+        const upload = screen.getByText(
+            'mothtrap sourcemaps upload public/build/assets --release "shop@2.4.0" --url-prefix "~/build/assets/" --project 3',
+        );
         expect(
-            screen.getByText(
-                'Minified code. Upload source maps to see the file and line.',
-            ),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByText(
-                'mothtrap sourcemaps upload public/build/assets --release "shop@2.4.0" --url-prefix "~/build/assets/" --project 3',
-            ),
-        ).toBeInTheDocument();
+            plugin.compareDocumentPosition(upload) &
+                Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        expect(document.body).toHaveTextContent(
+            'With Vite, install the plugin. Then add mothtrap() to plugins in vite.config.js. Each build uploads its source maps.',
+        );
+        expect(document.body).not.toHaveTextContent(/has no release/);
         expect(
             screen.getByRole('link', { name: /^Mothtrap client CLI/ }),
         ).toHaveAttribute(
@@ -130,7 +134,10 @@ describe('StackTrace', () => {
             'https://github.com/amedina068/mothtrap#client-cli-on-your-computer',
         );
         expect(
-            screen.getByRole('button', { name: 'Copy the command' }),
+            screen.getByRole('button', { name: 'Copy the install command' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Copy the upload command' }),
         ).toBeInTheDocument();
 
         // A mapped source has no hint, also when the minified frames show.
@@ -142,23 +149,83 @@ describe('StackTrace', () => {
         expect(screen.queryByText(/^Minified code/)).not.toBeInTheDocument();
     });
 
-    it('says that source maps need a release', () => {
+    it('says why some frames are minified when the project has their maps', () => {
+        const exception = symbolicated();
+        exception.frames.push(
+            frame({
+                filename:
+                    'https://shop.example.com/build/assets/old-3f9c2a1b.js',
+                colno: 4000,
+                in_app: true,
+                source_map_skipped: true,
+            }),
+        );
+        const { rerender } = render(
+            <StackTrace exceptions={[exception]} projectId={7} />,
+        );
+        expect(
+            screen.getByText(/more than 50 MB of source maps/),
+        ).toBeVisible();
+
+        // With no map at all, the page does not tell the person to upload maps.
+        rerender(
+            <StackTrace
+                exceptions={[
+                    {
+                        ...exception,
+                        frames: exception.frames.slice(1),
+                        raw_frames: null,
+                    },
+                ]}
+                projectId={7}
+            />,
+        );
+        expect(
+            screen.getByText(/more than 50 MB of source maps/),
+        ).toBeVisible();
+        expect(screen.queryByText(/@mothtrap\/vite/)).toBeNull();
+    });
+
+    it('has no upload hint for a frame that is not code of the app', () => {
+        const url = 'https://shop.example.com/build/index-CaiVHSlR.js';
+        const minified = (in_app: boolean): ExceptionValue => ({
+            ...symbolicated(),
+            frames: [
+                frame({
+                    filename: url,
+                    function: null,
+                    lineno: 1,
+                    colno: 2417,
+                    in_app,
+                }),
+            ],
+            raw_frames: null,
+        });
+        const { rerender } = render(
+            <StackTrace exceptions={[minified(false)]} projectId={3} />,
+        );
+
+        expect(screen.queryByText(/@mothtrap\/vite/)).toBeNull();
+        expect(document.body).toHaveTextContent('index-CaiVHSlR.js');
+
+        rerender(<StackTrace exceptions={[minified(true)]} projectId={3} />);
+        expect(screen.getByText(/@mothtrap\/vite/)).toBeInTheDocument();
+    });
+
+    it('says that only the upload command needs a release', () => {
         const raw = symbolicated();
         const minified = { ...raw, frames: raw.raw_frames!, raw_frames: null };
         render(<StackTrace exceptions={[minified]} projectId={3} />);
 
-        expect(
-            screen.getByText(
-                (_, node) =>
-                    node?.tagName === 'P' &&
-                    node.textContent ===
-                        'Minified code. This event has no release, so source maps cannot apply to it. Set release in the SDK, then upload the maps.',
-            ),
-        ).toBeInTheDocument();
+        expect(document.body).toHaveTextContent(
+            'With another bundler, use the Mothtrap client CLI (opens GitHub) on your computer after each build. This event has no release, so set release in the SDK first.',
+        );
         expect(
             screen.getByText(/--release "YOUR_RELEASE"/),
         ).toBeInTheDocument();
-        expect(screen.queryByText(/git rev-parse/)).not.toBeInTheDocument();
+        expect(
+            screen.getByText('npm install --save-dev @mothtrap/vite'),
+        ).toBeInTheDocument();
     });
 
     it('wraps the error line only, and not a very long line', () => {

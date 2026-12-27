@@ -13,6 +13,7 @@ use crate::actions::update_project::{self, Settings};
 use crate::http::access::ProjectManager;
 use crate::http::handlers::projects;
 use crate::http::toast_success;
+use crate::ingest::config::IngestConfig;
 use crate::integrations::github::tokens::{self, Scope};
 use crate::integrations::github::{client, linked};
 use crate::models::{Deploy, GithubApp, GithubInstallation, OrganizationId, ProjectId};
@@ -20,6 +21,7 @@ use crate::queries;
 use crate::services::code_links;
 use crate::services::platforms::{self, Platform};
 use crate::services::project_access::{self, ProjectMember};
+use crate::services::project_settings;
 use crate::support::utc;
 
 #[laravel::input]
@@ -88,15 +90,17 @@ pub struct DeleteProject {
 
 /// `GET /projects/{project}/settings`.
 pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Result<Page> {
-    let environments: Vec<Value> = queries::environments::for_project(project.id)
-        .await?
+    let environments = queries::environments::for_project(project.id).await?;
+    let omitted_environments = environments.omitted;
+    let environments: Vec<Value> = environments
+        .rows
         .into_iter()
         .map(
             |environment| json!({ "id": environment.id, "name": environment.name, "is_hidden": environment.is_hidden }),
         )
         .collect();
-    let scrub_rules = json_array(project.scrub_rules.as_ref());
-    let scrub_allow = json_array(project.scrub_allow.as_ref());
+    let scrub_rules = project_settings::words(project.scrub_rules.as_ref());
+    let scrub_allow = project_settings::words(project.scrub_allow.as_ref());
     let manage = role >= project_access::MANAGE;
     let project_id = project.id;
     let organization_id = project.organization_id;
@@ -118,20 +122,14 @@ pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Re
                 "hide_emails": project.hide_emails,
             }),
             platforms => platforms::options(),
+            default_rate_limit => laravel::config().section::<IngestConfig>().page_rate_limit(),
             environments,
+            omitted_environments,
             repository => inertia::defer(async move || repository(project_id).await),
             github => inertia::defer(async move || github_repositories(organization_id, manage).await).group("github"),
             can => json!({ "update": manage, "delete": manage }),
         },
     ))
-}
-
-/// The stored list, or an empty list.
-fn json_array(column: Option<&Value>) -> Value {
-    column
-        .filter(|value| value.is_array())
-        .cloned()
-        .unwrap_or_else(|| json!([]))
 }
 
 /// The repository link of the project and the preview of its code links. Both are null when the

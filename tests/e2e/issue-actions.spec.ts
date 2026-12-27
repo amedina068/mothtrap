@@ -124,6 +124,89 @@ test.describe('issue actions', () => {
         ).toHaveCount(0);
     });
 
+    test('works with the keyboard: next issue, assign, resolve and help', async ({
+        page,
+    }) => {
+        await logInOnce(page, fixtures().users.owner);
+        await page.goto(`/projects/${storefrontId()}/issues`);
+        const titles = page
+            .getByRole('main')
+            .locator('a[href*="/issues/"]:visible');
+        await expect(titles.first()).toBeVisible();
+        await titles.first().click();
+        const next = page.getByRole('link', { name: 'Next issue' });
+        const second = await next.getAttribute('href');
+        expect(second).toMatch(/\/issues\/\d+$/);
+        const first = new URL(page.url()).pathname;
+
+        await page.keyboard.press('k');
+        await expect(
+            page
+                .locator('[data-sonner-toast]')
+                .filter({ hasText: 'First issue of this page.' }),
+        ).toBeVisible();
+        await expect(page).toHaveURL(new RegExp(`${first}$`));
+
+        await page.keyboard.press('j');
+        await expect(page).toHaveURL(new RegExp(`${second}$`));
+        await expect(
+            page.getByRole('link', { name: 'Previous issue' }),
+        ).toHaveAttribute('href', first);
+        await page.keyboard.press('k');
+        await expect(page).toHaveURL(new RegExp(`${first}$`));
+
+        await openUnresolvedIssue(page).then((path) => (changedIssue = path));
+        await page.keyboard.press('a');
+        await expect(page.getByRole('menu')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(
+            actions(page).getByRole('button', { name: /^Assign/ }),
+        ).toBeFocused();
+
+        await page.keyboard.press('?');
+        const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+        await expect(help.getByText('Resolve the issue')).toBeVisible();
+        await expectNoAxeViolations(page);
+        await page.keyboard.press('Escape');
+        await expect(help).toBeHidden();
+        await expect(
+            actions(page).getByRole('button', { name: /^Assign/ }),
+        ).toBeFocused();
+
+        await page.keyboard.press('e');
+        await expect(button(page, 'Unresolve')).toBeFocused();
+        await clickUndo(page, /^MOTH-\d+ resolved\./);
+        await expect(button(page, 'Resolve')).toBeVisible();
+    });
+
+    test('shows the full name of the issue in the header at 360 px', async ({
+        page,
+    }) => {
+        await logInOnce(page, fixtures().users.owner);
+        await page.setViewportSize({ width: 360, height: 800 });
+        await page.goto(`/projects/${storefrontId()}/issues`);
+        const titles = page
+            .getByRole('main')
+            .locator('a[href*="/issues/"]:visible');
+        await titles.first().click();
+        await expect(
+            page.getByRole('link', { name: 'Next issue' }),
+        ).toBeVisible();
+
+        const trail = page.getByRole('navigation', { name: 'Breadcrumb' });
+        const current = trail.locator('[aria-current="page"]');
+        await expect(current).toHaveText(/^MOTH-\d+$/);
+        expect(
+            await current.evaluate(
+                (node) => node.scrollWidth <= node.clientWidth,
+            ),
+        ).toBe(true);
+        await expect(trail.getByRole('link', { name: 'Issues' })).toBeHidden();
+
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await expect(trail.getByRole('link', { name: 'Issues' })).toBeVisible();
+    });
+
     test('resolves the issue, then Undo makes it unresolved again', async ({
         page,
     }) => {
@@ -140,7 +223,7 @@ test.describe('issue actions', () => {
         // paused clock keeps the toast, so the test does not depend on
         // the speed of the server.
         await page.clock.pauseAt(Date.now() + 1_000);
-        await clickUndo(page, 'Issue resolved.');
+        await clickUndo(page, /^MOTH-\d+ resolved\./);
         await expect(button(page, 'Resolve')).toBeFocused();
         await page.clock.resume();
     });
@@ -150,18 +233,24 @@ test.describe('issue actions', () => {
     }) => {
         changedIssue = await openUnresolvedIssue(page);
 
-        await button(page, 'Mute').focus();
+        await button(page, 'More mute options').focus();
         await page.keyboard.press('Enter');
         const menu = page.getByRole('menu');
-        await expect(menu).toContainText('A muted issue sends no alert.');
+        await expect(menu).toContainText(
+            'A muted issue sends no alert until it comes back.',
+        );
         await expectMenuAxeClean(page);
-        // The arrow keys move through the items.
-        for (let step = 0; step < 3; step++) {
+        // The arrow keys move through the items. The menu moves the focus a
+        // moment after the key, so each step waits for its item.
+        for (const name of [
+            'For 1 hour',
+            'For 24 hours',
+            'For 7 days',
+            'Until a date…',
+        ]) {
             await page.keyboard.press('ArrowDown');
+            await expect(menu.getByRole('menuitem', { name })).toBeFocused();
         }
-        await expect(
-            menu.getByRole('menuitem', { name: 'Until a date…' }),
-        ).toBeFocused();
         await page.keyboard.press('Enter');
 
         const dialog = page.getByRole('dialog', { name: 'Mute until a date' });
@@ -183,14 +272,58 @@ test.describe('issue actions', () => {
         await button(page, 'Unmute').click();
         await expect(button(page, 'Resolve')).toBeFocused();
 
-        // The dialog opens empty each time. Cancel gives the focus to Mute.
-        await button(page, 'Mute').click();
+        // The dialog opens empty each time. Cancel gives the focus back.
+        await button(page, 'More mute options').click();
         await page.getByRole('menuitem', { name: 'Until a date…' }).click();
         await expect(input).toHaveValue('');
         await expect(input).not.toHaveAttribute('aria-invalid');
         await dialog.getByRole('button', { name: 'Cancel' }).click();
         await expect(dialog).toHaveCount(0);
-        await expect(button(page, 'Mute')).toBeFocused();
+        await expect(button(page, 'More mute options')).toBeFocused();
+    });
+
+    test('mutes with one click until it gets worse, and until more events', async ({
+        page,
+    }) => {
+        changedIssue = await openUnresolvedIssue(page);
+        const main = page.getByRole('main');
+
+        await button(page, 'Mute').click();
+        await expect(
+            main.getByText(/^until it gets worse: [\d,]+ events in one hour$/),
+        ).toBeVisible();
+        await expect(button(page, 'Unmute')).toBeFocused();
+        await clickUndo(
+            page,
+            /^MOTH-\d+ muted\. It comes back if it gets worse\./,
+        );
+        await expect(button(page, 'Mute')).toBeVisible();
+
+        await button(page, 'More mute options').click();
+        await page
+            .getByRole('menuitem', { name: 'Until more events…' })
+            .click();
+        const dialog = page.getByRole('dialog', {
+            name: 'Mute until more events',
+        });
+        const input = dialog.getByLabel('Number of events');
+        await expect(input).toHaveValue('100');
+        await input.fill('0');
+        await input.press('Enter');
+        await expect(input).toHaveAccessibleDescription(
+            'Enter a number from 1 to 1,000,000.',
+        );
+        await expectNoAxeViolations(page);
+        await input.fill('250');
+        await input.press('Enter');
+        await expect(
+            main.getByText('until 250 more events (0 until now)'),
+        ).toBeVisible();
+        await expect(button(page, 'Unmute')).toBeFocused();
+        await checkEveryViewport(page, 'issue-muted');
+        await expect(
+            main.getByText('muted the issue until 250 more events'),
+        ).toBeVisible();
     });
 
     test('assigns the issue with a visible label, then Undo removes the assignee', async ({
@@ -205,7 +338,7 @@ test.describe('issue actions', () => {
         await page.getByRole('menuitemradio', { name: owner }).click();
         await expect(button(page, `Assignee: ${owner}`)).toBeVisible();
 
-        await clickUndo(page, 'Issue assigned.');
+        await clickUndo(page, /^MOTH-\d+ assigned\./);
         await expect(button(page, 'Assign')).toBeVisible();
     });
 
@@ -223,7 +356,7 @@ test.describe('issue actions', () => {
             .getByRole('menuitem', { name: /^Resolve in the next release/ })
             .click();
         await expect(badge(page, /^Resolved in /)).toBeVisible();
-        await clickUndo(page, /^Issue resolved in /);
+        await clickUndo(page, /^MOTH-\d+ resolved in /);
         await expect(button(page, 'Resolve')).toBeVisible();
 
         const presets: [string, number | null][] = [
@@ -234,7 +367,7 @@ test.describe('issue actions', () => {
         ];
 
         for (const [item, hours] of presets) {
-            await button(page, 'Mute').click();
+            await button(page, 'More mute options').click();
             const sent = page.waitForRequest(
                 (request) =>
                     request.method() === 'POST' &&
@@ -288,7 +421,9 @@ test.describe('issue actions on a phone', () => {
             'Resolve',
             'More resolve options',
             'Mute',
+            'More mute options',
             'Assign',
+            'Delete',
         ]) {
             const box = await button(page, name).boundingBox();
             expect(box?.height, name).toBeGreaterThanOrEqual(44);

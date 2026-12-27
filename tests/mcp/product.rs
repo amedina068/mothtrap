@@ -12,16 +12,16 @@ use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-struct Shop {
-    owner: User,
-    organization: Organization,
-    project: Project,
-    issue: IssueId,
+pub(crate) struct Shop {
+    pub(crate) owner: User,
+    pub(crate) organization: Organization,
+    pub(crate) project: Project,
+    pub(crate) issue: IssueId,
 }
 
 /// The owner "Olive Owner" of the organization "Acme" with the project "Shop" and one issue, as
 /// `CreatesOwner` in the PHP tests.
-async fn shop() -> laravel::Result<Shop> {
+pub(crate) async fn shop() -> laravel::Result<Shop> {
     let mut owner = create!(User::factory() {
         name: "Olive Owner",
         email: "owner@example.com",
@@ -51,7 +51,7 @@ async fn shop() -> laravel::Result<Shop> {
 }
 
 /// A token of the user. `*` is stored as the PHP app stored it.
-async fn token(user: &User, abilities: &[&str]) -> laravel::Result<String> {
+pub(crate) async fn token(user: &User, abilities: &[&str]) -> laravel::Result<String> {
     if abilities == ["*"] {
         let secret = format!("star-{}", laravel::str::uuid().simple());
         let row = create!(PersonalAccessToken {
@@ -86,18 +86,18 @@ async fn rpc(app: &Application, token: &str, method: &str, params: Value) -> Val
         .json()
 }
 
-struct Call {
-    is_error: bool,
-    text: String,
+pub(crate) struct Call {
+    pub(crate) is_error: bool,
+    pub(crate) text: String,
 }
 
 impl Call {
-    fn data(&self) -> Value {
+    pub(crate) fn data(&self) -> Value {
         serde_json::from_str(&self.text).expect("the tool text is JSON")
     }
 }
 
-async fn call(app: &Application, token: &str, tool: &str, arguments: Value) -> Call {
+pub(crate) async fn call(app: &Application, token: &str, tool: &str, arguments: Value) -> Call {
     let answer = rpc(
         app,
         token,
@@ -122,7 +122,7 @@ async fn call(app: &Application, token: &str, tool: &str, arguments: Value) -> C
     }
 }
 
-async fn data(app: &Application, token: &str, tool: &str, arguments: Value) -> Value {
+pub(crate) async fn data(app: &Application, token: &str, tool: &str, arguments: Value) -> Value {
     let call = call(app, token, tool, arguments).await;
     assert!(!call.is_error, "{tool}: {}", call.text);
 
@@ -152,6 +152,7 @@ async fn the_tool_list_abilities_and_annotations_are_the_contract(app: Applicati
     let tools = rpc(&app, &full, "tools/list", json!({})).await["result"].clone();
     let expected = [
         ("list-projects", true),
+        ("get-project", true),
         ("list-issues", true),
         ("get-issue", true),
         ("list-events", true),
@@ -163,6 +164,7 @@ async fn the_tool_list_abilities_and_annotations_are_the_contract(app: Applicati
         ("comment-issue", false),
         ("list-releases", true),
         ("list-deploys", true),
+        ("create-alert-rule", false),
     ];
 
     assert_eq!(listed(&tools), expected.map(|(name, _)| name));
@@ -366,6 +368,505 @@ async fn list_issues_uses_the_filters_of_issue_search(app: Application) -> larav
     Ok(())
 }
 
+/// An issue with this title that Mothtrap saw last at this time.
+async fn seen_at(project: &Project, title: &str, last_seen: &str) -> laravel::Result<IssueId> {
+    let issue = create_issue(project.id, NewIssue::titled(title)).await?;
+    db::table("issues")
+        .filter(col("id").eq(issue))
+        .update(values! { last_seen: at(last_seen) })
+        .await?;
+
+    Ok(issue)
+}
+
+fn titles(list: &Value) -> Vec<&str> {
+    list["data"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|issue| issue["title"].as_str().expect("a title"))
+        .collect()
+}
+
+/// Two projects of Acme and one of Beta, where the owner is also a member. The titles are in the
+/// order of the list, and "c", "d" and "e" have the same time. "hidden" is in a project of another
+/// organization, and "gone" is in a deleted project.
+async fn shops() -> laravel::Result<(Shop, Organization)> {
+    let shop = shop().await?;
+    db::table("issues").filter(col("id").eq(shop.issue)).delete().await?;
+    let api = create_project(&shop.organization, "Api", None).await?;
+    let beta = create!(Organization {
+        name: "Beta",
+        slug: "beta"
+    })
+    .await?;
+    create!(OrganizationUser {
+        organization_id: beta.id,
+        user_id: shop.owner.id,
+        role: Role::Member,
+    })
+    .await?;
+    let twin = create_project(&beta, "Shop", None).await?;
+    let other = create!(Organization {
+        name: "Other",
+        slug: "other"
+    })
+    .await?;
+    let hidden = create_project(&other, "Hidden", None).await?;
+    let gone = create_project(&shop.organization, "Gone", None).await?;
+
+    for (project, title, last_seen) in [
+        (&hidden, "hidden", "2026-12-20 12:00:00"),
+        (&gone, "gone", "2026-12-20 12:00:00"),
+        (&shop.project, "g", "2026-12-11 08:00:00"),
+        (&twin, "f", "2026-12-12 08:00:00"),
+        (&shop.project, "e", "2026-12-13 08:00:00"),
+        (&twin, "d", "2026-12-13 08:00:00"),
+        (&api, "c", "2026-12-13 08:00:00"),
+        (&shop.project, "b", "2026-12-14 08:00:00"),
+        (&api, "a", "2026-12-15 08:00:00"),
+    ] {
+        seen_at(project, title, last_seen).await?;
+    }
+
+    db::table("projects")
+        .filter(col("id").eq(gone.id))
+        .update(values! { deleted_at: at("2026-12-20 13:00:00") })
+        .await?;
+
+    Ok((shop, beta))
+}
+
+#[laravel::test]
+async fn list_issues_with_no_project_reads_all_the_projects_of_the_user(app: Application) -> laravel::Result<()> {
+    let (shop, _) = shops().await?;
+    let full = token(&shop.owner, &["issues:read"]).await?;
+
+    let list = data(&app, &full, "list-issues", json!({})).await;
+    assert_eq!(titles(&list), ["a", "b", "c", "d", "e", "f", "g"]);
+    assert_eq!(list.get("project"), None);
+    assert_eq!(
+        list["data"][1]["project"],
+        json!({ "id": shop.project.id, "slug": "shop", "name": "Shop" })
+    );
+    assert_eq!(list["data"][0]["project"]["slug"], "api");
+
+    // An agent also sends the empty text or null for "no project".
+    for project in [json!(""), Value::Null] {
+        let same = data(&app, &full, "list-issues", json!({ "project": project })).await;
+        assert_eq!(same["data"], list["data"]);
+    }
+
+    // With one project, each row has the same field.
+    let one = data(&app, &full, "list-issues", json!({ "project": "acme/shop" })).await;
+    assert_eq!(titles(&one), ["b", "e", "g"]);
+    assert_eq!(one["data"][0], list["data"][1]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_pages_of_all_the_projects_have_each_issue_one_time(app: Application) -> laravel::Result<()> {
+    let (shop, _) = shops().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+
+    // Each sort and a text search, because they do not all use the same query.
+    for arguments in [
+        json!({ "per_page": 2 }),
+        json!({ "per_page": 2, "status": "all" }),
+        json!({ "per_page": 2, "sort": "first_seen" }),
+        json!({ "per_page": 2, "sort": "events" }),
+        json!({ "per_page": 2, "sort": "users", "status": "all" }),
+    ] {
+        let mut all = arguments.clone();
+        all["per_page"] = json!(100);
+        let all = data(&app, &full, "list-issues", all).await;
+        assert_eq!(titles(&all).len(), 7, "{arguments}");
+
+        let mut pages: Vec<Vec<Value>> = Vec::new();
+        let mut next = arguments.clone();
+        let mut last = Value::Null;
+
+        while pages.len() < 10 {
+            last = data(&app, &full, "list-issues", next.clone()).await;
+            pages.push(last["data"].as_array().expect("a page").clone());
+
+            if last["meta"]["next_cursor"].is_null() {
+                break;
+            }
+
+            next["cursor"] = last["meta"]["next_cursor"].clone();
+        }
+
+        assert_eq!(json!(pages.concat()), all["data"], "{arguments}");
+
+        for page in pages.iter().rev().skip(1) {
+            next["cursor"] = last["meta"]["prev_cursor"].clone();
+            last = data(&app, &full, "list-issues", next.clone()).await;
+            assert_eq!(&json!(page), &last["data"], "{arguments}");
+        }
+
+        assert_eq!(last["meta"]["prev_cursor"], Value::Null, "{arguments}");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_filters_of_list_issues_work_over_all_the_projects(app: Application) -> laravel::Result<()> {
+    let (shop, _) = shops().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+    let list = data(&app, &full, "list-issues", json!({})).await;
+    let id = |index: usize| list["data"][index]["id"].as_i64().expect("an id");
+
+    db::table("issues")
+        .filter(col("id").eq(id(1)))
+        .update(values! { status: "resolved", level: "warning" })
+        .await?;
+    db::table("issues")
+        .filter(col("id").eq(id(2)))
+        .update(values! { status: "deleted" })
+        .await?;
+
+    for index in [0, 3] {
+        let issue = IssueId::new(id(index));
+        let (event, _) = create_event_in(issue, fixture("message-only"), Some("staging"), None).await?;
+        add_tag(event, "plan", "free").await?;
+    }
+
+    for (arguments, expected) in [
+        (json!({}), vec!["a", "d", "e", "f", "g"]),
+        (json!({ "status": "resolved" }), vec!["b"]),
+        (json!({ "status": "all" }), vec!["a", "b", "d", "e", "f", "g"]),
+        (json!({ "status": "all", "level": "warning" }), vec!["b"]),
+        (json!({ "environment": "staging" }), vec!["a", "d"]),
+        (json!({ "tag": ["plan:free"] }), vec!["a", "d"]),
+        (json!({ "query": "F" }), vec!["f"]),
+        (json!({ "query": format!("MOTH-{}", id(3)) }), vec!["d"]),
+    ] {
+        let list = data(&app, &full, "list-issues", arguments.clone()).await;
+        assert_eq!(titles(&list), expected, "{arguments}");
+    }
+
+    // The short id of an issue of another organization matches nothing.
+    let hidden: IssueId = db::table("issues")
+        .filter(col("title").eq("hidden"))
+        .value("id")
+        .await?
+        .expect("the hidden issue");
+    let none = data(
+        &app,
+        &full,
+        "list-issues",
+        json!({ "query": format!("MOTH-{hidden}"), "status": "all" }),
+    )
+    .await;
+    assert_eq!(none["data"], json!([]));
+
+    Ok(())
+}
+
+/// A row of the search table, as the ingest writes it.
+async fn term(issue: IssueId, kind: &str, value: &str) -> laravel::Result<()> {
+    let project_id: i64 = db::table("issues")
+        .filter(col("id").eq(issue))
+        .value("project_id")
+        .await?
+        .expect("the issue exists");
+    db::table("issue_terms")
+        .insert(values! {
+            project_id: project_id,
+            issue_id: issue,
+            kind: kind,
+            value: value,
+            last_seen_day: at("2026-12-13 00:00:00"),
+        })
+        .await?;
+
+    Ok(())
+}
+
+async fn issue_named(title: &str) -> laravel::Result<IssueId> {
+    Ok(db::table("issues")
+        .filter(col("title").eq(title))
+        .value("id")
+        .await?
+        .expect("the issue exists"))
+}
+
+/// The issues "a" and "e", and "hidden" of another organization, have the same user, URL, assignee
+/// and hour. So a filter that forgets the projects of the token shows "hidden".
+async fn shops_to_search() -> laravel::Result<Shop> {
+    let (shop, _) = shops().await?;
+
+    for title in ["a", "e", "hidden", "gone"] {
+        let issue = issue_named(title).await?;
+        term(issue, "user", "42").await?;
+        term(issue, "user", "ana@example.com").await?;
+        term(issue, "path", "/checkout/pay").await?;
+        let (event, _) = create_event(issue, json!({})).await?;
+        add_tag(event, "tenant", "acme").await?;
+        db::table("issues")
+            .filter(col("id").eq(issue))
+            .update(values! { assigned_user_id: shop.owner.id })
+            .await?;
+    }
+
+    for (title, first, last, hour) in [
+        ("a", "2026-12-15 07:00:00", "2026-12-15 08:00:00", "2026-12-15 08:00:00"),
+        ("e", "2026-12-13 07:00:00", "2026-12-13 08:00:00", "2026-12-13 08:00:00"),
+        (
+            "hidden",
+            "2026-12-13 07:00:00",
+            "2026-12-15 08:00:00",
+            "2026-12-13 08:00:00",
+        ),
+        (
+            "gone",
+            "2026-12-13 07:00:00",
+            "2026-12-15 08:00:00",
+            "2026-12-13 08:00:00",
+        ),
+    ] {
+        let issue = issue_named(title).await?;
+        db::table("issues")
+            .filter(col("id").eq(issue))
+            .update(values! { first_seen: at(first), last_seen: at(last) })
+            .await?;
+        // `create_event` made the row of the present hour.
+        db::table("issue_hourly_counts")
+            .filter(col("issue_id").eq(issue))
+            .delete()
+            .await?;
+        let project_id: i64 = db::table("issues")
+            .filter(col("id").eq(issue))
+            .value("project_id")
+            .await?
+            .expect("the issue exists");
+        db::table("issue_hourly_counts")
+            .insert(values! { issue_id: issue, project_id: project_id, hour: at(hour), count: 1 })
+            .await?;
+    }
+
+    Ok(shop)
+}
+
+/// Each filter of `GET /projects/{project}/issues`, over all the projects and in one project. No
+/// filter shows an issue of another organization or of a deleted project.
+#[laravel::test]
+async fn list_issues_finds_by_user_url_assignee_and_time_only_in_the_projects_of_the_token(
+    app: Application,
+) -> laravel::Result<()> {
+    app.travel_to("2026-12-15T09:00:00Z".parse::<laravel::time::Timestamp>()?);
+    let shop = shops_to_search().await?;
+    let full = token(&shop.owner, &["issues:read"]).await?;
+    let me = shop.owner.id.to_string();
+    let hidden = format!("MOTH-{}", issue_named("hidden").await?);
+
+    for (arguments, all, one) in [
+        (json!({ "user": "42" }), &["a", "e"][..], &["e"][..]),
+        (json!({ "user": 42 }), &["a", "e"], &["e"]),
+        (json!({ "user": "ANA@example.com" }), &["a", "e"], &["e"]),
+        (json!({ "user": "nobody" }), &[], &[]),
+        (json!({ "url": "/checkout" }), &["a", "e"], &["e"]),
+        (
+            json!({ "url": "https://shop.test/checkout/pay?a=1" }),
+            &["a", "e"],
+            &["e"],
+        ),
+        (json!({ "url": "/cart" }), &[], &[]),
+        (json!({ "assignee": "me" }), &["a", "e"], &["e"]),
+        (json!({ "assignee": me }), &["a", "e"], &["e"]),
+        (json!({ "assignee": shop.owner.id }), &["a", "e"], &["e"]),
+        (json!({ "assignee": "none" }), &["b", "c", "d", "f", "g"], &["b", "g"]),
+        (json!({ "seen": "24h" }), &["a"], &[]),
+        (json!({ "seen": "7d", "assignee": "me" }), &["a", "e"], &["e"]),
+        (json!({ "from": "2026-12-15" }), &["a"], &[]),
+        (
+            json!({ "from": "2026-12-13T08:00", "to": "2026-12-13T08:30", "user": "42" }),
+            &["e"],
+            &["e"],
+        ),
+        (json!({ "to": "2026-12-14", "url": "/checkout" }), &["e"], &["e"]),
+        (
+            json!({ "tag": ["tenant:acme"], "user": "42", "url": "/", "assignee": "me", "status": "all" }),
+            &["a", "e"],
+            &["e"],
+        ),
+        (json!({ "query": hidden, "assignee": "me" }), &[], &[]),
+        // An empty text and a null are no filter, as an agent sends them.
+        (
+            json!({ "user": "", "url": null, "assignee": "me" }),
+            &["a", "e"],
+            &["e"],
+        ),
+    ] {
+        let list = data(&app, &full, "list-issues", arguments.clone()).await;
+        assert_eq!(titles(&list), all, "{arguments}");
+        assert_eq!(list["meta"].get("indexing"), None, "{arguments}");
+
+        let mut in_shop = arguments.clone();
+        in_shop["project"] = json!("acme/shop");
+        let list = data(&app, &full, "list-issues", in_shop).await;
+        assert_eq!(titles(&list), one, "{arguments}");
+    }
+
+    // A project of another organization is the same as no project, with each filter.
+    for filter in [
+        json!({ "user": "42" }),
+        json!({ "url": "/checkout" }),
+        json!({ "assignee": "me" }),
+        json!({ "from": "2026-12-13" }),
+    ] {
+        let mut arguments = filter.clone();
+        arguments["project"] = json!("hidden");
+        let refused = call(&app, &full, "list-issues", arguments).await;
+        assert!(refused.is_error, "{filter}: {}", refused.text);
+        assert_eq!(refused.data()["error"]["code"], "project_not_found", "{filter}");
+    }
+
+    // The answer keeps the notice about the text of strangers as its first key.
+    let list = call(&app, &full, "list-issues", json!({ "user": "42" })).await;
+    assert!(list.text.starts_with("{\"notice\":\""), "{}", list.text);
+
+    Ok(())
+}
+
+/// The tool has each parameter of the REST list, so a new filter of the REST API cannot be forgotten.
+#[laravel::test]
+async fn list_issues_has_each_parameter_of_the_rest_api(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+    let tools = rpc(&app, &full, "tools/list", json!({})).await["result"]["tools"].clone();
+    let tool = tools
+        .as_array()
+        .expect("tools")
+        .iter()
+        .find(|tool| tool["name"] == "list-issues")
+        .expect("list-issues");
+    let mut expected = app::queries::issue_search::API_PARAMETERS.map(str::to_owned).to_vec();
+    expected.insert(0, "project".to_owned());
+
+    assert_eq!(keys(&tool["inputSchema"]["properties"]), expected);
+
+    Ok(())
+}
+
+/// The parser and the messages are those of the REST API.
+#[laravel::test]
+async fn list_issues_refuses_the_same_filter_values_as_the_rest_api(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+
+    for (arguments, query) in [
+        (json!({ "assignee": "ana" }), "assignee=ana".to_owned()),
+        (json!({ "seen": "2d" }), "seen=2d".to_owned()),
+        (json!({ "url": "?a=1" }), "url=%3Fa%3D1".to_owned()),
+        (json!({ "from": "yesterday" }), "from=yesterday".to_owned()),
+        (
+            json!({ "from": "2026-12-02", "to": "2026-12-01" }),
+            "from=2026-12-02&to=2026-12-01".to_owned(),
+        ),
+        (
+            json!({ "seen": "1h", "from": "2026-12-01" }),
+            "seen=1h&from=2026-12-01".to_owned(),
+        ),
+        (json!({ "user": "x".repeat(201) }), format!("user={}", "x".repeat(201))),
+        (json!({ "url": "x".repeat(2001) }), format!("url={}", "x".repeat(2001))),
+        (
+            json!({ "query": "x".repeat(201) }),
+            format!("query={}", "x".repeat(201)),
+        ),
+    ] {
+        let rest = app
+            .get(format!("/api/v1/projects/{}/issues?{query}", shop.project.id))
+            .token(&full)
+            .await
+            .assert_status(422)
+            .json();
+        let expected = rest["errors"]
+            .as_object()
+            .and_then(|errors| errors.values().next())
+            .and_then(|messages| messages[0].as_str())
+            .expect("a message")
+            .to_owned();
+
+        for project in [Value::Null, json!("shop")] {
+            let mut arguments = arguments.clone();
+            arguments["project"] = project;
+            let refused = call(&app, &full, "list-issues", arguments).await;
+            assert!(refused.is_error, "{query}: {}", refused.text);
+            let error = refused.data()["error"].clone();
+            assert_eq!(error["code"], "invalid_arguments", "{query}");
+            assert_eq!(error["message"], expected, "{query}");
+            assert_eq!(
+                error["fix"], "Correct the arguments and call the tool again.",
+                "{query}"
+            );
+        }
+    }
+
+    // A list is not a text.
+    let list = call(&app, &full, "list-issues", json!({ "user": ["1", "2"] })).await;
+    assert!(list.is_error, "{}", list.text);
+
+    Ok(())
+}
+
+/// An empty list is not "no errors" while the job `IndexOldEvents` reads the old events.
+#[laravel::test]
+async fn list_issues_says_when_the_search_does_not_have_all_the_old_events(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+    db::query!(
+        "UPDATE search_backfill SET first_event_id = 1, end_event_id = 101, before_event_id = 26, finished_at = NULL"
+    )
+    .update()
+    .await?;
+
+    for arguments in [
+        json!({ "user": "42" }),
+        json!({ "url": "/checkout" }),
+        json!({ "tag": ["tenant:acme"], "project": "shop" }),
+        json!({ "url": "/checkout", "project": "shop" }),
+    ] {
+        let list = data(&app, &full, "list-issues", arguments.clone()).await;
+        assert_eq!(list["data"], json!([]), "{arguments}");
+        assert_eq!(list["meta"]["indexing"], 75, "{arguments}");
+    }
+
+    let other = data(&app, &full, "list-issues", json!({ "level": "error" })).await;
+    assert_eq!(other["meta"].get("indexing"), None);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_cursor_does_not_show_a_project_that_the_user_lost(app: Application) -> laravel::Result<()> {
+    let (shop, beta) = shops().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+    let first = data(&app, &full, "list-issues", json!({ "per_page": 2 })).await;
+    let cursor = first["meta"]["next_cursor"].clone();
+
+    db::table("organization_user")
+        .filter(col("organization_id").eq(beta.id))
+        .delete()
+        .await?;
+    let next = data(&app, &full, "list-issues", json!({ "cursor": cursor })).await;
+    assert_eq!(titles(&next), ["c", "e", "g"]);
+
+    // A user with no organization gets an empty list, not an error.
+    db::table("organization_user")
+        .filter(col("user_id").eq(shop.owner.id))
+        .delete()
+        .await?;
+    let none = data(&app, &full, "list-issues", json!({})).await;
+    assert_eq!(none["data"], json!([]));
+    assert_eq!(none["meta"]["next_cursor"], Value::Null);
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn the_mcp_issue_has_the_keys_and_the_time_format_of_the_issue_detail(app: Application) -> laravel::Result<()> {
     let shop = shop().await?;
@@ -383,7 +884,7 @@ async fn the_mcp_issue_has_the_keys_and_the_time_format_of_the_issue_detail(app:
     let issue = app::models::Issue::find(shop.issue).await?.expect("the issue");
     let expected = app::queries::issue_detail::issue_fields(&issue).await?;
 
-    let listed = data(
+    let mut listed = data(
         &app,
         &full,
         "list-issues",
@@ -391,6 +892,12 @@ async fn the_mcp_issue_has_the_keys_and_the_time_format_of_the_issue_detail(app:
     )
     .await["data"][0]
         .clone();
+    // Only the list has the project, because one page can have the issues of many projects.
+    let project = listed.as_object_mut().and_then(|issue| issue.remove("project"));
+    assert_eq!(
+        project,
+        Some(json!({ "id": shop.project.id, "slug": "shop", "name": "Shop" }))
+    );
     assert_eq!(listed, expected);
     assert_eq!(listed["regressed_at"], "2026-12-11T08:30:00Z");
 
@@ -826,6 +1333,80 @@ async fn mute_issue_sets_the_end_time(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// The two events that end a mute are those of the REST API.
+#[laravel::test]
+async fn mute_issue_takes_the_event_that_ends_the_mute(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    let full = token(&shop.owner, &["issues:write"]).await?;
+    let mute = async |arguments: Value| {
+        let mut all = arguments;
+        all["issue_id"] = json!(shop.issue);
+
+        call(&app, &full, "mute-issue", all).await
+    };
+
+    for (arguments, message) in [
+        (
+            json!({ "mute_condition": "events" }),
+            "The mute_count field is required when mute_condition is events.",
+        ),
+        (
+            json!({ "mute_count": 5 }),
+            "The mute_count field is only for the mute_condition events.",
+        ),
+        (
+            json!({ "mute_condition": "worse", "mute_count": 5 }),
+            "The mute_count field is only for the mute_condition events.",
+        ),
+        (
+            json!({ "mute_condition": "events", "mute_count": 0 }),
+            "The mute_count field must be between 1 and 1000000.",
+        ),
+        (
+            json!({ "mute_condition": "events", "mute_count": 1_000_001 }),
+            "The mute_count field must be between 1 and 1000000.",
+        ),
+        (
+            json!({ "mute_condition": "users" }),
+            "The selected mute_condition is invalid. Use one of: worse, events.",
+        ),
+        (
+            json!({ "mute_condition": "worse", "for_hours": 6 }),
+            "The mute_condition field prohibits for_hours from being present.",
+        ),
+        (
+            json!({ "mute_condition": "worse", "muted_until": "2099-01-01T00:00:00Z" }),
+            "The mute_condition field prohibits muted_until from being present.",
+        ),
+    ] {
+        let refused = mute(arguments.clone()).await;
+        assert!(refused.is_error, "{arguments}: {}", refused.text);
+        assert_eq!(refused.data()["error"]["code"], "invalid_arguments", "{arguments}");
+        assert_eq!(refused.data()["error"]["message"], message, "{arguments}");
+    }
+    assert_eq!(status_of(shop.issue).await?, "unresolved");
+
+    let events = mute(json!({ "mute_condition": "events", "mute_count": 100 })).await;
+    assert!(!events.is_error, "{}", events.text);
+    assert!(events.text.starts_with("{\"notice\":\""), "{}", events.text);
+    let issue = events.data()["issue"].clone();
+    assert_eq!(issue["status"], "muted");
+    assert_eq!(issue["mute_condition"], "events");
+    assert_eq!(issue["mute_count"], 100);
+    assert_eq!(issue["muted_until"], Value::Null);
+
+    let worse = mute(json!({ "mute_condition": "worse" })).await.data()["issue"].clone();
+    assert_eq!(worse["mute_condition"], "worse");
+    assert!(worse["mute_count"].as_i64().is_some_and(|count| count >= 50), "{worse}");
+
+    let forever = mute(json!({})).await.data()["issue"].clone();
+    assert_eq!(forever["status"], "muted");
+    assert_eq!(forever["mute_condition"], Value::Null);
+    assert_eq!(forever["mute_count"], Value::Null);
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn mute_issue_refuses_the_old_until_argument(app: Application) -> laravel::Result<()> {
     let shop = shop().await?;
@@ -1235,8 +1816,9 @@ async fn get_issue_accepts_the_short_id(app: Application) -> laravel::Result<()>
 fn arguments_of(tool: &str, shop: &Shop, event_id: &str) -> Value {
     match tool {
         "list-projects" => json!({}),
+        "create-alert-rule" => json!({ "project": "shop", "trigger": "regression", "environment": HOSTILE }),
         "list-issues" => json!({ "project": "shop", "status": "all" }),
-        "list-releases" => json!({ "project": "shop" }),
+        "get-project" | "list-releases" => json!({ "project": "shop" }),
         "list-deploys" => json!({ "project": "shop", "release": HOSTILE_RELEASE }),
         "get-event" => json!({ "event_id": event_id }),
         "get-issue" | "list-events" | "resolve-issue" | "unresolve-issue" | "mute-issue" => {
@@ -1266,6 +1848,14 @@ async fn hostile_shop() -> laravel::Result<(Shop, String)> {
     payload["message"] = json!({ "formatted": format!("{HOSTILE}\u{E0041} {}", "y".repeat(400)) });
     let (_, event_id) = create_event_in(shop.issue, payload, Some(HOSTILE), Some(HOSTILE_RELEASE)).await?;
     add_release(shop.project.id, HOSTILE_RELEASE).await?;
+    add_environment(shop.project.id, HOSTILE, false).await?;
+    create!(app::models::NotificationChannel {
+        organization_id: shop.organization.id,
+        channel_type: "slack",
+        name: "General",
+        config: json!({ "url": "https://hooks.slack.com/services/x" }),
+    })
+    .await?;
     let release = app::models::Release::query().first().await?.expect("the release");
     create!(app::models::Deploy {
         project_id: shop.project.id,
@@ -1304,6 +1894,8 @@ async fn each_answer_with_text_from_outside_starts_with_the_notice(app: Applicat
         // The top-level field with the text has its name in the notice.
         let names: &[&str] = match name {
             "get-issue" | "get-event" => &["untrusted_event_data"],
+            "get-project" => &["environments"],
+            "create-alert-rule" => &["environment", "known_environments"],
             "list-releases" => &["version"],
             "list-deploys" => &["release", "environment", "commit", "name", "url"],
             "list-events" => &["title", "message", "user_id", "environment", "release", "platform"],
@@ -1320,7 +1912,7 @@ async fn each_answer_with_text_from_outside_starts_with_the_notice(app: Applicat
         }
     }
 
-    assert_eq!(with_text, 10);
+    assert_eq!(with_text, 12);
 
     Ok(())
 }
@@ -1491,6 +2083,50 @@ async fn get_issue_reads_one_event_by_the_project_and_the_event_id(app: Applicat
     for sql in lookups {
         assert!(sql.contains("project_id = "), "{sql}");
     }
+
+    Ok(())
+}
+
+/// The MCP servers read a very large event in part too, and say how many values they do not have.
+#[laravel::test]
+async fn get_event_says_how_many_values_of_a_large_event_it_does_not_have(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+    let mut payload = fixture("message-only");
+    payload["extra"] = json!({ "numbers": vec![1; 400_000] });
+    let (_, event_id) = create_event(shop.issue, payload).await?;
+
+    let answer = data(&app, &full, "get-event", json!({ "event_id": event_id })).await;
+
+    let omitted = &answer["untrusted_event_data"]["event"]["omitted_values"];
+    assert_eq!(omitted, 390_000, "{answer:#}");
+
+    Ok(())
+}
+
+/// The tag summary has at most 100 keys, and the answer and its section say how many more there are.
+#[laravel::test]
+async fn get_issue_says_how_many_tag_keys_it_does_not_have(app: Application) -> laravel::Result<()> {
+    let shop = shop().await?;
+    let full = token(&shop.owner, &["*"]).await?;
+    let (event, _) = create_event(shop.issue, fixture("message-only")).await?;
+    let rows: Vec<db::Values> = (0..150)
+        .map(|n| {
+            values! {
+                event_id: event, project_id: shop.project.id, issue_id: shop.issue, key: format!("k{n}"), value: "v",
+            }
+        })
+        .collect();
+    db::table("event_tags").insert(rows).await?;
+    let arguments = json!({ "issue_id": shop.issue });
+
+    let answer = data(&app, &full, "get-issue", arguments.clone()).await;
+    assert_eq!(answer["untrusted_event_data"]["omitted_tags"], 50, "{answer:#}");
+
+    let mut arguments = arguments;
+    arguments["section"] = json!("tags");
+    let answer = data(&app, &full, "get-issue", arguments).await;
+    assert_eq!(answer["untrusted_event_data"]["omitted_tags"], 50, "{answer:#}");
 
     Ok(())
 }

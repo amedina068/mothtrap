@@ -218,7 +218,8 @@ async fn the_security_page_renders(app: Application) -> laravel::Result<()> {
         .equals("canManageTwoFactor", true)
         .equals("twoFactorEnabled", false)
         .equals("requiresConfirmation", true)
-        .has("passwordRules");
+        .has("passwordRules")
+        .equals("passwordHint", json!(null));
 
     Ok(())
 }

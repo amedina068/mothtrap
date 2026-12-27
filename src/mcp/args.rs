@@ -11,13 +11,22 @@ use serde_json::{Map, Value, json};
 use crate::actions::issues::state_change::parse_time;
 use crate::mcp::{ToolOutput, protocol};
 
+const NO_PROJECT: &str = "The project field is required.";
+
 /// The error result of arguments that are not valid, for the product and the admin tools.
 pub fn invalid_arguments(message: &str) -> ToolOutput {
+    // A person often names no project, for example "show the last releases".
+    let fix = if message.contains(NO_PROJECT) {
+        "Call `list-projects` to read the projects. Then call this tool again with the project. If the user named no project, call it for each project."
+    } else {
+        "Correct the arguments and call the tool again."
+    };
+
     ToolOutput::Error(protocol::pretty(&json!({
         "error": {
             "code": "invalid_arguments",
             "message": message,
-            "fix": "Correct the arguments and call the tool again.",
+            "fix": fix,
         },
     })))
 }

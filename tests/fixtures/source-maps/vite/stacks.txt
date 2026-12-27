@@ -1,0 +1,52 @@
+one: RangeError: The cart is empty
+    at Module.e (https://shop.example.com/build/cart-DFBrzpRk.js:1:41)
+    at https://shop.example.com/build/index-CaiVHSlR.js:1:2469
+    at https://shop.example.com/build/index-CaiVHSlR.js:1:2417
+two: RangeError: The cart is empty
+    at Module.e (https://shop.example.com/build/cart-DFBrzpRk.js:1:41)
+    at https://shop.example.com/build/index-CfB-9daY.js:1:194
+    at https://shop.example.com/build/preload-helper-Cz78mqem.js:1:2358
+broken, first: TypeError: Cannot read properties of undefined (reading 'value')
+    at first (https://shop.example.com/build/broken-CAd71Ube.js:1:2535)
+broken, second: TypeError: Cannot read properties of undefined (reading 'value')
+    at second (https://shop.example.com/build/broken-CAd71Ube.js:1:2575)
+broken, parsed: TypeError: Cannot read properties of undefined (reading 'value')
+    at a (https://shop.example.com/build/broken-CAd71Ube.js:1:2350)
+    at parsed (https://shop.example.com/build/broken-CAd71Ube.js:1:2608)
+broken, parsedAgain: TypeError: Cannot read properties of undefined (reading 'value')
+    at a (https://shop.example.com/build/broken-CAd71Ube.js:1:2350)
+    at parsedAgain (https://shop.example.com/build/broken-CAd71Ube.js:1:2651)
+broken, openCart: RangeError: The cart is empty
+    at Module.e (https://shop.example.com/build/cart-DFBrzpRk.js:1:41)
+    at https://shop.example.com/build/broken-CAd71Ube.js:1:2487
+    at https://shop.example.com/build/broken-CAd71Ube.js:1:2435
+vendor, chromium: RangeError: The cart is empty
+    at Module.e (https://shop.example.com/build/cart-DFBrzpRk.js:1:41)
+    at https://shop.example.com/build/shop-Do9BFDEo.js:1:2527
+    at https://shop.example.com/build/shop-Do9BFDEo.js:1:2399
+grown, chromium: RangeError: The cart is empty
+    at Module.e (https://shop.example.com/build/cart-DFBrzpRk.js:1:41)
+    at https://shop.example.com/build/grown-UME88UU5.js:1:2837
+    at https://shop.example.com/build/grown-UME88UU5.js:1:2709
+raw, chromium: RangeError: The cart is empty
+    at Module.total (https://shop.example.com/build/cart-C3Uwm73I.js:3:36)
+    at https://shop.example.com/build/shop-CE2D0y7D.js:145:89
+    at https://shop.example.com/build/shop-CE2D0y7D.js:142:123
+vendor, firefox: RangeError: The cart is empty
+    e@https://shop.example.com/build/cart-DFBrzpRk.js:1:41
+    openCart/</</<@https://shop.example.com/build/shop-Do9BFDEo.js:1:2527
+    o/<@https://shop.example.com/build/shop-Do9BFDEo.js:1:2396
+    promise callback*o@https://shop.example.com/build/shop-Do9BFDEo.js:1:2388
+    openCart@https://shop.example.com/build/shop-Do9BFDEo.js:1:2478
+grown, firefox: RangeError: The cart is empty
+    e@https://shop.example.com/build/cart-DFBrzpRk.js:1:41
+    openCart/</</<@https://shop.example.com/build/grown-UME88UU5.js:1:2837
+    d/<@https://shop.example.com/build/grown-UME88UU5.js:1:2706
+    promise callback*d@https://shop.example.com/build/grown-UME88UU5.js:1:2698
+    openCart@https://shop.example.com/build/grown-UME88UU5.js:1:2788
+raw, firefox: RangeError: The cart is empty
+    total@https://shop.example.com/build/cart-C3Uwm73I.js:3:36
+    openCart/</</<@https://shop.example.com/build/shop-CE2D0y7D.js:145:89
+    __vitePreloadThunk/<@https://shop.example.com/build/shop-CE2D0y7D.js:142:116
+    promise callback*__vitePreloadThunk@https://shop.example.com/build/shop-CE2D0y7D.js:142:100
+    openCart@https://shop.example.com/build/shop-CE2D0y7D.js:145:9

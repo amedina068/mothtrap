@@ -78,7 +78,7 @@ async fn skill_md_is_an_agent_skill_with_the_server_workflow(app: Application) {
     assert_eq!(text, fixture("golden-skill.md"));
     assert!(text.starts_with("---\nname: mothtrap\ndescription: "));
     assert!(text.contains(app::mcp::ServerKind::Product.instructions()));
-    assert!(text.contains("claude mcp add --transport http mothtrap http://localhost/mcp"));
+    assert!(text.contains("claude mcp add --scope user --transport http mothtrap http://localhost/mcp"));
 }
 
 #[laravel::test]
@@ -97,7 +97,7 @@ async fn llms_txt_and_skill_md_have_a_server_part_and_a_client_part(app: Applica
             client.contains("export MOTHTRAP_URL=http://localhost\n"),
             "{path}: {client}"
         );
-        assert!(client.contains("export MOTHTRAP_TOKEN=<token>\n"), "{path}: {client}");
+        assert!(client.contains("export MOTHTRAP_TOKEN='<token>'\n"), "{path}: {client}");
         docs_support::assert_client_install(client, path);
         docs_support::assert_released(&text, path);
 
@@ -159,27 +159,15 @@ async fn the_agent_docs_and_the_mcp_texts_name_one_token_variable(app: Applicati
 }
 
 #[test]
-fn the_product_instructions_name_the_client_cli_and_the_container() {
+fn the_product_instructions_name_the_client_cli() {
     let instructions = app::mcp::ServerKind::Product.instructions();
 
     assert!(instructions.contains("client CLI"));
     assert!(instructions.contains(app::services::agent_docs::CLIENT_REPOSITORY));
-    assert!(instructions.contains(app::services::agent_docs::CLIENT_INSTALL_SHELL));
-    assert!(instructions.contains("Mothtrap v0.7.0 or later"));
-    assert!(instructions.contains("need Mothtrap v0.8.0 or later"));
+    // `llms.txt` and `skill.md` have the install and the login. An agent reads the instructions at
+    // the start of each session, so they have only the link.
+    assert!(!instructions.contains("curl"));
     docs_support::assert_released(instructions, "product instructions");
-
-    // The order: the install, then the device login, then the login with --with-token, then
-    // skills install.
-    let install = instructions.find(app::services::agent_docs::CLIENT_INSTALL_SHELL);
-    let device = instructions.find("`mothtrap auth login --url <url>`");
-    let token = instructions.find("`echo \"$MOTHTRAP_TOKEN\" | mothtrap auth login --url <url> --with-token`");
-    let skills = instructions.find("`mothtrap skills install`");
-    assert!(
-        install.is_some() && install < device && device < token && token < skills,
-        "{instructions}"
-    );
-    assert!(instructions.contains("docker exec mothtrap mothtrap token:create"));
     assert_eq!(docs_support::bare_server_commands(instructions), Vec::<String>::new());
 }
 

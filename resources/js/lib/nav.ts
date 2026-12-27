@@ -30,10 +30,10 @@ export const MAIN_ID = 'main-content';
 
 /**
  * The pages of a project. After the first issue, the setup guide is only on
- * the Keys page. It stays in the menu while the user reads it.
+ * the Keys page, also when a person deletes all the issues. It stays in the menu while the user reads it.
  */
 export function projectNav(
-    { id, has_issues }: Pick<WorkspaceProject, 'id' | 'has_issues'>,
+    { id, had_issue }: Pick<WorkspaceProject, 'id' | 'had_issue'>,
     url: string,
 ): NavItem[] {
     const guide = {
@@ -46,7 +46,7 @@ export function projectNav(
         { title: 'Issues', href: issuesIndex(id).url, icon: Bug },
         { title: 'Releases', href: releasesIndex(id).url, icon: Tag },
         { title: 'Alerts', href: alertsIndex(id).url, icon: Bell },
-        ...(!has_issues || isCurrent(guide, url) ? [guide] : []),
+        ...(!had_issue || isCurrent(guide, url) ? [guide] : []),
         { title: 'Keys', href: keysIndex(id).url, icon: KeyRound },
         { title: 'Settings', href: settingsEdit(id).url, icon: Settings2 },
     ];

@@ -226,9 +226,9 @@ export function ChooseChannel({
                                     <>
                                         This server does not send email. To turn
                                         email on, set{' '}
-                                        <code>MAIL_MAILER=smtp</code>,{' '}
-                                        <code>MAIL_HOST</code> and{' '}
-                                        <code>MAIL_FROM_ADDRESS</code>.
+                                        <code>MAIL_FROM_ADDRESS</code> and{' '}
+                                        <code>MAIL_MAILER</code> to{' '}
+                                        <code>ses</code> or <code>resend</code>.
                                     </>
                                 )
                             }

@@ -7,6 +7,7 @@ use app::actions::update_project::{self, SettingsPatch};
 use app::models::{Environment, Project, Role};
 use laravel::model::create;
 use laravel::testing::prelude::*;
+use serde_json::Value;
 use support::{other_project, project_workspace};
 
 async fn fresh(project: &Project) -> laravel::Result<Project> {
@@ -21,7 +22,7 @@ async fn environment(project: &Project, name: &str) -> laravel::Result<Environme
     .await
 }
 
-fn valid_settings() -> serde_json::Value {
+fn valid_settings() -> Value {
     json!({
         "name": "Checkout web",
         "platform": "vue",
@@ -33,6 +34,58 @@ fn valid_settings() -> serde_json::Value {
         "scrub_allow": ["Token_Type", "session-kind", "token_type", "user[token_type]"],
         "hide_emails": true,
     })
+}
+
+fn other_default_app() -> Application {
+    app::testing::configure()
+        .with_envs([("MOTHTRAP_DEFAULT_RATE_LIMIT", "250")])
+        .create()
+}
+
+fn no_default_app() -> Application {
+    app::testing::configure()
+        .with_envs([("MOTHTRAP_DEFAULT_RATE_LIMIT", "0")])
+        .create()
+}
+
+/// The settings page and the Keys page of a project with no limit show the default of the ingest.
+async fn assert_default_rate_limit(app: &Application, expected: Value) -> laravel::Result<()> {
+    let (user, _, mut project) = project_workspace(Role::Admin).await?;
+    let changes = SettingsPatch {
+        rate_limit_per_minute: Some(None),
+        ..SettingsPatch::default()
+    };
+    update_project::patch_settings(&mut project, changes).await?;
+
+    app.get(format!("/projects/{}/settings", project.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("project.rate_limit_per_minute", json!(null))
+        .equals("default_rate_limit", expected.clone());
+    app.get(format!("/projects/{}/keys", project.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("project_rate_limit", json!(null))
+        .equals("default_rate_limit", expected);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_pages_show_the_default_rate_limit(app: Application) -> laravel::Result<()> {
+    assert_default_rate_limit(&app, json!(1000)).await
+}
+
+#[laravel::test(app = other_default_app)]
+async fn the_pages_show_the_default_rate_limit_of_the_environment(app: Application) -> laravel::Result<()> {
+    assert_default_rate_limit(&app, json!(250)).await
+}
+
+#[laravel::test(app = no_default_app)]
+async fn the_pages_show_no_default_rate_limit_when_it_is_off(app: Application) -> laravel::Result<()> {
+    assert_default_rate_limit(&app, json!(null)).await
 }
 
 #[laravel::test]
@@ -396,6 +449,34 @@ async fn a_form_with_no_issue_limit_keeps_the_stored_limit(app: Application) -> 
         .assert_redirect();
 
     assert_eq!(fresh(&project).await?.issue_limit_per_minute, Some(100));
+
+    Ok(())
+}
+
+/// A person with the browser key can send a new environment with each event. The settings page and
+/// the page of the alert rules have the 500 oldest ones, so the real environments stay.
+#[laravel::test]
+async fn the_pages_have_at_most_500_environments_and_say_how_many_more(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = project_workspace(Role::Admin).await?;
+    environment(&project, "production").await?;
+    for n in 0..510 {
+        environment(&project, &format!("a{n:03}")).await?;
+    }
+
+    for page in ["settings", "alerts"] {
+        let answer = app
+            .get(format!("/projects/{}/{page}", project.id))
+            .acting_as(&user)
+            .await;
+        let answer = answer.assert_ok().assert_inertia();
+        let environments = answer.prop("environments").and_then(Value::as_array).expect("the list");
+        let name = |entry: &Value| entry.get("name").unwrap_or(entry).clone();
+
+        assert_eq!(environments.len(), 500, "{page}");
+        assert_eq!(name(&environments[0]), "a000", "{page}");
+        assert_eq!(name(&environments[499]), "production", "{page}");
+        answer.equals("omitted_environments", 11);
+    }
 
     Ok(())
 }

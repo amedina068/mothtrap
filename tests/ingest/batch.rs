@@ -19,6 +19,7 @@ use app::models::ProjectId;
 use app::queries::issue_list;
 use app::queries::issue_search::{IssueFilters, QueryParams};
 use app::services::server_key_in_browser::{self, BrowserUse};
+use app::support::event_payload;
 use axum::body::Body;
 use axum::http::Request;
 use laravel::testing::prelude::*;
@@ -131,8 +132,8 @@ fn assert_error(answer: &Answer, status: StatusCode, code: &str) {
 
 /// Each answer has `Mothtrap-Protocol`, and `Rustybar-Protocol` of v0.4.0 with the same value.
 fn assert_protocol(answer: &Answer) {
-    assert_eq!(answer.header("mothtrap-protocol"), Some("1.3"), "{}", answer.text);
-    assert_eq!(answer.header("rustybar-protocol"), Some("1.3"), "{}", answer.text);
+    assert_eq!(answer.header("mothtrap-protocol"), Some("1.4"), "{}", answer.text);
+    assert_eq!(answer.header("rustybar-protocol"), Some("1.4"), "{}", answer.text);
 }
 
 /// `Mothtrap-Rate-Limits` of an answer. `Rustybar-Rate-Limits` of v0.4.0 has the same value.
@@ -173,6 +174,27 @@ fn spool_records(app: &TestApp) -> Vec<Vec<u8>> {
 
 // ---- The way to the dashboard ----
 
+/// A small upload can have hundreds of thousands of values. The server stores the first items of each
+/// list and says how many values it did not store. A read of the event has the same number.
+#[laravel::test]
+async fn an_event_with_very_many_values_is_stored_in_part(laravel: Application) {
+    let mut app = with_keys(&laravel).await;
+    let mut batch = one_event();
+    batch["items"][0]["data"]["extra"] = json!({ "numbers": vec![1; 400_000], "password": "hunter2" });
+
+    let answer = app.send(server_post(&batch)).await;
+    assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.text);
+    assert_eq!(app.process().await, 1);
+
+    let payload = app.payload(EVENT_ID).await;
+    assert_eq!(payload["contexts"]["mothtrap"]["values_omitted"], 390_000);
+    assert_eq!(payload["extra"]["numbers"].as_array().unwrap().len(), 10_001);
+    assert_eq!(payload["extra"]["numbers"][10_000], "390000 more items are not shown");
+    assert_eq!(payload["extra"]["password"], "[Filtered]");
+    let (_, omitted) = event_payload::decode_with_omitted(&event_payload::encode(&payload)).unwrap();
+    assert_eq!(omitted, 390_000);
+}
+
 #[laravel::test]
 async fn a_server_key_batch_shows_in_the_issue_list(laravel: Application) {
     let mut app = with_keys(&laravel).await;
@@ -184,7 +206,7 @@ async fn a_server_key_batch_shows_in_the_issue_list(laravel: Application) {
     assert_eq!(
         answer.json,
         json!({
-            "protocol": "1.3",
+            "protocol": "1.4",
             "project_id": 1,
             "accepted": 1,
             "rejected": 0,
@@ -1063,7 +1085,7 @@ async fn a_batch_with_no_accepted_item_is_422(laravel: Application) {
     let answer = app.send(server_post(&body)).await;
 
     assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "no_item_accepted");
-    assert_eq!(answer.json["protocol"], "1.3");
+    assert_eq!(answer.json["protocol"], "1.4");
     assert_eq!(answer.json["accepted"], 0);
     assert_eq!(answer.json["rejected"], 1);
     assert_eq!(answer.json["items"][0]["error"]["code"], "unsupported_item_type");

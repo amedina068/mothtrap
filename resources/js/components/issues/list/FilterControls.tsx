@@ -3,6 +3,7 @@ import { useId } from 'react';
 
 import { SelectField } from '@/components/common/SelectField';
 import { ReleaseCombobox } from '@/components/issues/list/ReleaseCombobox';
+import { TimeControls } from '@/components/issues/list/TimeControls';
 import { Button } from '@/components/ui/button';
 import { NativeSelectOption } from '@/components/ui/native-select';
 import type { IssueFilters } from '@/lib/issue-filters';
@@ -12,11 +13,14 @@ import {
     withIssueFilters,
 } from '@/lib/issue-filters';
 import type { FilterOptions } from '@/types/issues';
+import type { Member } from '@/types/members';
 
 type FilterControlsProps = {
     filters: IssueFilters;
     /** The deferred `filters_options` prop. Undefined until it loads. */
     options: FilterOptions | undefined;
+    /** The deferred `members` prop: the assignee choices. */
+    members: Member[] | undefined;
     onChange: (next: IssueFilters) => void;
 };
 
@@ -29,9 +33,11 @@ type FilterControlsProps = {
 export function FilterControls({
     filters,
     options,
+    members,
     onChange,
 }: FilterControlsProps) {
     const levelId = useId();
+    const assigneeId = useId();
     const environmentId = useId();
 
     function controls(choices: FilterOptions | undefined, emptyText: string) {
@@ -101,6 +107,35 @@ export function FilterControls({
                         onChange(withIssueFilters(filters, { release }))
                     }
                 />
+                <TimeControls filters={filters} onChange={onChange} />
+                <SelectField
+                    name="assignee"
+                    id={assigneeId}
+                    label="Assignee"
+                    value={filters.assignee ?? ''}
+                    className="md:w-44"
+                    onChange={(event) =>
+                        onChange(
+                            withIssueFilters(filters, {
+                                assignee: event.target.value || null,
+                            }),
+                        )
+                    }
+                >
+                    <NativeSelectOption value="">Anyone</NativeSelectOption>
+                    <NativeSelectOption value="me">
+                        Assigned to me
+                    </NativeSelectOption>
+                    <NativeSelectOption value="none">Nobody</NativeSelectOption>
+                    {(members ?? []).map((member) => (
+                        <NativeSelectOption
+                            key={member.id}
+                            value={String(member.id)}
+                        >
+                            {member.name}
+                        </NativeSelectOption>
+                    ))}
+                </SelectField>
             </>
         );
     }

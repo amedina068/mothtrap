@@ -70,8 +70,9 @@ const SHORTEST_GROUP: usize = 3;
 /// also stay.
 ///
 /// `is_phone` tells that the key of the text is `imei`. Then a number of 15
-/// digits stays.
-pub(super) fn filter_cards(text: &str, is_phone: bool) -> Cow<'_, str> {
+/// digits stays. `keeps_phones` tells that the text is in the data of the
+/// user. Then a phone number with `+` stays (`phone_end`).
+pub(super) fn filter_cards(text: &str, is_phone: bool, keeps_phones: bool) -> Cow<'_, str> {
     let bytes = text.as_bytes();
     if bytes.iter().filter(|byte| byte.is_ascii_digit()).count() < SHORTEST {
         return Cow::Borrowed(text);
@@ -92,7 +93,13 @@ pub(super) fn filter_cards(text: &str, is_phone: bool) -> Cow<'_, str> {
             index += 1;
             continue;
         }
-        if let Some(end) = card_end(bytes, index, starts_run, is_phone) {
+        if keeps_phones
+            && is_phone_plus(bytes, index)
+            && let Some(end) = phone_end(bytes, index)
+        {
+            index = end;
+            starts_run = true;
+        } else if let Some(end) = card_end(bytes, index, starts_run, is_phone) {
             edits.replace(index, end, FILTERED);
             index = end;
             starts_run = true;
@@ -120,6 +127,33 @@ fn uuid_end(text: &str, index: usize) -> Option<usize> {
 fn digits(bytes: &[u8], index: usize) -> usize {
     let rest = bytes.get(index..).unwrap_or_default();
     rest.iter().take_while(|byte| byte.is_ascii_digit()).count()
+}
+
+/// True when the digit at the index is after the `+` of a phone number. A `+` after a letter, a
+/// digit or another `+` is a space of a query, for example `name=Ana+4111...`.
+fn is_phone_plus(bytes: &[u8], index: usize) -> bool {
+    let is_plus = index.checked_sub(1).and_then(|at| bytes.get(at)) == Some(&b'+');
+    let before = index.checked_sub(2).and_then(|at| bytes.get(at));
+    is_plus && !before.is_some_and(|&byte| byte.is_ascii_alphanumeric() || !byte.is_ascii() || byte == b'+')
+}
+
+/// The end of the phone number that starts at the index, after a `+`. A phone
+/// number has at most 15 digits (E.164), with one space or one hyphen between
+/// two digits. A card number is never written with `+`. None when the number is
+/// longer, or when a later group starts a card number, as in
+/// `+52 4222222222222`.
+fn phone_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut end = start;
+    for count in 0..=PHONE_DIGITS {
+        let Some(at) = next_digit(bytes, end, count == 0) else {
+            return Some(end);
+        };
+        if count > 0 && at > end && card_end(bytes, at, false, false).is_some() {
+            return None;
+        }
+        end = at + 1;
+    }
+    None
 }
 
 /// The end of the longest card number that starts at the index. The search
@@ -325,7 +359,7 @@ mod tests {
     use super::*;
 
     fn filter_cards(text: &str) -> Cow<'_, str> {
-        super::filter_cards(text, false)
+        super::filter_cards(text, false, false)
     }
 
     #[test]
@@ -334,9 +368,106 @@ mod tests {
         assert_eq!(filter_cards_for_hash("id 9999999999999995"), "id [Filtered]");
     }
 
+    /// A phone number of a real form with each of 100 ends, so some of them pass the check of a
+    /// card number.
+    #[test]
+    fn a_usual_phone_number_stays_in_the_data_of_the_user() {
+        let forms = [
+            // Mexico.
+            "+5255123456",
+            "+52 55 1234 56",
+            "+52-55-1234-56",
+            "+52 1 55 1234 56",
+            "+52 (55) 1234 56",
+            // The United States.
+            "+15551234",
+            "+1 555 123 4",
+            "+1-555-123-4",
+            "+1 (555) 123-4",
+            // Germany.
+            "+49151234567",
+            "+49 151 234567",
+            "+49 1512 34567",
+            "+49-151-234567",
+            "+49 30 12345",
+            "+4915123456",
+            "+49 170 1234 5",
+            "+49 176 123456",
+            // Austria.
+            "+4366412345",
+            "+43 664 12345",
+            "+43-664-1234-5",
+            "+43 664 123456",
+            "+43664123456",
+            "+43 1664 1234 ",
+            "+43 1 58858",
+            // The United Kingdom.
+            "+4479111234",
+            "+44 7911 1234",
+            "+44-7911-1234",
+            "+44 20 7946 09",
+            "+44 (0) 20 7946 09",
+            // Brazil.
+            "+55119123456",
+            "+55 11 91234-56",
+            "+55-11-91234-56",
+            "+55 (11) 91234-56",
+            // India.
+            "+9198765432",
+            "+91 98765 432",
+            "+91-98765-432",
+        ];
+        let around = [
+            ("", ""),
+            ("tel:", ""),
+            ("whatsapp:", ""),
+            ("phone=", ""),
+            ("(", ")"),
+            ("https://wa.me/", ""),
+        ];
+        for form in forms {
+            for end in 0..100 {
+                for (before, after) in around {
+                    let text = format!("{before}{form}{end:02}{after}");
+                    assert_eq!(super::filter_cards(&text, false, true), text.as_str());
+                }
+            }
+        }
+    }
+
+    /// A `+` in a query is a space, and a short country code can be before a card number.
+    #[test]
+    fn a_card_number_after_a_plus_that_is_not_of_a_phone_is_filtered_in_the_data_of_the_user() {
+        for (text, filtered) in [
+            ("name=Ana+378282246310005", "name=Ana+[Filtered]"),
+            ("q=amex+3782 822463 10005", "q=amex+[Filtered]"),
+            ("q=Ana+378282246310005&p=1", "q=Ana+[Filtered]&p=1"),
+            ("7+378282246310005", "7+[Filtered]"),
+            ("++378282246310005", "++[Filtered]"),
+            ("Año+378282246310005", "Año+[Filtered]"),
+            ("ñ+378282246310005", "ñ+[Filtered]"),
+            ("+1 30569309025904", "+1 [Filtered]"),
+            ("+1 3056 930902 5904", "+1 [Filtered]"),
+            ("+52 4222222222222", "+52 [Filtered]"),
+            ("+52-4222222222222", "+52-[Filtered]"),
+        ] {
+            assert_eq!(super::filter_cards(text, false, true), filtered, "{text}");
+        }
+    }
+
     #[test]
     fn card_numbers_are_filtered() {
         assert_eq!(filter_cards("card 4111111111111111 ok"), "card [Filtered] ok");
+        // In the data of the user, a number with `+` and at most 15 digits is a phone number.
+        let of_user = |text: &'static str| super::filter_cards(text, false, true);
+        assert_eq!(of_user("+49 1701 2345 675"), "+49 1701 2345 675");
+        assert_eq!(
+            of_user("tel +4915123456787, 4111111111111111"),
+            "tel +4915123456787, [Filtered]"
+        );
+        assert_eq!(of_user("+4111 1111 1111 1111"), "+[Filtered]");
+        assert_eq!(of_user("4915123456787"), "[Filtered]");
+        assert_eq!(filter_cards("+4915123456787"), "+[Filtered]");
         assert_eq!(filter_cards("4242-4242-4242-4242"), "[Filtered]");
         assert_eq!(filter_cards("4242 4242 4242 4242."), "[Filtered].");
         // The Luhn check fails.

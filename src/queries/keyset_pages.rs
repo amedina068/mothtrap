@@ -9,14 +9,21 @@ use crate::models::{Deploy, Issue, IssueId, Level, OrganizationId, Project, Proj
 use crate::queries::issue_search::{self, IssueFilters, Sort};
 use crate::services::page::{BadCursor, CursorPage, CursorValue, Keyset, Order};
 
-/// The issues of the project that match the filters, in the order of the sort, newest first.
+/// The issues of the projects that match the filters, in the order of the sort, newest first. A list
+/// of one project and a list of many projects have the same order and the same cursors.
 pub async fn issues(
-    project_id: ProjectId,
+    project_ids: &[ProjectId],
     filters: &IssueFilters,
     per_page: u64,
     cursor: Option<&str>,
 ) -> laravel::Result<Result<CursorPage<Issue>, BadCursor>> {
-    let builder = issue_search::search(project_id, filters).select(["issues.*"]);
+    let queries = match project_ids {
+        [project_id] if !issue_search::reads_by_status(filters) => {
+            vec![issue_search::search(*project_id, filters).await?]
+        }
+        many => issue_search::search_projects(many, filters).await?,
+    };
+    let queries = queries.into_iter().map(|query| query.select(["issues.*"])).collect();
     let first = match filters.sort {
         Sort::LastSeen => Order::time("issues.last_seen", "last_seen", true),
         Sort::FirstSeen => Order::time("issues.first_seen", "first_seen", true),
@@ -26,7 +33,7 @@ pub async fn issues(
     let sort = filters.sort;
 
     Keyset::new([first, Order::integer("issues.id", "id", true)])
-        .paginate::<Issue>(builder, per_page, cursor, move |issue| {
+        .paginate_all::<Issue>(queries, per_page, cursor, move |issue| {
             let first = match sort {
                 Sort::LastSeen => CursorValue::time(issue.last_seen),
                 Sort::FirstSeen => CursorValue::time(issue.first_seen),
@@ -102,15 +109,24 @@ pub async fn deploys(
     .await
 }
 
-/// The source maps of a release, by name, then id.
+/// The source maps of one list.
+#[derive(Debug, Clone, Copy)]
+pub enum MapsOf {
+    Release(i64),
+    /// The maps of the project with no release.
+    NoRelease(ProjectId),
+}
+
+/// The source maps of the list, by name, then id.
 pub async fn source_maps(
-    release_id: i64,
+    maps: MapsOf,
     per_page: u64,
     cursor: Option<&str>,
 ) -> laravel::Result<Result<CursorPage<SourceMap>, BadCursor>> {
-    let builder = db::table("source_maps")
-        .select(["source_maps.*"])
-        .filter(col("source_maps.release_id").eq(release_id));
+    let builder = db::table("source_maps").select(["source_maps.*"]).filter(match maps {
+        MapsOf::Release(id) => col("source_maps.release_id").eq(id),
+        MapsOf::NoRelease(id) => col("source_maps.project_id").eq(id) & col("source_maps.release_id").is_null(),
+    });
 
     Keyset::new([
         Order::text("source_maps.name", "name", false),

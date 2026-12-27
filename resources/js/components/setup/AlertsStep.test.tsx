@@ -19,7 +19,7 @@ const SLACK: ChannelChoice = {
     id: 9,
     name: 'Shop Slack',
     type: 'slack',
-    target: 'https://hooks.slack.com/services/T/B/…',
+    target: 'https://hooks.slack.com/…',
     last_error: null,
     used_by: null,
 };
@@ -106,7 +106,7 @@ describe('AlertsStep', () => {
         expect(
             screen.getByLabelText('Slack, Discord or other webhook URL'),
         ).toBeVisible();
-        expect(screen.getByText('MAIL_MAILER=smtp')).toBeVisible();
+        expect(screen.getByText('MAIL_MAILER')).toBeVisible();
 
         add('ops@example.com');
 

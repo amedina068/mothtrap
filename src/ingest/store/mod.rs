@@ -9,9 +9,13 @@
 //! the write lock with its first statement and does no other work than its SQL. The CPU work
 //! (normalize, scrub, group, gzip) runs before, on a blocking thread.
 
+mod discards;
 pub mod error;
+mod issue_clients;
+mod issue_terms;
 mod load;
 mod losses;
+mod mutes;
 pub mod old_issues;
 pub mod schema;
 pub mod source_maps;
@@ -21,12 +25,20 @@ mod thresholds;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::LazyLock;
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use ingest_core::grouping::{Old, Version};
 use laravel::db::{self, Connection, Driver, Row, Transaction};
 
+use self::mutes::{Ended, Mute, Windows};
 pub use crate::ingest::store::error::{Backend, RefusedReason, WriteError};
+pub use crate::ingest::store::issue_clients::ClientNames;
+use crate::ingest::store::issue_clients::{IssueClients, KnownNames};
+use crate::ingest::store::issue_terms::IssueTerms;
+pub use crate::ingest::store::issue_terms::{
+    BACKFILL_STEP, MAX_PATHS, PATH, SearchValues, TAG_PREFIX, USER, index_old_events, reopen_backfill,
+};
 pub use crate::ingest::store::load::{
     KeyRow, ProjectRow, Stamp, ThresholdRule, has_key, load_keys, load_projects, load_stamp, load_threshold_rules,
     ping, project_name, touch_key,
@@ -59,6 +71,9 @@ pub struct NewEvent {
     /// The platform for a project that has none (`services::platforms::of_event`).
     pub project_platform: Option<Platform>,
     pub user_id: Option<String>,
+    pub client: ClientNames,
+    /// The users and the path that the issue search finds.
+    pub search: SearchValues,
     pub payload: Vec<u8>,
     pub payload_size: i64,
     pub tags: Vec<(String, String)>,
@@ -85,6 +100,11 @@ pub struct NewEvent {
 }
 
 impl NewEvent {
+    /// The start of the day of `received_at`, in the database format.
+    fn received_day(&self) -> String {
+        format!("{} 00:00:00", self.received_at.get(..10).unwrap_or(&self.received_at))
+    }
+
     /// The start of the minute of `received_at`, in the database format.
     fn received_minute(&self) -> String {
         format!("{}:00", self.received_at.get(..16).unwrap_or(&self.received_at))
@@ -111,6 +131,8 @@ impl NewEvent {
 pub struct StoredCounts {
     /// The counts by issue id and key id.
     issues: BTreeMap<(i64, i64), Minutes>,
+    /// The names of the clients that `issue_clients` has.
+    names: KnownNames,
 }
 
 /// True when the clock of the server went back: `minute` is more than `LATE_MINUTES` older than
@@ -192,6 +214,7 @@ impl StoredCounts {
 
     /// Takes the counts of a batch that committed.
     pub fn add(&mut self, batch: StoredCounts) {
+        self.names.add(batch.names);
         for ((issue_id, key_id), minutes) in batch.issues {
             for (minute, count) in minutes.before.into_iter().chain([minutes.newest]) {
                 self.set(issue_id, key_id, minute, count);
@@ -262,6 +285,8 @@ pub struct BatchResult {
     pub inserted: usize,
     /// The events that the batch counted with no details, because their issue is over its limit.
     pub sampled: usize,
+    /// The events of a discarded group, which the batch only counted.
+    pub discarded: usize,
     /// The new counts of the issues with a limit. The worker keeps them after the commit.
     pub stored: StoredCounts,
     /// The events that the worker or the database already had (the same project and event id). The
@@ -269,6 +294,8 @@ pub struct BatchResult {
     pub duplicates: usize,
     pub new_issues: usize,
     pub regressions: usize,
+    /// The muted issues that a count opened.
+    pub ended_mutes: usize,
     pub threshold_signals: usize,
 }
 
@@ -279,17 +306,23 @@ struct IssueState {
     resolved_in_release: Option<String>,
     resolved_in_next_release: bool,
     level: String,
+    /// The count that ends the mute of a muted issue.
+    mute: Option<Mute>,
 }
 
 /// The `data` of a signal: `{"level": "fatal", "previous_level": "warning"}`. The dispatcher reads
 /// the signal later, when the issue can have another level. `previous` is the level before the
-/// event, when the event raised it.
+/// event, when the event raised it. `ended` is the mute that the event ended: the signal then has
+/// `{"mute": {"condition": "events", "count": 100}}`.
 ///
 /// A signal of a browser key also has `BROWSER_KEY`. The dispatcher removes it from the messages.
-fn level_data(event: &NewEvent, previous: Option<&str>) -> String {
+fn level_data(event: &NewEvent, previous: Option<&str>, ended: Option<&Ended>) -> String {
     let mut data = serde_json::json!({ "level": event.level });
     if let Some(previous) = previous {
         data["previous_level"] = previous.into();
+    }
+    if let Some(ended) = ended {
+        data["mute"] = ended.data();
     }
     mark_browser(&mut data, event);
     data.to_string()
@@ -436,16 +469,49 @@ pub async fn write_batch(
     events: &[NewEvent],
     rules: &[ThresholdRule],
     stored: &StoredCounts,
+    waits: WaitLimits,
     now: &DateTime<Utc>,
 ) -> Result<BatchResult, WriteError> {
     let result = async {
         let (connection, pg) = connection()?;
         connection
-            .transaction(async |tx| write_in_transaction(tx, pg, events, rules, stored, now).await)
+            .transaction(async |tx| {
+                if pg {
+                    limit_waits(tx, waits).await?;
+                }
+                write_in_transaction(tx, pg, events, rules, stored, now).await
+            })
             .await
     }
     .await;
     result.map_err(|error| WriteError::classify(backend(), error))
+}
+
+/// The most time that the server of the database lets a batch write wait. SQLite has no such
+/// limits: it has its busy timeout.
+#[derive(Clone, Copy, Debug)]
+pub struct WaitLimits {
+    /// One wait for a lock. It ends with SQLSTATE 55P03, so a lock of another session is an error
+    /// of the database, and the batch does not reach its time limit.
+    pub lock: Duration,
+    /// One statement. The worker drops a write that reaches its time limit, but Postgres continues
+    /// the statement and keeps its locks. This limit ends it.
+    pub statement: Duration,
+}
+
+/// Sets the limits for this transaction of Postgres.
+async fn limit_waits(tx: &mut Transaction<'_>, waits: WaitLimits) -> laravel::Result<()> {
+    let ms = |limit: Duration| format!("{}ms", limit.as_millis().max(1));
+    q(
+        tx,
+        true,
+        "SELECT set_config('lock_timeout', ?, TRUE), set_config('statement_timeout', ?, TRUE)",
+    )
+    .bind(ms(waits.lock))
+    .bind(ms(waits.statement))
+    .select_one()
+    .await?;
+    Ok(())
 }
 
 /// Writes one deploy in one transaction (`docs/ingest-v1.md`, section 12): the release and the
@@ -569,15 +635,45 @@ struct BatchState<'a> {
     touched: Touched<'a>,
     hourly: BTreeMap<(i64, i64, String), i64>,
     pairs: Pairs<'a>,
+    clients: IssueClients<'a>,
+    terms: IssueTerms<'a>,
+    /// The id of the newest event that the batch stored, or 0.
+    newest_event: i64,
     /// The stored events of each issue before the batch.
     before: &'a StoredCounts,
     sampled: BTreeMap<SampledKey<'a>, i64>,
     /// The platform of the first new issue of each project. The batch writes them at the end, in the
     /// order of the project, so two batches do not lock each other.
     platforms: BTreeMap<i64, Platform>,
+    now: DateTime<Utc>,
+    /// The events of each group of `discarded_groups`, and the time of the newest one.
+    discarded: BTreeMap<i64, (i64, String)>,
+    /// The events of the last hour of each muted issue that needs them.
+    windows: Windows,
+    /// The muted issues whose row this transaction locked, on Postgres.
+    locked: HashSet<i64>,
 }
 
 impl BatchState<'_> {
+    /// The events with no details that the batch counted on the issue since `start` and did not write
+    /// yet.
+    fn sampled_since(&self, issue_id: i64, start: &str) -> i64 {
+        self.sampled
+            .range((issue_id, start.to_owned(), "", "")..)
+            .take_while(|((id, ..), _)| *id == issue_id)
+            .map(|(_, count)| count)
+            .sum()
+    }
+
+    /// The events of the issue that the batch did not write to the hourly counts yet.
+    fn not_in_hourly_counts(&self, issue_id: i64) -> i64 {
+        self.hourly
+            .iter()
+            .filter(|((id, ..), _)| *id == issue_id)
+            .map(|(_, count)| count)
+            .sum()
+    }
+
     /// The stored events of the issue and the key of the event in the minute, with the events of
     /// this batch.
     fn stored(&self, issue_id: i64, event: &NewEvent, minute: &str) -> i64 {
@@ -607,9 +703,16 @@ async fn write_in_transaction(
         touched: Touched::new(),
         hourly: BTreeMap::new(),
         pairs: Pairs::default(),
+        clients: IssueClients::default(),
+        terms: IssueTerms::default(),
+        newest_event: 0,
         before: stored,
         sampled: BTreeMap::new(),
         platforms: BTreeMap::new(),
+        now: *now,
+        discarded: BTreeMap::new(),
+        windows: Windows::new(),
+        locked: HashSet::new(),
     };
 
     // The releases and the environments first, so the regression rule can compare the release
@@ -622,18 +725,27 @@ async fn write_in_transaction(
     }
 
     write_counts(tx, pg, &state).await?;
+    let names = &mut state.result.stored.names;
+    state.clients.write(tx, pg, &stored.names, names).await?;
     for (project_id, platform) in &state.platforms {
         set_platform(tx, pg, *project_id, *platform).await?;
     }
+    discards::write_counts(tx, pg, &state.discarded).await?;
 
-    let mut result = state.result;
     if !rules.is_empty() {
         let fired = thresholds::thresholds(tx, pg, &state.touched, rules, now, &now_text).await?;
-        result.threshold_signals = fired.len();
-        store_fired(tx, pg, &fired).await?;
+        state.result.threshold_signals = fired.len();
+        let newest = store_fired(tx, pg, &fired, &mut state.terms).await?;
+        state.newest_event = state.newest_event.max(newest);
+    }
+    // Last, because an event that fired a rule gets its row only now.
+    let names = &mut state.result.stored.names;
+    state.terms.write(tx, pg, &stored.names, names).await?;
+    if state.newest_event > 0 {
+        issue_terms::mark_newest(tx, pg, state.newest_event).await?;
     }
 
-    Ok(result)
+    Ok(state.result)
 }
 
 /// Adds each release of the batch that the project does not have yet.
@@ -697,13 +809,20 @@ async fn ensure_environments(
 
 /// Stores each event that fired a threshold rule and has no row yet, so the alert links to an event
 /// with its details. One event can fire two rules.
-async fn store_fired(tx: &mut Transaction<'_>, pg: bool, fired: &[(i64, Counted<'_>)]) -> laravel::Result<()> {
+async fn store_fired<'a>(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    fired: &[(i64, Counted<'a>)],
+    terms: &mut IssueTerms<'a>,
+) -> laravel::Result<i64> {
     let mut done = HashSet::new();
+    let mut newest = 0;
     for (issue_id, counted) in fired {
         if counted.stored || !done.insert((counted.event.project_id, counted.event.event_id.as_str())) {
             continue;
         }
-        insert_event(tx, pg, counted.event, *issue_id).await?;
+        newest = newest.max(insert_event(tx, pg, counted.event, *issue_id).await?);
+        terms.add(counted.event.project_id, *issue_id, counted.event);
         q(
             tx,
             pg,
@@ -713,14 +832,14 @@ async fn store_fired(tx: &mut Transaction<'_>, pg: bool, fired: &[(i64, Counted<
         .update()
         .await?;
     }
-    Ok(())
+    Ok(newest)
 }
 
 /// Writes one event: the duplicate check, the issue (new, updated or regressed), the event row
-/// and its tags. When the issue is over its limit, the event gets no row, and it only counts. An
-/// event that makes, opens or raises the issue always gets its row, because the alert and the
-/// activity link to it. The hourly counts and the filter pairs wait in `state` until the end of the
-/// batch.
+/// and its tags. When the issue is over its limit, the event gets no row, and it only counts. An event
+/// that makes, opens or raises the issue always gets its row, because the alert and the activity link
+/// to it. An event of a discarded group only counts on the group. The hourly counts and the filter
+/// pairs wait in `state` until the end of the batch.
 async fn write_event<'a>(
     tx: &mut Transaction<'_>,
     pg: bool,
@@ -747,6 +866,7 @@ async fn write_event<'a>(
     // first. The insert then adds no row, and the event counts on that issue.
     let issue = match find_issue(tx, pg, event).await? {
         Some(issue) => IssueOf::Existing(issue),
+        None if discards::discard(tx, pg, event, count, state).await? => return Ok(()),
         None => match insert_issue(tx, pg, event, count, now_text).await? {
             Some(id) => IssueOf::New(id),
             None => IssueOf::Existing(
@@ -756,6 +876,10 @@ async fn write_event<'a>(
             ),
         },
     };
+    let issue = match issue {
+        IssueOf::Existing(issue) if pg => IssueOf::Existing(mutes::lock(tx, issue, state).await?),
+        issue => issue,
+    };
     let minute = event.received_minute();
     let (issue_id, stored) = match issue {
         IssueOf::New(id) => {
@@ -763,7 +887,7 @@ async fn write_event<'a>(
                 state.platforms.entry(event.project_id).or_insert(platform);
             }
             let signal = Signal {
-                data: Some(level_data(event, None)),
+                data: Some(level_data(event, None, None)),
                 ..Signal::new(event.project_id, id, "new_issue", &event.event_id)
             };
             insert_signal(tx, pg, signal, now_text).await?;
@@ -776,16 +900,7 @@ async fn write_event<'a>(
                 .is_some_and(|limit| state.stored(issue.id, event, &minute) >= limit);
             // The count of the users reads the stored events, so an event with no row cannot count
             // its user: the next event of the same user would count again.
-            let new_user = match &event.user_id {
-                Some(user_id) if !over_limit => q(tx, pg, ISSUE_SAW_USER)
-                    .bind(event.project_id)
-                    .bind(user_id.as_str())
-                    .bind(issue.id)
-                    .select_one()
-                    .await?
-                    .is_none(),
-                _ => false,
-            };
+            let new_user = !over_limit && is_new_user(tx, pg, event, issue.id, state).await?;
             let regression = issue.status == "resolved"
                 && is_regression(
                     issue.resolved_in_release.as_deref(),
@@ -793,23 +908,33 @@ async fn write_event<'a>(
                     event.release.as_deref(),
                     release_ids(tx, pg, event, issue.resolved_in_release.as_deref()).await?,
                 );
+            let ended = match &issue.mute {
+                Some(mute) if issue.status == "muted" => mute.ended_by(tx, pg, event, count, state).await?,
+                _ => None,
+            };
             let change = IssueChange {
                 count,
                 new_user,
-                regression,
+                opens: match &ended {
+                    Some(ended) => Some(Opens::Mute(&ended.mute)),
+                    None => regression.then_some(Opens::Regression),
+                },
             };
-            let regressed = update_issue(tx, pg, event, issue.id, change, now_text).await?;
+            let opened = update_issue(tx, pg, event, issue.id, change, now_text).await?;
+            let ended = ended.filter(|_| opened);
+            let regressed = opened && ended.is_none();
             let previous = if regressed {
                 // The UPDATE gave the issue the level of this event.
                 (severity(&event.level) > severity(&issue.level)).then_some(issue.level)
             } else {
                 raise_level(tx, pg, event, &issue).await?
             };
-            // One event writes one signal. The regression signal also carries the previous level.
-            if regressed || previous.is_some() {
-                let kind = if regressed { "regression" } else { "escalation" };
+            // One event writes one signal. The regression signal also carries the previous level. For
+            // the alert rules, an issue whose mute ended comes back, as a regression does.
+            if opened || previous.is_some() {
+                let kind = if opened { "regression" } else { "escalation" };
                 let signal = Signal {
-                    data: Some(level_data(event, previous.as_deref())),
+                    data: Some(level_data(event, previous.as_deref(), ended.as_ref())),
                     ..Signal::new(event.project_id, issue.id, kind, &event.event_id)
                 };
                 insert_signal(tx, pg, signal, now_text).await?;
@@ -819,7 +944,13 @@ async fn write_event<'a>(
                 insert_activity(tx, pg, issue.id, "regressed", &data, now_text).await?;
                 state.result.regressions += 1;
             }
-            let changed = regressed || previous.is_some();
+            if let Some(ended) = &ended {
+                let mut data = ended.data();
+                data["event_id"] = event.event_id.as_str().into();
+                insert_activity(tx, pg, issue.id, "unmuted", &data, now_text).await?;
+                state.result.ended_mutes += 1;
+            }
+            let changed = opened || previous.is_some();
             if let Some(previous) = previous {
                 let data = serde_json::json!({ "from": previous, "to": event.level, "event_id": event.event_id });
                 insert_activity(tx, pg, issue.id, "level_raised", &data, now_text).await?;
@@ -829,7 +960,8 @@ async fn write_event<'a>(
     };
 
     if stored && !in_database {
-        insert_event(tx, pg, event, issue_id).await?;
+        let row = insert_event(tx, pg, event, issue_id).await?;
+        state.newest_event = state.newest_event.max(row);
         state.result.inserted += 1;
         if event.issue_limit.is_some() {
             let stored = state.stored(issue_id, event, &minute).saturating_add(1);
@@ -859,17 +991,22 @@ async fn write_event<'a>(
             stored: stored || in_database,
         });
     state.pairs.add(event.project_id, issue_id, event);
+    state.clients.add(event.project_id, issue_id, event);
+    // The search finds what the stored events have, as the tag filter did.
+    if stored && !in_database {
+        state.terms.add(event.project_id, issue_id, event);
+    }
     Ok(())
 }
 
-/// Inserts the row of an event and its tags.
-async fn insert_event(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, issue_id: i64) -> laravel::Result<()> {
+/// Stores the event with its tags and returns the id of its row.
+async fn insert_event(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, issue_id: i64) -> laravel::Result<i64> {
     let event_row = q(
         tx,
         pg,
         "INSERT INTO events (project_id, issue_id, event_id, received_at, occurred_at, \
-         environment, \"release\", level, platform, user_id, payload, payload_size) \
-         VALUES (?, ?, ?uuid, ?ts, ?ts, ?, ?, ?, ?, ?, ?, ?) \
+         environment, \"release\", level, platform, user_id, payload, payload_size, browser, os, device) \
+         VALUES (?, ?, ?uuid, ?ts, ?ts, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
          ON CONFLICT (project_id, event_id) DO NOTHING RETURNING id",
     )
     .bind(event.project_id)
@@ -884,6 +1021,9 @@ async fn insert_event(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, issu
     .bind(event.user_id.as_deref())
     .bind(event.payload.as_slice())
     .bind(event.payload_size)
+    .bind(event.client.browser.as_deref())
+    .bind(event.client.os.as_deref())
+    .bind(event.client.device.as_deref())
     .insert_returning()
     .await?
     // On Postgres, another writer stored the same event after the duplicate check. The issue
@@ -904,7 +1044,7 @@ async fn insert_event(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, issu
         }
         insert.statement().await?;
     }
-    Ok(())
+    Ok(event_row_id)
 }
 
 /// The issue of an event: an issue that this event made, or an issue that was there.
@@ -974,40 +1114,115 @@ async fn write_counts(tx: &mut Transaction<'_>, pg: bool, state: &BatchState<'_>
         .await?;
     }
 
-    insert_pairs(
-        tx,
-        pg,
-        "INSERT INTO issue_environments (project_id, issue_id, environment) \
-         VALUES (?, ?, ?) ON CONFLICT (issue_id, environment) DO NOTHING",
-        &state.pairs.environments,
-    )
-    .await?;
-    insert_pairs(
-        tx,
-        pg,
-        "INSERT INTO issue_releases (project_id, issue_id, \"release\") \
-         VALUES (?, ?, ?) ON CONFLICT (issue_id, \"release\") DO NOTHING",
-        &state.pairs.releases,
-    )
-    .await?;
+    insert_pairs(tx, pg, &ENVIRONMENT_PAIRS, &state.pairs.environments).await?;
+    insert_pairs(tx, pg, &RELEASE_PAIRS, &state.pairs.releases).await?;
     Ok(())
 }
 
-/// Writes each pair one time. A pair that the table has already is a probe of the primary key,
-/// not a write.
+/// The most environments of an issue. A browser key is public, so a person can send a new name with
+/// each event. The names that the issue has stay.
+pub const MAX_ISSUE_ENVIRONMENTS: i64 = 100;
+
+/// The most releases of an issue. A browser key is public, so a person can send a new release with
+/// each event. At the limit, a new release takes the place of an old one. A release with a deploy or
+/// a source map stays. The oldest `OLDEST_ISSUE_RELEASES` of the issue stay, so such events cannot
+/// remove the releases that the issue had. Of the other ones, the oldest goes, so the releases of
+/// today stay.
+pub const MAX_ISSUE_RELEASES: i64 = 1000;
+const OLDEST_ISSUE_RELEASES: i64 = MAX_ISSUE_RELEASES / 2;
+
+/// The statements of one pair table of the filters.
+struct PairTable {
+    insert: &'static str,
+    count: &'static str,
+    most: i64,
+    /// Deletes one older row of an issue that has more than `most`, and the number of its oldest rows
+    /// that stay. The statement binds the issue, the issue, the number of rows, the number of the
+    /// oldest rows and the new value.
+    trim_older: Option<(&'static str, i64)>,
+    /// Deletes the new row, when `trim_older` deletes none. It binds the issue and the new value.
+    trim_new: &'static str,
+}
+
+const ENVIRONMENT_PAIRS: PairTable = PairTable {
+    insert: "INSERT INTO issue_environments (project_id, issue_id, environment) VALUES (?, ?, ?) \
+             ON CONFLICT (issue_id, environment) DO NOTHING",
+    count: "SELECT COUNT(*) FROM issue_environments WHERE issue_id = ?",
+    most: MAX_ISSUE_ENVIRONMENTS,
+    trim_older: None,
+    trim_new: "DELETE FROM issue_environments WHERE issue_id = ? AND environment = ?",
+};
+
+const RELEASE_PAIRS: PairTable = PairTable {
+    insert: "INSERT INTO issue_releases (project_id, issue_id, \"release\") VALUES (?, ?, ?) \
+             ON CONFLICT (issue_id, \"release\") DO NOTHING",
+    count: "SELECT COUNT(*) FROM issue_releases WHERE issue_id = ?",
+    most: MAX_ISSUE_RELEASES,
+    // `releases.id` gives the age of a release. The inner query takes all the releases of the issue
+    // but the oldest ones, and the outer query takes the oldest of those that can go. The age is a
+    // subquery for each row: with a join, Postgres reads all the releases of the database.
+    trim_older: Some((
+        "DELETE FROM issue_releases WHERE issue_id = ? AND \"release\" = (\
+           SELECT later.\"release\" FROM (\
+             SELECT pair.\"release\", (SELECT known.id FROM releases known \
+               WHERE known.project_id = pair.project_id AND known.version = pair.\"release\") AS release_id \
+             FROM issue_releases pair WHERE pair.issue_id = ? \
+             ORDER BY 2 NULLS FIRST, 1 LIMIT ? OFFSET ?) later \
+           WHERE later.\"release\" <> ? \
+           AND NOT EXISTS (SELECT 1 FROM deploys WHERE deploys.release_id = later.release_id) \
+           AND NOT EXISTS (SELECT 1 FROM source_maps WHERE source_maps.release_id = later.release_id) \
+           ORDER BY later.release_id NULLS FIRST, later.\"release\" LIMIT 1)",
+        OLDEST_ISSUE_RELEASES,
+    )),
+    trim_new: "DELETE FROM issue_releases WHERE issue_id = ? AND \"release\" = ? \
+               AND NOT EXISTS (SELECT 1 FROM releases known \
+                 WHERE known.project_id = issue_releases.project_id AND known.version = issue_releases.\"release\" \
+                 AND (EXISTS (SELECT 1 FROM deploys WHERE deploys.release_id = known.id) \
+                   OR EXISTS (SELECT 1 FROM source_maps WHERE source_maps.release_id = known.id)))",
+};
+
+/// Inserts the pairs that the table does not have. Most batches add none, so only a new pair counts
+/// the rows of its issue.
 async fn insert_pairs(
     tx: &mut Transaction<'_>,
     pg: bool,
-    template: &'static str,
+    table: &PairTable,
     rows: &BTreeSet<(i64, i64, &str)>,
 ) -> laravel::Result<()> {
     for (issue_id, project_id, value) in rows {
-        q(tx, pg, template)
+        let added = q(tx, pg, table.insert)
             .bind(*project_id)
             .bind(*issue_id)
             .bind(*value)
-            .statement()
+            .update()
             .await?;
+        if added == 0 {
+            continue;
+        }
+
+        let count = q(tx, pg, table.count)
+            .bind(*issue_id)
+            .scalar::<i64>()
+            .await?
+            .unwrap_or_default();
+        if count <= table.most {
+            continue;
+        }
+
+        if let Some((sql, oldest)) = table.trim_older {
+            let deleted = q(tx, pg, sql)
+                .bind(*issue_id)
+                .bind(*issue_id)
+                .bind(count)
+                .bind(oldest)
+                .bind(*value)
+                .delete()
+                .await?;
+            if deleted > 0 {
+                continue;
+            }
+        }
+        q(tx, pg, table.trim_new).bind(*issue_id).bind(*value).delete().await?;
     }
     Ok(())
 }
@@ -1019,21 +1234,84 @@ fn issue_state(row: &Row) -> laravel::Result<IssueState> {
         resolved_in_release: row.try_get(2)?,
         resolved_in_next_release: row.try_get(3)?,
         level: row.try_get(4)?,
+        mute: Mute::read(row, row.try_get(0)?, 5)?,
     })
 }
 
 /// The query that asks if an issue saw a user before. It reads one entry of the index of
-/// `(project_id, user_id, issue_id)`. It runs for each event with a user.
-pub const ISSUE_SAW_USER: &str = "SELECT 1 FROM events WHERE project_id = ? AND user_id = ? AND issue_id = ? LIMIT 1";
+/// `(project_id, user_id, issue_id)`: the first one from this user and issue. It runs for each event
+/// with a user.
+///
+/// `user_id = ? AND issue_id = ?` is not enough for Postgres. When one user has nearly all the events,
+/// the plan of the prepared statement expects a match in the first rows, and it reads the table. For an
+/// issue that did not see the user, that is the full table. The order makes the index the only cheap
+/// plan.
+pub const ISSUE_SAW_USER: &str = "SELECT user_id, issue_id FROM events \
+     WHERE project_id = ? AND (user_id, issue_id) >= (?, ?) ORDER BY user_id, issue_id LIMIT 1";
+
+/// True when a stored event of the issue has the user. In each collation of the database, no entry
+/// comes between the values and an entry with the same bytes. So the first entry is that one, or the
+/// index has none. A row with no user is never `>=`.
+async fn issue_saw_user(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    project_id: i64,
+    user_id: &str,
+    issue_id: i64,
+) -> laravel::Result<bool> {
+    let first = q(tx, pg, ISSUE_SAW_USER)
+        .bind(project_id)
+        .bind(user_id)
+        .bind(issue_id)
+        .select_one()
+        .await?;
+
+    Ok(match first {
+        Some(row) => row.try_get::<String>(0)? == user_id && row.try_get::<i64>(1)? == issue_id,
+        None => false,
+    })
+}
+
+/// True when the issue did not have the user of the event. The key of a user is its id, else its
+/// username, else its email (`UserValues`). `issue_terms` has the key of each event since it exists. An
+/// older event has only its id, in `events`.
+async fn is_new_user(
+    tx: &mut Transaction<'_>,
+    pg: bool,
+    event: &NewEvent,
+    issue_id: i64,
+    state: &BatchState<'_>,
+) -> laravel::Result<bool> {
+    if let Some(key) = &event.search.users.key
+        && !state
+            .terms
+            .is_new_user(tx, pg, &state.before.names, issue_id, key, &event.received_day())
+            .await?
+    {
+        return Ok(false);
+    }
+
+    match &event.user_id {
+        Some(user_id) => Ok(!issue_saw_user(tx, pg, event.project_id, user_id, issue_id).await?),
+        None => Ok(event.search.users.key.is_some()),
+    }
+}
 
 /// The query that finds an issue by its fingerprint. It reads the unique index of
 /// `(project_id, fingerprint)`.
-pub const ISSUE_BY_FINGERPRINT: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level \
+pub const ISSUE_BY_FINGERPRINT: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level, \
+     mute_condition, mute_target, mute_baseline, mute_usual, muted_at, times_seen \
      FROM issues WHERE project_id = ? AND fingerprint = ?";
+
+/// The query that locks a muted issue and reads its state again, on Postgres.
+const LOCK_ISSUE: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level, \
+     mute_condition, mute_target, mute_baseline, mute_usual, muted_at, times_seen \
+     FROM issues WHERE id = ? FOR NO KEY UPDATE";
 
 /// The query that finds an issue by its secondary hash. It reads the index of
 /// `(project_id, secondary_hash)`.
-pub const ISSUE_BY_SECONDARY_HASH: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level \
+pub const ISSUE_BY_SECONDARY_HASH: &str = "SELECT id, status, resolved_in_release, resolved_in_next_release, level, \
+     mute_condition, mute_target, mute_baseline, mute_usual, muted_at, times_seen \
      FROM issues WHERE project_id = ? AND secondary_hash = ? ORDER BY id LIMIT 1";
 
 /// The issue of the event: the issue with the fingerprint, else the issue with the secondary hash,
@@ -1114,7 +1392,7 @@ async fn insert_issue(
     .bind(event.received_at.as_str())
     .bind(event.received_at.as_str())
     .bind(count)
-    .bind(i64::from(event.user_id.is_some()))
+    .bind(i64::from(event.user_id.is_some() || event.search.users.key.is_some()))
     .bind(event.release.as_deref())
     .bind(event.release.as_deref())
     .bind(now)
@@ -1142,33 +1420,65 @@ async fn set_platform(tx: &mut Transaction<'_>, pg: bool, project_id: i64, platf
 
 /// What an event changes on its issue.
 #[derive(Debug, Clone, Copy)]
-struct IssueChange {
+struct IssueChange<'a> {
     /// The events to add to `times_seen`.
     count: i64,
     /// The event has a user that the issue did not have.
     new_user: bool,
-    /// The event comes after the fix of a resolved issue.
-    regression: bool,
+    opens: Option<Opens<'a>>,
 }
 
-/// Counts the event on the issue. When `regression` is true and the issue is still `resolved`,
-/// it also opens the issue again and sets its level to the level of the event. A resolve then
-/// clears a level that one wrong event raised. The status guard keeps a status that a user set
-/// after the issue read. Returns true when the issue regressed.
+/// Why an event opens its issue.
+#[derive(Debug, Clone, Copy)]
+enum Opens<'a> {
+    /// The event comes after the fix of a resolved issue.
+    Regression,
+    /// The event reaches the count that ends the mute.
+    Mute(&'a Mute),
+}
+
+/// Counts the event on the issue. For a regression of an issue that is still `resolved`, it also
+/// opens the issue again and sets its level to the level of the event. A resolve then clears a level
+/// that one wrong event raised. For the end of a mute that did not change, it opens the issue and
+/// removes the mute. The status guards keep a status and a mute that a user set after the issue read.
+/// Returns true when the issue opened.
 async fn update_issue(
     tx: &mut Transaction<'_>,
     pg: bool,
     event: &NewEvent,
     issue_id: i64,
-    change: IssueChange,
+    change: IssueChange<'_>,
     now: &str,
 ) -> laravel::Result<bool> {
-    let IssueChange {
-        count,
-        new_user,
-        regression,
-    } = change;
-    if regression {
+    let IssueChange { count, new_user, opens } = change;
+    if let Some(Opens::Mute(mute)) = opens {
+        let opened = q(
+            tx,
+            pg,
+            "UPDATE issues SET \
+             last_seen = CASE WHEN last_seen < ?ts THEN ?ts ELSE last_seen END, \
+             times_seen = times_seen + ?, users_seen = users_seen + ?, \
+             last_release = COALESCE(?, last_release), updated_at = ?ts, status = 'unresolved', \
+             mute_condition = NULL, mute_target = NULL, mute_baseline = NULL, mute_usual = NULL, muted_at = NULL \
+             WHERE id = ? AND status = 'muted' AND mute_condition = ? AND mute_target = ? AND mute_baseline = ?",
+        )
+        .bind(event.received_at.as_str())
+        .bind(event.received_at.as_str())
+        .bind(count)
+        .bind(i64::from(new_user))
+        .bind(event.release.as_deref())
+        .bind(now)
+        .bind(issue_id)
+        .bind(mute.condition.as_str())
+        .bind(mute.target)
+        .bind(mute.baseline)
+        .update()
+        .await?;
+        if opened > 0 {
+            return Ok(true);
+        }
+    }
+    if matches!(opens, Some(Opens::Regression)) {
         let regressed = q(
             tx,
             pg,
@@ -1266,6 +1576,7 @@ pub async fn raise_on_issue(event: &NewEvent, issue_id: i64, read_level: &str) -
         resolved_in_release: None,
         resolved_in_next_release: false,
         level: read_level.to_owned(),
+        mute: None,
     };
     connection
         .transaction(async |tx| raise_level(tx, pg, event, &issue).await)
@@ -1279,7 +1590,7 @@ pub async fn count_on_issue(event: &NewEvent, issue_id: i64, regression: bool, n
     let change = IssueChange {
         count: 1,
         new_user: false,
-        regression,
+        opens: regression.then_some(Opens::Regression),
     };
     let (connection, pg) = connection()?;
     connection
@@ -1370,6 +1681,8 @@ pub(crate) mod tests {
             platform: None,
             project_platform: None,
             user_id: None,
+            client: ClientNames::default(),
+            search: SearchValues::default(),
             payload: Vec::new(),
             payload_size: 0,
             tags: Vec::new(),

@@ -102,7 +102,12 @@ async fn the_migration_changes_the_indexes_of_a_database_with_rows(app: Applicat
         "events_project_id_user_id_issue_id_index",
         "events_project_id_release_received_at_index",
         "events_project_id_received_at_index",
-        "events_issue_id_received_at_index",
+        // A later migration replaces the index of the events of an issue on SQLite.
+        if is_sqlite {
+            "events_issue_id_received_at_client_index"
+        } else {
+            "events_issue_id_received_at_index"
+        },
     ] {
         assert!(has_index("events", index).await?, "{index} is missing");
     }

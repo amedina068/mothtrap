@@ -3,6 +3,7 @@
 pub mod alert_rules;
 pub mod channels;
 pub mod deploys;
+pub mod discarded_groups;
 pub mod environments;
 pub mod event_losses;
 pub mod first_event;
@@ -14,6 +15,7 @@ pub mod issue_search;
 pub mod keyset_pages;
 pub mod members;
 pub mod project_keys;
+pub mod project_overview;
 pub mod project_stats;
 pub mod projects;
 pub mod release_summary;

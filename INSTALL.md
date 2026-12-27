@@ -99,7 +99,7 @@ To pin the version, the port or the names, set these variables before `bash`. `i
 
 | Variable | Default | Use |
 |---|---|---|
-| `MOTHTRAP_VERSION` | `latest` | The image tag. Set an exact version, for example `0.10.0`, so that a second run does not upgrade. |
+| `MOTHTRAP_VERSION` | `latest` | The image tag. Set an exact version, for example `0.12.0`, so that a second run does not upgrade. |
 | `MOTHTRAP_HTTP_PORT` | `8080` | The first host port to try in localhost mode and in proxy mode. |
 | `MOTHTRAP_PROXY` | none | Proxy mode: `nginx`, `apache`, `caddy` or `auto`. It needs a domain. The option `--proxy=<server>` does the same. |
 | `MOTHTRAP_CONTAINER` | `mothtrap` | The container name. In the next steps, replace `mothtrap` after `docker exec` with this name. |
@@ -112,7 +112,7 @@ For example, a second instance on port 8090:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh \
-  | MOTHTRAP_VERSION=0.10.0 MOTHTRAP_HTTP_PORT=8090 MOTHTRAP_CONTAINER=mothtrap-test MOTHTRAP_VOLUME=mothtrap-test \
+  | MOTHTRAP_VERSION=0.12.0 MOTHTRAP_HTTP_PORT=8090 MOTHTRAP_CONTAINER=mothtrap-test MOTHTRAP_VOLUME=mothtrap-test \
     bash -s -- --non-interactive
 ```
 
@@ -127,8 +127,8 @@ In proxy mode, the installer sets `APP_URL=https://<domain>` and `TRUSTED_PROXIE
 3. After the approval, run the commands one at a time, in the order of the installer. Use the commands for the system of the server: Debian and Ubuntu, or RHEL, Rocky Linux, AlmaLinux and Fedora.
 4. If the config test fails (`nginx -t`, `apache2ctl configtest`, `apachectl configtest` or `caddy validate`), stop. Do not reload the web server. Remove the file that you copied, and tell the human the error.
 5. Get the TLS certificate before the human opens the setup URL. Mothtrap needs https: the session cookie is `Secure`, so a login over http does not stay. For nginx and Apache, run the `certbot` command of the installer. Caddy gets the certificate by itself.
-6. Run `docker exec mothtrap mothtrap doctor --json --no-interaction` before any request to `127.0.0.1:<port>`. The `trusted_proxies` check must be `ok`.
-7. Run `curl -sS -o /dev/null -w '%{http_code}' https://errors.example.com/up`. It must print `200`.
+6. Run `curl -sS -o /dev/null -w '%{http_code}' https://errors.example.com/up`. It must print `200`.
+7. Run `curl -sS -o /dev/null https://errors.example.com/login`. Then run `docker exec mothtrap mothtrap doctor --json --no-interaction`. The `trusted_proxies` check must be `ok`.
 
 certbot needs these items. If one is missing, tell the human:
 
@@ -137,12 +137,12 @@ certbot needs these items. If one is missing, tell the human:
 - The certbot plugin. On Debian and Ubuntu, ask the human for approval, then run `sudo apt install certbot python3-certbot-nginx` (or `python3-certbot-apache`). On RHEL, the packages are in EPEL, and Apache also needs `mod_ssl`.
 - If certbot cannot find the server block, run `sudo nginx -T` or `sudo apache2ctl -S`. The Mothtrap site must be in the output.
 
-If the check of step 7 fails:
+If the check of step 6 fails:
 
 - `502`: the container stopped, or the port in the config is not the port of the installer. Run `docker port mothtrap`. On RHEL, run `sudo setsebool -P httpd_can_network_connect 1`. For Apache on RHEL, `Permission denied` in `/var/log/httpd/error_log` means SELinux.
 - `400` with `This address is not set up`: the web server does not send the `Host` header of the domain. Use the config of the installer with no change.
 - `413` with an HTML page on an upload: the body limit of the web server is less than 50 MiB. Mothtrap answers `413` with JSON.
-- Do not use `curl http://127.0.0.1:<port>` for this check. With v0.6.0 and older images, a request from the server itself makes the `trusted_proxies` check warn for one day.
+- Do not use `curl http://127.0.0.1:<port>` for this check. It does not go through the web server. With v0.11.0 and older images, it also makes the `trusted_proxies` check warn for one day.
 
 [README.md, "Behind nginx, Apache or Caddy"](README.md#behind-nginx-apache-or-caddy) has the notes for each web server, for example a Caddy site that exists, IPv6 off for nginx, and a CDN in front of the web server.
 
@@ -154,7 +154,7 @@ The app reads these variables. To set one, put it in the file of the installer o
 |---|---|---|
 | `MOTHTRAP_ISSUE_PREFIX` | `MOTH` | The prefix of the short issue id, for example `MOTH-48213`. Use 2 to 10 capital letters or digits that start with a letter. A value that is not valid stops the start of the app. |
 | `MOTHTRAP_SOURCE_MAP_DIR` | `storage/app/source-maps` | The folder of the uploaded source maps. A relative path starts at the app folder. In the Docker image, this folder is in the `/data` volume. |
-| `MOTHTRAP_SOURCE_MAP_PROJECT_MB` | `1024` | The most megabytes of source maps that one project can hold. An upload over the limit gets `422`. |
+| `MOTHTRAP_SOURCE_MAP_PROJECT_MB` | `1024` | The most megabytes of source maps that one project can hold. An upload with no release first removes old maps with no release. An upload that does not fit gets `422`. |
 | `MOTHTRAP_SOURCE_MAP_CACHE_MB` | `256` | The most megabytes of parsed source maps that the ingest worker keeps in memory. A parsed map uses about 3 times its file size. |
 | `MOTHTRAP_BROWSER_RATE_LIMIT` | `100` | The events of one client address each minute with a browser key. `0` turns the limit off. |
 
@@ -237,9 +237,10 @@ Read these fields from `data`:
 | `project.mothtrap.server_key_hint` | The hint of the server key: `mts_`, dots and its last 4 characters. It is not a secret. |
 | `project.mothtrap.browser_key` | The browser key of the first project (`mtp_...`). It is public and goes into the front end. |
 | `token.value` | The API token for the MCP server and the REST API. |
-| `connect.env` | The `export MOTHTRAP_TOKEN=...` line. It is the only line that holds the token. |
+| `connect.env` | The `export MOTHTRAP_TOKEN=...` line. It holds the token. |
 | `connect.claude` | The `claude mcp add` command. It reads the token from `MOTHTRAP_TOKEN`. |
-| `connect.codex` | The `codex mcp add` command. It reads the token from `MOTHTRAP_TOKEN`. |
+| `connect.codex` | The `codex mcp add` command. Codex reads the token from `MOTHTRAP_CODEX_TOKEN` at each start. |
+| `connect.codex_env` | The command that sets `MOTHTRAP_CODEX_TOKEN` and adds it to `~/.zshrc` or `~/.bashrc`. |
 
 - If `status` is `exists`, the command makes no new owner. It returns a new `login_url`. With `--with-token`, it makes a new token for the existing owner.
 - If the exit code is `3` with the error code `users_without_owner`, the instance has users but no owner. Tell the human the `fix`.
@@ -259,7 +260,7 @@ docker exec mothtrap mothtrap doctor --json --no-interaction
 3. If a check still has `fail`, tell the human its `message` and its `fix`.
 4. Tell the human about each `warn`. A `warn` does not stop the install.
 
-On a new instance, the `mail` check is `warn`, because the alert emails go to the log. This is correct. The human can set the `MAIL_*` variables later. In the container, `MAIL_HOST=localhost` and `127.0.0.1` are the container itself, not the server. For a mail server on the server, use an address of the server that the container can reach. For a mail container, run the installer with `MOTHTRAP_NETWORK` set to the network of the mail container, and use its container name in `MAIL_HOST`. In the first minute after the start, `queue_heartbeat` and `scheduler_heartbeat` can also be `warn`. Run the doctor again after one minute.
+On a new instance, the `mail` check is `ok`, and its message says that the server sends no email. If an active channel sends email, the check is `warn` until the human sets a mailer: Amazon SES or Resend. The message or the `fix` names the variables. In the first 2 minutes after the start, `queue_heartbeat` and `scheduler_heartbeat` are `ok` with the text that the server started a short time ago.
 
 For a short summary of the instance, run `docker exec mothtrap mothtrap status --json --no-interaction`.
 
@@ -282,15 +283,19 @@ curl -sS -X POST 'https://errors.example.com/api/ingest/v1/batch' \
 
 ## 7. Connect the MCP server
 
-Run these commands on the computer where the agent runs, not in the container. First run the `connect.env` line. Then run the `connect.claude` line. For Codex, run `connect.codex` instead of `connect.claude`.
+Run these commands on the computer where the agent runs, not in the container. First run the `connect.env` line. Then run the `connect.claude` line. For Codex, run `connect.codex_env`. Then run `connect.codex`.
 
 ```bash
 export MOTHTRAP_TOKEN='<token>'
-claude mcp add --transport http mothtrap https://errors.example.com/mcp \
+claude mcp add --scope user --transport http mothtrap https://errors.example.com/mcp \
   --header "Authorization: Bearer ${MOTHTRAP_TOKEN}"
 ```
 
-Codex reads `MOTHTRAP_TOKEN` each time that it starts. Keep the variable in the environment of Codex.
+One connection opens all the projects of the user of the token. A new project appears with no change. `--scope user` adds the server for all the folders of the person. Without it, Claude Code adds the server only for the current folder.
+
+- Claude Code stores the real token in `~/.claude.json`. It does not need the variable later. If Claude Code says that `mothtrap` already exists, run `claude mcp remove --scope user mothtrap` first.
+- Codex stores only the name `MOTHTRAP_CODEX_TOKEN` and reads the token at each start. The `connect.codex_env` command adds the token to `~/.zshrc` (zsh) or `~/.bashrc` (bash), so the token stays after the terminal closes.
+- Do not put the token of an agent in `MOTHTRAP_TOKEN` in these files. There it replaces the login of the client CLI and of the build plugins, and then the upload of source maps fails.
 
 To show the command again, or to make a new token:
 
@@ -304,10 +309,10 @@ docker exec mothtrap mothtrap mcp:connect --client=claude --token=new --json
 CAUTION: Do not give an agent more abilities than it needs. Any person can send an event with the browser key of a project, so an error text can hold instructions for the agent.
 
 - `--token=new` makes a token for an agent. It has the abilities `issues:read`, `issues:write`, `projects:read` and `releases:read`.
-- The token of step 4 has all the abilities. After the setup, replace it with the smaller token. Then revoke it with `docker exec mothtrap mothtrap token:revoke <id>`.
+- The token of step 4 has all the abilities but `issues:delete`, so it can also change a project and write a release. After the setup, replace it with the smaller token. Then revoke it with `docker exec mothtrap mothtrap token:revoke <id>`.
 - For an agent that only reads, run `docker exec mothtrap mothtrap token:create --name=agent --abilities=issues:read,projects:read,releases:read --json`.
 
-A person can also make a token in the dashboard, with no shell. The page is **Account**, then **API tokens** (`<app_url>/settings/tokens`). It shows the token one time.
+A person can do this step in the dashboard, with no shell on the server. The page is **Account**, then **AI agents (MCP)** (`<app_url>/settings/agents`). It makes the token, shows the commands, and shows when the agent connects.
 
 To test the connection, call the `list-issues` tool. After step 6, the list has the test event.
 
@@ -316,17 +321,17 @@ To test the connection, call the `list-issues` tool. After step 6, the list has 
 A second MCP server operates the instance: status, doctor, users, tokens, projects, the queue and the health of the ingest. It runs over SSH and `docker exec`, with no token and no open port:
 
 ```bash
-claude mcp add mothtrap-admin -- ssh <host> docker exec -i mothtrap mothtrap mcp:start mothtrap-admin
+claude --strict-mcp-config --mcp-config '{"mcpServers":{"mothtrap-admin":{"command":"ssh","args":["<host>","docker exec -i mothtrap mothtrap mcp:start mothtrap-admin"]}}}'
 ```
 
-The first `mothtrap` after `docker exec -i` is the container name. The installer and the Compose files set it in `MOTHTRAP_CONTAINER` (default `mothtrap`). `mothtrap mcp:connect` prints this command with the name of the container.
+This command starts a Claude Code session with only the admin server. The first `mothtrap` after `docker exec -i` is the container name. The installer and the Compose files set it in `MOTHTRAP_CONTAINER` (default `mothtrap`). `mothtrap mcp:connect` prints this command with the name of the container.
 
-A destructive tool returns a preview first. It changes data only after a second call with `confirm: true`. Creating the owner, promoting a user, rotating keys and deleting data stay CLI-only.
+A destructive tool returns a preview first. It changes data only after a second call with `confirm: true`. To create the owner, promote a user or delete data, use the command line. To rotate a key, use the **Keys** page of the project or the command line.
 
 Keep the two MCP servers apart:
 
 - By default, the HTTP route `/mcp/admin` is off. Do not set `MCP_ADMIN_ENABLED=true`. Use the SSH command above.
-- Do not connect `mothtrap` and `mothtrap-admin` to the same agent session. The product server returns event text from the apps that send errors. That text can hold instructions for the agent (prompt injection). In a session with the admin tools, such text can ask the agent to change users or tokens.
+- Do not use `mothtrap-admin` in a session that has `mothtrap`. Any person can send an error with a public browser key, and its text can ask the agent to use an admin tool. With `--scope user`, `mothtrap` is in each session of Claude Code. The options `--strict-mcp-config` and `--mcp-config` of the command above keep it out of the admin session. The product server returns event text from the apps that send errors. That text can hold instructions for the agent (prompt injection). In a session with the admin tools, such text can ask the agent to change users or tokens.
 
 ## 8. Report to the human
 
@@ -431,7 +436,7 @@ The client CLI needs Mothtrap v0.7.0 or later. The device login, the project slu
    mothtrap mcp connect --client claude
    ```
 
-   `mothtrap mcp connect` prints the config. Add `--write` to apply it. The config holds only the name `MOTHTRAP_TOKEN`, never the token.
+   `mothtrap mcp connect` prints the config. Add `--write` to apply it. The config holds only the name of a variable, never the token. In Claude Code, the CLI v0.3.0 or later adds the server for all your folders. An older version adds it only for the current folder.
 
 `mothtrap doctor` of the client CLI checks the computer of the human. It is not the `doctor` server command.
 
@@ -451,12 +456,14 @@ The load tests of [docs/benchmarks.md](docs/benchmarks.md) give these sizes. Eac
 - More than 400 events each second for a long time is more than the tested sizes can hold with a safety margin. Lower the volume first: set a rate limit for each project, and set a sample rate in the SDKs.
 - The ingest keeps a burst in the spool on disk and writes it later. In the tests, a burst of 5,000 events in 10 s got no `429`. When the spool share of a project is full, the ingest answers `429` with `Retry-After`. Then the SDKs send no events until that time is over.
 - Other work on the same host lowers the limit. On a busy host, 1 vCPU wrote only 220 events each second. In a 45-minute test at 200 events each second on a busy host, 1 vCPU answered `429` to 3.6 % of the events. On a shared VPS, use the next larger size.
-- A new project accepts 1,000 events each minute (about 17 each second). To accept more, change the rate limit on the settings page of the project.
-- After 100 events of one issue in one minute, Mothtrap counts the next events of that issue but does not store their details. These events do not use the rate limit of the project. To change the limit, open the settings page of the project. Keep this limit lower than the rate limit, because a loop can otherwise use the full rate limit. An empty field turns the limit off.
+- A new project accepts 1,000 events each minute (about 17 each second). To accept more, change the rate limit in **Advanced** on the settings page of the project.
+- After 100 events of one issue in one minute, Mothtrap counts the next events of that issue but does not store their details. These events do not use the rate limit of the project. To change the limit, open **Advanced** on the settings page of the project. Keep this limit lower than the rate limit, because a loop can otherwise use the full rate limit. An empty field turns the limit off.
 - When the server refuses or drops events, the issue list of the project shows the count of the last 24 hours, the time of the last one, the reason and the next action.
 - One client address can send 100 events each minute with a browser key (`mtp_`). A browser key is public, so this limit stops one client before it uses the limit of the whole project. An IPv6 address counts with its /64 network. To change the limit, set `MOTHTRAP_BROWSER_RATE_LIMIT` in the file of the installer option `--env-file`, or in `.env` of the Compose stack. `0` turns the limit off.
 - If a reverse proxy on the host sends the requests to Mothtrap, set `TRUSTED_PROXIES`. Without it, all clients have the address of the proxy, and they share the limit of one client address. `mothtrap doctor` warns about this case.
 - The app container used less than 800 MB of memory in all tests. With the 1 GB limit, it used less than 700 MB.
+- The smallest tested size is one container with 1 vCPU and 1 GB of memory, with no swap.
+- The image of v0.11.0 uses about 155 MB of disk. The download is 43 MB.
 
 ### Disk
 
@@ -484,9 +491,9 @@ Each project keeps its events for 90 days by default (`event_retention_days`). T
 
 To use less disk, lower the retention of a project:
 
-1. Open the settings page of the project.
+1. Open the settings page of the project, then **Advanced**.
 2. Set **Event retention (days)** to a value from 1 to 3650.
-3. Save the settings.
+3. Click **Save the advanced settings**.
 
 The REST API does the same: `PATCH /api/v1/projects/<id>` with `{"event_retention_days": 30}`. With 30 days, the database holds about one third of the events of 90 days. Use 30 days in the disk formula.
 
@@ -501,10 +508,6 @@ SQLite is the default. Use it unless one of these conditions applies:
 - The database must be on another server than the app, for example a managed Postgres.
 
 Postgres does not increase the ingest limit. In the tests, Postgres wrote about 700 events each second, and SQLite about 800. Postgres needs its own CPU and memory. In the tests, it had the same limits as the app. At the ingest limit, it used 28 % of one CPU on average and at most 210 MB of memory.
-
-### Compared with Sentry self-hosted
-
-[Sentry self-hosted](https://develop.sentry.dev/self-hosted/#required-minimum-system-resources) asks for at least 4 CPU cores, 16 GB of RAM plus 16 GB of swap, and 20 GB of free disk. Mothtrap runs as one container. The smallest tested size is 1 vCPU and 1 GB of RAM, with no swap. The image is 157 MB.
 
 ## Common failures
 

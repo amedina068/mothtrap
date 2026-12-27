@@ -26,7 +26,9 @@ pub async fn show(
     let event = issue_detail::event_in_project(project.id, event_id)
         .await?
         .or_abort(StatusCode::NOT_FOUND)?;
-    let issue = Issue::find(event.issue_id).await?.or_abort(StatusCode::NOT_FOUND)?;
+    let issue = Issue::find_live(event.issue_id)
+        .await?
+        .or_abort(StatusCode::NOT_FOUND)?;
 
     data(issue_detail::for_issue(&issue, Some(event)).await?)
 }

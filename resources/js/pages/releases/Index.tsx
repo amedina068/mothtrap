@@ -5,6 +5,11 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorState } from '@/components/common/ErrorState';
 import { Pagination } from '@/components/common/Pagination';
 import { Time } from '@/components/common/Time';
+import {
+    SourceMapHeading,
+    SourceMapTable,
+    type SourceMaps,
+} from '@/components/releases/SourceMapTable';
 import { Button } from '@/components/ui/button';
 import {
     Table,
@@ -43,12 +48,14 @@ type ReleaseRow = {
 type IndexProps = {
     project: ProjectRef;
     releases: Page<ReleaseRow>;
+    /** The newest maps that a build uploaded with no release. */
+    sourceMaps: SourceMaps;
 };
 
 // Below 640 px the first event, the events and the last deploy columns do not show.
 const WIDE = 'hidden sm:table-cell';
 
-export default function Index({ project, releases }: IndexProps) {
+export default function Index({ project, releases, sourceMaps }: IndexProps) {
     const releasesPath = releasesIndex(project.id).url;
     const heading = useRef<HTMLHeadingElement>(null);
     const [loading, setLoading] = useState(false);
@@ -158,14 +165,45 @@ export default function Index({ project, releases }: IndexProps) {
                     </h1>
                     <p className="text-muted-foreground sm:text-sm">
                         Mothtrap adds a release when an event or a deploy names
-                        a new version. The counts include the stored events
-                        only. Open a release to see its deploys.
+                        a new version.
                     </p>
                 </header>
 
                 {list}
+
+                {sourceMaps.total > 0 && (
+                    <MapsWithNoRelease sourceMaps={sourceMaps} />
+                )}
             </div>
         </AppLayout>
+    );
+}
+
+/** The maps that an event finds by the debug ID of its file. */
+function MapsWithNoRelease({ sourceMaps }: { sourceMaps: SourceMaps }) {
+    return (
+        <section
+            aria-labelledby="source-maps-heading"
+            className="mt-2 flex flex-col gap-3"
+        >
+            <SourceMapHeading id="source-maps-heading" sourceMaps={sourceMaps}>
+                Source maps with no release
+            </SourceMapHeading>
+            <p className="text-muted-foreground sm:text-sm">
+                An event finds its map by the debug ID of the file, so these
+                maps need no release.
+            </p>
+            <SourceMapTable
+                maps={sourceMaps.data}
+                caption="Source maps with no release, newest first"
+            />
+            {sourceMaps.total > sourceMaps.data.length && (
+                <p className="text-sm text-muted-foreground">
+                    The page shows the newest {sourceMaps.data.length} files.
+                    The REST API lists all {sourceMaps.total}.
+                </p>
+            )}
+        </section>
     );
 }
 

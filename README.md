@@ -9,6 +9,8 @@
 
 Mothtrap is a self-hosted error tracker. Your apps send their errors to your own server, not to a cloud service.
 
+[Website](https://mothtrap.amedina.me) · [SDKs](#supported-sdks) · [Client CLI](https://github.com/amedina068/mothtrap-cli) · [Ingest protocol](https://github.com/amedina068/mothtrap-protocol)
+
 Install the Mothtrap SDK of your app: `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/vue`, `@mothtrap/react`, `@mothtrap/browser`, `@mothtrap/node` or `mothtrap` (Python). See [Supported SDKs](#supported-sdks).
 
 ```bash
@@ -51,43 +53,42 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Suspect commits.** A new issue of a project with a GitHub repository gets up to 3 commits that can be its cause, with the reason for each one (see [GitHub](docs/integrations/github.md#suspect-commits)).
 - **Resolve by commit.** A commit message or a merged pull request with `Fixes MOTH-123` resolves the issue. The GitHub webhook resolves it in the next release, and the next deploy that holds the commit sets the exact release (see [GitHub](docs/integrations/github.md#resolve-by-commit)).
 - **Linear tickets.** Connect Linear with one API key, then create a Linear issue from an issue, or link the URL of a Linear issue (see [Linear](docs/integrations/linear.md)).
-- **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression.
+- **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression. A muted issue is quiet. It comes back by itself, with an alert, when it becomes much more frequent.
+- **Delete and discard.** Delete an issue with its events. "Delete and discard" also stops the storage of its next events: Mothtrap only counts them. The issue list says how many errors are discarded, and one page has a button to stop each discard. The title and the culprit of the error stay on that page until then. A delete with no discard removes them too.
 - **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP tools. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
 - **Alerts.** Email, Slack, Discord, Telegram and webhook alerts for a new issue, a regression, an issue that gets worse or a threshold rule.
 - **Releases and environments.** Mothtrap records each release and each environment that the SDKs send.
-- **Source maps.** A CI job uploads the source maps of a JavaScript build. The stack traces of minified code then show the original files, lines and functions, with a button for the minified frames (see "Upload source maps").
+- **Source maps.** A CI job uploads the source maps of a JavaScript build. With the plugin for Vite, no release and no second command are necessary. The stack traces of minified code then show the original files, lines and functions, with a button for the minified frames (see "Upload source maps").
 - **Deploys.** A deploy script sends the release, the environment and the commit, with an API token to the REST API or with the server key as a `deploy` item. The release page lists the deploys with a link to each commit, and the commit of the deploy gives the code links and the suspect commits (see "Send a deploy").
 - **PII scrubbing.** Before Mothtrap stores an event, it removes passwords, tokens, cookies, `Authorization` headers, card numbers, webhook paths, password hashes and token-like URL path parts. The cause of the error stays, for example `code: "card_declined"`. Each project can add its own rules, and can hide email addresses.
 - **Allowed origins.** A browser key can accept events only from the origins of your site (see "Limit a browser key to your site").
 - **Rate limits.** Each project and each key can have a limit of events each minute. Each client address that sends with a browser key has a limit too (`MOTHTRAP_BROWSER_RATE_LIMIT`). Over the limit, the ingest answers `429` with `Retry-After`. The SDKs then wait.
 - **Storm protection.** One issue that repeats does not hide the other errors. After 100 events of one issue in one minute, Mothtrap counts the next events but does not store their details, and they do not use the rate limit. Each project can change or turn off this limit. When the server loses events, the issue list says how many, why and what to do. An alert storm sends 10 alerts and then one message with the count of the others and the most severe issues.
 - **Retention.** Mothtrap removes old events after the retention period of the project (90 days by default). The issues and their counters stay.
-- **Teams.** Organizations, teams, the owner, admin and member roles, and API tokens. There is no public sign-up. New users join by invitation (see "Add users").
+- **Roles.** Organizations, the owner, admin and member roles, and API tokens. There is no public sign-up. New users join by invitation (see "Add users").
 - **Agent-first.** Each Mothtrap command accepts `--json`. An MCP server lets Claude Code, Codex or Cursor read an issue and its stack trace, and resolve the issue. A client CLI for your computer triages the errors, records deploys and installs the agent skills. Install it with one command (see [Client CLI (on your computer)](#client-cli-on-your-computer)).
 
 ### Planned
 
-These features are not in Mothtrap yet:
+Mothtrap does not have these features:
 
-- **v0.10 or later:** cron monitors (check-ins) and user feedback.
-- **Source maps:** debug ids in the ingest protocol v1, and a Vite plugin of `@mothtrap/browser` that sets the release and uploads the maps.
-- **Later:** a simple search (`is:unresolved release:1.2`), and these integrations:
-  - Ticket creation in Jira.
-  - Alert channels for Microsoft Teams and PagerDuty.
-  - Notification settings for each user, and a digest email.
-- **After that:** a query language, tracing, logs, uptime checks, and SSO.
+- Cron monitors (check-ins) and user feedback.
+- Ticket creation in Jira.
+- Alert channels for Microsoft Teams and PagerDuty.
+- Notification settings for each user, and a digest email.
+- Tracing, log storage, uptime checks and SSO.
 
 ## Supported SDKs
 
 | Package | Platform | Key | Source |
 |---|---|---|---|
-| `mothtrap/mothtrap-laravel` | Laravel 11, 12 and 13 on PHP 8.2 to 8.5 | Server key | [mothtrap-laravel](https://github.com/amedina068/mothtrap-laravel) |
-| `mothtrap/mothtrap-php` | PHP 8.2 to 8.5, with no framework | Server key | [mothtrap-php](https://github.com/amedina068/mothtrap-php) |
-| `@mothtrap/vue` | Vue 3.3 and later, with Inertia 1, 2 and 3 as an option | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/vue) |
-| `@mothtrap/react` | React 18 and later, with Inertia as an option | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/react) |
-| `@mothtrap/browser` | Browsers with `fetch` and `Promise` | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/browser) |
-| `@mothtrap/node` | Node.js 18 and later, with Express, Connect and `node:http` helpers | Server key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/node) |
-| `mothtrap` (Python) | Python 3.10 to 3.14, with Django, Flask, FastAPI, Starlette, WSGI and ASGI integrations | Server key | [mothtrap-python](https://github.com/amedina068/mothtrap-python) |
+| [`mothtrap/mothtrap-laravel`](https://packagist.org/packages/mothtrap/mothtrap-laravel) | Laravel 11, 12 and 13 on PHP 8.2 to 8.5 | Server key | [mothtrap-laravel](https://github.com/amedina068/mothtrap-laravel) |
+| [`mothtrap/mothtrap-php`](https://packagist.org/packages/mothtrap/mothtrap-php) | PHP 8.2 to 8.5, with no framework | Server key | [mothtrap-php](https://github.com/amedina068/mothtrap-php) |
+| [`@mothtrap/vue`](https://www.npmjs.com/package/@mothtrap/vue) | Vue 3.3 and later, with Inertia 1, 2 and 3 as an option | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/vue) |
+| [`@mothtrap/react`](https://www.npmjs.com/package/@mothtrap/react) | React 18 and later, with Inertia as an option | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/react) |
+| [`@mothtrap/browser`](https://www.npmjs.com/package/@mothtrap/browser) | Browsers with `fetch` and `Promise` | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/browser) |
+| [`@mothtrap/node`](https://www.npmjs.com/package/@mothtrap/node) | Node.js 18 and later, with Express, Connect and `node:http` helpers | Server key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/node) |
+| [`mothtrap`](https://pypi.org/project/mothtrap/) (Python) | Python 3.10 to 3.14, with Django, Flask, FastAPI, Starlette, WSGI and ASGI integrations | Server key | [mothtrap-python](https://github.com/amedina068/mothtrap-python) |
 
 The SDKs are pre-1.0. Their options can change before 1.0. Each SDK needs Mothtrap v0.4.0 or later. The README of each SDK lists all the options. The packages are on Packagist, npm and PyPI.
 
@@ -112,7 +113,7 @@ http://localhost:5173
 - Use `https`. Only `localhost` and `127.0.0.1` can use `http`.
 - `https://*.example.com` matches each subdomain one level deep, for example `https://eu.example.com`. It does not match `https://example.com` or `https://a.b.example.com`.
 - A key can have at most 20 origins. A server key cannot have a list.
-- With an empty list, the key accepts events from each website. The Keys page warns about it.
+- With an empty list, the key accepts events from each website. The Keys page says "Allowed origins: any."
 
 With a list, the ingest refuses a request from another origin, or a request with no `Origin` header, with `403 origin_not_allowed`. The SDK then stops sending. A change reaches the ingest within 5 seconds. A program that is not a browser can send any `Origin` header, so the list does not replace the rate limits.
 
@@ -682,6 +683,19 @@ A deploy with a commit gives the code links and the suspect commits the exact co
 
 A minified JavaScript build has stack traces like `app-3f9c2a1b.js:1:48`. Upload the source maps of each build, and Mothtrap shows the original file, line, function and source lines. The original path, for example `resources/js/pages/Checkout.vue`, also gives the code links. Mothtrap never downloads a map from the internet.
 
+#### With Vite
+
+The plugin [`@mothtrap/vite`](https://github.com/amedina068/mothtrap-js/tree/main/vite) gives each JavaScript file and its map the same debug ID, and uploads the maps in each build. An event finds its map by the debug ID. Thus the release of the event does not matter, and the event can have no release.
+
+1. Install the plugin: `npm install --save-dev @mothtrap/vite`.
+2. Add `mothtrap()` to `plugins` in `vite.config.js`.
+3. On your computer, log in one time with the client CLI: `mothtrap auth login`. In a CI job, set `MOTHTRAP_URL`, `MOTHTRAP_TOKEN` and `MOTHTRAP_PROJECT`. The token needs the `releases:write` ability.
+4. Build the app.
+
+The Releases page lists these maps under **Source maps with no release**. A map with a new debug ID serves the events after at most 5 seconds. Another new map serves them after at most 30 seconds.
+
+#### With another bundler
+
 1. Make the build write the maps, but do not serve them to the browsers. In `vite.config.ts`, set `build.sourcemap` to `'hidden'`.
 2. Give the browser SDK the release of the build, for example the commit SHA. The upload must use the same release.
 3. Make an API token with the `releases:write` ability for the CI job. Use the **API tokens** page (see [Get an API token](#get-an-api-token)), or run `docker exec mothtrap mothtrap token:create --name=ci --abilities=releases:write`.
@@ -705,14 +719,15 @@ The client CLI does steps 4 and 5 in one command, and checks each map before the
 - The name of a map is `url_prefix` and the file name, for example `~/build/assets/app-3f9c2a1b.js.map`. `~/` matches each host, so one upload serves `https://shop.example.com/build/assets/app-3f9c2a1b.js` and the same path on staging. To match one host only, use the full URL as the prefix.
 - One request holds at most 20 files and 50 MiB. A second upload of the same name in the same release replaces the map.
 - A `413` with an HTML body comes from the web server in front of Mothtrap, not from Mothtrap. Mothtrap answers `413` with JSON. Set the body limit of the web server to 50 MiB, as in [Behind nginx, Apache or Caddy](#behind-nginx-apache-or-caddy).
+- An upload with no `release` is possible when each map has a `debugId`. The project keeps one such map for each debug ID. `GET /api/v1/projects/{project}/source-maps` lists them. `POST /api/v1/projects/{project}/source-maps/missing` tells a build which maps to upload.
 - Upload the maps before the deploy. The grouping reads the original frames, so the events from before the upload make another issue.
 - The release page lists the maps. `GET /api/v1/projects/{project}/releases/{release}/source-maps` lists them too, and `DELETE /api/v1/projects/{project}/source-maps/{id}` removes one. No route serves the content of a map.
 - On the issue page, **Show minified frames** shows the frames as the browser sent them. The REST API gives them in `raw_frames`. The MCP tools `get-issue` and `get-event` give them with `section` set to `exceptions`.
-- Each project holds at most 1 GiB of maps (`MOTHTRAP_SOURCE_MAP_PROJECT_MB`). An upload over the limit gets `422` and stores nothing. `source-maps:prune` removes each day the maps that no event used in the retention period of the project.
+- Each project holds at most 1 GiB of maps (`MOTHTRAP_SOURCE_MAP_PROJECT_MB`). An upload to a full project first removes the maps with no release that nothing used for the longest time. It never removes a map of a release, or a map that a build used in the last 24 hours. If there is still no room, the upload gets `422` and stores nothing.
+- `source-maps:prune` runs each day. It removes the maps that no build and no event used for the retention period of the project, or for 90 days when the retention is shorter. The days end at the newest build of the project, so the maps of the live build stay.
 - A name must be relative or start with `~/`, `http://`, `https://` or `app://`. A name with `..`, a backslash or more than 1,024 bytes gets `422`.
+- For one event, the worker uses at most 50 MB of maps. The first map always parses. The issue page says when some frames stay minified because of this limit.
 - The worker keeps the parsed maps in memory, at most 256 MB (`MOTHTRAP_SOURCE_MAP_CACHE_MB`). The files are in `MOTHTRAP_SOURCE_MAP_DIR`, in the data volume of the Docker image.
-
-A Vite plugin of `@mothtrap/browser` that sets the release and uploads the maps is planned.
 
 ## Run in production
 
@@ -739,10 +754,20 @@ HTTPS is automatic. Caddy gets the certificate on the first request. `APP_DOMAIN
 - If nginx, Apache or Caddy already uses ports 80 and 443, read [Behind nginx, Apache or Caddy](#behind-nginx-apache-or-caddy). The same section tells how to set `TRUSTED_PROXIES` for your own proxy.
 - Set `APP_DOMAIN` or `APP_URL` to the address that people open. The app answers `400` for a request to another host name. The loopback names `localhost` and `127.0.0.1` always work. To add more host names, set `TRUSTED_HOSTS` to a comma-separated list. The links in emails always use `APP_URL`.
 - The Slack, Discord, Telegram and webhook channels send only to public addresses. The Telegram channel sends only to `api.telegram.org`. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked. With this setting, the "Send a test" button of a channel shows the HTTP status of the private address. Thus an admin of an organization can find the open ports of your private network. Set it only when you trust each admin.
-- To send the alert emails, set the `MAIL_*` variables. Without them, the emails go to the log. `MAIL_HOST=localhost` or `127.0.0.1` is the container itself, not the server. For a mail server on the host, use the address of the host on the Docker network, for example `MAIL_HOST=host.docker.internal` with `--add-host=host.docker.internal:host-gateway`. For a mail container, put both containers on one Docker network and use its container name. `docker network connect` does not last: each installer run makes a new container. Set `MOTHTRAP_NETWORK=<network>` on each installer run, and the installer attaches the new container to the network. The same applies to a webhook receiver in a container.
+- To send the alert emails, read [Set up email](#set-up-email).
+- To send a webhook to a container, put both containers on one Docker network and use its container name. `docker network connect` does not last: each installer run makes a new container. Set `MOTHTRAP_NETWORK=<network>` on each installer run, and the installer attaches the new container to the network.
 - To run the queue worker in a separate container, set `MOTHTRAP_QUEUE_WORKER=false`.
 
 A version tag (`v0.1.0` and later) publishes the image for `linux/amd64` and `linux/arm64`. To build the image from a clone, run `docker build -t ghcr.io/amedina068/mothtrap .`
+
+### Set up email
+
+Without a mailer, the emails go to the log and do not leave the server. To send them, set `MAIL_FROM_ADDRESS` and the variables of one mailer:
+
+- Amazon SES: `MAIL_MAILER=ses`, `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. The key needs `ses:SendEmail` and `ses:SendRawEmail`.
+- Resend: `MAIL_MAILER=resend` and `RESEND_API_KEY`.
+
+Set the variables with `-e` in `docker run`, in the file of `--env-file`, or in the `.env` file of the Compose stack. Then make the container again. To test the mailer, add an email channel on the **Channels** page and click **Send a test**.
 
 ### Behind nginx, Apache or Caddy
 
@@ -759,10 +784,10 @@ curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh
 
 4. Install the config of the web server with the commands that the installer prints. The sections below show the same config and commands for port 8080.
 5. Get the TLS certificate. For nginx and Apache, run the `certbot` command of the installer. Caddy gets the certificate by itself.
-6. Run `docker exec mothtrap mothtrap doctor`. The `trusted_proxies` check must be `ok`.
-7. Open the setup URL over https and create the owner account.
+6. Open the setup URL over https and create the owner account.
+7. Run `docker exec mothtrap mothtrap doctor`. The `trusted_proxies` check must be `ok`.
 
-Mothtrap needs https. The session cookie is `Secure`, so a login over http does not stay. Do step 5 before step 7.
+Mothtrap needs https. The session cookie is `Secure`, so a login over http does not stay. Do step 5 before step 6.
 
 Use `--proxy=apache` or `--proxy=caddy` for the other web servers. `--proxy=auto` finds the web server. An explicit `--proxy=<server>` or `MOTHTRAP_PROXY` always wins over the detection. If you give a domain with no `--proxy`, and port 80 or 443 is in use, the installer finds the process on the port:
 
@@ -781,7 +806,7 @@ An `APP_URL` or a `TRUSTED_PROXIES` in the file of `--env-file` wins over the va
 
 Each config sends all the paths to the app: the dashboard, the API, the MCP server, the ingest route `/api/ingest/v1/batch` and the GitHub webhook.
 
-With v0.6.0 and older images, a request to `127.0.0.1:8080` from the server itself, for example `curl http://localhost:8080/healthz`, makes the `trusted_proxies` check of `doctor` warn about the gateway address for one day. Run `doctor` before such a request.
+With v0.11.0 and older images, a request to `127.0.0.1:8080` from the server itself, for example `curl http://localhost:8080/healthz`, makes the `trusted_proxies` check of `doctor` warn about the gateway address for one day. Newer images ignore such a request.
 
 The certificate step needs these items:
 
@@ -816,6 +841,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_read_timeout 300s;
         proxy_send_timeout 300s;
     }
@@ -847,6 +873,7 @@ sudo certbot --nginx -d errors.example.com
 - certbot adds the TLS lines to the server block and a redirect from http to https.
 - The default body limit of nginx is 1 MB. Without `client_max_body_size 50m`, the SDKs get `413`. An ingest batch can have 20 MiB, and a source map upload 50 MiB. The app limit is for each request, so the same limit in nginx is correct.
 - `X-Forwarded-Proto $scheme` tells the app that the client uses https. The app then makes https links.
+- `X-Real-IP $remote_addr` lets `mothtrap doctor` see that a proxy sends the requests. The app does not read the address of the client from it.
 - The server block is for the domain only. Another host name that reaches this block gets `400` from the app. Keep the `default_server` of your own sites.
 - If IPv6 is off in the kernel, `nginx -t` fails on `listen [::]:80;`. Remove that line.
 
@@ -910,7 +937,7 @@ sudo certbot --apache -d errors.example.com
 ```
 
 - certbot copies the virtual host to a TLS virtual host. There, `expr=%{REQUEST_SCHEME}` sends `X-Forwarded-Proto: https`.
-- Apache sends `X-Forwarded-For` and `X-Forwarded-Host` by itself.
+- Apache sends `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Server` by itself.
 - `AllowEncodedSlashes NoDecode` and `nocanon` send a path with `%2F` to the app with no change, for example `/api/v1/projects/acme%2Fweb`. Without them, Apache answers `404` with HTML. An Apache config from an installer before v0.8.0 does not have these two lines. Add them by hand. Or run the installer again with `--proxy=apache`, install the new config and run the `certbot` command again. certbot keeps its TLS copy of the virtual host in `mothtrap-le-ssl.conf`, and the new config does not change this copy. Add the two lines to the TLS copy too.
 - A body over 50 MiB with a `Content-Length` header gets `413` from Apache. Apache answers `502` when the app refuses a large body before it reads all of it, for example a chunked body over 50 MiB or a large upload with a wrong token. The app answers first and closes the connection, and Apache cannot send the rest of the body.
 - If the domain shows another site, run `sudo apache2ctl -S` and look at the order of the virtual hosts.
@@ -1046,21 +1073,38 @@ The agent installs the app, creates the owner and makes an API token. Its last s
 
 ```bash
 export MOTHTRAP_TOKEN='<token>'
-claude mcp add --transport http mothtrap https://errors.example.com/mcp \
+claude mcp add --scope user --transport http mothtrap https://errors.example.com/mcp \
   --header "Authorization: Bearer ${MOTHTRAP_TOKEN}"
 ```
 
-To show the lines again, run `docker exec mothtrap mothtrap mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`. With `--token=new`, the command also makes a smaller token for an agent. This token can read the errors and change the issues, but it cannot change a project or write a release.
+### Connect an agent
 
-With the MCP server, your agent can list the issues, read an issue with its latest stack trace, breadcrumbs and tags, and resolve, mute, assign or comment on an issue.
+One connection opens all your projects. A new project appears with no change, so you do not need a token or an MCP server for each project.
+
+1. Open **Account**, then **AI agents (MCP)** (`/settings/agents`).
+2. Choose Claude Code, Codex, Cursor or another agent.
+3. Click the button that makes a token. The page shows the token one time.
+4. Copy the steps of the page. Then ask your agent for your projects. The page shows when the agent connects.
+
+What the agent stores:
+
+- Claude Code stores the real token in `~/.claude.json`. You need the variable only when you run the command. If you change the token, run `claude mcp remove --scope user mothtrap` first.
+- Codex and Cursor store only the name of a variable, `MOTHTRAP_CODEX_TOKEN` or `MOTHTRAP_CURSOR_TOKEN`, and read the token at each start. The command of the page adds the token to `~/.zshrc` (zsh) or `~/.bashrc` (bash), so the token stays after you close the terminal. To change the token, run the command again: the last line wins.
+- Each agent has its own token, so you can disconnect one agent and keep the others. Do not put the token of an agent in `MOTHTRAP_TOKEN` in these files. There it replaces the login of the client CLI and of the build plugins, and then the upload of source maps fails.
+
+To show the commands on the server, run `docker exec mothtrap mothtrap mcp:connect --client=claude`. The client can also be `codex`, `cursor` or `json`. With `--token=new`, the command also makes a smaller token for an agent. This token can read the errors and change the issues, but it cannot delete an issue, change a project, add an alert rule or write a release.
+
+With the MCP server, your agent can list the issues and search them by user, URL, tag, assignee and time. It can read an issue with its latest stack trace, breadcrumbs and tags. It can also resolve, mute, assign or comment on an issue. The tool `get-project` tells the agent why a project has no new events and who gets its alerts. `create-alert-rule` adds an alert rule with the channels of the project. If the choice of the channel is not clear, a person makes it in the dashboard. The tool needs a token with `projects:write` of an admin or an owner. No MCP tool changes, pauses or deletes a rule.
 
 Any person can send an event with the browser key of a project, so an error text can hold instructions for your agent. Each answer with such text starts with a notice that tells the agent not to follow it. Give the agent only the abilities that it needs.
 
 A second MCP server operates the instance itself: status, doctor, users, tokens, projects, the queue and the health of the ingest. It runs over SSH, with no open port:
 
 ```bash
-claude mcp add mothtrap-admin -- ssh my-server docker exec -i mothtrap mothtrap mcp:start mothtrap-admin
+claude --strict-mcp-config --mcp-config '{"mcpServers":{"mothtrap-admin":{"command":"ssh","args":["my-server","docker exec -i mothtrap mothtrap mcp:start mothtrap-admin"]}}}'
 ```
+
+This command starts a Claude Code session with only the admin server. Do not use `mothtrap-admin` in a session that has `mothtrap`. Any person can send an error with a public browser key, and its text can ask the agent to use an admin tool. With `--scope user`, `mothtrap` is in each other session of Claude Code.
 
 ## Postgres
 
@@ -1156,7 +1200,7 @@ Each command accepts `--json` for scripts and agents. With `--json`, stdout hold
 | `user:password` | Makes a one-time link that sets a new password for a user, with no email. `--reset-two-factor` also turns off two-factor authentication. |
 | `project:create` | Creates a project and prints its Mothtrap URL, server key and browser key. The server key shows only here, one time. `project:list` and `project:keys` show the projects and their keys. |
 | `events:prune` | Removes the events that are older than the retention of each project. The scheduler runs it. |
-| `source-maps:prune` | Removes the source maps that no event used in the retention of their project, and the files that no map names. `--dry-run` only counts. The scheduler runs it. |
+| `source-maps:prune` | Removes the source maps of old builds that nothing used in the retention of their project (90 days or more), and the files that no map names. `--dry-run` only counts. The scheduler runs it. |
 | `demo` | Adds a demo organization with 2 projects and about 30 issues, with `example.com` data. |
 | `mcp:connect` | Prints the line that connects an AI agent. |
 
@@ -1247,12 +1291,14 @@ The client CLI needs Mothtrap v0.7.0 or later. The device login, the project slu
    mothtrap mcp connect --client claude
    ```
 
+   In Claude Code, the CLI v0.3.0 or later adds the server for all your folders. An older version adds it only for the current folder.
+
 When stdout is not a terminal, or with `--json`, each command writes one JSON envelope. `mothtrap commands --json` describes each command, its flags and its exit codes.
 
 - `mothtrap auth status` shows the URL, the project, the masked token and the user of the token.
 - `mothtrap doctor` checks the setup of the CLI on this computer: the config file, the server, the token, the abilities, the project, the clock and the agent skills. It is not the `doctor` server command.
 - `mothtrap skills install` writes the agent skills of the CLI for Claude Code, Codex and Cursor in the project. Add `--global` for the home folder.
-- `mothtrap mcp connect` prints the MCP config of Claude Code, Codex or Cursor for the instance. Add `--write` to apply it. The config holds only the name `MOTHTRAP_TOKEN`, never the token.
+- `mothtrap mcp connect` prints the MCP config of Claude Code, Codex or Cursor for the instance. Add `--write` to apply it. The config holds only the name of a variable, never the token.
 
 The client CLI does not run the server commands. If you type one, for example `token:create`, it prints the `docker exec` line and exits `2`.
 
@@ -1266,7 +1312,7 @@ Each user can make API tokens in the dashboard. A token opens the REST API, the 
 
 1. Open **Account**, then **API tokens** (`/settings/tokens`). If you did not enter your password in the last 3 hours, Mothtrap asks for it.
 2. Enter a name, for example `laptop` or `github-actions`.
-3. Select the abilities. A write ability also gives its read ability.
+3. Select the abilities. A write ability also gives its read ability. Do not give `issues:delete` to an AI agent: a person cannot undo a delete.
 4. Select the expiry. The default is 90 days.
 5. Click **Create token**. Copy the token now. The page shows it one time.
 
@@ -1288,13 +1334,25 @@ mothtrap auth login --url https://mothtrap.example.com
 4. Select the expiry of the token. The default is 90 days.
 5. Click **Approve the login**, or **Deny the login**.
 
-The CLI polls `POST /api/v1/auth/token` every 5 seconds and gets the token one time. The page never shows the token. The codes work for 10 minutes and only one time. The device login gives product tokens only, never `instance_admin`. The token shows on the **API tokens** page, where you can revoke it. A password reset denies each approved login that has no token yet.
+With no `--abilities`, the token gets each product ability but `issues:delete`. The CLI polls `POST /api/v1/auth/token` every 5 seconds and gets the token one time. The page never shows the token. The codes work for 10 minutes and only one time. The device login gives product tokens only, never `instance_admin`. The token shows on the **API tokens** page, where you can revoke it. A password reset denies each approved login that has no token yet.
 
 To test a token, send `GET /api/v1/me`. A token with any product ability gets the user, the organizations with the roles, the token (`id`, `name`, `abilities`, `expires_at`, `last_used_at`) and the server version. The answer never holds the token value. Each answer of `/api/v1` has the header `Mothtrap-Version` with the server version, errors included.
 
 ```bash
 curl -sS https://mothtrap.example.com/api/v1/me -H "Authorization: Bearer $MOTHTRAP_TOKEN"
 ```
+
+### Read and change the alerts of a project
+
+These routes need a token with `projects:read`. A write also needs `projects:write` and the admin or owner role. No answer has the secret of a channel or the email of a member.
+
+| Route | What it does |
+|---|---|
+| `GET /api/v1/projects/{project}/health` | Tells why a project has no new events: the last event, the events that the server refused with the reason and the fix, and why the server sends no email. |
+| `GET /api/v1/projects/{project}/members` | Lists the members with the role. Use the `id` to assign an issue. |
+| `GET /api/v1/projects/{project}/channels` | Lists the notification channels, with the last error of each channel. |
+| `GET` and `POST /api/v1/projects/{project}/alert-rules` | Lists the alert rules, or creates one. |
+| `PATCH` and `DELETE /api/v1/projects/{project}/alert-rules/{rule}` | Changes or deletes an alert rule. |
 
 To record a deploy from CI with the same token, send `POST /api/v1/projects/{project}/releases/{version}/deploys`. The token needs `releases:write`. See "Send a deploy".
 
@@ -1305,6 +1363,8 @@ curl -sS -X PATCH https://mothtrap.example.com/api/v1/issues/MOTH-48213 \
   -H "Authorization: Bearer $MOTHTRAP_TOKEN" -H "Content-Type: application/json" \
   -d '{"assignee_email": "dev@example.com"}'
 ```
+
+To delete an issue, send `DELETE /api/v1/issues/{issue}`. The token needs `issues:delete`, and its user must be an admin or an owner. `issues:write` is not enough. Only a token that names `issues:delete`, or a token with no list of abilities, can delete. To make one on the server, run `docker exec mothtrap mothtrap token:create --name=cleanup --abilities=issues:delete`.
 
 The path segments take these forms:
 

@@ -2,6 +2,7 @@ import { Head } from '@inertiajs/react';
 
 import { AuthForm } from '@/components/common/AuthForm';
 import { Field } from '@/components/common/Field';
+import { PasswordField } from '@/components/common/PasswordField';
 import { Button } from '@/components/ui/button';
 import AuthLayout from '@/layouts/AuthLayout';
 import { update } from '@/routes/password';
@@ -11,27 +12,21 @@ type ResetPasswordProps = {
     email: string;
     /** The rules for a password manager, in the `passwordrules` format. */
     passwordRules: string;
+    /** The same rules in words. Null when each password is good. */
+    passwordHint: string | null;
 };
 
 export default function ResetPassword({
     token,
     email,
     passwordRules,
+    passwordHint,
 }: ResetPasswordProps) {
-    // React has no type for this attribute. It renders it as is.
-    const rules = { passwordrules: passwordRules };
-
     return (
-        <AuthLayout
-            title="Reset password"
-            description="Enter a new password for your account."
-        >
+        <AuthLayout title="Reset password">
             <Head title="Reset password" />
 
-            <AuthForm
-                {...update.form()}
-                resetOnSuccess={['password', 'password_confirmation']}
-            >
+            <AuthForm {...update.form()} resetOnSuccess={['password']}>
                 {({ errors, processing }) => (
                     <>
                         <input type="hidden" name="token" value={token} />
@@ -45,23 +40,14 @@ export default function ResetPassword({
                             readOnly
                             error={errors.email}
                         />
-                        <Field
+                        <PasswordField
                             name="password"
-                            label="Password"
-                            type="password"
+                            label="New password"
                             required
                             autoComplete="new-password"
+                            hint={passwordHint}
                             error={errors.password}
-                            {...rules}
-                        />
-                        <Field
-                            name="password_confirmation"
-                            label="Confirm password"
-                            type="password"
-                            required
-                            autoComplete="new-password"
-                            error={errors.password_confirmation}
-                            {...rules}
+                            {...{ passwordrules: passwordRules }}
                         />
                         <Button
                             type="submit"

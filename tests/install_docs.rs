@@ -130,9 +130,17 @@ fn install_md_lists_the_variables_that_pin_an_instance() {
 }
 
 #[test]
-fn the_mail_notes_say_that_localhost_is_the_container() {
-    assert!(README.contains("`MAIL_HOST=localhost` or `127.0.0.1` is the container itself"));
-    assert!(INSTALL.contains("`MAIL_HOST=localhost` and `127.0.0.1` are the container itself"));
+fn the_docs_name_the_variables_of_each_mailer() {
+    for variable in [
+        "MAIL_FROM_ADDRESS",
+        "MAIL_MAILER=ses",
+        "AWS_DEFAULT_REGION",
+        "MAIL_MAILER=resend",
+        "RESEND_API_KEY",
+    ] {
+        assert!(README.contains(variable), "{variable}");
+        assert!(app::services::mail_health::SETUP.contains(variable), "{variable}");
+    }
 }
 
 #[test]
@@ -260,7 +268,7 @@ fn install_md_and_the_readme_have_a_server_part_and_a_client_part() {
     assert!(!deploy.contains("planned"), "{deploy}");
 }
 
-/// The docs name the API token `MOTHTRAP_TOKEN` and no other env name.
+/// The docs name the API token `MOTHTRAP_TOKEN`, or the variable of an agent, and no other name.
 #[test]
 fn the_docs_name_one_token_variable() {
     for (doc, text) in [

@@ -31,7 +31,7 @@ describe('IssueFacts', () => {
         expect(screen.getByText('at least 3')).toBeInTheDocument();
         expect(
             screen.getByRole('link', { name: 'Open the project settings' }),
-        ).toHaveAttribute('href', '/projects/7/settings');
+        ).toHaveAttribute('href', '/projects/7/settings#issue-limit');
     });
 
     it('shows 7 characters of a commit and copies the full release', async () => {

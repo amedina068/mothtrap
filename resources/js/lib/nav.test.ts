@@ -16,9 +16,9 @@ const storefront = {
     id: 1,
     name: 'Storefront',
     platform: 'php',
-    has_issues: true,
+    had_issue: true,
 };
-const api = { id: 2, name: 'API', platform: null, has_issues: false };
+const api = { id: 2, name: 'API', platform: null, had_issue: false };
 
 function workspace(overrides: Partial<Workspace> = {}): Workspace {
     return {
@@ -32,7 +32,7 @@ function workspace(overrides: Partial<Workspace> = {}): Workspace {
 describe('projectNav', () => {
     it('lists the project pages in order, with the setup guide', () => {
         expect(
-            projectNav({ id: 7, has_issues: false }, '/projects/7/keys').map(
+            projectNav({ id: 7, had_issue: false }, '/projects/7/keys').map(
                 (item) => [item.title, item.href],
             ),
         ).toEqual([
@@ -47,7 +47,7 @@ describe('projectNav', () => {
 
     it('has no setup guide after the first issue, except on the guide', () => {
         const titles = (url: string) =>
-            projectNav({ id: 7, has_issues: true }, url).map(
+            projectNav({ id: 7, had_issue: true }, url).map(
                 (item) => item.title,
             );
 
@@ -68,7 +68,7 @@ describe('organizationNav', () => {
 });
 
 describe('isCurrent', () => {
-    const issues = projectNav({ id: 7, has_issues: false }, '/')[0];
+    const issues = projectNav({ id: 7, had_issue: false }, '/')[0];
     const projects = organizationNav[0];
 
     it('matches the page and its child pages', () => {

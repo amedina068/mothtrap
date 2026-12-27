@@ -21,7 +21,7 @@ const MAX_ERROR_CHARS: usize = 1000;
 #[error("{message}")]
 pub struct ChannelSendFailed {
     pub message: String,
-    /// Whether another try cannot succeed, for example a permanent refusal of the mail server.
+    /// Whether another try cannot succeed, for example a mail service that needs other settings.
     pub permanent: bool,
     /// The wait in seconds that the destination asked for before the next try.
     pub retry_after: Option<u64>,
@@ -107,11 +107,7 @@ pub fn safe_message(error: &SendError, channel_type: &str) -> String {
         ),
         SendError::Refused(refused) => refused.to_string(),
         SendError::Telegram(failure) => failure.message(),
-        SendError::Mail(failure) => {
-            let code = failure.code.map(|code| format!(" (code {code})")).unwrap_or_default();
-
-            format!("The mail server refused the email{code}. Check the MAIL_* settings of this instance.")
-        }
+        SendError::Mail(failure) => failure.to_string(),
         SendError::Other(kind) => format!("The send failed ({kind})."),
     }
 }

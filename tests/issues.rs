@@ -221,7 +221,7 @@ async fn a_bad_filter_redirects_to_the_default_list_with_a_notice(app: Applicati
             .flash("toast.type", "warning")
             .flash(
                 "toast.message",
-                format!("The {filter} filter is not valid. The list shows the unresolved issues."),
+                format!("The {filter} filter is not valid. The list uses the other filters."),
             );
     }
 
@@ -233,7 +233,7 @@ async fn a_bad_filter_redirects_to_the_default_list_with_a_notice(app: Applicati
         .assert_inertia()
         .flash(
             "toast.message",
-            "The query filter is not valid. The list shows the unresolved issues.",
+            "The query filter is not valid. The list uses the other filters.",
         );
 
     Ok(())
@@ -335,6 +335,43 @@ async fn the_environment_release_and_tag_filters(app: Application) -> laravel::R
     .assert_inertia()
     .equals("filters.tag", json!(["browser:Chrome 120"]))
     .has_count("issues.data", 1);
+
+    Ok(())
+}
+
+/// The filter finds the names from the user agent and the tags that an app sent. An issue with the
+/// two is in the list one time.
+#[laravel::test]
+async fn the_tag_filter_finds_the_browser_the_system_and_the_device(app: Application) -> laravel::Result<()> {
+    let (user, organization, project) = workspace(Role::Owner).await?;
+    let safari = create_issue(project.id, NewIssue::titled("Checkout failed")).await?;
+    let (event, _) = create_event(safari, fixture("message-only")).await?;
+    for (key, value) in [("browser", "Safari"), ("os", "iOS"), ("device", "iPhone")] {
+        add_client(event, key, value).await?;
+    }
+    let tagged = create_issue(project.id, NewIssue::titled("Import failed")).await?;
+    let (event, _) = create_event(tagged, fixture("message-only")).await?;
+    add_tag(event, "browser", "Chrome").await?;
+    let (event, _) = create_event(tagged, fixture("message-only")).await?;
+    add_client(event, "browser", "Chrome").await?;
+    add_tag(event, "tenant", "Safari").await?;
+    let other = app::actions::create_project::create_project(&organization, "Other", None).await?;
+    let foreign = create_issue(other.id, NewIssue::default()).await?;
+    let (event, _) = create_event(foreign, fixture("message-only")).await?;
+    add_client(event, "browser", "Safari").await?;
+
+    for (query, expected) in [
+        ("tag=browser:Safari", vec![safari]),
+        ("tag=os:iOS", vec![safari]),
+        ("tag=device:iPhone", vec![safari]),
+        ("tag=browser:Chrome", vec![tagged]),
+        ("tag[]=browser:Safari&tag[]=os:iOS", vec![safari]),
+        ("tag[]=browser:Safari&tag[]=os:Windows", vec![]),
+        ("tag=browser:iOS", vec![]),
+        ("tag=browser:safari", vec![]),
+    ] {
+        assert_eq!(ids(&app, &user, &list(project.id, query)).await, expected, "{query}");
+    }
 
     Ok(())
 }
@@ -489,6 +526,7 @@ async fn the_same_tags_in_another_form_or_order_share_one_total(app: Application
 
     assert_eq!(total(&app, &user, &list(project.id, "tag[]=a:1&tag[]=b:2")).await, 1);
     db::table("event_tags").delete().await?;
+    db::table("issue_terms").delete().await?;
     assert_eq!(total(&app, &user, &list(project.id, "tag[1]=b:2&tag[0]=a:1")).await, 1);
     assert_eq!(total(&app, &user, &list(project.id, "tag=a:1")).await, 0);
 
@@ -877,8 +915,8 @@ async fn the_list_shows_the_events_that_the_server_lost_lately(app: Application)
         .equals(
             "losses",
             json!([
-                { "reason": "project_limit", "count": 42, "last_at": "2026-12-13T09:01:30Z" },
-                { "reason": "invalid", "count": 3, "last_at": "2026-12-13T09:01:30Z" },
+                { "reason": "project_limit", "count": 42, "last_at": "2026-12-13T09:01:30Z", "fix": "Fix the errors that repeat, or increase the limit." },
+                { "reason": "invalid", "count": 3, "last_at": "2026-12-13T09:01:30Z", "fix": "Update the SDK of the app." },
             ]),
         );
 

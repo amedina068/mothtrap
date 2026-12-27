@@ -10,7 +10,7 @@ use app::ingest::store::{self, sql};
 use app::models::{IssueId, ProjectId, Role};
 use app::queries::issue_detail;
 use app::queries::issue_list::PER_PAGE;
-use app::queries::issue_search::{self, IssueFilters, QueryParams, StatusFilter};
+use app::queries::issue_search::{self, IssueFilters, MAX_BRANCHES, QueryParams, StatusFilter};
 use app::services::instance_status;
 use app::support::utc;
 use laravel::db::{self, Driver, Values, col};
@@ -22,7 +22,7 @@ const ISSUES: i64 = 10_000;
 async fn seed() -> laravel::Result<ProjectId> {
     let (_, _, project) = workspace(Role::Owner).await?;
     let first = create_issue(project.id, NewIssue::default()).await?;
-    let (event, _) = create_event(first, fixture("message-only")).await?;
+    create_event(first, fixture("message-only")).await?;
     let now = utc::now();
 
     for chunk in (1..=ISSUES).collect::<Vec<_>>().chunks(500) {
@@ -52,26 +52,28 @@ async fn seed() -> laravel::Result<ProjectId> {
         .await?;
 
     for chunk in ids.iter().map(|id| id.get()).collect::<Vec<_>>().chunks(200) {
-        let tags: Vec<Values> = chunk
+        let terms: Vec<Values> = chunk
             .iter()
             .flat_map(|id| {
                 [
-                    ("browser", format!("Chrome {}", id % 10)),
-                    ("os", if id % 2 == 0 { "Linux".into() } else { "Windows".into() }),
-                    ("server_name", format!("web-{}", id % 3)),
-                    ("customer", format!("c-{}", id % 1000)),
+                    ("t:browser", format!("Chrome {}", id % 10)),
+                    ("t:os", if id % 2 == 0 { "Linux".into() } else { "Windows".into() }),
+                    ("t:server_name", format!("web-{}", id % 3)),
+                    ("t:customer", format!("c-{}", id % 1000)),
+                    ("user", format!("u-{}", id % 5000)),
+                    ("path", format!("/page/p{}", id % 100)),
                 ]
-                .map(|(key, value)| {
+                .map(|(kind, value)| {
                     Values::new()
-                        .set("event_id", event)
                         .set("project_id", project.id)
                         .set("issue_id", *id)
-                        .set("key", key)
+                        .set("kind", kind)
                         .set("value", value)
+                        .set("last_seen_day", utc::now())
                 })
             })
             .collect();
-        db::table("event_tags").insert(tags).await?;
+        db::table("issue_terms").insert(terms).await?;
 
         let pairs: Vec<Values> = chunk
             .iter()
@@ -84,6 +86,19 @@ async fn seed() -> laravel::Result<ProjectId> {
             })
             .collect();
         db::table("issue_environments").insert(pairs).await?;
+
+        let clients: Vec<Values> = chunk
+            .iter()
+            .map(|id| {
+                Values::new()
+                    .set("project_id", project.id)
+                    .set("issue_id", *id)
+                    .set("key", "browser")
+                    .set("value", if id % 2 == 0 { "Chrome" } else { "Safari" })
+                    .set("last_seen_day", utc::now())
+            })
+            .collect();
+        db::table("issue_clients").insert(clients).await?;
     }
 
     if is_postgres()? {
@@ -150,66 +165,36 @@ fn filters(query: &str) -> IssueFilters {
 }
 
 /// The first page of the list.
-fn first_page(project_id: ProjectId, query: &str) -> db::Builder {
+async fn first_page(project_id: ProjectId, query: &str) -> laravel::Result<db::Builder> {
     let filters = filters(query);
+    let search = issue_search::search(project_id, &filters).await?;
 
-    issue_search::ordered(issue_search::search(project_id, &filters), filters.sort)
+    Ok(issue_search::ordered(search, filters.sort)
         .select(["issues.id"])
-        .limit(PER_PAGE + 1)
+        .limit(PER_PAGE + 1))
 }
 
-/// Each tag filter reads `event_tags` one time, through an index with a bound first column, and
-/// the plan never reads the events.
-fn assert_reads_tags_by_index(plan: &str, tags: usize, postgres: bool) {
-    let lines: Vec<&str> = plan.lines().collect();
-
+/// The plan reads no event, and reads `issue_terms` through an index, never in full.
+fn assert_reads_terms_by_index(plan: &str, postgres: bool) {
     assert!(
-        !lines
-            .iter()
+        !plan
+            .lines()
             .any(|line| line.contains(" events ") || line.ends_with(" events")),
         "{plan}"
     );
 
+    // The tag filter of Postgres reads the tags of the events.
     if postgres {
+        assert!(!plan.contains("Seq Scan on issue_terms"), "{plan}");
         assert!(!plan.contains("Seq Scan on event_tags"), "{plan}");
-        // A heap read of event_tags: an index scan, an index-only scan or a bitmap heap scan. The
-        // bitmap index scan under a bitmap heap scan is part of the same read.
-        let scans = lines
-            .iter()
-            .filter(|line| !line.contains("Bitmap Index Scan"))
-            .filter(|line| {
-                line.contains("Scan")
-                    && (line.contains(" on event_tags ") || line.trim_end().ends_with(" on event_tags"))
-            })
-            .count();
-        assert_eq!(scans, tags, "{plan}");
-
-        for (number, line) in lines.iter().enumerate() {
-            if line.contains("Scan") && line.contains("event_tags_") {
-                let condition = lines[number + 1..]
-                    .iter()
-                    .find(|next| next.contains("Index Cond:"))
-                    .copied()
-                    .unwrap_or_default();
-                assert!(
-                    condition.contains("((issue_id = issues.id)") || condition.contains("((project_id = "),
-                    "{plan}"
-                );
-            }
-        }
-
-        return;
+    } else {
+        assert!(!plan.contains("event_tags"), "{plan}");
+        assert!(!plan.contains("SCAN issue_terms"), "{plan}");
     }
-
-    let searches = lines
-        .iter()
-        .filter(|line| {
-            line.contains("SEARCH event_tags") && (line.contains("(issue_id=?") || line.contains("(project_id=?"))
-        })
-        .count();
-    assert_eq!(searches, tags, "{plan}");
-    assert!(!plan.contains("SCAN event_tags"), "{plan}");
 }
+
+/// The index of the lookups of a value in one project.
+const TERMS_INDEX: &str = "issue_terms_project_id_kind_value_issue_id_index";
 
 #[laravel::test]
 async fn the_default_page_reads_the_status_index_and_needs_no_sort_on_sqlite(_app: Application) -> laravel::Result<()> {
@@ -217,7 +202,7 @@ async fn the_default_page_reads_the_status_index_and_needs_no_sort_on_sqlite(_ap
 
     for analyzed in STATISTICS {
         set_statistics(analyzed).await?;
-        let plan = plan(first_page(project_id, "")).await?;
+        let plan = plan(first_page(project_id, "").await?).await?;
 
         assert!(plan.contains("issues_project_id_status_last_seen_index"), "{plan}");
         assert!(
@@ -233,24 +218,100 @@ async fn the_default_page_reads_the_status_index_and_needs_no_sort_on_sqlite(_ap
     Ok(())
 }
 
+/// The list of many projects uses the order of the index in each project and status. No query has
+/// two statuses, because SQLite then reads each issue of the projects.
 #[laravel::test]
-async fn a_common_tag_probes_the_issue_tag_index_for_each_issue(_app: Application) -> laravel::Result<()> {
-    let project_id = seed().await?;
+async fn the_page_of_many_projects_reads_the_status_index_of_each_project(_app: Application) -> laravel::Result<()> {
+    let projects = [seed().await?, workspace(Role::Owner).await?.2.id];
     let postgres = is_postgres()?;
+
+    for (query, statuses) in [("", 1), ("status=all", 3), ("level=error&environment=production", 1)] {
+        let filters = filters(query);
+        let queries = issue_search::search_projects(&projects, &filters).await?;
+        assert_eq!(queries.len(), if postgres { 2 * statuses } else { statuses }, "{query}");
+
+        for analyzed in STATISTICS {
+            set_statistics(analyzed).await?;
+
+            for one in &queries {
+                let page = issue_search::ordered(one.clone(), filters.sort)
+                    .select(["issues.id"])
+                    .limit(PER_PAGE + 1);
+                let plan = plan(page).await?;
+
+                if postgres {
+                    assert!(!plan.contains("Seq Scan on issues"), "{query}: {plan}");
+                    continue;
+                }
+
+                assert!(plan.contains("(project_id=? AND status=?)"), "{query}: {plan}");
+                // A join does not stop early in a project.
+                assert!(!plan.contains("issue_environments EXISTS"), "{query}: {plan}");
+            }
+        }
+    }
+
+    // On Postgres, these must read each issue that matches, and one query is then faster.
+    for query in [
+        "sort=events&status=all",
+        "query=invoice&status=all",
+        "user=u-7&status=all",
+        "assignee=1&status=all",
+    ] {
+        let queries = issue_search::search_projects(&projects, &filters(query)).await?;
+        assert_eq!(queries.len(), if postgres { 1 } else { 3 }, "{query}");
+    }
+
+    // Above the limit, one query is faster when the projects have few issues. SQLite has no such
+    // limit, because its count of queries does not grow with the projects.
+    let many: Vec<ProjectId> = (1..).map(ProjectId::new).take(MAX_BRANCHES + 1).collect();
+
+    for (projects, on_postgres) in [(&many[..MAX_BRANCHES], MAX_BRANCHES), (&many[..], 1)] {
+        let queries = issue_search::search_projects(projects, &filters("")).await?;
+        assert_eq!(queries.len(), if postgres { on_postgres } else { 1 });
+    }
+
+    Ok(())
+}
+
+/// The MCP tool `list-issues` with no project uses each filter over all the projects of the user. A
+/// person and a rare value read only their issues, and a time reads one range of the index.
+#[laravel::test]
+async fn the_filters_of_many_projects_read_an_index(_app: Application) -> laravel::Result<()> {
+    let projects = [seed().await?, workspace(Role::Owner).await?.2.id];
+    let postgres = is_postgres()?;
+    let by_time = "(project_id=? AND status=? AND last_seen>?)";
+    let by_id = "SEARCH issues USING INTEGER PRIMARY KEY";
 
     for analyzed in STATISTICS {
         set_statistics(analyzed).await?;
 
-        // SQLite probes (issue_id, key, value) for each issue of the page, for a common and for a
-        // rare value. Postgres picks one of the two indexes by its statistics, and each one binds
-        // its first column.
-        for query in ["tag=os:Linux", "tag=customer:c-7"] {
-            let plan = plan(first_page(project_id, query)).await?;
+        for (query, index) in [
+            ("assignee=1", "issues_assigned_user_id_index"),
+            ("assignee=1&status=all", "issues_assigned_user_id_index"),
+            ("assignee=none", "(project_id=? AND status=?)"),
+            ("user=u-7", by_id),
+            ("user=u-7&status=all", by_id),
+            ("url=/page/p99", by_id),
+            ("url=/page", "(project_id=? AND status=?)"),
+            ("seen=24h", by_time),
+            ("from=2026-12-01&to=2026-12-02", by_time),
+        ] {
+            let filters = filters(query);
 
-            assert_reads_tags_by_index(&plan, 1, postgres);
+            for one in issue_search::search_projects(&projects, &filters).await? {
+                let page = issue_search::ordered(one, filters.sort)
+                    .select(["issues.id"])
+                    .limit(PER_PAGE + 1);
+                let plan = plan(page).await?;
 
-            if !postgres {
-                assert!(plan.contains("event_tags_issue_id_key_value_index"), "{plan}");
+                assert_reads_terms_by_index(&plan, postgres);
+
+                if postgres {
+                    assert!(!plan.contains("Seq Scan on issues"), "{query}: {plan}");
+                } else {
+                    assert!(plan.contains(index), "{analyzed} {query}: {plan}");
+                }
             }
         }
     }
@@ -258,19 +319,128 @@ async fn a_common_tag_probes_the_issue_tag_index_for_each_issue(_app: Applicatio
     Ok(())
 }
 
+/// The dashboard reads all statuses with one query for each status, so no query reads all the issues
+/// of the project.
 #[laravel::test]
-async fn a_rare_tag_reads_the_project_tag_index_on_postgres(_app: Application) -> laravel::Result<()> {
+async fn the_page_of_all_statuses_reads_each_status_by_the_index(_app: Application) -> laravel::Result<()> {
+    let project_id = seed().await?;
+    let postgres = is_postgres()?;
+
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+        let page = issue_search::page(
+            project_id,
+            &filters("status=all"),
+            ["issues.id", "issues.last_seen"],
+            PER_PAGE + 1,
+            0,
+        )
+        .await?;
+        let plan = plan(page).await?;
+
+        if postgres {
+            assert!(!plan.contains("Seq Scan on issues"), "{plan}");
+        } else {
+            assert!(plan.contains("(project_id=? AND status=?)"), "{plan}");
+        }
+    }
+
+    Ok(())
+}
+
+/// The index of the assignee reads only the issues of the person, not the issues of the list.
+#[laravel::test]
+async fn the_issues_of_one_person_read_the_index_of_the_assignee(_app: Application) -> laravel::Result<()> {
     let project_id = seed().await?;
 
-    if !is_postgres()? {
-        // SQLite has no such index. The common tag test covers the rare value too.
+    if is_postgres()? {
         return Ok(());
     }
 
-    let plan = plan(first_page(project_id, "tag=customer:c-7")).await?;
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+        let plan = plan(first_page(project_id, "assignee=1").await?).await?;
 
-    assert_reads_tags_by_index(&plan, 1, true);
-    assert!(plan.contains("event_tags_project_id_key_value_index"), "{plan}");
+        assert!(plan.contains("issues_assigned_user_id_index"), "{plan}");
+    }
+
+    Ok(())
+}
+
+/// A value with many issues: the list reads the issues in its order and tests each one, so it stops
+/// at the end of the page.
+#[laravel::test]
+async fn a_common_value_keeps_the_order_of_the_status_index(_app: Application) -> laravel::Result<()> {
+    let project_id = seed().await?;
+    let postgres = is_postgres()?;
+
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+        let plan = plan(first_page(project_id, "tag=os:Linux").await?).await?;
+
+        assert_reads_terms_by_index(&plan, postgres);
+
+        if !postgres {
+            assert!(plan.contains(TERMS_INDEX), "{plan}");
+            assert!(plan.contains("issues_project_id_status_last_seen_index"), "{plan}");
+            assert!(!plan.contains("ORDER BY"), "{plan}");
+        }
+    }
+
+    Ok(())
+}
+
+/// The daily prune looks for old terms (`prune_events`). When none is old, it reads the index and no
+/// row of the table.
+#[laravel::test]
+async fn the_prune_of_old_terms_reads_only_the_index_on_sqlite(_app: Application) -> laravel::Result<()> {
+    let project_id = seed().await?;
+
+    if is_postgres()? {
+        return Ok(());
+    }
+
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+        let old = db::table("issue_terms")
+            .filter(col("project_id").eq(project_id))
+            .filter(col("last_seen_day").lt(utc::now()))
+            .select(["kind", "value", "issue_id"])
+            .order_by("kind")
+            .order_by("value")
+            .order_by("issue_id")
+            .limit(1000);
+        let plan = plan(old).await?;
+
+        assert!(plan.contains(&format!("USING COVERING INDEX {TERMS_INDEX}")), "{plan}");
+    }
+
+    Ok(())
+}
+
+/// A value with few issues: the list reads these issues by id.
+#[laravel::test]
+async fn a_rare_value_reads_its_issues_by_id(_app: Application) -> laravel::Result<()> {
+    let project_id = seed().await?;
+    let postgres = is_postgres()?;
+
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+
+        for query in ["tag=customer:c-7", "user=u-7", "url=/page/p99"] {
+            let plan = plan(first_page(project_id, query).await?).await?;
+
+            assert_reads_terms_by_index(&plan, postgres);
+
+            // With the statistics of a small seed, SQLite can read all of a covering index.
+            if !postgres && !analyzed {
+                assert!(
+                    plan.contains("SEARCH issues USING INTEGER PRIMARY KEY"),
+                    "{query}: {plan}"
+                );
+            }
+        }
+    }
 
     Ok(())
 }
@@ -283,13 +453,61 @@ async fn three_tag_filters_and_an_environment_read_each_table_by_index(_app: App
 
     for analyzed in STATISTICS {
         set_statistics(analyzed).await?;
-        let plan = plan(first_page(project_id, query)).await?;
+        let plan = plan(first_page(project_id, query).await?).await?;
 
-        assert_reads_tags_by_index(&plan, 3, postgres);
+        assert_reads_terms_by_index(&plan, postgres);
         assert!(
             !plan.contains("SCAN issue_environments") && !plan.contains("Seq Scan on issue_environments"),
             "{plan}"
         );
+    }
+
+    Ok(())
+}
+
+/// The names from the user agent are in their own table, so the filter reads the two tables.
+#[laravel::test]
+async fn a_browser_filter_reads_the_terms_and_the_clients_by_index(_app: Application) -> laravel::Result<()> {
+    let project_id = seed().await?;
+    let postgres = is_postgres()?;
+
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+
+        for query in ["tag=browser:Chrome", "tag=browser:Unknown"] {
+            let plan = plan(first_page(project_id, query).await?).await?;
+
+            assert_reads_terms_by_index(&plan, postgres);
+
+            if postgres {
+                assert!(!plan.contains("Seq Scan on issue_clients"), "{plan}");
+                // The name of an index: a plain, an index-only or a bitmap read.
+                assert!(plan.contains(" issue_clients_"), "{plan}");
+            } else {
+                // One probe for each issue, not a read of all the issues with the value.
+                assert!(
+                    plan.lines()
+                        .any(|line| line.contains("SEARCH issue_clients") && line.contains("issue_id=?")),
+                    "{plan}"
+                );
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// Most issues have no assignee, so "nobody" must not read them by the index of the assignee.
+#[laravel::test]
+async fn the_issues_of_nobody_read_the_status_index(_app: Application) -> laravel::Result<()> {
+    let project_id = seed().await?;
+
+    for analyzed in STATISTICS {
+        set_statistics(analyzed).await?;
+        let plan = plan(first_page(project_id, "assignee=none").await?).await?;
+
+        assert!(plan.contains("issues_project_id_status_last_seen_index"), "{plan}");
+        assert!(!plan.contains("issues_assigned_user_id_index"), "{plan}");
     }
 
     Ok(())
@@ -305,6 +523,7 @@ async fn the_fresh_count_reads_one_range_of_the_status_index_for_each_status(_ap
     for analyzed in STATISTICS {
         set_statistics(analyzed).await?;
         let query = issue_search::search(project_id, &filters)
+            .await?
             .filter(col("issues.status").is_in(["unresolved", "resolved", "muted"]))
             .filter(col("issues.last_seen").gt(since))
             .select(["issues.id"])
@@ -364,7 +583,7 @@ async fn the_latest_event_reads_the_issue_received_at_index(_app: Application) -
         set_statistics(analyzed).await?;
         let plan = plan(issue_detail::latest_event_query(issue_id).limit(1)).await?;
 
-        assert!(plan.contains("events_issue_id_received_at_index"), "{plan}");
+        assert!(plan.contains(" events_issue_id_received_at_"), "{plan}");
         assert!(
             !plan.contains("Seq Scan on events") && !plan.contains("SCAN events\n") && !plan.ends_with("SCAN events"),
             "{plan}"

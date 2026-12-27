@@ -31,6 +31,21 @@ async function openSettings(page: Page, id: number): Promise<void> {
     ).toBeVisible();
 }
 
+/** The button that saves the closed part. */
+const SAVE_ADVANCED = 'Save the advanced settings';
+
+/** Opens the closed part of the project with the keyboard. */
+async function openAdvanced(page: Page): Promise<void> {
+    const summary = page.locator('main summary').filter({
+        has: page.getByRole('heading', { level: 2, name: 'Advanced' }),
+    });
+    await summary.focus();
+    await summary.press('Enter');
+    await expect(
+        page.getByRole('main').getByLabel('Event retention (days)'),
+    ).toBeVisible();
+}
+
 test.describe('project settings page', () => {
     test.afterEach(async ({ page }) => {
         // deleteProject reads the current name, so a rename is no problem.
@@ -60,34 +75,34 @@ test.describe('project settings page', () => {
         await openSettings(page, project.id);
         const main = page.getByRole('main');
         await expect(
-            main.getByRole('heading', { level: 2, name: 'General' }),
-        ).toBeVisible();
-        await expect(
-            main.getByRole('heading', {
-                level: 2,
-                name: 'Personal data (PII)',
-            }),
-        ).toBeVisible();
-        // QA-non-technical-6: PII has a short explanation.
-        await expect(main.getByText(/can identify a person/)).toBeVisible();
-        await expect(
             main.getByRole('heading', { level: 2, name: 'Environments' }),
         ).toBeVisible();
         await expect(main.getByText('No environments yet')).toBeVisible();
+        // The part is closed, and it shows the present values.
+        await expect(main.getByText(/^Events stay 90 days\./)).toBeVisible();
+        await expect(main.getByLabel('Event retention (days)')).toBeHidden();
         await checkEveryViewport(page, 'project-settings');
 
-        const save = main.getByRole('button', {
-            name: 'Save the settings',
-        });
-        await expect(save).toBeDisabled();
-
+        const saveName = main.getByRole('button', { name: 'Save the name' });
+        await expect(saveName).toBeDisabled();
         await main.getByLabel('Name').fill('Settings Example renamed');
+        await saveName.click();
+        await expect(saveName).toBeDisabled();
+
+        await openAdvanced(page);
+        // QA-non-technical-6: personal data has a short explanation.
+        await expect(main.getByText(/can identify a person/)).toBeVisible();
+        await checkEveryViewport(page, 'project-settings-advanced');
+        const save = main.getByRole('button', { name: SAVE_ADVANCED });
+        await expect(save).toBeDisabled();
         // The radio is visually hidden. A user clicks its label.
         await main.getByText('Python', { exact: true }).click();
         await expect(main.getByRole('radio', { name: 'Python' })).toBeChecked();
         await save.click();
 
-        await expect(page.getByText('Project settings saved.')).toBeVisible();
+        await expect(
+            page.getByText('Project settings saved.').first(),
+        ).toBeVisible();
         await expect(
             page.getByRole('navigation', { name: 'Main' }).getByRole('button', {
                 name: 'Current project: Settings Example renamed',
@@ -99,6 +114,7 @@ test.describe('project settings page', () => {
         await expect(main.getByLabel('Name')).toHaveValue(
             'Settings Example renamed',
         );
+        await openAdvanced(page);
         await expect(main.getByRole('radio', { name: 'Python' })).toBeChecked();
     });
 
@@ -107,6 +123,7 @@ test.describe('project settings page', () => {
 
         await openSettings(page, project.id);
         const main = page.getByRole('main');
+        await openAdvanced(page);
 
         const word = main.getByLabel('Extra key words');
         await word.fill('IBAN');
@@ -123,10 +140,11 @@ test.describe('project settings page', () => {
         ).toHaveCount(0);
 
         await main.getByLabel('Use the default rules').uncheck();
-        await main.getByRole('button', { name: 'Save the settings' }).click();
+        await main.getByRole('button', { name: SAVE_ADVANCED }).click();
         await expect(page.getByText('Project settings saved.')).toBeVisible();
 
         await page.reload();
+        await openAdvanced(page);
         await expect(
             main.getByRole('button', { name: 'Remove iban' }),
         ).toBeVisible();
@@ -145,7 +163,7 @@ test.describe('project settings page', () => {
         const main = page.getByRole('main');
         const name = main.getByLabel('Name');
         await name.fill('');
-        await main.getByRole('button', { name: 'Save the settings' }).click();
+        await main.getByRole('button', { name: 'Save the name' }).click();
 
         await expect(name).toHaveAttribute('aria-invalid', 'true');
         await expect(name).toHaveAccessibleDescription(
@@ -181,6 +199,8 @@ test.describe('project settings page', () => {
 
         await toggle.click();
         await expect(toggle).toBeChecked();
+        // The switch moves before the answer. A reload cancels the request.
+        await page.waitForLoadState('networkidle');
         await page.reload();
         await expect(toggle).toBeChecked();
         hidden = null;
@@ -198,10 +218,11 @@ test.describe('project settings page', () => {
             ),
         ).toBeVisible();
         await expect(main.getByLabel('Name')).toBeDisabled();
+        await openAdvanced(page);
         await expect(main.getByLabel('Use the default rules')).toBeDisabled();
-        await expect(
-            main.getByRole('button', { name: 'Save the settings' }),
-        ).toHaveCount(0);
+        await expect(main.getByRole('button', { name: /^Save/ })).toHaveCount(
+            0,
+        );
         await expect(main.getByLabel('Extra key words')).toBeDisabled();
         await expect(
             main.getByRole('button', { name: 'Add the word' }),

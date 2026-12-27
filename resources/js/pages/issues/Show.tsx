@@ -16,10 +16,12 @@ import {
     IssueNumbers,
 } from '@/components/issues/detail/IssueFacts';
 import { IssueHeader } from '@/components/issues/detail/IssueHeader';
+import { IssueShortcuts } from '@/components/issues/detail/IssueShortcuts';
 import {
     DeferredTicketMenu,
     TicketLinks,
 } from '@/components/issues/detail/IssueTickets';
+import { OmittedValuesNotice } from '@/components/issues/detail/OmittedValuesNotice';
 import { EventMessage, RawEvent } from '@/components/issues/detail/RawEvent';
 import {
     RequestPanel,
@@ -59,7 +61,7 @@ type ShowProps = {
     chart?: IssueChart;
     /** Deferred: null when the viewer sees no suspect commits card. */
     suspectCommits?: SuspectCommits | null;
-    can: { update: boolean };
+    can: { update: boolean; manage: boolean };
     /** The assignee choices. */
     members: Member[];
     /** The comments and the state changes, newest first. */
@@ -115,6 +117,9 @@ export default function Show({
                     href: issueShow([project.id, issue.id]),
                 },
             ]}
+            headerActions={
+                <IssueShortcuts issue={issue} canUpdate={can.update} />
+            }
         >
             <Head title={title} />
 
@@ -136,6 +141,7 @@ export default function Show({
                             issue={issue}
                             members={members}
                             canUpdate={can.update}
+                            canDelete={can.manage}
                             ticketMenu={
                                 <DeferredTicketMenu
                                     projectId={project.id}
@@ -168,6 +174,7 @@ export default function Show({
                     <div className="flex min-w-0 flex-col gap-10">
                         {event ? (
                             <div className="flex min-w-0 flex-col gap-8 empty:hidden">
+                                <OmittedValuesNotice event={event} />
                                 <EventMessage event={event} heading={title} />
                                 {/* A message event with no trace shows no empty trace. */}
                                 {(detail.exceptions.length > 0 ||
@@ -237,6 +244,7 @@ export default function Show({
                         </DeferredSection>
                         <TagSummary
                             tags={detail.tags}
+                            omitted={detail.omitted_tags}
                             events={issue.times_seen}
                             issuesPath={issuesIndex(project.id).url}
                         />

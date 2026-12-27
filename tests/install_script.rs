@@ -590,7 +590,7 @@ fn the_app_url_of_the_env_file_wins_on_localhost() {
     let sandbox = Sandbox::new();
     std::fs::write(
         sandbox.path("mothtrap.env"),
-        "MAIL_HOST=mail\nAPP_URL=http://192.168.1.50:48360\n",
+        "MAIL_MAILER=ses\nAPP_URL=http://192.168.1.50:48360\n",
     )
     .unwrap();
     let env_file = format!("--env-file={}", sandbox.path("mothtrap.env").display());
@@ -694,6 +694,7 @@ fn a_proxy_install_writes_the_config_and_prints_the_commands() {
                 "proxy_set_header Host $host;",
                 "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
                 "proxy_set_header X-Forwarded-Proto $scheme;",
+                "proxy_set_header X-Real-IP $remote_addr;",
             ][..],
             &[
                 "/etc/nginx/sites-available/mothtrap.conf",

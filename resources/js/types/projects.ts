@@ -10,8 +10,8 @@ export type WorkspaceProject = {
     id: number;
     name: string;
     platform: string | null;
-    /** False until the first event of the project. */
-    has_issues: boolean;
+    /** False until the first issue. A delete of all the issues keeps it true. */
+    had_issue: boolean;
 };
 
 /** One choice of the platform field. */
@@ -58,6 +58,8 @@ export type EventLoss = {
     count: number;
     /** The time of the newest one. */
     last_at: string;
+    /** What to do about it. */
+    fix: string;
 };
 
 /** An environment of a project, from the `environments` prop. */

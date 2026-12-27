@@ -98,7 +98,8 @@ pub async fn snippets(project_id: ProjectId) -> laravel::Result<Rendered> {
 /// with no event gives its first issue.
 pub async fn first_event(project_id: ProjectId) -> laravel::Result<Option<FirstEvent>> {
     let Some(event) = db::query!(
-        "SELECT issue_id, received_at FROM events WHERE project_id = {project_id} \
+        "SELECT issue_id, received_at FROM events WHERE project_id = {project_id} AND issue_id NOT IN \
+         (SELECT id FROM issues WHERE project_id = {project_id} AND deleted_at IS NOT NULL) \
          ORDER BY received_at, id LIMIT 1"
     )
     .select_as::<OldestEvent>()
@@ -108,7 +109,7 @@ pub async fn first_event(project_id: ProjectId) -> laravel::Result<Option<FirstE
         return first_issue(project_id).await;
     };
 
-    let title = Issue::find(event.issue_id).await?.map(|issue| issue.title);
+    let title = Issue::find_live(event.issue_id).await?.map(|issue| issue.title);
 
     Ok(Some(FirstEvent {
         issue_id: event.issue_id,
@@ -122,7 +123,7 @@ pub async fn first_event(project_id: ProjectId) -> laravel::Result<Option<FirstE
 /// ids go up with the time. The order of `first_seen` would read all issues of the project.
 async fn first_issue(project_id: ProjectId) -> laravel::Result<Option<FirstEvent>> {
     let issue = Issue::query()
-        .filter(Issue::project_id.eq(project_id))
+        .filter(Issue::project_id.eq(project_id) & Issue::is_live())
         .order_by(Issue::id.asc())
         .first()
         .await?;
