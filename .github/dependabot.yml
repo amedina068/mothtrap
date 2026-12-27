@@ -28,13 +28,17 @@ updates:
           - "minor"
           - "patch"
 
-  # The frontend packages (package-lock.json).
+  # The frontend packages (package-lock.json). typescript-eslint 8 does not
+  # accept TypeScript 6.1 or newer. Remove the ignore rule when it does.
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
       interval: "weekly"
     cooldown:
       default-days: 7
+    ignore:
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-minor-and-patch:
         update-types:
