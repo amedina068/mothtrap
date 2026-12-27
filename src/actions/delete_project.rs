@@ -6,6 +6,8 @@
 //! and deletes the project row last. The foreign keys cascade the few rows that are left: the
 //! releases, the environments and the alert rules.
 
+use std::time::Instant;
+
 use laravel::db;
 
 use crate::actions::prune_events;
@@ -88,6 +90,7 @@ pub async fn purge_rows(project_id: ProjectId, batch_size: i64, max_batches: usi
         }
 
         // The search rows go first, in steps: an issue can have one for each user.
+        let step = Instant::now();
         let terms = db::query!(
             "DELETE FROM issue_terms WHERE (issue_id, kind, value) IN \
              (SELECT issue_id, kind, value FROM issue_terms WHERE issue_id IN ({...ids}) LIMIT {TERM_STEP})"
@@ -95,6 +98,7 @@ pub async fn purge_rows(project_id: ProjectId, batch_size: i64, max_batches: usi
         .delete()
         .await?;
         if terms == u64::from(TERM_STEP) {
+            prune_events::pause_after(step.elapsed()).await;
             continue;
         }
 

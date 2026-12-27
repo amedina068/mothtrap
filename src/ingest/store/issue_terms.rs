@@ -281,9 +281,11 @@ struct OldEvent {
 ///
 /// `users_seen` counted only the users with an id before. The step counts the other ones: a user
 /// with only a username or an email, that the issue does not have yet. A step that stops at any point
-/// can run again, because one transaction writes its rows, the counts and the new position.
+/// can run again, because one transaction writes its rows, the counts and the new position. The step
+/// writes the position only when the job still has the one that it read: the start of another server
+/// can open the job again in between, and the next step then reads the new position.
 pub async fn index_old_events(limit: i64) -> laravel::Result<bool> {
-    let Some((mut first, end, mut before)) = db::query!(
+    let Some((mut first, mut end, mut before)) = db::query!(
         "SELECT first_event_id, end_event_id, before_event_id FROM search_backfill WHERE finished_at IS NULL"
     )
     .select_as::<(i64, i64, i64)>()
@@ -295,13 +297,14 @@ pub async fn index_old_events(limit: i64) -> laravel::Result<bool> {
 
     if end == 0 {
         (first, before) = start_backfill().await?;
+        end = before;
     }
 
     // Outside of the write transaction: to read and unpack the payloads takes the most time.
     let (next, count, events) = old_events(first, before, limit).await?;
     let done = count < limit;
 
-    transaction::write(async |tx| {
+    let moved = transaction::write(async |tx| {
         let pg = db::default_connection()?.driver() == Driver::Postgres;
         let ids: Vec<i64> = events.iter().map(|event| event.issue_id).collect();
         // A person can delete an issue after the read.
@@ -348,21 +351,29 @@ pub async fn index_old_events(limit: i64) -> laravel::Result<bool> {
             .await?;
         }
         terms.write(tx, pg, &known, &mut KnownNames::default()).await?;
-        db::query!(tx, "UPDATE search_backfill SET before_event_id = {next}")
+        let moved = if done {
+            db::query!(
+                tx,
+                "UPDATE search_backfill SET before_event_id = {next}, finished_at = CURRENT_TIMESTAMP \
+                 WHERE before_event_id = {before} AND end_event_id = {end}"
+            )
             .update()
-            .await?;
+            .await?
+        } else {
+            db::query!(
+                tx,
+                "UPDATE search_backfill SET before_event_id = {next} \
+                 WHERE before_event_id = {before} AND end_event_id = {end}"
+            )
+            .update()
+            .await?
+        };
 
-        if done {
-            db::query!(tx, "UPDATE search_backfill SET finished_at = CURRENT_TIMESTAMP")
-                .update()
-                .await?;
-        }
-
-        Ok(())
+        Ok(moved)
     })
     .await?;
 
-    Ok(!done)
+    Ok(!done || moved == 0)
 }
 
 /// Keeps the id of the newest event that the ingest wrote. Each batch with a stored event calls it in
@@ -381,8 +392,8 @@ pub(super) async fn mark_newest(tx: &mut Transaction<'_>, pg: bool, id: i64) -> 
 }
 
 /// Opens the job again when the database has events that the ingest of this version did not write:
-/// an old version ran after this one, so the search does not have its events. The start of the
-/// ingest calls it, before it writes. It reads one row and the newest id.
+/// an old version ran after this one, so the search does not have its events. The worker calls it
+/// before its first write. It reads one row and the newest id.
 pub async fn reopen_backfill() -> laravel::Result<()> {
     let Some((first, end, last, finished)) = db::query!(
         "SELECT first_event_id, end_event_id, last_event_id, \

@@ -1690,6 +1690,86 @@ async fn invented_releases_do_not_remove_the_releases_of_the_app(laravel: Applic
     }
 }
 
+/// One issue with the releases `<prefix>1` to `<prefix><count>`, in the order of their numbers.
+async fn issue_with_releases(app: &mut TestApp, prefix: &str, count: u32) {
+    let mut first = error_event(&new_id(), "KeyError", "refund", 10);
+    first.as_object_mut().expect("an object").remove("release");
+    send_event(app, &first).await;
+    app.process().await;
+    add_releases(app, prefix, count).await;
+}
+
+/// Adds releases to the issue with SQL, up to the limit of an issue.
+async fn add_releases(app: &TestApp, prefix: &str, count: u32) {
+    app.exec(&format!(
+        "INSERT INTO releases (project_id, version, created_at, updated_at) \
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {count}) \
+         SELECT 1, '{prefix}' || i, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP FROM n ORDER BY i"
+    ))
+    .await;
+    app.exec(&format!(
+        "INSERT INTO issue_releases (project_id, issue_id, \"release\") \
+         SELECT 1, (SELECT id FROM issues), version FROM releases WHERE version LIKE '{prefix}%'"
+    ))
+    .await;
+}
+
+/// Sends one event of the issue for each release, in order.
+async fn send_releases(app: &mut TestApp, releases: impl IntoIterator<Item = String>) {
+    for release in releases {
+        let mut event = error_event(&new_id(), "KeyError", "refund", 10);
+        event["release"] = json!(release);
+        assert_eq!(send_event(app, &event).await.status, StatusCode::ACCEPTED);
+    }
+    app.process().await;
+}
+
+/// How many of the releases `<prefix><first>` to `<prefix><last>` the issue has.
+async fn releases_of_issue(app: &TestApp, prefix: &str, first: u32, last: u32) -> i64 {
+    let names: Vec<String> = (first..=last).map(|n| format!("'{prefix}{n}'")).collect();
+    app.count(&format!(
+        "SELECT COUNT(*) FROM issue_releases WHERE \"release\" IN ({})",
+        names.join(", ")
+    ))
+    .await
+}
+
+/// A long normal life: the issue keeps its oldest 500 releases and its newest 500.
+#[laravel::test]
+async fn an_issue_keeps_its_oldest_and_its_newest_releases(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        issue_with_releases(&mut app, "r-", 1000).await;
+
+        send_releases(&mut app, (1001..=1200).map(|n| format!("r-{n}"))).await;
+
+        assert_eq!(app.count("SELECT COUNT(*) FROM issue_releases").await, 1000);
+        assert_eq!(releases_of_issue(&app, "r-", 1, 500).await, 500);
+        assert_eq!(releases_of_issue(&app, "r-", 501, 700).await, 0);
+        assert_eq!(releases_of_issue(&app, "r-", 701, 1200).await, 500);
+    }
+}
+
+/// A browser key is public. 1,500 invented releases do not remove the releases that the issue had,
+/// and a real release that comes after them is still there after 100 more.
+#[laravel::test]
+async fn a_flood_of_releases_does_not_remove_the_old_and_the_next_releases(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        issue_with_releases(&mut app, "real-", 100).await;
+        add_releases(&app, "fake-", 900).await;
+
+        send_releases(&mut app, (901..=1500).map(|n| format!("fake-{n}"))).await;
+
+        assert_eq!(releases_of_issue(&app, "real-", 1, 100).await, 100);
+
+        send_releases(&mut app, ["today-1".to_owned()]).await;
+        send_releases(&mut app, (1501..=1600).map(|n| format!("fake-{n}"))).await;
+
+        assert_eq!(releases_of_issue(&app, "today-", 1, 1).await, 1);
+        assert_eq!(releases_of_issue(&app, "real-", 1, 100).await, 100);
+        assert_eq!(app.count("SELECT COUNT(*) FROM issue_releases").await, 1000);
+    }
+}
+
 /// **Hide email addresses** keeps `user.email` (docs/event-model.md, "Email addresses"), so the search
 /// finds the user by it, in a new event and in an old one.
 #[laravel::test]

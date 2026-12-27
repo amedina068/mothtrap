@@ -321,7 +321,10 @@ ON CONFLICT (issue_id, "release") DO NOTHING
 ```
 
 - The value is the value of `events.release`, with the same cut to 200 characters. An event with no release writes no pair.
-- An issue has at most 1,000 releases. A new release over the limit takes the place of the oldest release of the issue: the one with the lowest `releases.id`.
+- An issue has at most 1,000 releases. At the limit, a new release takes the place of the oldest release that can go. The age of a release is its `releases.id`.
+  - A release with a deploy or a source map stays.
+  - The 500 oldest releases of the issue stay.
+  - The new release leaves only when no other release can go. The ingest then does not add it, unless it has a deploy or a source map.
 - The primary key is `(issue_id, release)`. The index `(project_id, release, issue_id)` serves the filter.
 - The rows stay when the retention job deletes the events.
 - The backfill migration also writes a pair for `issues.first_release` and `issues.last_release`, because the retention job can delete the events of these releases.

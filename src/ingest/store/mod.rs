@@ -999,7 +999,6 @@ async fn write_event<'a>(
     Ok(())
 }
 
-/// Inserts the row of an event and its tags.
 /// Stores the event with its tags and returns the id of its row.
 async fn insert_event(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent, issue_id: i64) -> laravel::Result<i64> {
     let event_row = q(
@@ -1125,19 +1124,24 @@ async fn write_counts(tx: &mut Transaction<'_>, pg: bool, state: &BatchState<'_>
 pub const MAX_ISSUE_ENVIRONMENTS: i64 = 100;
 
 /// The most releases of an issue. A browser key is public, so a person can send a new release with
-/// each event. A release with a deploy or a source map stays. Of the other ones, the newest goes
-/// first, so such events use one place again and again, and the releases that the issue had stay.
+/// each event. At the limit, a new release takes the place of an old one. A release with a deploy or
+/// a source map stays. The oldest `OLDEST_ISSUE_RELEASES` of the issue stay, so such events cannot
+/// remove the releases that the issue had. Of the other ones, the oldest goes, so the releases of
+/// today stay.
 pub const MAX_ISSUE_RELEASES: i64 = 1000;
+const OLDEST_ISSUE_RELEASES: i64 = MAX_ISSUE_RELEASES / 2;
 
 /// The statements of one pair table of the filters.
 struct PairTable {
     insert: &'static str,
     count: &'static str,
     most: i64,
-    /// Deletes one row of an issue that has more than `most`.
-    trim: &'static str,
-    /// True when the row to delete is the new value. Else `trim` picks an older row.
-    keeps_old: bool,
+    /// Deletes one older row of an issue that has more than `most`, and the number of its oldest rows
+    /// that stay. The statement binds the issue, the issue, the number of rows, the number of the
+    /// oldest rows and the new value.
+    trim_older: Option<(&'static str, i64)>,
+    /// Deletes the new row, when `trim_older` deletes none. It binds the issue and the new value.
+    trim_new: &'static str,
 }
 
 const ENVIRONMENT_PAIRS: PairTable = PairTable {
@@ -1145,8 +1149,8 @@ const ENVIRONMENT_PAIRS: PairTable = PairTable {
              ON CONFLICT (issue_id, environment) DO NOTHING",
     count: "SELECT COUNT(*) FROM issue_environments WHERE issue_id = ?",
     most: MAX_ISSUE_ENVIRONMENTS,
-    trim: "DELETE FROM issue_environments WHERE issue_id = ? AND environment = ?",
-    keeps_old: true,
+    trim_older: None,
+    trim_new: "DELETE FROM issue_environments WHERE issue_id = ? AND environment = ?",
 };
 
 const RELEASE_PAIRS: PairTable = PairTable {
@@ -1154,17 +1158,27 @@ const RELEASE_PAIRS: PairTable = PairTable {
              ON CONFLICT (issue_id, \"release\") DO NOTHING",
     count: "SELECT COUNT(*) FROM issue_releases WHERE issue_id = ?",
     most: MAX_ISSUE_RELEASES,
-    // The newest release with no deploy and no source map: the project saw it last. The new release
-    // of the batch goes only when each other one has a deploy or a source map.
-    trim: "DELETE FROM issue_releases WHERE issue_id = ? AND \"release\" = (\
-           SELECT pair.\"release\" FROM issue_releases pair LEFT JOIN releases known \
-           ON known.project_id = pair.project_id AND known.version = pair.\"release\" \
-           WHERE pair.issue_id = ? \
-           AND NOT EXISTS (SELECT 1 FROM deploys WHERE deploys.release_id = known.id) \
-           AND NOT EXISTS (SELECT 1 FROM source_maps WHERE source_maps.release_id = known.id) \
-           ORDER BY CASE WHEN pair.\"release\" = ? THEN 1 ELSE 0 END, COALESCE(known.id, 0) DESC, \
-           pair.\"release\" DESC LIMIT 1)",
-    keeps_old: false,
+    // `releases.id` gives the age of a release. The inner query takes all the releases of the issue
+    // but the oldest ones, and the outer query takes the oldest of those that can go. The age is a
+    // subquery for each row: with a join, Postgres reads all the releases of the database.
+    trim_older: Some((
+        "DELETE FROM issue_releases WHERE issue_id = ? AND \"release\" = (\
+           SELECT later.\"release\" FROM (\
+             SELECT pair.\"release\", (SELECT known.id FROM releases known \
+               WHERE known.project_id = pair.project_id AND known.version = pair.\"release\") AS release_id \
+             FROM issue_releases pair WHERE pair.issue_id = ? \
+             ORDER BY 2 NULLS FIRST, 1 LIMIT ? OFFSET ?) later \
+           WHERE later.\"release\" <> ? \
+           AND NOT EXISTS (SELECT 1 FROM deploys WHERE deploys.release_id = later.release_id) \
+           AND NOT EXISTS (SELECT 1 FROM source_maps WHERE source_maps.release_id = later.release_id) \
+           ORDER BY later.release_id NULLS FIRST, later.\"release\" LIMIT 1)",
+        OLDEST_ISSUE_RELEASES,
+    )),
+    trim_new: "DELETE FROM issue_releases WHERE issue_id = ? AND \"release\" = ? \
+               AND NOT EXISTS (SELECT 1 FROM releases known \
+                 WHERE known.project_id = issue_releases.project_id AND known.version = issue_releases.\"release\" \
+                 AND (EXISTS (SELECT 1 FROM deploys WHERE deploys.release_id = known.id) \
+                   OR EXISTS (SELECT 1 FROM source_maps WHERE source_maps.release_id = known.id)))",
 };
 
 /// Inserts the pairs that the table does not have. Most batches add none, so only a new pair counts
@@ -1195,12 +1209,20 @@ async fn insert_pairs(
             continue;
         }
 
-        let trim = q(tx, pg, table.trim).bind(*issue_id);
-        if table.keeps_old {
-            trim.bind(*value).delete().await?;
-        } else {
-            trim.bind(*issue_id).bind(*value).delete().await?;
+        if let Some((sql, oldest)) = table.trim_older {
+            let deleted = q(tx, pg, sql)
+                .bind(*issue_id)
+                .bind(*issue_id)
+                .bind(count)
+                .bind(oldest)
+                .bind(*value)
+                .delete()
+                .await?;
+            if deleted > 0 {
+                continue;
+            }
         }
+        q(tx, pg, table.trim_new).bind(*issue_id).bind(*value).delete().await?;
     }
     Ok(())
 }

@@ -7,7 +7,7 @@ use app::actions::prune_events::prune_events;
 use app::ingest::store::{index_old_events, reopen_backfill};
 use app::models::{IssueId, ProjectId, Role, User};
 use app::services::api_tokens;
-use laravel::db::{self, Driver, col, values};
+use laravel::db::{self, AssertSqlSafe, Driver, col, values};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use serde_json::{Value, json};
@@ -307,6 +307,48 @@ async fn the_job_reads_the_events_of_an_old_server_after_a_return_to_it(app: App
         .count()
         .await? as i64;
     assert_eq!(open, 0);
+
+    Ok(())
+}
+
+/// A step reads its position and then writes. In between, the start of another server can open the
+/// job again for newer events. The step must not write its old position over that range.
+#[laravel::test]
+async fn a_step_does_not_skip_a_range_that_another_server_opened(_app: Application) -> laravel::Result<()> {
+    let (_, _, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    old_event(issue, json!({ "id": "1" }), Some("1")).await?;
+    // An old version wrote no term.
+    db::table("issue_terms").delete().await?;
+    db::query!("UPDATE search_backfill SET finished_at = NULL")
+        .update()
+        .await?;
+    // The other server: its write comes while the step writes the search rows.
+    let reopen = "UPDATE search_backfill SET end_event_id = 1000000, before_event_id = 1000000, finished_at = NULL";
+    let trigger = match db::default_connection()?.driver() {
+        Driver::Postgres => vec![
+            format!(
+                "CREATE FUNCTION reopen_job() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN {reopen}; RETURN NEW; END'"
+            ),
+            "CREATE TRIGGER reopen_job AFTER INSERT ON issue_terms FOR EACH ROW EXECUTE FUNCTION reopen_job()"
+                .to_owned(),
+        ],
+        _ => vec![format!(
+            "CREATE TRIGGER reopen_job AFTER INSERT ON issue_terms BEGIN {reopen}; END"
+        )],
+    };
+    for sql in trigger {
+        db::default_connection()?.query(AssertSqlSafe(sql)).unprepared().await?;
+    }
+
+    assert!(index_old_events(200).await?, "the job has more to read");
+
+    let open = db::table("search_backfill")
+        .filter(col("before_event_id").eq(1_000_000))
+        .filter(col("finished_at").is_null())
+        .count()
+        .await?;
+    assert_eq!(open, 1);
 
     Ok(())
 }

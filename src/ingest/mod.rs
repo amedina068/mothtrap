@@ -254,10 +254,6 @@ impl Ingest {
         if let Err(error) = keys.reload().await {
             tracing::warn!(%error, "The ingest cannot read the keys and the projects yet. It tries again every 5 seconds.");
         }
-        // Before the worker writes: its first batch moves the mark of the newest event.
-        if let Err(error) = store::reopen_backfill().await {
-            tracing::warn!(%error, "The ingest cannot look for events of an old version. It does so at the next start.");
-        }
         if spool.pending() > 0 {
             tracing::info!(
                 pending = spool.pending(),

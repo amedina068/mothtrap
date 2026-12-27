@@ -1325,7 +1325,7 @@ impl Worker {
 }
 
 /// The state of the worker between two runs of the `ingest-worker` tick: the wait after a
-/// database error, and the schema check.
+/// database error, and the checks before the first write.
 pub struct Runner {
     worker: Worker,
     backoff: Duration,
@@ -1356,8 +1356,8 @@ impl Runner {
     }
 
     /// Writes the records until the spool is empty. After an error, the next run waits the
-    /// backoff: 200 ms, doubling up to 10 s. While the schema is not ready, or the key cache did
-    /// not load yet, it checks again every 2 seconds and writes nothing.
+    /// backoff: 200 ms, doubling up to 10 s. While one of the checks of `check_ready` fails, it
+    /// checks again every 2 seconds and writes nothing.
     pub async fn run(&mut self) {
         let now = Instant::now();
         if self.retry_at.is_some_and(|at| now < at) || !self.schema_ready(now).await {
@@ -1403,7 +1403,7 @@ impl Runner {
         match self.check_ready().await {
             Ok(()) => {
                 if self.schema_reported_at.is_some() {
-                    tracing::info!("The schema is ready. The worker writes the events of the spool to the database.");
+                    tracing::info!("The database is ready. The worker writes the events of the spool to it.");
                 }
                 metrics.set_worker(|w| w.waiting_for_schema = false);
                 self.schema_ready = true;
@@ -1423,16 +1423,20 @@ impl Runner {
         }
     }
 
-    /// The schema has the expected migration, and the key cache has loaded from the database.
+    /// The schema has the expected migration, the key cache has loaded from the database, and the
+    /// check for events of an old version is done.
     /// When the start could not load the keys, for example because the database came up late,
     /// this check loads them. Before that load, the worker cannot tell a deleted project from an
     /// unknown one, and it would drop the spooled events.
+    /// The check for old events comes before each write: a batch moves the mark of the newest
+    /// event, and after that no start can find the events below the mark.
     async fn check_ready(&self) -> Result<(), NotReady> {
         schema::check(EXPECTED_MIGRATION).await?;
         let keys = self.worker.state.keys();
         if !keys.snapshot().is_loaded() {
             keys.reload().await.map_err(NotReady::Keys)?;
         }
+        store::reopen_backfill().await.map_err(NotReady::OldEvents)?;
         Ok(())
     }
 }
@@ -1445,13 +1449,15 @@ enum NotReady {
     /// `laravel::Error` is not a `std::error::Error`, so the message carries it.
     #[error("the ingest cannot load the keys and the projects: {0}")]
     Keys(laravel::Error),
+    #[error("the ingest cannot look for events of an old version: {0}")]
+    OldEvents(laravel::Error),
 }
 
 fn log_schema_wait(reason: &NotReady, poll: Duration) {
     tracing::warn!(
         reason = reason as &dyn std::error::Error,
         poll_seconds = poll.as_secs(),
-        "The ingest worker is waiting for the schema and the keys. It writes no event until they are ready."
+        "The ingest worker is waiting for the database. It writes no event until the checks pass. The spool keeps the events."
     );
 }
 
