@@ -840,7 +840,8 @@ fn a_position_outside_the_map_stays_code_of_the_app() {
     }
 }
 
-/// Vite and Rolldown give no map for the files that have only their own code. The name tells it.
+/// Vite and Rolldown give no map for the files that have only their own code. The name tells it. The
+/// setting `[name].[hash].js` is usual too.
 #[test]
 fn a_file_of_the_bundler_with_no_map_is_known_by_its_name() {
     let in_app = |url: &str, maps: &mut ByName| {
@@ -855,12 +856,18 @@ fn a_file_of_the_bundler_with_no_map_is_known_by_its_name() {
     let mut none = ByName(HashMap::new());
 
     for name in ["preload-helper", "modulepreload-polyfill", "rolldown-runtime"] {
-        let url = format!("https://shop.example.com/build/{name}-Cz78mqem.js?v=1");
-        assert!(!in_app(&url, &mut none), "{url}");
+        // A hash of Vite has uppercase and lowercase letters. A hex hash has lowercase letters only.
+        for hash in ["-Cz78mqem", ".B2hYSXjf", ".BhzzBZKs", "-3f9c2a1b", ".3f9c2a1b"] {
+            let url = format!("https://shop.example.com/build/{name}{hash}.js?v=1");
+            assert!(!in_app(&url, &mut none), "{url}");
+        }
     }
     for url in [
         "https://shop.example.com/build/image-preload-helper-Cz78mqem.js",
+        "https://shop.example.com/build/b-rolldown-runtime-Cz78mqem.js",
         "https://shop.example.com/build/preload-helper.js",
+        "https://shop.example.com/build/preload-helper.min.js",
+        "https://shop.example.com/build/preload-helper.production.js",
         "https://shop.example.com/preload-helper/app-Cz78mqem.js",
         "/srv/app/dist/preload-helper-Cz78mqem.js",
     ] {

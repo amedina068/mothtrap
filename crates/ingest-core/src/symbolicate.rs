@@ -376,17 +376,14 @@ fn position(frame: &Frame) -> Option<(&str, u32, u32)> {
     Some((url, line, column))
 }
 
-/// True for a file of a browser that has only code of the bundler. A file with no content hash in its
-/// name can be a file of the app.
+/// True for a file of a browser that has only code of the bundler: `preload-helper-Cz78mqem.js` or
+/// `preload-helper.Cz78mqem.js`. A file with no content hash in its name can be a file of the app.
 fn is_bundler_file(url: &str) -> bool {
     let file = url.rsplit('/').next().unwrap_or(url);
-    url.contains("://")
-        && BUNDLER_FILES.iter().any(|name| {
-            file.strip_prefix(name).is_some_and(|rest| rest.starts_with('-'))
-                && javascript_module(file)
-                    .and_then(|module| module.rsplit_once('.').map(|(stem, _)| stem == *name))
-                    .unwrap_or_default()
-        })
+    // The module of the file has no content hash.
+    let module = javascript_module(file).filter(|module| module != file);
+    let name = module.as_deref().and_then(|module| module.rsplit_once('.'));
+    url.contains("://") && name.is_some_and(|(name, _)| BUNDLER_FILES.contains(&name))
 }
 
 /// The last part of the name of a function, when a person possibly wrote it. A compiler keeps the
