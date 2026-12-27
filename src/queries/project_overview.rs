@@ -8,7 +8,7 @@ use serde::Serialize;
 use crate::alerts::senders::ChannelType;
 use crate::models::{NotificationChannel, OrganizationId, ProjectId, Role, UserId};
 use crate::queries::event_losses::{self, Loss};
-use crate::queries::{channels, members as organization_members};
+use crate::queries::{channels, discarded_groups, members as organization_members};
 use crate::services::{mail_health, projects};
 use crate::support::utc;
 
@@ -20,6 +20,9 @@ pub struct Health {
     pub unresolved_issues: i64,
     /// The events that the server refused in the last 24 hours.
     pub lost_events: Vec<Loss>,
+    /// The discarded groups, and the events that the server only counted. No title: it is text from
+    /// outside.
+    pub discarded: discarded_groups::Totals,
     /// Why the server sends no email, or `None` when it sends email.
     pub mail_problem: Option<String>,
 }
@@ -31,6 +34,7 @@ pub async fn health(project_id: ProjectId) -> laravel::Result<Health> {
         last_event_at: utc::iso_opt(totals.as_ref().and_then(|totals| totals.last_seen)),
         unresolved_issues: totals.map_or(0, |totals| totals.unresolved),
         lost_events: event_losses::lately(project_id).await?,
+        discarded: discarded_groups::totals(project_id).await?.unwrap_or_default(),
         mail_problem: mail_health::message(),
     })
 }

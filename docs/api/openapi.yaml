@@ -998,7 +998,8 @@ paths:
       description: |-
         Tells why a project has no new events, or why its alerts did not arrive: the
         time of the newest event, the unresolved issues, the events that the server
-        refused in the last 24 hours, and why the server sends no email.
+        refused in the last 24 hours, the events of the discarded errors, and why the
+        server sends no email.
       summary: 'Get the health of a project'
       tags:
         - Projects
@@ -5219,6 +5220,19 @@ components:
               - count
               - last_at
               - fix
+        discarded:
+          type: object
+          description: 'The errors that a user deleted and discarded, and their events after that. The server only counts these events. The list of the discarded errors has the number of each one.'
+          properties:
+            groups:
+              type: integer
+              description: 'The number of the discarded errors.'
+            events:
+              type: integer
+              description: 'The events of all the discarded errors, each since its discard.'
+          required:
+            - groups
+            - events
         mail_problem:
           type:
             - string
@@ -5228,6 +5242,7 @@ components:
         - last_event_at
         - unresolved_issues
         - lost_events
+        - discarded
         - mail_problem
     ProjectKeys:
       type: object

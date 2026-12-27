@@ -27,7 +27,7 @@
     {
         "name": "get-project",
         "title": "Get a project",
-        "description": "Returns one project: its limits and its privacy settings, its health, its environments, the members of its organization with the role, its alert rules and the notification channels. Call it when a project has no new events, when an alert did not arrive, or before assign-issue. In health, last_event_at is the time of the newest event, lost_events counts the events that the server refused in the last 24 hours with the reason and the fix, and mail_problem says why the server sends no email. A channel with is_active false or with last_error did not deliver. The answer has no member email and no secret of a channel.",
+        "description": "Returns one project: its limits and its privacy settings, its health, its environments, the members of its organization with the role, its alert rules and the notification channels. Call it when a project has no new events, when an alert did not arrive, or before assign-issue. In health, last_event_at is the time of the newest event, lost_events counts the events that the server refused in the last 24 hours with the reason and the fix, discarded counts the errors that a user chose to discard and their events, which the server does not store, and mail_problem says why the server sends no email. A channel with is_active false or with last_error did not deliver. The answer has no member email and no secret of a channel.",
         "inputSchema": {
             "properties": {
                 "project": {
@@ -51,7 +51,7 @@
     {
         "name": "list-issues",
         "title": "List issues",
-        "description": "Lists the issues of one project or, with no project, of all your projects, with the same filters as the dashboard. An issue is a group of events with the same error. The default is the unresolved issues, the most recent first. Each issue has its project, id, title, culprit (the function or route where the error starts), level, status, counts and releases. A title or a culprit longer than 300 characters ends in …, and truncated counts these texts. Then call get-issue with the id to read the stack trace and go to the code.",
+        "description": "Lists the issues of one project or, with no project, of all your projects, with the same filters as the dashboard. An issue is a group of events with the same error. The default is the unresolved issues, the most recent first. With a filter user, url or tag, meta.indexing can be present after an upgrade: the percent of the old events that the search has. An empty list then does not mean that there are no errors. Each issue has its project, id, title, culprit (the function or route where the error starts), level, status, counts and releases. A title or a culprit longer than 300 characters ends in …, and truncated counts these texts. Then call get-issue with the id to read the stack trace and go to the code.",
         "inputSchema": {
             "properties": {
                 "project": {
@@ -97,7 +97,40 @@
                     "type": "array"
                 },
                 "query": {
-                    "description": "Text in the title or the culprit. The case does not matter.",
+                    "description": "Text in the title or the culprit, or a short id of an issue, for example MOTH-48213. The case does not matter. At most 200 characters.",
+                    "type": "string"
+                },
+                "user": {
+                    "description": "Show only the issues with an event of this user of the app: the id, the username or the email, in full.",
+                    "type": "string"
+                },
+                "url": {
+                    "description": "Show only the issues with a request to this path: its start, for example /checkout, or a full URL. The search ignores the domain and the query string.",
+                    "type": "string"
+                },
+                "assignee": {
+                    "description": "me (the owner of the token), none, or the id of a member from get-project.",
+                    "type": [
+                        "string",
+                        "integer"
+                    ]
+                },
+                "seen": {
+                    "description": "Show only the issues with an event in this time before now. Do not send it with from or to.",
+                    "enum": [
+                        "1h",
+                        "24h",
+                        "7d",
+                        "14d"
+                    ],
+                    "type": "string"
+                },
+                "from": {
+                    "description": "Show only the issues with an event from this time, in UTC, for example 2026-12-01T10:00 or 2026-12-01.",
+                    "type": "string"
+                },
+                "to": {
+                    "description": "The end of that time, in UTC. A date with no time is the full day.",
                     "type": "string"
                 },
                 "sort": {
@@ -324,7 +357,7 @@
     {
         "name": "mute-issue",
         "title": "Mute an issue",
-        "description": "Mutes an issue: its events still count, but it sends no alert. Use it for a known error that nobody can fix now. Give for_hours or muted_until to mute it for a time. Without them, the issue stays muted until unresolve-issue.",
+        "description": "Mutes an issue: its events still count, but it sends no alert. Use it for a known error that nobody can fix now. Give one end: mute_condition, for_hours or muted_until. The Mute button of the dashboard uses mute_condition worse: the issue comes back when it gets clearly worse. With no end, the issue stays muted until unresolve-issue.",
         "inputSchema": {
             "properties": {
                 "issue_id": {
@@ -341,6 +374,18 @@
                 "muted_until": {
                     "description": "Mute until this time in the future, in ISO 8601, for example 2026-12-31T00:00:00Z.",
                     "type": "string"
+                },
+                "mute_condition": {
+                    "description": "worse: until one hour has 10 times the events of the busiest hour before the mute, and at least 50. events: until mute_count more events. Do not send it with for_hours or muted_until.",
+                    "enum": [
+                        "worse",
+                        "events"
+                    ],
+                    "type": "string"
+                },
+                "mute_count": {
+                    "description": "The number of events, from 1 to 1000000. Only for mute_condition events.",
+                    "type": "integer"
                 }
             },
             "type": "object",

@@ -259,6 +259,12 @@ If you added Mothtrap to Claude Code before this version, the server is only in 
 
 Codex and Cursor need no change. A config that has the name `MOTHTRAP_TOKEN` continues to work.
 
+The tools have new arguments and fields. The calls that you have continue to work.
+
+- `list-issues` takes `user`, `url`, `assignee`, `seen`, `from` and `to`, with the values of the REST API. After the upgrade, a job adds the old events to the search. Until it ends, a search by `user`, `url` or `tag` has `meta.indexing`, the percent of the old events in the search. An empty list is then not final.
+- `mute-issue` takes `mute_condition` and `mute_count`. A call with only `issue_id` still mutes with no end.
+- The `health` of `get-project` and of `GET /api/v1/projects/{project}/health` has the new field `discarded`.
+
 If a script uses the output of `mcp:connect` or `install --with-token`, change the script:
 
 - The commands for Codex, Cursor and other agents have the variables `MOTHTRAP_CODEX_TOKEN`, `MOTHTRAP_CURSOR_TOKEN` and `MOTHTRAP_AGENT_TOKEN`. Set the variable that the field `token_env` names. For `connect.codex` of the install command, run `connect.codex_env` first.

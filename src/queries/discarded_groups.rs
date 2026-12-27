@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use laravel::db::{self, col};
 use laravel::pagination::Paginator;
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::issue_detail;
@@ -11,9 +12,15 @@ use crate::models::{DiscardedGroup, ProjectId, User, UserId};
 use crate::services::page::{self, BadCursor, CursorPage, CursorValue, Keyset, Order};
 use crate::support::utc;
 
-/// The number of the discarded groups and the number of their events, for the issue list. `None` when
-/// the project has no group.
-pub async fn totals(project_id: ProjectId) -> laravel::Result<Option<Value>> {
+/// The number of the discarded groups of a project, and the number of their events.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Totals {
+    pub groups: i64,
+    pub events: i64,
+}
+
+/// `None` when the project has no discarded group.
+pub async fn totals(project_id: ProjectId) -> laravel::Result<Option<Totals>> {
     let (groups, events): (i64, i64) = db::query!(
         "SELECT COUNT(*), CAST(COALESCE(SUM(events), 0) AS BIGINT) FROM discarded_groups \
          WHERE project_id = {project_id}"
@@ -24,7 +31,7 @@ pub async fn totals(project_id: ProjectId) -> laravel::Result<Option<Value>> {
     .next()
     .unwrap_or_default();
 
-    Ok((groups > 0).then(|| json!({ "groups": groups, "events": events })))
+    Ok((groups > 0).then_some(Totals { groups, events }))
 }
 
 /// One page of the groups of the project, the newest discard first.
