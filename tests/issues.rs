@@ -221,7 +221,7 @@ async fn a_bad_filter_redirects_to_the_default_list_with_a_notice(app: Applicati
             .flash("toast.type", "warning")
             .flash(
                 "toast.message",
-                format!("The {filter} filter is not valid. The list shows the unresolved issues."),
+                format!("The {filter} filter is not valid. The list uses the other filters."),
             );
     }
 
@@ -233,7 +233,7 @@ async fn a_bad_filter_redirects_to_the_default_list_with_a_notice(app: Applicati
         .assert_inertia()
         .flash(
             "toast.message",
-            "The query filter is not valid. The list shows the unresolved issues.",
+            "The query filter is not valid. The list uses the other filters.",
         );
 
     Ok(())
@@ -526,6 +526,7 @@ async fn the_same_tags_in_another_form_or_order_share_one_total(app: Application
 
     assert_eq!(total(&app, &user, &list(project.id, "tag[]=a:1&tag[]=b:2")).await, 1);
     db::table("event_tags").delete().await?;
+    db::table("issue_terms").delete().await?;
     assert_eq!(total(&app, &user, &list(project.id, "tag[1]=b:2&tag[0]=a:1")).await, 1);
     assert_eq!(total(&app, &user, &list(project.id, "tag=a:1")).await, 0);
 

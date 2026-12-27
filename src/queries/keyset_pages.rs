@@ -18,8 +18,10 @@ pub async fn issues(
     cursor: Option<&str>,
 ) -> laravel::Result<Result<CursorPage<Issue>, BadCursor>> {
     let queries = match project_ids {
-        [project_id] => vec![issue_search::search(*project_id, filters)],
-        many => issue_search::search_projects(many, filters)?,
+        [project_id] if !issue_search::reads_by_status(filters) => {
+            vec![issue_search::search(*project_id, filters).await?]
+        }
+        many => issue_search::search_projects(many, filters).await?,
     };
     let queries = queries.into_iter().map(|query| query.select(["issues.*"])).collect();
     let first = match filters.sort {

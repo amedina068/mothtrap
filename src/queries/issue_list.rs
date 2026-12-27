@@ -12,10 +12,12 @@ use laravel::time::{Timestamp, ToSpan};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::ingest::store::USER;
 use crate::models::{IssueId, MuteCondition, OrganizationId, ProjectId, UserId};
+use crate::queries::environments;
 use crate::queries::issue_charts;
 use crate::queries::issue_search::{self, IssueFilters, QueryParams, StatusFilter};
-use crate::services::short_ids;
+use crate::services::{platforms, short_ids};
 use crate::support::utc;
 
 /// The rows of one page.
@@ -73,28 +75,27 @@ pub fn page_number(params: &QueryParams) -> u64 {
 /// One page of rows in the page shape `{data, meta}`, with no total.
 pub async fn rows(project_id: ProjectId, filters: &IssueFilters, page: u64) -> laravel::Result<Value> {
     let offset = (page - 1) * PER_PAGE;
-    let mut rows: Vec<IssueRow> = issue_search::ordered(issue_search::search(project_id, filters), filters.sort)
-        .select([
-            "issues.id",
-            "issues.title",
-            "issues.culprit",
-            "issues.level",
-            "issues.status",
-            "issues.is_regression",
-            "issues.resolved_in_release",
-            "issues.resolved_in_next_release",
-            "issues.muted_until",
-            "issues.mute_condition",
-            "issues.mute_target",
-            "issues.times_seen",
-            "issues.times_sampled",
-            "issues.users_seen",
-            "issues.first_seen",
-            "issues.last_seen",
-            "issues.assigned_user_id",
-        ])
-        .limit(PER_PAGE + 1)
-        .offset(offset)
+    let columns = [
+        "issues.id",
+        "issues.title",
+        "issues.culprit",
+        "issues.level",
+        "issues.status",
+        "issues.is_regression",
+        "issues.resolved_in_release",
+        "issues.resolved_in_next_release",
+        "issues.muted_until",
+        "issues.mute_condition",
+        "issues.mute_target",
+        "issues.times_seen",
+        "issues.times_sampled",
+        "issues.users_seen",
+        "issues.first_seen",
+        "issues.last_seen",
+        "issues.assigned_user_id",
+    ];
+    let mut rows: Vec<IssueRow> = issue_search::page(project_id, filters, columns, PER_PAGE + 1, offset)
+        .await?
         .get()
         .await?;
 
@@ -105,6 +106,7 @@ pub async fn rows(project_id: ProjectId, filters: &IssueFilters, page: u64) -> l
     let mut sparklines = issue_charts::sparklines(&ids).await?;
     let assignees = names(rows.iter().filter_map(|row| row.assigned_user_id).collect()).await?;
     let count = rows.len() as u64;
+    let notes = notes(project_id, filters, count == 0).await?;
 
     let data: Vec<Value> = rows
         .into_iter()
@@ -137,7 +139,7 @@ pub async fn rows(project_id: ProjectId, filters: &IssueFilters, page: u64) -> l
         })
         .collect();
 
-    Ok(json!({
+    let mut shape = json!({
         "data": data,
         "meta": {
             "per_page": PER_PAGE,
@@ -147,7 +149,71 @@ pub async fn rows(project_id: ProjectId, filters: &IssueFilters, page: u64) -> l
             "from": (count > 0).then_some(offset + 1),
             "to": (count > 0).then_some(offset + count),
         },
-    }))
+    });
+    for (name, value) in notes {
+        shape["meta"][name] = value;
+    }
+
+    Ok(shape)
+}
+
+/// The facts that tell why the list has no issue or not all of them:
+///
+/// - `indexing`: the percent of the old events that `user`, `url` and `tag` can find, until the
+///   job `IndexOldEvents` ends.
+/// - `elsewhere`: for an empty list, the number of issues that match in another status.
+/// - `user_setup`: for an empty list of a search by user, when no event of the project has a user:
+///   the documentation that tells how to send it.
+async fn notes(
+    project_id: ProjectId,
+    filters: &IssueFilters,
+    is_empty: bool,
+) -> laravel::Result<Vec<(&'static str, Value)>> {
+    let mut notes = Vec::new();
+
+    if let Some(percent) = issue_search::indexing_percent(filters).await? {
+        notes.push(("indexing", json!(percent)));
+    }
+
+    if !is_empty {
+        return Ok(notes);
+    }
+
+    let has_filters = IssueFilters {
+        status: filters.status,
+        sort: filters.sort,
+        ..IssueFilters::default()
+    } != *filters;
+
+    if has_filters && filters.status != StatusFilter::All {
+        let all = IssueFilters {
+            status: StatusFilter::All,
+            ..filters.clone()
+        };
+        let elsewhere = issue_search::search(project_id, &all).await?.count().await?;
+        notes.push(("elsewhere", json!(elsewhere)));
+    }
+
+    if filters.user.is_some() {
+        let has_user = db::query!("SELECT 1 FROM issue_terms WHERE project_id = {project_id} AND kind = {USER} LIMIT 1")
+            .select_one()
+            .await?
+            .is_some()
+            // While the job runs, an old event can have the only user.
+            || db::query!("SELECT 1 FROM events WHERE project_id = {project_id} AND user_id IS NOT NULL LIMIT 1")
+                .select_one()
+                .await?
+                .is_some();
+        if !has_user {
+            let platform = db::query!("SELECT platform FROM projects WHERE id = {project_id}")
+                .scalar::<Option<String>>()
+                .await?
+                .flatten();
+            notes.push(("user_setup", json!(platforms::user_docs(platform.as_deref()))));
+        }
+    }
+
+    Ok(notes)
 }
 
 /// The number of issues of the project in each status. The count reads each issue of the
@@ -191,27 +257,60 @@ pub async fn members(organization_id: OrganizationId) -> laravel::Result<Vec<Mem
 /// so a project can have many.
 pub const ENVIRONMENT_CHOICES: u64 = 100;
 
-/// The choices of the environment and release filters: the first 100 visible environments by
-/// name and the newest 50 releases. An active value is always a choice, also a hidden environment or an older release.
+/// The most releases in the filter.
+pub const RELEASE_CHOICES: usize = 50;
+
+/// The choices of the environment and release filters: the oldest 100 visible environments by name,
+/// and 50 releases. An active value is always a choice, also a hidden environment or another release.
+///
+/// The browser key of a project is public, so a person can send a new environment or release with
+/// each event. Such names are new, and they have no deploy and no source map. So the choices keep the
+/// oldest environments, and the releases with a deploy or a source map.
 pub async fn filter_options(project_id: ProjectId, filters: &IssueFilters) -> laravel::Result<Value> {
-    let environments: Vec<String> = db::table("environments")
-        .filter(col("project_id").eq(project_id))
-        .filter(col("is_hidden").eq(false))
-        .order_by("name")
-        .limit(ENVIRONMENT_CHOICES)
-        .pluck("name")
-        .await?;
-    let releases: Vec<String> = db::table("releases")
-        .filter(col("project_id").eq(project_id))
-        .order_by(col("id").desc())
-        .limit(50)
-        .pluck("version")
-        .await?;
+    let environments: Vec<String> = environments::visible_up_to(project_id, ENVIRONMENT_CHOICES)
+        .await?
+        .rows
+        .into_iter()
+        .map(|environment| environment.name)
+        .collect();
+    let releases = release_choices(project_id).await?;
 
     Ok(json!({
         "environments": with_active(environments, filters.environment.as_deref()),
         "releases": with_active(releases, filters.release.as_deref()),
     }))
+}
+
+/// The releases with a deploy or a source map, then the newest ones, `RELEASE_CHOICES` in all, the
+/// newest first.
+async fn release_choices(project_id: ProjectId) -> laravel::Result<Vec<String>> {
+    let limit = RELEASE_CHOICES as i64;
+    let mut choices: Vec<(i64, String)> = db::query!(
+        "SELECT id, version FROM releases WHERE project_id = {project_id} AND id IN \
+         (SELECT release_id FROM deploys WHERE project_id = {project_id} \
+         UNION SELECT release_id FROM source_maps WHERE project_id = {project_id}) \
+         ORDER BY id DESC LIMIT {limit}"
+    )
+    .select_as()
+    .await?;
+    let newest: Vec<(i64, String)> =
+        db::query!("SELECT id, version FROM releases WHERE project_id = {project_id} ORDER BY id DESC LIMIT {limit}")
+            .select_as()
+            .await?;
+
+    for release in newest {
+        if choices.len() >= RELEASE_CHOICES {
+            break;
+        }
+
+        if !choices.contains(&release) {
+            choices.push(release);
+        }
+    }
+
+    choices.sort_by_key(|(id, _)| std::cmp::Reverse(*id));
+
+    Ok(choices.into_iter().map(|(_, version)| version).collect())
 }
 
 /// The count of the matching issues. On Postgres with 1M issues a text search count takes about
@@ -220,9 +319,12 @@ pub async fn filter_options(project_id: ProjectId, filters: &IssueFilters) -> la
 pub async fn total(project_id: ProjectId, filters: &IssueFilters) -> laravel::Result<u64> {
     let version: i64 = cache::get(&version_key(project_id)).await?.unwrap_or(0);
     let key = format!("project:{project_id}:issues:count:{version}:{}", filters.count_key());
-    let query = issue_search::search(project_id, filters);
+    let filters = filters.clone();
 
-    cache::remember(&key, TOTAL_TTL.seconds(), async move || query.count().await).await
+    cache::remember(&key, TOTAL_TTL.seconds(), async move || {
+        issue_search::search(project_id, &filters).await?.count().await
+    })
+    .await
 }
 
 /// Makes the cached totals of the project old. Call it after the commit of a state change.
@@ -247,7 +349,7 @@ pub async fn fresh_count(project_id: ProjectId, filters: &IssueFilters, since: O
     let now = laravel::now().timestamp();
     let oldest = now - FRESH_MAX_AGE_HOURS.hours();
     let since = utc::civil(since.clamp(oldest, now));
-    let mut query = issue_search::search(project_id, filters);
+    let mut query = issue_search::search(project_id, filters).await?;
 
     // The search has no status filter for "all". A list lets the index (project_id, status,
     // last_seen) read one range for each status.

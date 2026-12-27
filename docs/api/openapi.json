@@ -1769,7 +1769,7 @@
         "/projects/{project}/issues": {
             "get": {
                 "operationId": "v1.projects.issues.index",
-                "description": "Returns the issues of a project. The filters are the same as on the\ndashboard. With no `status`, the list has the unresolved issues. The\norder is descending. The list uses cursor pagination.",
+                "description": "Returns the issues of a project. The filters are the same as on the\ndashboard. With no `status`, the list has the unresolved issues. The\norder is descending. The list uses cursor pagination. A query\nparameter that the list does not have answers 422. After an upgrade,\na job adds the old events to the search. While it runs, the answer\nof a `user`, `url` or `tag` filter has `meta.indexing`, the percent\nof the events that the job read, so old issues can be absent.",
                 "summary": "List issues",
                 "tags": [
                     "Issues"
@@ -1830,6 +1830,54 @@
                         "name": "query",
                         "in": "query",
                         "description": "Text in the title or the culprit. The case does not matter. A short id of an issue of the project, for example MOTH-48213, also matches that issue.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "user",
+                        "in": "query",
+                        "description": "The id, the username or the email of a user of the app. The username and the email do not depend on the case. Only the issues with an event of this user.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "url",
+                        "in": "query",
+                        "description": "The start of the path of a request, or a full URL, for example /checkout. The search does not read the domain or the query. A number or a UUID in the path matches each one.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "assignee",
+                        "in": "query",
+                        "description": "me, none or the id of a member.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "seen",
+                        "in": "query",
+                        "description": "1h, 24h, 7d or 14d. Only the issues with an event in this time before now. It cannot go with from or to.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "from",
+                        "in": "query",
+                        "description": "The start of a time range in UTC, for example 2026-12-01T10:00 or 2026-12-01. Only the issues with an event in the range, to the hour.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "to",
+                        "in": "query",
+                        "description": "The end of the time range in UTC. A date with no time is the full day.",
                         "schema": {
                             "type": "string"
                         }

@@ -232,6 +232,15 @@ pub async fn add_tag(event_id: i64, key: &str, value: &str) -> laravel::Result<(
     db::table("event_tags")
         .insert(values! { event_id: event_id, project_id: project_id, issue_id: issue_id, key: key, value: value })
         .await?;
+    db::table("issue_terms")
+        .insert_or_ignore(values! {
+            project_id: project_id,
+            issue_id: issue_id,
+            kind: format!("t:{key}"),
+            value: value,
+            last_seen_day: app_utc::now(),
+        })
+        .await?;
 
     Ok(())
 }

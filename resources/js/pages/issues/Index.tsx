@@ -43,7 +43,7 @@ import { show as projectShow } from '@/routes/projects';
 import { index as alertsIndex } from '@/routes/projects/alerts';
 import { index as issuesIndex } from '@/routes/projects/issues';
 import type { SilentAlerts } from '@/types/channels';
-import type { ListVisit, Page } from '@/types/common';
+import type { IssueListNotes, ListVisit, Page } from '@/types/common';
 import type {
     DiscardedTotals,
     FilterOptions,
@@ -55,7 +55,7 @@ import type { EventLoss, ProjectRef } from '@/types/projects';
 
 type IssuesIndexProps = {
     project: ProjectRef;
-    issues: Page<IssueRow>;
+    issues: Page<IssueRow> & { meta: IssueListNotes };
     // Deferred props: undefined until the second request loads them.
     issues_total?: number;
     statusCounts?: StatusCounts;
@@ -70,6 +70,8 @@ type IssuesIndexProps = {
     as_of: string;
     /** Optional: the poll loads it. The issues with an event after `as_of`. */
     fresh?: number;
+    /** The filters as the server read them, for the path of `url`. */
+    filters: { url: string; url_path: string };
 };
 
 // Module constants, so the poll gets the same arrays on each render.
@@ -91,6 +93,11 @@ const SHORTCUT_HELP: Record<string, ShortcutHelp> = {
         key: 'e',
         label: 'Resolve the selected issues, or the issue with the focus',
         button: 'Resolve in the bar of the selected issues',
+    },
+    '/': {
+        key: '/',
+        label: 'Search the issues',
+        button: 'Tab to the search field',
     },
     '?': {
         key: '?',
@@ -115,6 +122,7 @@ export default function Index({
     can,
     as_of,
     fresh,
+    filters: read,
 }: IssuesIndexProps) {
     // The URL owns the status, the sort, the page and the filters.
     const { url, props } = usePage();
@@ -149,6 +157,7 @@ export default function Index({
     const { changeIssueState } = useMutation();
     const [helpOpen, setHelpOpen] = useState(false);
     const [showingFresh, setShowingFresh] = useState(false);
+    const search = useRef<HTMLInputElement>(null);
     // The poll reads the newest `as_of` before each request.
     const asOf = useRef(as_of);
 
@@ -215,6 +224,7 @@ export default function Index({
             ...(can.update
                 ? [{ ...SHORTCUT_HELP.e, run: resolveTargets }]
                 : []),
+            { ...SHORTCUT_HELP['/'], run: () => search.current?.focus() },
             { ...SHORTCUT_HELP['?'], run: () => setHelpOpen(true) },
         ],
         [can.update, resolveTargets],
@@ -281,6 +291,10 @@ export default function Index({
         show(withoutFilters(filters));
     }
 
+    function showAllStatuses(): void {
+        show(withIssueFilters(filters, { status: 'all' }));
+    }
+
     // The rows and the empty state show the finished visit, so they read
     // the filters of the URL.
     let list;
@@ -341,7 +355,11 @@ export default function Index({
                         projectId={project.id}
                         filters={urlFilters}
                         counts={undefined}
+                        notes={issues.meta}
+                        onShowAll={showAllStatuses}
                         onClearFilters={clearFilters}
+                        onChange={show}
+                        members={members}
                     />
                 }
             >
@@ -351,7 +369,11 @@ export default function Index({
                         filters={urlFilters}
                         counts={statusCounts}
                         hadIssue={workspace?.project?.had_issue}
+                        notes={issues.meta}
+                        onShowAll={showAllStatuses}
                         onClearFilters={clearFilters}
+                        onChange={show}
+                        members={members}
                     />
                 )}
             </Deferred>
@@ -377,7 +399,8 @@ export default function Index({
                         Issues
                     </h1>
                     <p className="wrap-anywhere text-muted-foreground sm:text-sm">
-                        The errors of {project.name}, grouped by fingerprint.
+                        Find the errors of {project.name} by title, user, URL or
+                        tag.
                     </p>
                 </header>
 
@@ -437,6 +460,13 @@ export default function Index({
                     options={filters_options}
                     onChange={show}
                     onOpen={openShortId}
+                    members={members}
+                    indexing={issues.meta.indexing}
+                    // The props are of the last visit, so another URL has no path yet.
+                    urlPath={
+                        read.url === filters.url ? read.url_path : undefined
+                    }
+                    searchRef={search}
                     loading={loading}
                     showClear={failure !== null || issues.data.length > 0}
                 />
@@ -475,8 +505,8 @@ export default function Index({
                 <ShortcutsDialog
                     open={helpOpen}
                     onOpenChange={setHelpOpen}
-                    shortcuts={hotkeys.map(
-                        (hotkey) => SHORTCUT_HELP[hotkey.key],
+                    shortcuts={Object.values(SHORTCUT_HELP).filter(
+                        (help) => can.update || help.key !== 'e',
                     )}
                 />
             </div>

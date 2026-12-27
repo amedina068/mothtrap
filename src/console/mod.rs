@@ -37,6 +37,13 @@ fn schedule(schedule: &mut Schedule) {
         .without_overlapping()
         .on_one_runner();
     schedule.command("issues:unmute").every_minute().without_overlapping();
+    // Does nothing when the events of before an upgrade are in the search.
+    schedule
+        .call(queue_search_index)
+        .name("mothtrap:search-index")
+        .every_minute()
+        .without_overlapping()
+        .on_one_runner();
     schedule
         .command("integrations:prune")
         .daily_at("03:30")
@@ -83,6 +90,11 @@ fn schedule(schedule: &mut Schedule) {
         .job(RecordQueueHeartbeat)
         .name("mothtrap:queue-heartbeat")
         .every_minute();
+}
+
+/// Queues the job that adds the old events to the issue search, when some are left.
+pub async fn queue_search_index() -> laravel::Result<()> {
+    crate::jobs::queue_search_index().await
 }
 
 /// Updates the statistics of the SQLite query planner.

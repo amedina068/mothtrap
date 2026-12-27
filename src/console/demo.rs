@@ -103,6 +103,7 @@ async fn delete_organization(organization: &Organization) -> laravel::Result<()>
             "issue_environments",
             "issue_releases",
             "issue_clients",
+            "issue_terms",
             "issue_signals",
         ] {
             db::table(table)

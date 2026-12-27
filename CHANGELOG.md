@@ -6,12 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-The upgrade adds four migrations. They add six empty columns to `issues`, one empty column to `projects`, a small index, and the table `discarded_groups`. They change no old row. Back up the `/data` volume first. Read [docs/UPGRADING.md](docs/UPGRADING.md) for the new alerts of a muted issue.
+The upgrade adds six migrations. Four of them add six empty columns to `issues`, one empty column to `projects`, a small index, and the table `discarded_groups`. They change no old row. Back up the `/data` volume first. Read [docs/UPGRADING.md](docs/UPGRADING.md) for the new alerts of a muted issue.
 
-One more migration changes the table `source_maps`: a map can have no release. After an upload with no release, v0.11.0 cannot read the table, so a return to v0.11.0 needs the backup.
+One migration adds two tables for the issue search. After the upgrade, a job adds the old events to the search. One more migration changes the table `source_maps`: a map can have no release. After an upload with no release, v0.11.0 cannot read the table, so a return to v0.11.0 needs the backup.
 
 ### Added
 
+- **Find the errors of a user.** The issue list has filters for the user of your app (id, username or email), for the URL or path, for the assignee ("Assigned to me", "Nobody" or one member) and for the time ("Last hour" to "Last 14 days", or a range). The search field takes an email or a URL as typed, and also `user:`, `url:` and `key:value`, and `/` moves the focus to it. Each filter is in the URL of the page. An empty list says why, and it removes one filter at a time.
+- **REST API:** `GET /api/v1/projects/{project}/issues` has the new parameters `user`, `url`, `assignee`, `seen`, `from` and `to`. While a job adds the old events, the answer of a search by `user`, `url` or `tag` has `meta.indexing`.
 - **Source maps with no release.** Protocol 1.4 has the event field `debug_meta` with the debug ID of each JavaScript file in the stack. The server finds the source map by this ID, so the release of the event does not matter. The upload accepts maps with no `release` when each map has a debug ID. The Releases page lists them.
 - **REST API:** `POST /api/v1/projects/{project}/source-maps/missing` tells a build which maps to upload. `GET /api/v1/projects/{project}/source-maps` lists the maps with no release.
 - A minified frame on the issue page names the plugin `@mothtrap/vite` first, then the command of the client CLI.
@@ -34,6 +36,12 @@ One more migration changes the table `source_maps`: a map can have no release. A
 
 ### Changed
 
+- On SQLite, the tag filter reads a table with the distinct tags of each issue, so it is much faster on a large database. After the upgrade, a job adds the old events to this table. Postgres reads the tags of the events, as before.
+- The issue list of one project with all statuses reads each status by its index, so it is faster on a large project.
+- `users_seen` counts a user with only a username or an email. Before, it counted only a user with an `id`.
+- **REST API:** the issue list answers `422` for a query parameter that it does not have.
+- The environment choices of the issue list are the oldest 100 environments, and the release choices have the releases with a deploy or a source map first. So invented names from a public browser key do not hide the real ones. The release control takes a release that is not in the list.
+- An issue keeps at most 100 environments and 1,000 releases for the filters.
 - `source-maps:prune` keeps a map for 90 days or more. It counts the days from the newest build of the project, so the maps of the live build stay. Before, a map that no event used in the event retention went, also when the site used its build.
 - When a project reaches its limit of source maps, an upload removes the oldest maps with no release first. It never removes a map of a release, or a map that a build used in the last 24 hours. The answer has the number in `data.removed`.
 - For one event, the ingest uses at most 50 MB of source maps. The first map always parses. A frame over the limit stays minified, and the issue page says why.

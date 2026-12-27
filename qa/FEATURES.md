@@ -463,7 +463,7 @@ QA steps:
 
 QA steps:
 
-1. Open "Issues" of "Storefront". Expected: "Issues", the tabs "Unresolved" (default), "Resolved", "Muted" and "All", the search field, the filters "Level", "Environment" and "Release", and "Sort by".
+1. Open "Issues" of "Storefront". Expected: "Issues", the tabs "Unresolved" (default), "Resolved", "Muted" and "All", the search field, the filters "Level", "Environment", "Release", "Last seen" and "Assignee", and "Sort by".
 2. Read a row. Expected: a checkbox, the message, the short class name and the place of the error, a level badge, a 24-hour chart, the events, the users, "Last seen" and the assignee. A regression has a "Regression" badge.
 3. Click each tab. Expected: the counts on the tabs match the rows.
 4. Type part of a title in the search field. Expected: the list changes after a short pause, with only the matching issues.
@@ -474,8 +474,14 @@ QA steps:
 9. Send 60 events with 60 different messages to one project. Open its issue list. Expected: "1-50 of N", "Previous" and "Next". "Next" opens the next page.
 10. Open the "Unresolved" tab of "Other API". Expected: "No errors yet." and "Open the setup guide".
 11. Put a bad value in the URL, for example `?status=closed`. Report what the list shows.
-12. Planned: search by tag with `key:value`, for example `browser:Chrome`. Expected: only the issues with that tag value.
-13. Planned: the list updates by itself when a new event arrives.
+12. Type `browser:Chrome` in the search field and press Enter. Expected: only the issues with that tag value, and a chip with a remove button.
+13. Type `user:` and the id, the username or the email of a user that an event has. Press Enter. Expected: only the errors of that user.
+14. Type `url:` and the start of a path, for example `url:/checkout`. Press Enter. Expected: only the errors with that path. A full URL gives the same result, because the search does not read the domain or the query.
+15. Select "Assignee: Assigned to me", then "Nobody", then a member. Expected: each choice shows the matching issues.
+16. Select "Last seen: Last hour", then a custom range. Expected: the list has only the issues with an event in that time.
+17. Press `/`. Expected: the focus moves to the search field.
+18. Search for a user that no event has. Expected: a message that tells why the list is empty and what to do.
+19. Planned: the list updates by itself when a new event arrives.
 
 ### F-24 Bulk actions and Undo
 

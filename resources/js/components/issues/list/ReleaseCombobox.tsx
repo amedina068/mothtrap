@@ -46,6 +46,12 @@ export function ReleaseCombobox({
 }: ReleaseComboboxProps) {
     const id = useId();
     const [open, setOpen] = useState(false);
+    const [typed, setTyped] = useState('');
+    // A release that is not one of the choices: an older one.
+    const other =
+        typed.trim() !== '' && !(releases ?? []).includes(typed.trim())
+            ? typed.trim()
+            : null;
     const text =
         releases === undefined && value === null
             ? emptyText
@@ -87,6 +93,8 @@ export function ReleaseCombobox({
                             <CommandInput
                                 aria-label="Find a release"
                                 placeholder="Find a release"
+                                value={typed}
+                                onValueChange={setTyped}
                             />
                             <CommandList>
                                 <CommandEmpty>No release matches.</CommandEmpty>
@@ -123,6 +131,21 @@ export function ReleaseCombobox({
                                             </span>
                                         </CommandItem>
                                     ))}
+                                    {other !== null && (
+                                        <CommandItem
+                                            value={other}
+                                            className={ITEM}
+                                            onSelect={() => choose(other)}
+                                        >
+                                            <Check
+                                                aria-hidden="true"
+                                                className="invisible"
+                                            />
+                                            <span className="truncate">
+                                                Use the release {other}
+                                            </span>
+                                        </CommandItem>
+                                    )}
                                 </CommandGroup>
                             </CommandList>
                         </Command>

@@ -199,13 +199,14 @@ These changes are for the clients of the MCP servers.
 
 CAUTION: Make the backup of [Backup](../README.md#backup) before the upgrade. The installer makes no backup. After an upload of source maps with no release, v0.11 cannot read the table `source_maps`. A return to v0.11 then needs this backup.
 
-The upgrade adds five migrations, and they run in this order:
+The upgrade adds six migrations, and they run in this order:
 
 1. `2026_12_26_000100_add_mute_conditions_to_issues_table` adds five empty columns to `issues`.
 2. `2026_12_26_000200_add_deleted_at_to_issues_table` adds the empty column `issues.deleted_at` and a partial index. The index has no row at the start.
 3. `2026_12_26_000300_create_discarded_groups_table` creates an empty table.
 4. `2026_12_26_000400_add_issues_deleted_at_to_projects_table` adds the empty column `projects.issues_deleted_at`.
 5. `2026_12_27_000100_allow_source_maps_with_no_release` lets a source map have no release. On SQLite, it copies the table `source_maps`, which has one small row for each map. On Postgres, it changes the column and adds an index that is empty at first. If it cannot lock the table in 5 seconds, it stops and changes nothing. Then start the upgrade again.
+6. `2026_12_28_000100_create_issue_search_tables` creates the table `issue_terms`, which is empty, and the table `search_backfill`.
 
 The ingest waits for the migrations and keeps the new events in the spool. The migrations change no old row and do not touch `events`, so they are fast on a database with millions of events. A downgrade to v0.11 is not tested. If you deleted an issue less than one hour ago, wait until its events are gone before a downgrade. v0.11 does not know the status `deleted`.
 
@@ -220,6 +221,16 @@ The ingest waits for the migrations and keeps the new events in the spool. The m
   - An error whose only app frames were in the files `preload-helper`, `modulepreload-polyfill` or `rolldown-runtime` of a build opens a new issue one time.
   - If a build after the upgrade moves the helper code to another file, or gives it another short name, an error with an older issue opens a new issue one time. After that, such a build does not change the issue.
   - The rule finds the helper code in all builds only when the source maps have debug IDs. The plugin `@mothtrap/vite` adds them.
+
+### Issue search
+
+- **Old errors come in after the start.** A job reads the events that you have, the newest first, and adds their users and URLs to the search. On SQLite, it also adds their tags. The app and the ingest work during the job. In a test with 5 million events, the job read about 400 events per second, so it needs some hours for a database of this size. The issue list shows the percent until the job ends. The job needs the queue worker and the scheduler.
+- **More than one server.** If more than one server uses the same database, stop all of them before the upgrade. The search does not find the events that v0.11 writes at the same time as v0.12.
+- **A return to v0.11.** v0.11 does not write the search. If you return to v0.11 and then upgrade again, each start of the server finds the events of that time, and the job adds them.
+- **Disk space.** The table `issue_terms` has one row for each distinct user and path of an issue, and on SQLite for each tag value. In a test with 5 million events and 30 million tags on SQLite, it used about 2.5 GB of a database of 10 GB.
+- **More users.** An app that sends only `username` or `email` for a user showed `0` users. The new events count these users, and the job counts them for the old events.
+- **The REST API.** `GET /api/v1/projects/{project}/issues` now answers `422` for a query parameter that it does not have. Before, it ignored the parameter.
+- **Limits of one issue.** An issue keeps at most 100 environments and 1,000 releases for the filters. At 1,000 releases, the issue keeps its oldest 500, and of the newer ones the oldest goes first. A deploy or a source map always keeps a release.
 
 ### Mute, delete and discard
 

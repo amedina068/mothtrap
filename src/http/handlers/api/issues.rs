@@ -12,19 +12,28 @@ use crate::actions::issues::{self, IssueStateChange, StateChangeInput};
 use crate::http::access::{ApiIssue, ApiProject};
 use crate::models::{Issue, IssueComment, IssueStatus, MuteCondition, Project, User};
 use crate::queries::issue_detail;
-use crate::queries::issue_search::{IssueFilters, QueryParams};
+use crate::queries::issue_search::{self, API_PARAMETERS, IssueFilters, QueryParams};
 use crate::queries::keyset_pages::{self, EventRow};
 use crate::services::suspect_commits::{self, Viewer};
 use crate::services::{issue_tickets, page, project_access};
 use crate::support::utc;
 
 /// `GET /api/v1/projects/{project}/issues`: the issues of a project with the filters of the
-/// dashboard. The default is the unresolved issues, the most recent first.
-pub async fn index(ApiProject { member, .. }: ApiProject, request: Request) -> laravel::Result<Response> {
+/// dashboard. The default is the unresolved issues, the most recent first. A parameter with a name
+/// that the list does not have is an error, so a client does not read the full list as a match.
+pub async fn index(ApiProject { token, member }: ApiProject, request: Request) -> laravel::Result<Response> {
     let project = member.project;
     let params = QueryParams::parse(request.uri().query());
+
+    if let Some(name) = params.unknown(&API_PARAMETERS) {
+        let message = format!("The list has no {name} filter.");
+
+        return Err(InvalidInput::new().with(name.to_owned(), message).into());
+    }
+
     let filters = IssueFilters::from_params(&params)
-        .map_err(|invalid| laravel::Error::from(InvalidInput::new().with(invalid.filter, invalid.message)))?;
+        .map_err(|invalid| laravel::Error::from(InvalidInput::new().with(invalid.filter, invalid.message)))?
+        .for_viewer(token.user.id);
     let page = keyset_pages::issues(
         &[project.id],
         &filters,
@@ -34,8 +43,13 @@ pub async fn index(ApiProject { member, .. }: ApiProject, request: Request) -> l
     .await?
     .map_err(|_| bad_cursor())?;
     let data = issue_detail::issue_fields_many(&page.items).await?;
+    let mut body = serde_json::to_value(page.into_page(data))?;
+    // Only while the job adds the old events: the answer does not have all of them.
+    if let Some(percent) = issue_search::indexing_percent(&filters).await? {
+        body["meta"]["indexing"] = percent.into();
+    }
 
-    Ok(Json(page.into_page(data)).into_response())
+    Ok(Json(body).into_response())
 }
 
 /// The query of `GET /api/v1/issues/{issue}`.

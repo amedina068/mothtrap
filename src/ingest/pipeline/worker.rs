@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use crate::ingest::store::schema::{self, EXPECTED_MIGRATION, SchemaError};
 use crate::ingest::store::{
-    self, BatchResult, ClientNames, NewDeploy, NewEvent, StoredCounts, ThresholdRule, WaitLimits, WriteError,
+    self, BatchResult, ClientNames, NewDeploy, NewEvent, SearchValues, StoredCounts, ThresholdRule, WaitLimits,
+    WriteError,
 };
 use chrono::{DateTime, Utc};
 use ingest_core::client;
@@ -19,6 +20,7 @@ use ingest_core::grouping::{Grouping, Old};
 use ingest_core::model::{Endpoint, Event, Level, Protocol};
 use ingest_core::normalize::mothtrap::Batch;
 use ingest_core::normalize::{self, NormalizeError, Received};
+use ingest_core::search::{self, UserValues};
 use ingest_core::symbolicate::{self, Maps, NoMaps};
 use ingest_core::{deploy, time};
 use serde::{Deserialize, Serialize};
@@ -384,7 +386,8 @@ pub fn finish(
         FinishError::Scrub(error) => DropReason::Invalid(error.to_string()),
         FinishError::TooLarge => DropReason::TooLarge,
     })?;
-    let new = new_event(&event, grouping, project_id, &received_at)?;
+    let mut new = new_event(&event, grouping, project_id, &received_at)?;
+    new.search = search_values(&event);
     Ok(NewEvent {
         key_id,
         browser,
@@ -431,6 +434,7 @@ fn new_event(
         project_platform: platforms::of_event(event.sdk.as_ref().map(|sdk| sdk.name.as_str()), &event.platform),
         user_id: event.user.as_ref().and_then(|user| user.id.clone()),
         client: client_names(event),
+        search: SearchValues::default(),
         payload,
         payload_size: i64::try_from(json_size).unwrap_or(i64::MAX),
         tags: event
@@ -451,6 +455,20 @@ fn new_event(
         known_others: 0,
         issue_limit: None,
     })
+}
+
+/// The users and the path that the issue search finds, as the event has them after the PII rules.
+fn search_values(event: &Event) -> SearchValues {
+    let users = event.user.as_ref().map_or_else(UserValues::default, |user| {
+        UserValues::new(user.id.as_deref(), user.username.as_deref(), user.email.as_deref())
+    });
+    let path = event
+        .request
+        .as_ref()
+        .and_then(|request| request.url.as_deref())
+        .and_then(search::path);
+
+    SearchValues { users, path }
 }
 
 /// The names come from the header after the PII rules, as `event.client` of the issue page.
@@ -1307,7 +1325,7 @@ impl Worker {
 }
 
 /// The state of the worker between two runs of the `ingest-worker` tick: the wait after a
-/// database error, and the schema check.
+/// database error, and the checks before the first write.
 pub struct Runner {
     worker: Worker,
     backoff: Duration,
@@ -1338,8 +1356,8 @@ impl Runner {
     }
 
     /// Writes the records until the spool is empty. After an error, the next run waits the
-    /// backoff: 200 ms, doubling up to 10 s. While the schema is not ready, or the key cache did
-    /// not load yet, it checks again every 2 seconds and writes nothing.
+    /// backoff: 200 ms, doubling up to 10 s. While one of the checks of `check_ready` fails, it
+    /// checks again every 2 seconds and writes nothing.
     pub async fn run(&mut self) {
         let now = Instant::now();
         if self.retry_at.is_some_and(|at| now < at) || !self.schema_ready(now).await {
@@ -1385,7 +1403,7 @@ impl Runner {
         match self.check_ready().await {
             Ok(()) => {
                 if self.schema_reported_at.is_some() {
-                    tracing::info!("The schema is ready. The worker writes the events of the spool to the database.");
+                    tracing::info!("The database is ready. The worker writes the events of the spool to it.");
                 }
                 metrics.set_worker(|w| w.waiting_for_schema = false);
                 self.schema_ready = true;
@@ -1405,16 +1423,20 @@ impl Runner {
         }
     }
 
-    /// The schema has the expected migration, and the key cache has loaded from the database.
+    /// The schema has the expected migration, the key cache has loaded from the database, and the
+    /// check for events of an old version is done.
     /// When the start could not load the keys, for example because the database came up late,
     /// this check loads them. Before that load, the worker cannot tell a deleted project from an
     /// unknown one, and it would drop the spooled events.
+    /// The check for old events comes before each write: a batch moves the mark of the newest
+    /// event, and after that no start can find the events below the mark.
     async fn check_ready(&self) -> Result<(), NotReady> {
         schema::check(EXPECTED_MIGRATION).await?;
         let keys = self.worker.state.keys();
         if !keys.snapshot().is_loaded() {
             keys.reload().await.map_err(NotReady::Keys)?;
         }
+        store::reopen_backfill().await.map_err(NotReady::OldEvents)?;
         Ok(())
     }
 }
@@ -1427,13 +1449,15 @@ enum NotReady {
     /// `laravel::Error` is not a `std::error::Error`, so the message carries it.
     #[error("the ingest cannot load the keys and the projects: {0}")]
     Keys(laravel::Error),
+    #[error("the ingest cannot look for events of an old version: {0}")]
+    OldEvents(laravel::Error),
 }
 
 fn log_schema_wait(reason: &NotReady, poll: Duration) {
     tracing::warn!(
         reason = reason as &dyn std::error::Error,
         poll_seconds = poll.as_secs(),
-        "The ingest worker is waiting for the schema and the keys. It writes no event until they are ready."
+        "The ingest worker is waiting for the schema, the keys and the check for old events. It writes no event until they are ready."
     );
 }
 

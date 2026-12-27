@@ -17,6 +17,8 @@ export type EmptyStateProps = Common &
               variant: 'no-results';
               onClearFilters: () => void;
               clearLabel?: string;
+              /** More ways out, under the button. */
+              action?: ReactNode;
           }
         | { variant: 'permission' }
     );

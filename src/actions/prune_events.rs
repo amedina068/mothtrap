@@ -156,6 +156,7 @@ async fn prune_project(project: &Project) -> laravel::Result<u64> {
     // value now.
     let cutoff_day = cutoff.date().to_datetime(civil::Time::midnight());
     delete_clients(project_id, cutoff_day).await?;
+    delete_terms(project_id, cutoff_day).await?;
 
     Ok(deleted)
 }
@@ -188,6 +189,51 @@ async fn delete_clients(project_id: ProjectId, cutoff_day: civil::DateTime) -> l
                 // The ingest can write a newer day after the read.
                 db::query!(
                     "DELETE FROM issue_clients WHERE issue_id IN ({...issues}) AND key = {key} \
+                     AND value = {value} AND last_seen_day < {cutoff_day}"
+                )
+                .delete()
+                .await?;
+            }
+
+            Ok(())
+        })
+        .await?;
+        pause().await;
+
+        if is_last {
+            return Ok(());
+        }
+        last = end.clone();
+    }
+}
+
+/// Deletes the rows of `issue_terms` with a day before `cutoff_day`, in batches, as `delete_clients`
+/// does for its table, in the order of the (`project_id`, `kind`, `value`, `issue_id`) index.
+async fn delete_terms(project_id: ProjectId, cutoff_day: civil::DateTime) -> laravel::Result<()> {
+    let mut last = (String::new(), String::new(), IssueId::from(0));
+
+    loop {
+        let (kind, value, issue_id) = &last;
+        let rows: Vec<(String, String, IssueId)> = db::query!(
+            "SELECT kind, value, issue_id FROM issue_terms \
+             WHERE project_id = {project_id} AND last_seen_day < {cutoff_day} \
+             AND (kind, value, issue_id) > ({kind}, {value}, {issue_id}) \
+             ORDER BY kind, value, issue_id LIMIT {BATCH}"
+        )
+        .select_as()
+        .await?;
+        let Some(end) = rows.last() else {
+            return Ok(());
+        };
+        let is_last = rows.len() < BATCH as usize;
+
+        transaction::write(async |_| {
+            for same in rows.chunk_by(|a, b| (&a.0, &a.1) == (&b.0, &b.1)) {
+                let (kind, value, _) = &same[0];
+                let issues: Vec<IssueId> = same.iter().map(|row| row.2).collect();
+                // The ingest can write a newer day after the read.
+                db::query!(
+                    "DELETE FROM issue_terms WHERE issue_id IN ({...issues}) AND kind = {kind} \
                      AND value = {value} AND last_seen_day < {cutoff_day}"
                 )
                 .delete()
