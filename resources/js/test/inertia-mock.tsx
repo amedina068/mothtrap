@@ -203,7 +203,29 @@ export const router = {
         visits.push({ url: route.url, method: route.method ?? 'get', options });
     }),
     reload: vi.fn(),
+    remember: (value: unknown, key = 'default'): void => {
+        remembered.set(key, value);
+    },
+    on: (type: 'navigate', listener: NavigateListener): (() => void) => {
+        listeners[type].add(listener);
+
+        return () => void listeners[type].delete(listener);
+    },
 };
+
+type NavigateType = 'initial' | 'visit' | 'history';
+type NavigateListener = (event: { detail: { type: NavigateType } }) => void;
+
+const listeners = { navigate: new Set<NavigateListener>() };
+
+/** Tells the `navigate` listeners that a page is on the screen. */
+export function navigate(type: NavigateType): void {
+    act(() =>
+        listeners.navigate.forEach((listener) =>
+            listener({ detail: { type } }),
+        ),
+    );
+}
 
 /**
  * Ends the last visit with success: it calls `onSuccess` with the page,
@@ -272,6 +294,7 @@ export function resetInertiaMock(): void {
     forgetRemembered();
     submitted.length = 0;
     resetVisits();
+    listeners.navigate.clear();
     router.visit.mockReset();
     router.reload.mockReset();
 }

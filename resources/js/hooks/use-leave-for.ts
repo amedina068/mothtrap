@@ -1,4 +1,4 @@
-import { useRemember } from '@inertiajs/react';
+import { router, useRemember } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
 /** How long the other site can take to open before the page shows help. */
@@ -24,12 +24,23 @@ export type LeaveState = 'ready' | 'leaving' | 'slow' | 'blocked' | 'expired';
  */
 export function useLeaveFor(lifetimeSeconds: number, step: string) {
     const [loadDeadline] = useState(() => Date.now() + lifetimeSeconds * 1000);
-    const [deadline] = useRemember(
-        loadDeadline,
-        `github-manifest:deadline:${step}`,
-    );
+    const key = `github-manifest:deadline:${step}`;
+    const [deadline] = useRemember(loadDeadline, key);
     const [state, setState] = useState<LeaveState>(() =>
         Date.now() < deadline ? 'ready' : 'expired',
+    );
+
+    // After a redirect that loads a new document, Inertia writes the history
+    // entry again with no remembered state. This can occur after `useRemember`
+    // wrote the deadline. The `initial` event comes after that write.
+    useEffect(
+        () =>
+            router.on('navigate', (event) => {
+                if (event.detail.type === 'initial') {
+                    router.remember(deadline, key);
+                }
+            }),
+        [deadline, key],
     );
 
     useEffect(() => {
