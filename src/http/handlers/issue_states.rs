@@ -10,6 +10,7 @@ use crate::actions::issues::{self, IssueStateChange, MuteEnd, StateChangeInput};
 use crate::http::access::ProjectIssue;
 use crate::models::{IssueId, IssueStatus, MuteCondition, User};
 use crate::services::project_access::ProjectMember;
+use crate::services::short_ids;
 
 /// `POST /projects/{project}/issues/{issue}/status`.
 pub async fn status(
@@ -86,21 +87,23 @@ async fn change(user: User, target: ProjectIssue, input: StateChangeInput) -> la
     let change = IssueStateChange::from_input(&input)?;
     let issue = issues::change_one(&target.member.project, target.issue.id, &user, &change).await?;
 
+    // The toast can show over another issue, so it names the issue.
+    let name = short_ids::format(issue.id);
     let message = match change.status {
         Some(IssueStatus::Resolved) => match &issue.resolved_in_release {
-            None => "Issue resolved.".to_owned(),
+            None => format!("{name} resolved."),
             Some(release) if issue.resolved_in_next_release => {
-                format!("Issue resolved in the next release after {release}.")
+                format!("{name} resolved in the next release after {release}.")
             }
-            Some(release) => format!("Issue resolved in {release}."),
+            Some(release) => format!("{name} resolved in {release}."),
         },
-        Some(IssueStatus::Unresolved) => "Issue unresolved.".to_owned(),
+        Some(IssueStatus::Unresolved) => format!("{name} unresolved."),
         Some(IssueStatus::Muted) if change.mute_end == Some(MuteEnd::Worse) => {
-            "Issue muted. It comes back if it gets worse.".to_owned()
+            format!("{name} muted. It comes back if it gets worse.")
         }
-        Some(IssueStatus::Muted) => "Issue muted.".to_owned(),
-        None if issue.assigned_user_id.is_none() => "Assignee removed.".to_owned(),
-        None => "Issue assigned.".to_owned(),
+        Some(IssueStatus::Muted) => format!("{name} muted."),
+        None if issue.assigned_user_id.is_none() => format!("Assignee removed from {name}."),
+        None => format!("{name} assigned."),
     };
 
     toast(&message)?;

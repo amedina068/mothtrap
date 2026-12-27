@@ -204,13 +204,17 @@ The base components are the shadcn files in `resources/js/components/ui`. Mothtr
 
 The shared components and hooks are `useMutation`, `EmptyState`, `ErrorState`, `ConfirmDialog`, `Banner`, `CopyButton`, `PageSkeleton`, `Time`, `Pagination`, `StatusBadge`, `LevelBadge`, `Sparkline` and `TagSummary`. Each DSN, token, key, command and snippet has a `CopyButton`.
 
+### Advanced settings
+
+A setting that most teams never change goes in `components/common/Advanced.tsx`, a closed native `<details>`. Its summary line gives the present values, so a closed part hides no setting that is on. The part opens when a field in it has an error, or when the URL has the id of a field in it.
+
 ## Accessibility
 
 - The focus ring is the `focus-ring` utility (2 px of `--ring`, 2 px offset). Fields use `focus-ring-inset`. Do not remove a focus ring without a replacement.
 - Text has 4.5:1 contrast and the ring has 3:1, in both themes. The contrast script proves it.
 - Each page has one `h1` and the landmarks `header`, `nav` and `main`. After a navigation, focus goes to the `h1`. If the link names a section (`#id`) in `main`, focus goes to that section.
 - "Skip to main content" is the first Tab stop of the shell. It moves the focus to `main`.
-- The breadcrumbs are a `nav` with the label "Breadcrumb". The last item is the current page.
+- The breadcrumbs are a `nav` with the label "Breadcrumb". The last item is the current page. Below 640 px, a header with page controls shows only the last item, so a long path does not cut the name of the page.
 - One polite live region announces toasts, poll changes and the "Paused" state.
 - Every action works with the keyboard. Each input has a label. A field error connects to its input with `aria-describedby` and sets `aria-invalid`.
 - axe is clean in the smoke test (wcag2a, wcag2aa, wcag21aa, best-practice).
@@ -224,7 +228,12 @@ The shared components and hooks are `useMutation`, `EmptyState`, `ErrorState`, `
 | `j` | Issues list | Move to the next issue |
 | `k` | Issues list | Move to the previous issue |
 | `e` | Issues list | Resolve the current issue, with Undo |
-| `?` | Issues list | Open the help dialog with every shortcut |
+| `e` | Issue page | Resolve the issue, with Undo |
+| `m` | Issue page | Mute the issue until it gets worse, with Undo |
+| `a` | Issue page | Open the "Assign" menu |
+| `j` | Issue page | Go to the next issue of the last list. At its end, a message says so |
+| `k` | Issue page | Go to the previous issue of the last list. At its start, a message says so |
+| `?` | Issues list, issue page | Open the help dialog with every shortcut |
 
 ## States
 
@@ -287,7 +296,7 @@ A button in flight is disabled and shows a spinner. Undo exists only for issue s
 
 ## Error pages
 
-The HTTP error pages (`resources/views/errors/`) load no build assets and no outside fonts. `errors/layout.html` copies the token values that it needs into an inline `<style>`, with a `prefers-color-scheme: dark` block. `resources/views/app.html` copies `--background` for the first paint. No step generates these copies. If you change one of these tokens in `app.css`, copy the new value into both files in the same commit.
+The HTTP error pages (`resources/views/errors/`) load no scripts, no styles of the build and no outside fonts. They use the app font when the build has it, else a system font. The mark in `errors/layout.html` has the same shapes as `AppLogo.tsx`. `errors/layout.html` copies the token values that it needs into an inline `<style>`, with a `prefers-color-scheme: dark` block. `resources/views/app.html` copies `--background` for the first paint. No step generates these copies. If you change one of these tokens in `app.css`, copy the new value into both files in the same commit.
 
 ## Banned
 

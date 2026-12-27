@@ -132,7 +132,9 @@ export const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'];
 /**
  * Waits until no finite animation or transition runs. A color transition
  * that runs during a scan gives a false contrast error. A cancelled
- * transition rejects `finished`, and a new one can start in its place.
+ * transition rejects `finished`, and a new one can start in its place. The
+ * browser does not advance a transition in a closed `details`, so it never
+ * ends, and axe does not read that part.
  */
 async function waitForAnimations(page: Page): Promise<void> {
     await page.evaluate(async () => {
@@ -142,6 +144,8 @@ async function waitForAnimations(page: Page): Promise<void> {
                 .filter(
                     (animation) =>
                         animation.playState === 'running' &&
+                        animation.effect instanceof KeyframeEffect &&
+                        animation.effect.target?.checkVisibility() &&
                         animation.effect?.getComputedTiming().endTime !==
                             Infinity,
                 );

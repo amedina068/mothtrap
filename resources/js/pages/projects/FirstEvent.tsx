@@ -14,10 +14,7 @@ import AppLayout from '@/layouts/AppLayout';
 import { flashedServerKey } from '@/lib/server-key';
 import { cn } from '@/lib/utils';
 import { index as agentsIndex } from '@/routes/agents';
-import {
-    firstEvent as firstEventRoute,
-    index as projectsIndex,
-} from '@/routes/projects';
+import { firstEvent as firstEventRoute } from '@/routes/projects';
 import { index as issuesIndex } from '@/routes/projects/issues';
 import { store as makeServerKey } from '@/routes/projects/keys';
 import type { ProjectAlerts } from '@/types/channels';
@@ -227,25 +224,21 @@ export default function FirstEvent({
         });
     }
 
-    const title = `Send the first event to ${project.name}`;
-
     return (
         <AppLayout
             breadcrumbs={[
-                { title: 'Projects', href: projectsIndex() },
                 { title: project.name, href: issuesIndex(project.id) },
                 { title: 'Setup guide', href: firstEventRoute(project.id) },
             ]}
         >
-            <Head title={title} />
+            <Head title={`Setup guide - ${project.name}`} />
 
             <div className="flex max-w-2xl flex-col gap-8">
                 <div className="flex flex-col gap-1">
-                    <h1 className="text-xl font-semibold break-words">
-                        {title}
-                    </h1>
-                    <p className="text-muted-foreground sm:text-sm">
-                        Choose your app, then do its steps.
+                    <h1 className="text-xl font-semibold">Setup guide</h1>
+                    <p className="wrap-anywhere text-muted-foreground sm:text-sm">
+                        Send the first error to {project.name}. Choose your app,
+                        then do its steps.
                     </p>
                 </div>
 

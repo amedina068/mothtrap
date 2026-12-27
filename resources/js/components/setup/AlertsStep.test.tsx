@@ -19,7 +19,7 @@ const SLACK: ChannelChoice = {
     id: 9,
     name: 'Shop Slack',
     type: 'slack',
-    target: 'https://hooks.slack.com/services/T/B/…',
+    target: 'https://hooks.slack.com/…',
     last_error: null,
     used_by: null,
 };

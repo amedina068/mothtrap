@@ -23,6 +23,9 @@ type PiiRulesProps = {
     disabled?: boolean;
 };
 
+const FULL_LIST =
+    'https://github.com/amedina068/mothtrap/blob/main/docs/event-model.md#pii-rules';
+
 const code = 'font-mono text-[0.8125rem] text-foreground';
 
 /**
@@ -64,8 +67,15 @@ export function PiiRules({
                         id="scrub-defaults-hint"
                         className="text-sm text-muted-foreground"
                     >
-                        Filter passwords, tokens, keys, cookies and card numbers
-                        in the data, the text and the URLs of an event.
+                        Hides passwords, tokens, cookies and card numbers.{' '}
+                        <a
+                            href={FULL_LIST}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded-sm underline underline-offset-2 focus-ring"
+                        >
+                            Full list
+                        </a>
                     </p>
                 </div>
             </div>
@@ -87,7 +97,7 @@ export function PiiRules({
                         id="hide-emails-hint"
                         className="text-sm text-muted-foreground"
                     >
-                        Filter each address in new events. The email of the user
+                        Hides each address in new events. The email of the user
                         and the tags stay.
                     </p>
                 </div>
@@ -118,15 +128,10 @@ export function PiiRules({
                 label="Allowed keys"
                 hint={
                     <>
-                        The default rules do not filter a key with exactly this
-                        name, for example{' '}
-                        <code className={code}>session_kind</code>. For a form
-                        or a URL, write the full name, for example{' '}
-                        <code className={code}>user[session_kind]</code>. The
-                        name applies everywhere: the data, the URLs and the text
-                        of an event. Do not add a key that can have a secret.
-                        Card numbers and known tokens in the value are still
-                        filtered. An extra key word wins over an allowed key.
+                        Keys with these exact names are not hidden, for example{' '}
+                        <code className={code}>session_kind</code> or{' '}
+                        <code className={code}>user[session_kind]</code>. Do not
+                        add a key that can have a secret.
                     </>
                 }
                 items={allowed}

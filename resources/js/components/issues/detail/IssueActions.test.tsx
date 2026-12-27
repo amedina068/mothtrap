@@ -64,6 +64,43 @@ describe('IssueActions', () => {
         mutation.run.mockClear();
     });
 
+    it('resolves, mutes and assigns with the keyboard', () => {
+        show();
+        const press = (key: string) =>
+            fireEvent.keyDown(document.body, { key });
+
+        press('e');
+        expect(mutation.changeIssueState).toHaveBeenLastCalledWith(
+            'status',
+            2,
+            [expect.objectContaining({ id: 7 })],
+            { status: 'resolved' },
+            expect.anything(),
+        );
+        press('m');
+        expect(mutation.changeIssueState).toHaveBeenLastCalledWith(
+            'mute',
+            2,
+            [expect.objectContaining({ id: 7 })],
+            expect.objectContaining({ status: 'muted' }),
+            expect.anything(),
+        );
+        press('a');
+        expect(screen.getByRole('menu')).toBeVisible();
+    });
+
+    it('ignores the keys when they have no button', () => {
+        show(false, 'resolved');
+        fireEvent.keyDown(document.body, { key: 'e' });
+        fireEvent.keyDown(document.body, { key: 'm' });
+        cleanup();
+        mutation.running = 'assign';
+        show();
+        fireEvent.keyDown(document.body, { key: 'e' });
+
+        expect(mutation.changeIssueState).not.toHaveBeenCalled();
+    });
+
     it('disables the status controls while an assign request runs', () => {
         mutation.running = 'assign';
         show(true);

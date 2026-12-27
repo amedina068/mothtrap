@@ -1,8 +1,10 @@
-//! The banner line when the email alerts stay on this server.
+//! Why the email alerts stay on this server, for the banner, the doctor and the agents.
 
 use laravel::config::mail::MailerConfig;
 
 use crate::mail::services::{REMOVED, direct};
+
+const NOT_SET_UP: &str = "Email is not set up, so email alerts are not sent.";
 
 pub const FIX: &str = "Set MAIL_MAILER to a mailer that sends email.";
 
@@ -41,8 +43,8 @@ fn missing(name: &str) -> Option<&'static str> {
     }
 }
 
-/// The banner text, or `None` when the mail leaves the server. It reads the config only, because
-/// every page shares it.
+/// Why the mail does not leave the server, and the fix, or `None` when it leaves. It reads the
+/// config only, because every page needs it.
 pub fn message() -> Option<String> {
     if let Some(problem) = incomplete() {
         return Some(format!("{problem} Email alerts are not sent."));
@@ -57,6 +59,23 @@ pub fn message() -> Option<String> {
     };
 
     Some(format!("{set_to} Email alerts are written to the log, not sent. {FIX}"))
+}
+
+/// The line of the banner, or `None` when the mail leaves the server. The page links to the setup, so
+/// a server with no mailer gets one short sentence. A mailer with a problem gets its exact problem.
+pub fn banner() -> Option<String> {
+    let message = message()?;
+
+    Some(if is_incomplete() {
+        message
+    } else {
+        NOT_SET_UP.to_owned()
+    })
+}
+
+/// Whether somebody chose a mailer that cannot send, for example Resend with no key.
+pub fn is_incomplete() -> bool {
+    incomplete().is_some()
 }
 
 /// Whether the mail leaves this server.

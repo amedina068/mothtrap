@@ -14,6 +14,13 @@ pub const QUEUE: &str = "mothtrap:heartbeat:queue";
 
 pub const SCHEDULER: &str = "mothtrap:heartbeat:scheduler";
 
+/// The key that lives for [`START_SECONDS`] after a server start.
+const STARTED: &str = "mothtrap:server-started";
+
+/// The time after a server start in which no beat is normal. The scheduler runs at the next full
+/// minute, and the queue worker then takes the heartbeat job.
+const START_SECONDS: i64 = 120;
+
 /// A beat older than this many seconds is stale.
 pub const STALE_AFTER_SECONDS: i64 = 300;
 
@@ -23,6 +30,18 @@ pub async fn beat(key: &str) -> laravel::Result<()> {
     cache::put(key, laravel::now().timestamp().to_string(), 3650.days()).await?;
 
     Ok(())
+}
+
+/// Records the start of the server.
+pub async fn server_started() -> laravel::Result<()> {
+    cache::put(STARTED, true, START_SECONDS.seconds()).await?;
+
+    Ok(())
+}
+
+/// Whether the server started less than two minutes ago. A cache error reads as no.
+pub async fn is_starting() -> bool {
+    cache::get::<bool>(STARTED).await.ok().flatten().unwrap_or(false)
 }
 
 /// The time of the last beat, or `None`. A cache error reads as no beat.

@@ -16,6 +16,7 @@ import {
     IssueNumbers,
 } from '@/components/issues/detail/IssueFacts';
 import { IssueHeader } from '@/components/issues/detail/IssueHeader';
+import { IssueShortcuts } from '@/components/issues/detail/IssueShortcuts';
 import {
     DeferredTicketMenu,
     TicketLinks,
@@ -116,6 +117,9 @@ export default function Show({
                     href: issueShow([project.id, issue.id]),
                 },
             ]}
+            headerActions={
+                <IssueShortcuts issue={issue} canUpdate={can.update} />
+            }
         >
             <Head title={title} />
 

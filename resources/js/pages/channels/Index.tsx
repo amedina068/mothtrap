@@ -14,7 +14,11 @@ import { useConfirmRemoval } from '@/hooks/use-confirm-removal';
 import { useMutation } from '@/hooks/use-mutation';
 import AppLayout from '@/layouts/AppLayout';
 import { CHANNEL_BUTTON_CLASS } from '@/lib/channels';
-import { addToRules, destroy as destroyChannel } from '@/routes/channels';
+import {
+    addToRules,
+    index as channelsIndex,
+    destroy as destroyChannel,
+} from '@/routes/channels';
 import type { Channel, ChannelField } from '@/types/channels';
 
 type IndexProps = {
@@ -59,8 +63,8 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
         (channel.rules_count === 0 || channel.id === newChannel);
 
     return (
-        <AppLayout>
-            <Head title="Notification channels" />
+        <AppLayout breadcrumbs={[{ title: 'Channels', href: channelsIndex() }]}>
+            <Head title="Channels" />
 
             <div className="flex flex-col gap-8">
                 <div className="flex flex-wrap items-start justify-between gap-4">
@@ -70,11 +74,11 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
                             tabIndex={-1}
                             className="text-xl font-semibold outline-none"
                         >
-                            Notification channels
+                            Channels
                         </h1>
                         <p className="text-muted-foreground sm:text-sm">
-                            The places where alerts go. The alert rules of each
-                            project choose their channels.
+                            Alerts go to these places. The rules of each project
+                            choose their channels.
                         </p>
                     </div>
                     {/* With no channel, the empty state has the one primary action. */}
@@ -137,14 +141,14 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
                     />
                 ) : can.manage ? (
                     <EmptyState
-                        title="No notification channels."
+                        title="No channels."
                         description="Add an email address, a Slack or Discord webhook, a Telegram bot, or your own webhook."
                         action={addButton}
                     />
                 ) : (
                     <EmptyState
                         variant="permission"
-                        title="No notification channels."
+                        title="No channels."
                         description="Ask an admin of the organization to add a channel."
                     />
                 )}

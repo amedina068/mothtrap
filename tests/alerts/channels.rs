@@ -472,18 +472,16 @@ async fn the_target_hides_the_last_path_segment(app: Application) -> laravel::Re
     response
         .assert_inertia()
         .equals("channels.0.target", "alerts@example.com")
-        .equals(
-            "channels.1.target",
-            "https://hooks.slack.com/services/T01ABCDEFGH/B01ABCDEFGH/…",
-        )
-        .equals("channels.2.target", "https://discord.com/api/webhooks/1/…")
+        .equals("channels.1.target", "https://hooks.slack.com/…")
+        .equals("channels.2.target", "https://discord.com/…")
         .equals("channels.3.target", "https://hooks.example.com/…")
-        .equals("channels.4.target", "https://discord.com/api/webhooks/1/…")
-        .equals("channels.5.target", "https://hooks.slack.com/services/T0/B0/…")
-        .equals("channels.6.target", "https://hooks.example.com:8443/a/…");
+        .equals("channels.4.target", "https://discord.com/…")
+        .equals("channels.5.target", "https://hooks.slack.com/…")
+        .equals("channels.6.target", "https://hooks.example.com:8443/…");
 
     let body = response.text();
     assert!(!body.contains("short"));
+    assert!(!body.contains("T01ABCDEFGH"));
     assert!(!body.contains("query-token"));
 
     Ok(())
@@ -843,10 +841,7 @@ async fn the_pages_share_the_mail_health(app: Application) -> laravel::Result<()
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals(
-            "mail_health",
-            "Mail is set to log. Email alerts are written to the log, not sent. Set MAIL_MAILER to a mailer that sends email.",
-        );
+        .equals("mail_health", "Email is not set up, so email alerts are not sent.");
 
     Ok(())
 }

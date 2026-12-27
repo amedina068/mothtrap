@@ -45,7 +45,7 @@ pub struct SetupForm {
     #[transform(lowercase)]
     #[validate(required, email, max_length(255), unique(User::email))]
     pub email: String,
-    #[validate(required, password_rules::NamesAllMissing, password)]
+    #[validate(required, password)]
     pub password: Password,
     /// The page does not ask for the two names. A script can send them.
     #[validate(max_length(255))]
@@ -118,6 +118,8 @@ pub async fn store(auth: Auth<User>, form: ValidRequest<SetupForm>) -> laravel::
     if !instance_setup::token_matches(&token)? {
         invalid!(token => "The setup token is not correct. Copy the setup URL from the log of the container, or run mothtrap setup-url.");
     }
+
+    password_rules::refuse_common(&form.password, &form.email).await?;
 
     let owner = Box::pin(create_instance_owner::create_first_owner(NewOwner {
         name: form.name.clone(),

@@ -13,7 +13,7 @@ const NEW_CHANNEL = 'E2E email example';
 async function openChannels(page: Page): Promise<void> {
     await page.goto('/channels');
     await expect(
-        page.getByRole('heading', { level: 1, name: 'Notification channels' }),
+        page.getByRole('heading', { level: 1, name: 'Channels' }),
     ).toBeVisible();
 }
 
@@ -66,7 +66,7 @@ test.describe('notification channels page', () => {
         const slack = channelItem(page, '#errors on Slack');
         await expect(slack.getByText('Slack', { exact: true })).toBeVisible();
         await expect(
-            slack.getByText('https://hooks.slack.com/services/T0000/B0000/…'),
+            slack.getByText('https://hooks.slack.com/…'),
         ).toBeVisible();
         await expect(
             channelItem(page, 'On-call email').getByText('oncall@example.com'),
@@ -156,7 +156,7 @@ test.describe('notification channels page', () => {
         await expect(
             page.getByRole('heading', {
                 level: 1,
-                name: 'Notification channels',
+                name: 'Channels',
             }),
         ).toBeFocused();
     });
@@ -206,7 +206,7 @@ test.describe('notification channels page', () => {
         await logInOnce(page, fixtures().users.noProjects);
         await openChannels(page);
 
-        await expect(page.getByText('No notification channels.')).toBeVisible();
+        await expect(page.getByText('No channels.')).toBeVisible();
         await expect(
             page.getByRole('button', { name: 'Add a channel' }),
         ).toHaveCount(1);

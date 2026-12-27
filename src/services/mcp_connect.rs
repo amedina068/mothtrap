@@ -166,11 +166,6 @@ fn pretty_or_compact(config: &Value) -> String {
     crate::support::json_text::pretty(config).unwrap_or_else(|_| config.to_string())
 }
 
-/// The upgrade note for the MCP configs of v0.2.0. The image has no `php` command, so a config
-/// that starts the admin server with PHP stops working. The text output of `status`
-/// and `doctor` shows it. The commands do not look for old configs.
-pub const V020_CONFIG_NOTE: &str = "Note: an MCP config of v0.2.0 that starts the admin server with PHP stops working. Change its command to mothtrap mcp:start mothtrap-admin. Run mothtrap mcp:connect to print the new config.";
-
 /// The URL of `/mcp` on `APP_URL`.
 pub fn url() -> String {
     format!("{}/mcp", laravel::config().app.url.trim_end_matches('/'))

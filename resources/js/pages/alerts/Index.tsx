@@ -90,7 +90,7 @@ export default function Index({
                 { title: 'Alerts', href: alertsIndex(project.id) },
             ]}
         >
-            <Head title={`Alert rules - ${project.name}`} />
+            <Head title={`Alerts - ${project.name}`} />
 
             <div className="flex flex-col gap-8">
                 <header className="flex flex-wrap items-start justify-between gap-4">
@@ -100,15 +100,10 @@ export default function Index({
                             tabIndex={-1}
                             className="text-xl font-semibold text-foreground"
                         >
-                            Alert rules
+                            Alerts
                         </h1>
                         <p className="wrap-anywhere text-muted-foreground sm:text-sm">
-                            A rule sends a message to its channels when an issue
-                            of {project.name} matches it. A muted issue sends no
-                            alert. A rule sends at most 10 alerts one by one in
-                            5 minutes. Then one message has the count of the
-                            other alerts and a link to the issue list. This
-                            limit also counts the issues that come back.
+                            Get a message when an error matches a rule.
                         </p>
                         {!can.manage && (
                             <p className="text-muted-foreground sm:text-sm">
@@ -142,15 +137,22 @@ export default function Index({
                 )}
 
                 {rules.length > 0 ? (
-                    <RuleList
-                        rules={rules}
-                        channels={channels}
-                        canManage={can.manage}
-                        onEdit={openForm}
-                        onToggleActive={toggleActive}
-                        onDelete={removal.ask}
-                        toggling={(rule) => processing(`active-${rule.id}`)}
-                    />
+                    <div className="flex flex-col gap-4">
+                        <RuleList
+                            rules={rules}
+                            channels={channels}
+                            canManage={can.manage}
+                            onEdit={openForm}
+                            onToggleActive={toggleActive}
+                            onDelete={removal.ask}
+                            toggling={(rule) => processing(`active-${rule.id}`)}
+                        />
+                        <p className="text-sm text-muted-foreground">
+                            Each rule sends at most 10 alerts in 5 minutes. Then
+                            one message has the count of the others. A muted
+                            issue sends no alert.
+                        </p>
+                    </div>
                 ) : (
                     <EmptyState
                         title="No alert rules."

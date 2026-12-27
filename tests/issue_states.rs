@@ -87,7 +87,7 @@ async fn the_status_endpoint_resolves_in_the_next_release(app: Application) -> l
         .assert_inertia()
         .flash(
             "toast",
-            json!({ "type": "success", "message": "Issue resolved in the next release after 2026.12.3." }),
+            json!({ "type": "success", "message": format!("MOTH-{} resolved in the next release after 2026.12.3.", s.issue) }),
         );
 
     assert_eq!(status_of(s.issue).await?, "resolved");
@@ -240,7 +240,7 @@ async fn mute_until_a_time(app: Application) -> laravel::Result<()> {
         .follow_redirects()
         .await
         .assert_inertia()
-        .flash("toast.message", "Issue muted.");
+        .flash("toast.message", format!("MOTH-{} muted.", s.issue));
 
     let until = column::<Timestamp>(s.issue, "muted_until").await.unwrap();
     assert_eq!(utc::iso(until), "2026-12-12T10:00:00Z");
@@ -311,7 +311,7 @@ async fn mute_until_more_events(app: Application) -> laravel::Result<()> {
             .follow_redirects()
             .await
             .assert_inertia()
-            .flash("toast.message", "Issue muted.")
+            .flash("toast.message", format!("MOTH-{} muted.", s.issue))
             .equals("detail.issue.mute_condition", "events")
             .equals("detail.issue.mute_count", count);
     };
@@ -396,7 +396,10 @@ async fn mute_until_it_gets_worse(app: Application) -> laravel::Result<()> {
             .follow_redirects()
             .await
             .assert_inertia()
-            .flash("toast.message", "Issue muted. It comes back if it gets worse.")
+            .flash(
+                "toast.message",
+                format!("MOTH-{} muted. It comes back if it gets worse.", s.issue),
+            )
             .equals("detail.issue.mute_condition", "worse")
             .equals("detail.issue.mute_progress", serde_json::Value::Null);
     };
@@ -668,7 +671,7 @@ async fn the_assignee_endpoint_assigns_and_removes(app: Application) -> laravel:
         .follow_redirects()
         .await
         .assert_inertia()
-        .flash("toast.message", "Issue assigned.");
+        .flash("toast.message", format!("MOTH-{} assigned.", s.issue));
     assert_eq!(column::<UserId>(s.issue, "assigned_user_id").await, Some(colleague.id));
 
     app.post(s.assignee_url())
@@ -678,7 +681,7 @@ async fn the_assignee_endpoint_assigns_and_removes(app: Application) -> laravel:
         .follow_redirects()
         .await
         .assert_inertia()
-        .flash("toast.message", "Assignee removed.");
+        .flash("toast.message", format!("Assignee removed from MOTH-{}.", s.issue));
     assert_eq!(column::<UserId>(s.issue, "assigned_user_id").await, None);
 
     assert_eq!(activity_types(s.issue).await?, ["assigned", "unassigned"]);

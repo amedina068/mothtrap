@@ -56,8 +56,7 @@ test.describe('reset password page', () => {
         await expect(page.getByLabel('Email address')).toHaveValue(user.email);
         await checkEveryViewport(page, 'reset-password');
 
-        await page.getByLabel('Password', { exact: true }).fill(password);
-        await page.getByLabel('Confirm password').fill(password);
+        await page.getByLabel('New password').fill(password);
         await page.getByRole('button', { name: 'Reset the password' }).click();
 
         await expect(page).toHaveURL(/\/login$/);
@@ -77,8 +76,7 @@ test.describe('reset password page', () => {
             `/reset-password/not-a-token?email=${encodeURIComponent(users.owner.email)}`,
         );
         await expectHeading(page, 'Reset password');
-        await page.getByLabel('Password', { exact: true }).fill(password);
-        await page.getByLabel('Confirm password').fill(password);
+        await page.getByLabel('New password').fill(password);
         await page.getByRole('button', { name: 'Reset the password' }).click();
 
         const email = page.getByLabel('Email address');

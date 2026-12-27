@@ -1,4 +1,5 @@
 import { Head, Link, usePage } from '@inertiajs/react';
+import { useState } from 'react';
 
 import { AuthForm } from '@/components/common/AuthForm';
 import { Banner } from '@/components/common/Banner';
@@ -23,6 +24,7 @@ type SharedUser = { name: string; email: string };
 
 export default function Profile({ mustVerifyEmail, status }: ProfileProps) {
     const user = (usePage().props.auth as { user: SharedUser }).user;
+    const [email, setEmail] = useState(user.email);
 
     return (
         <SettingsLayout>
@@ -55,19 +57,24 @@ export default function Profile({ mustVerifyEmail, status }: ProfileProps) {
                                     name="email"
                                     label="Email address"
                                     type="email"
-                                    defaultValue={user.email}
+                                    value={email}
+                                    onChange={(event) =>
+                                        setEmail(event.target.value)
+                                    }
                                     autoComplete="username"
                                     required
                                     error={errors.email}
                                 />
-                                <Field
-                                    name="password"
-                                    label="Current password"
-                                    type="password"
-                                    autoComplete="current-password"
-                                    hint="Only a change of the email address needs it."
-                                    error={errors.password}
-                                />
+                                {(email !== user.email || errors.password) && (
+                                    <Field
+                                        name="password"
+                                        label="Current password"
+                                        type="password"
+                                        autoComplete="current-password"
+                                        hint="A new email address needs your password."
+                                        error={errors.password}
+                                    />
+                                )}
                                 <div>
                                     <Button type="submit" loading={processing}>
                                         Save the profile

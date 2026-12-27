@@ -27,7 +27,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             auth => json!({ "user": user.as_ref().map(SharedUser::from) }),
             sidebarOpen => sidebar_open,
             workspace => inertia::lazy(async move || workspace(workspace_user, current_project).await),
-            mail_health => inertia::lazy(async move || if logged_in { mail_health::message() } else { None }),
+            mail_health => inertia::lazy(async move || if logged_in { mail_health::banner() } else { None }),
         })
     }
 

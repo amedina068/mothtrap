@@ -240,6 +240,8 @@ export function useForm<T extends Record<string, unknown>>(initial: T) {
     return {
         data,
         ...formState,
+        isDirty: JSON.stringify(data) !== JSON.stringify(initial),
+        setDefaults: () => undefined,
         setData: (key: keyof T, value: unknown) =>
             setState((current) => ({ ...current, [key]: value })),
         reset: () => setState(initial),

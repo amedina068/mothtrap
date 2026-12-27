@@ -3,7 +3,7 @@
 
 use laravel::auth::Auth;
 use laravel::hash::Password;
-use laravel::inertia::{self, Page};
+use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::validation::{ValidRequest, invalid};
 use serde_json::json;
@@ -17,9 +17,12 @@ pub struct ConfirmPassword {
     pub password: Option<Password>,
 }
 
-/// `GET /user/confirm-password`.
-pub async fn show() -> Page {
-    inertia::render("auth/ConfirmPassword", ())
+/// `GET /user/confirm-password`. `interrupted` tells that the person must click a button again.
+pub async fn show(session: Session) -> Page {
+    inertia::render(
+        "auth/ConfirmPassword",
+        props! { interrupted => password_confirmation::interrupted_an_action(&session) },
+    )
 }
 
 /// `POST /user/confirm-password`. A wrong password is an error on `password`. A JSON client gets

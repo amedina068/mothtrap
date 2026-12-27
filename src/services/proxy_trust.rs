@@ -3,8 +3,8 @@
 //! The app reads `X-Forwarded-For` only from the loopback and from `TRUSTED_PROXIES`. When a
 //! proxy outside the container is not in `TRUSTED_PROXIES`, the app sees the address of the proxy
 //! for each client, so each IP limit is one limit for all clients. The middleware
-//! `http::middleware::record_untrusted_forward` keeps the last private address that the app does
-//! not trust, through [`ProxyTrust`], and `doctor` shows it.
+//! `http::middleware::record_untrusted_forward` keeps the last private address of such a proxy,
+//! through [`ProxyTrust`], and `doctor` shows it.
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Mutex, PoisonError};
@@ -12,13 +12,15 @@ use std::sync::{Mutex, PoisonError};
 use axum::extract::ConnectInfo;
 use ipnet::IpNet;
 use laravel::cache;
+use laravel::http::HeaderMap;
 use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::config::trust::Trust;
 
-/// The cache key of the last private address that the app does not trust.
-pub const UNTRUSTED_FORWARD: &str = "mothtrap:untrusted-forwarded-for";
+/// The cache key of the last private address of a proxy that the app does not trust. The key
+/// `mothtrap:untrusted-forwarded-for` of v0.11 and older also held clients with no proxy.
+pub const UNTRUSTED_FORWARD: &str = "mothtrap:untrusted-proxy";
 
 /// The time that `doctor` shows a record, in seconds.
 pub const RECENT_SECONDS: i64 = 24 * 60 * 60;
@@ -26,7 +28,8 @@ pub const RECENT_SECONDS: i64 = 24 * 60 * 60;
 /// One write each minute is enough for `doctor`.
 const WRITE_EVERY_SECONDS: i64 = 60;
 
-/// A private address that the app does not trust, and the Unix time of its last request.
+/// The private address of a proxy that the app does not trust, and the Unix time of its last
+/// request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UntrustedForward {
     pub address: String,
@@ -76,17 +79,58 @@ impl ProxyTrust {
     }
 }
 
-/// The address of the connection when it is a private address that `TRUSTED_PROXIES` does not
-/// hold, and the app did not take a client address from it. The framework removes
-/// `X-Forwarded-For` of an untrusted address before any middleware runs, so the app cannot see the
-/// header itself. A proxy on the host reaches the container from the gateway of the Docker network,
-/// a private address. A trusted proxy that sends no `X-Forwarded-For`, for example `curl` on the
-/// host to the published port, is not an untrusted sender.
+/// The headers that proxies add and that the framework does not remove. A browser or an SDK sends
+/// none of them.
+const PROXY_HEADERS: [&str; 4] = ["via", "x-real-ip", "x-forwarded-server", "x-forwarded-scheme"];
+
+/// The address of the connection when a proxy that `TRUSTED_PROXIES` does not hold sent the
+/// request. A proxy on the host reaches the container from the gateway of the Docker network, a
+/// private address.
+///
+/// A client on the host or on the private network comes from the same addresses, and it is not a
+/// problem. Thus the request must also show that it went through a proxy, see
+/// [`went_through_a_proxy`].
 pub fn untrusted_sender(request: &Request) -> Option<IpAddr> {
     let peer = request.extension::<ConnectInfo<SocketAddr>>()?.0.ip().to_canonical();
 
-    (request.ip() == peer && is_private(peer) && !is_trusted(peer, &laravel::config().section::<Trust>().proxies()))
-        .then_some(peer)
+    (request.ip() == peer
+        && is_private(peer)
+        && went_through_a_proxy(request.headers(), &laravel::config().app.url)
+        && !is_trusted(peer, &laravel::config().section::<Trust>().proxies()))
+    .then_some(peer)
+}
+
+/// Whether a proxy sent the request. The framework removes `X-Forwarded-For` of an untrusted
+/// address before any middleware runs, so this function reads two other signs:
+///
+/// - A header of [`PROXY_HEADERS`].
+/// - The host of an https `APP_URL`. The app itself serves only http, so something in front of it
+///   ended the TLS connection.
+///
+/// A proxy with an http `APP_URL` that adds no header of the list stays unknown.
+fn went_through_a_proxy(headers: &HeaderMap, app_url: &str) -> bool {
+    if PROXY_HEADERS.iter().any(|name| headers.contains_key(*name)) {
+        return true;
+    }
+
+    let Some(public) = app_url.strip_prefix("https://") else {
+        return false;
+    };
+    let public = public.split('/').next().unwrap_or_default();
+    let host = headers
+        .get("host")
+        .and_then(|host| host.to_str().ok())
+        .unwrap_or_default();
+
+    !public.is_empty() && host_name(host).eq_ignore_ascii_case(host_name(public))
+}
+
+/// The host with no port. An IPv6 address keeps its brackets.
+fn host_name(authority: &str) -> &str {
+    match authority.rsplit_once(':') {
+        Some((host, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => host,
+        _ => authority,
+    }
 }
 
 /// Whether the framework trusts `ip` with these entries of `TRUSTED_PROXIES`: an address, a
@@ -130,7 +174,27 @@ pub async fn recent() -> Option<UntrustedForward> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProxyTrust, is_private, is_trusted};
+    use laravel::http::HeaderMap;
+
+    use super::{ProxyTrust, is_private, is_trusted, went_through_a_proxy};
+
+    #[test]
+    fn the_host_of_an_https_app_url_is_a_sign_of_a_proxy() {
+        for (host, app_url, expected) in [
+            ("errors.example.com", "https://errors.example.com", true),
+            ("Errors.example.com:443", "https://errors.example.com/", true),
+            ("errors.example.com", "https://errors.example.com:8443", true),
+            ("localhost:8080", "https://errors.example.com", false),
+            ("[::1]:8080", "https://errors.example.com", false),
+            ("192.168.1.5:8080", "http://192.168.1.5:8080", false),
+            ("", "https://", false),
+        ] {
+            let mut headers = HeaderMap::new();
+            headers.insert("host", host.parse().unwrap());
+
+            assert_eq!(went_through_a_proxy(&headers, app_url), expected, "{host} {app_url}");
+        }
+    }
 
     #[test]
     fn the_addresses_and_the_networks_of_trusted_proxies_are_trusted() {

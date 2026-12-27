@@ -14,8 +14,18 @@ pub const CONFIRMED_AT: &str = "auth.password_confirmed_at";
 /// The session key that `Redirect::intended` reads.
 pub const INTENDED: &str = "url.intended";
 
+/// The session key of an action (not a `GET`) that waits for the confirmation. The confirmation does
+/// not run it, because its body is not kept: it can hold a secret.
+const INTERRUPTED: &str = "auth.password_interrupted";
+
+/// Whether an action waits for the confirmation, so the person must click its button again.
+pub fn interrupted_an_action(session: &Session) -> bool {
+    session.get::<bool>(INTERRUPTED).unwrap_or(false)
+}
+
 /// Records a confirmation now.
 pub fn confirm(session: &Session) {
+    session.forget(INTERRUPTED);
     session.put(CONFIRMED_AT, laravel::now().timestamp().as_second());
 }
 
@@ -39,7 +49,10 @@ pub fn is_recent(session: &Session) -> bool {
 /// Keeps the intended URL: the path and the query of a `GET`, or the page that sent a form, as
 /// `Redirect::guest` in Laravel PHP. A form URL itself cannot take a `GET`.
 pub fn remember_intended(session: &Session, request: &Request) {
-    let intended = if request.method() == laravel::http::Method::GET {
+    let is_page = request.method() == laravel::http::Method::GET;
+    session.put(INTERRUPTED, !is_page);
+
+    let intended = if is_page {
         request.uri().path_and_query().map(|path| path.as_str().to_owned())
     } else {
         previous_path(request)

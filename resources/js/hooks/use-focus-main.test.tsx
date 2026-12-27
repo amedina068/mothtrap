@@ -25,6 +25,7 @@ function Shell({ heading = true }: { heading?: boolean }) {
             <main id={MAIN_ID} tabIndex={-1}>
                 {heading && <h1>Title</h1>}
                 <h2 id="details">Details</h2>
+                <input id="limit" aria-label="Limit" />
             </main>
         </>
     );
@@ -60,6 +61,17 @@ describe('useFocusMain', () => {
         rerender(<Shell />);
 
         expect(screen.getByRole('heading', { level: 2 })).toHaveFocus();
+    });
+
+    it('moves the focus to the field of the link, which stays in the Tab order', () => {
+        at('/projects');
+        const { rerender } = render(<Shell />);
+
+        at('/members#limit');
+        rerender(<Shell />);
+
+        expect(screen.getByLabelText('Limit')).toHaveFocus();
+        expect(screen.getByLabelText('Limit')).not.toHaveAttribute('tabindex');
     });
 
     it('moves the focus to the h1 when the page has no such section', () => {

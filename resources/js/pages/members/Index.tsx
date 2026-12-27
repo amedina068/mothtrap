@@ -12,6 +12,7 @@ import { useMutation } from '@/hooks/use-mutation';
 import AppLayout from '@/layouts/AppLayout';
 import { assignableRoles } from '@/lib/members';
 import {
+    index as membersIndex,
     destroy as removeMember,
     update as updateMember,
 } from '@/routes/members';
@@ -62,7 +63,7 @@ export default function Index({
     }
 
     return (
-        <AppLayout>
+        <AppLayout breadcrumbs={[{ title: 'Members', href: membersIndex() }]}>
             <Head title="Members" />
 
             <div className="flex flex-col gap-8">
@@ -75,8 +76,7 @@ export default function Index({
                         Members
                     </h1>
                     <p className="text-muted-foreground sm:text-sm">
-                        Public sign-up is off. A person joins with an invitation
-                        link from an admin.
+                        Invite people with a link.
                     </p>
                     {!can.manage && (
                         <p className="text-muted-foreground sm:text-sm">

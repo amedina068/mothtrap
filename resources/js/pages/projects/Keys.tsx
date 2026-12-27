@@ -10,9 +10,11 @@ import { SecretField } from '@/components/setup/SecretField';
 import type { MutationOptions } from '@/hooks/use-mutation';
 import { useMutation } from '@/hooks/use-mutation';
 import AppLayout from '@/layouts/AppLayout';
+import { keyPhrase } from '@/lib/key-names';
 import { flashedServerKey } from '@/lib/server-key';
 import { firstEvent } from '@/routes/projects';
-import { update } from '@/routes/projects/keys';
+import { index as issuesIndex } from '@/routes/projects/issues';
+import { index as keysIndex, update } from '@/routes/projects/keys';
 import type {
     KeyAction,
     ProjectKey,
@@ -69,7 +71,7 @@ export default function Keys({ project, keys, mothtrap, can }: KeysProps) {
         }
     };
 
-    const mothtrapKeys = [...keys].sort(serverFirst);
+    const sortedKeys = [...keys].sort(serverFirst);
 
     const listProps = {
         canManage: can.manage,
@@ -86,30 +88,43 @@ export default function Keys({ project, keys, mothtrap, can }: KeysProps) {
     };
 
     // The migrate command gives each project its Mothtrap keys.
-    const noMothtrapKeys = (
+    const noKeys = (
         <EmptyState
             variant="first-run"
-            title="No Mothtrap keys."
+            title="No keys."
             description="The Mothtrap SDKs cannot send events to this project. Run the migrate command of Mothtrap to add the keys."
         />
     );
 
     return (
-        <AppLayout>
+        <AppLayout
+            breadcrumbs={[
+                { title: project.name, href: issuesIndex(project.id) },
+                { title: 'Keys', href: keysIndex(project.id) },
+            ]}
+        >
             <Head title={`Keys - ${project.name}`} />
 
-            <div className="flex max-w-3xl flex-col gap-10">
+            <div className="flex max-w-3xl flex-col gap-6">
                 <div className="flex flex-col gap-1">
                     <h1
                         ref={heading}
                         tabIndex={-1}
                         className="text-xl font-semibold outline-none"
                     >
-                        Client keys
+                        Keys
                     </h1>
                     <p className="text-muted-foreground sm:text-sm">
-                        The SDKs send events with these keys. A change reaches
-                        the ingest within 5 seconds.
+                        A Mothtrap SDK needs the URL and a key. The server key
+                        is a secret for the back end. The browser key is public
+                        and goes into the front end. The{' '}
+                        <Link
+                            href={firstEvent(project.id)}
+                            className="rounded-sm font-medium text-primary underline underline-offset-4 focus-ring"
+                        >
+                            setup guide
+                        </Link>{' '}
+                        has the steps for each SDK.
                     </p>
                     {!can.manage && (
                         <p className="text-muted-foreground sm:text-sm">
@@ -119,30 +134,7 @@ export default function Keys({ project, keys, mothtrap, can }: KeysProps) {
                     )}
                 </div>
 
-                <section
-                    aria-labelledby="mothtrap-keys"
-                    className="flex min-w-0 flex-col gap-4"
-                >
-                    <div className="flex flex-col gap-1">
-                        <h2
-                            id="mothtrap-keys"
-                            className="text-base font-semibold text-foreground"
-                        >
-                            Mothtrap keys
-                        </h2>
-                        <p className="text-muted-foreground sm:text-sm">
-                            A Mothtrap SDK needs the URL and a key. The server
-                            key is a secret for the back end. The browser key is
-                            public and goes into the front end. The{' '}
-                            <Link
-                                href={firstEvent(project.id)}
-                                className="rounded-sm font-medium text-primary underline underline-offset-4 focus-ring"
-                            >
-                                setup guide
-                            </Link>{' '}
-                            has the steps for each SDK.
-                        </p>
-                    </div>
+                <div className="flex min-w-0 flex-col gap-4">
                     <SecretField
                         label="Mothtrap URL"
                         hint="MOTHTRAP_URL"
@@ -151,7 +143,7 @@ export default function Keys({ project, keys, mothtrap, can }: KeysProps) {
 
                     {serverToken && (
                         <OneTimeSecretBanner
-                            title={`Copy the server key ${serverToken.name} now.`}
+                            title={`Copy your ${keyPhrase(serverToken.name)} now.`}
                             hint="To get a new value, rotate the key."
                             copyLabel="Copy the server key"
                             value={serverToken.value}
@@ -160,12 +152,12 @@ export default function Keys({ project, keys, mothtrap, can }: KeysProps) {
                         />
                     )}
 
-                    {mothtrapKeys.length > 0 ? (
-                        <KeyList keys={mothtrapKeys} {...listProps} />
+                    {sortedKeys.length > 0 ? (
+                        <KeyList keys={sortedKeys} {...listProps} />
                     ) : (
-                        noMothtrapKeys
+                        noKeys
                     )}
-                </section>
+                </div>
             </div>
 
             {can.manage && form.projectKey && (

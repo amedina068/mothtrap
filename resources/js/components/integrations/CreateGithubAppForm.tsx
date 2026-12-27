@@ -90,7 +90,7 @@ export function CreateGithubAppForm({ defaultName }: CreateGithubAppFormProps) {
                 spellCheck={false}
                 value={form.data.host}
                 onChange={(event) => form.setData('host', event.target.value)}
-                hint="Leave it empty for github.com. Mothtrap tested GitHub Enterprise Server with fakes only."
+                hint="Leave it empty for github.com."
                 error={form.errors.host}
             />
             <CheckboxRow

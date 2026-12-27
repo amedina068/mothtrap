@@ -43,6 +43,32 @@ async fn a_protected_page_goes_to_the_confirmation_and_back(app: Application) ->
     Ok(())
 }
 
+/// The confirmation does not run a button that sent the person here, so the page says to click it
+/// again. A page that opens after the confirmation needs no such text.
+#[laravel::test]
+async fn the_page_knows_if_an_action_waits(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    let page = app.get("/settings/security").acting_as(&user).await;
+    let action = app
+        .post("/user/two-factor-recovery-codes")
+        .acting_as(&user)
+        .from("/settings/security")
+        .await;
+
+    for (guarded, interrupted) in [(page, false), (action, true)] {
+        guarded.assert_redirect_to("/user/confirm-password");
+        app.get("/user/confirm-password")
+            .acting_as(&user)
+            .with_cookies_from(&guarded)
+            .await
+            .assert_inertia()
+            .equals("interrupted", interrupted);
+    }
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn an_unsafe_intended_url_is_dropped(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;

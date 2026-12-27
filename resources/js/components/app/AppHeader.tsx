@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
 import Breadcrumbs from '@/components/app/Breadcrumbs';
 import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
@@ -33,16 +33,20 @@ function SidebarToggle() {
     );
 }
 
-/** The header of the shell: the sidebar toggle and the breadcrumbs. */
+/** The header of the shell: the sidebar toggle, the breadcrumbs and the page controls. */
 export default function AppHeader({
     breadcrumbs,
+    actions,
 }: {
     breadcrumbs: BreadcrumbItem[];
+    /** Small controls at the end, for example "Next issue". */
+    actions?: ReactNode;
 }) {
     return (
         <header className="flex h-14 shrink-0 items-center gap-2 px-4 sm:px-6 lg:px-8">
             <SidebarToggle />
-            <Breadcrumbs items={breadcrumbs} />
+            <Breadcrumbs items={breadcrumbs} compact={Boolean(actions)} />
+            {actions && <div className="ml-auto shrink-0">{actions}</div>}
         </header>
     );
 }
