@@ -1,4 +1,11 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import {
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+    within,
+} from '@testing-library/react';
+import { toast } from 'sonner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IssueShortcuts } from '@/components/issues/detail/IssueShortcuts';
@@ -7,6 +14,7 @@ import { resetInertiaMock, router } from '@/test/inertia-mock';
 import type { IssueSummary } from '@/types/issues';
 
 vi.mock('@inertiajs/react', () => import('@/test/inertia-mock'));
+vi.mock('sonner', () => ({ toast: vi.fn() }));
 
 const issue = { id: 7, project_id: 2, status: 'unresolved' } as IssueSummary;
 
@@ -26,6 +34,7 @@ describe('IssueShortcuts', () => {
     beforeEach(() => {
         resetInertiaMock();
         window.sessionStorage.clear();
+        vi.mocked(toast).mockClear();
     });
 
     it('goes to the next and the previous issue of the last list', () => {
@@ -41,16 +50,54 @@ describe('IssueShortcuts', () => {
         expect(router.visit).toHaveBeenLastCalledWith('/projects/2/issues/5');
     });
 
-    it('stops at the end of the list', () => {
-        rememberIssueOrder(2, [5, 7]);
+    it.each([
+        ['j', 'Next issue', [5, 7], 'Last issue of this page.'],
+        ['k', 'Previous issue', [7, 9], 'First issue of this page.'],
+    ])('says that %s has no more issue', (key, name, order, message) => {
+        rememberIssueOrder(2, order);
         render(<IssueShortcuts issue={issue} canUpdate />);
-        press('j');
+        const button = screen.getByRole('button', { name });
+
+        expect(button).toHaveAttribute('aria-disabled', 'true');
+        expect(button).toHaveAccessibleDescription(message);
+        press(key);
+        fireEvent.click(button);
 
         expect(router.visit).not.toHaveBeenCalled();
-        expect(
-            screen.getByRole('button', { name: 'Next issue' }),
-        ).toHaveAttribute('aria-disabled', 'true');
+        // One id, so a second press does not add a second toast.
+        expect(vi.mocked(toast).mock.calls).toEqual([
+            [message, { id: 'issue-step' }],
+            [message, { id: 'issue-step' }],
+        ]);
     });
+
+    it.each(['the key', 'the button'])(
+        'gives the focus back after the help that %s opened',
+        async (way) => {
+            render(
+                <>
+                    <a href="/">Before</a>
+                    <IssueShortcuts issue={issue} canUpdate />
+                </>,
+            );
+            const before =
+                way === 'the key'
+                    ? screen.getByRole('link', { name: 'Before' })
+                    : screen.getByRole('button', {
+                          name: 'Show the keyboard shortcuts',
+                      });
+            before.focus();
+
+            if (way === 'the key') {
+                fireEvent.keyDown(before, { key: '?' });
+            } else {
+                fireEvent.click(before);
+            }
+
+            fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+            await waitFor(() => expect(before).toHaveFocus());
+        },
+    );
 
     it('has no steps with no list, and lists only the keys that work', () => {
         render(<IssueShortcuts issue={issue} canUpdate />);

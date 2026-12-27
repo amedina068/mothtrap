@@ -119,6 +119,8 @@ pub async fn store(auth: Auth<User>, form: ValidRequest<SetupForm>) -> laravel::
         invalid!(token => "The setup token is not correct. Copy the setup URL from the log of the container, or run mothtrap setup-url.");
     }
 
+    password_rules::refuse_common(&form.password, &form.email).await?;
+
     let owner = Box::pin(create_instance_owner::create_first_owner(NewOwner {
         name: form.name.clone(),
         email: form.email.clone(),

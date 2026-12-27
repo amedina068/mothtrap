@@ -112,7 +112,7 @@ QA steps:
 3. Paste a wrong token and click "Continue". Expected: the alert "The token in this URL is not correct. Copy the full setup URL again."
 4. Paste the full setup URL from `instance.json` and click "Continue". Expected: the title "Set up Mothtrap" with three fields: "Name", "Email address" and "Password".
 5. Submit the form empty. Expected: an error next to each required field.
-6. Enter a short password, for example `password`. Expected: an error that the password must have 12 characters or more. A production instance has no rule for capital letters, numbers or symbols.
+6. Enter a short password, for example `password`. Expected: an error that the password must have 12 characters or more. A production instance has no rule for capital letters, numbers or symbols. Then enter `password1234`. Expected on a production instance: "This password is too common. Choose another one." The email of the account gives the same error.
 7. Fill in a name, `owner@example.com` and a strong password. Click "Show the password". Expected: you can read the password. Click "Create your account". Expected: you are logged in and you see the first-event page of "My first project".
 8. Open `<url>/setup` again. Expected: the login page with "This instance is already set up. Log in with your account."
 9. Open `<url>/register`. Expected: 404. Mothtrap has no public sign-up.
@@ -175,7 +175,7 @@ QA steps:
 
 QA steps:
 
-1. Open `<url>/settings/security`. Expected: "Confirm password" with one field and "Enter your password to continue." When a button sent you to the page, the text also says to click the button again.
+1. Open `<url>/settings/security`. Expected: "Confirm password" with one field and "Enter your password to continue." When a button sent you to the page, the text also says "Then fill in the form or click the button again."
 2. Enter a wrong password. Expected: an error, and you stay on the page.
 3. Enter the right password. Expected: the security page opens.
 4. Open the security page again in the same session. Expected: no password question.
@@ -514,7 +514,7 @@ QA steps:
 11. Open `?event=00000000000000000000000000000000`. Expected: the issue page with its newest event and the notice "The event of this link is deleted. This is the newest event." Open `?event=abc`. Expected: 404.
 12. Open "Ticket" next to "Assign". Expected: one item for each connected tracker and "Link a ticket". With no integration, an admin sees "Connect GitHub or Linear" and "Link a ticket", and a member sees only "Link a ticket". Link the URL "https://example.com/1". Expected: the dialog stays open with the URL and an error.
 13. Open an issue with a minified frame. Expected: "Minified code. Upload source maps to see the file and line." with the command, a copy button and a link to the client CLI. If the event has no release, the text says that source maps cannot apply to it. Upload the source maps and send the error again. Expected: the source lines and no such text.
-14. Open an issue from the issue list. Expected: the buttons "Previous issue" and "Next issue", in the order of the list. Press `j` and `k`. Expected: the next and the previous issue. Press `e`, `m` and `a`. Expected: resolve, mute and the "Assign" menu. Press `?` or click the keyboard button. Expected: a dialog with the shortcuts. Open an issue from a link outside the list. Expected: no "Next issue" button.
+14. Open an issue from the issue list. Expected: the buttons "Previous issue" and "Next issue", in the order of the list. Press `j` and `k`. Expected: the next and the previous issue. At the end of the list, `j` says "Last issue of this page." and `k` says "First issue of this page." Press `e`, `m` and `a`. Expected: resolve, mute and the "Assign" menu. Press `?` or click the keyboard button. Expected: a dialog with the shortcuts. Open an issue from a link outside the list. Expected: no "Next issue" button.
 
 ### F-26 Issue states: resolve, resolve in the next release, mute, unresolve
 
@@ -524,13 +524,13 @@ QA steps:
 
 QA steps:
 
-1. On an unresolved issue, click "Resolve". Expected: "Issue resolved." The badge shows "Resolved", and the button becomes "Unresolve". "Activity" shows "resolved the issue".
-2. Click "Unresolve". Expected: "Issue unresolved." and the state "Unresolved".
-3. Open the chevron "More resolve options" and click "Resolve in the next release". Expected: "Issue resolved in <release>." An event of the same release does not reopen it. An event of a newer release reopens it.
+1. On an unresolved issue, click "Resolve". Expected: "MOTH-<id> resolved." The badge shows "Resolved", and the button becomes "Unresolve". "Activity" shows "resolved the issue".
+2. Click "Unresolve". Expected: "MOTH-<id> unresolved." and the state "Unresolved".
+3. Open the chevron "More resolve options" and click "Resolve in the next release". Expected: "MOTH-<id> resolved in <release>." An event of the same release does not reopen it. An event of a newer release reopens it.
 4. Open an issue with no release. Expected: "Resolve in the next release" is disabled with "The issue has no release."
-5. Click "Mute". Expected: "Issue muted. It comes back if it gets worse." and "until it gets worse: <number> events in one hour". The number is 10 times the busiest hour, and at least 50. The button becomes "Unmute". Click it, open "More mute options" and click "For 1 hour". Expected: "until <time>". After that time, the issue is "Unresolved", and the rules "A resolved issue comes back" send one alert.
+5. Click "Mute". Expected: "MOTH-<id> muted. It comes back if it gets worse." and "until it gets worse: <number> events in one hour". The number is 10 times the busiest hour, and at least 50. The button becomes "Unmute". Click it, open "More mute options" and click "For 1 hour". Expected: "until <time>". After that time, the issue is "Unresolved", and the rules "A resolved issue comes back" send one alert.
 6. Open "More mute options" and click "Until a date…". Enter a date in the past and click "Mute". Expected: an error that the date must be in the future.
-7. Enter a date in the future. Expected: "Issue muted." with that time.
+7. Enter a date in the future. Expected: "MOTH-<id> muted." with that time.
 8. Open "More mute options" and click "Until I unmute it". Expected: "until you unmute it".
 9. Resolve an issue. Send a new event for the same error with no release. Expected: the issue is "Unresolved" again with the badge "Regression".
 10. Mute an issue. Send a new event for it. Expected: the count goes up, and the issue stays muted.
@@ -563,9 +563,9 @@ QA steps:
 
 QA steps:
 
-1. Click "Assign" and select Ben. Expected: "Issue assigned." The button shows "Ben Example". "Activity" shows "assigned the issue to Ben Example".
+1. Click "Assign" and select Ben. Expected: "MOTH-<id> assigned." The button shows "Ben Example". "Activity" shows "assigned the issue to Ben Example".
 2. Open "Assign" again. Expected: a check next to Ben, and "Remove the assignee".
-3. Click "Remove the assignee". Expected: "Assignee removed."
+3. Click "Remove the assignee". Expected: "Assignee removed from MOTH-<id>."
 4. Open the issue list. Expected: the assignee column matches.
 
 ### F-28 Comments and activity
@@ -618,7 +618,7 @@ QA steps:
 
 QA steps:
 
-1. Open "Settings". Expected: "Project settings" with "Name", "Repository", "Environments", "Discarded errors", a closed part "Advanced" and "Delete the project". The line below "Advanced" gives the present retention, limits and PII rules. Open it. Expected: these settings, the platform and the project id.
+1. Open "Settings". Expected: "Project settings" with "Name", "Repository", "Environments", "Discarded errors", a closed part "Advanced" and "Delete the project". The line below "Advanced" gives the present retention, limits and PII rules. If the project has allowed keys, the line names them, for example "Not hidden: password, token." Open it. Expected: these settings, the platform and the project id.
 2. Look at "Save the name" and "Save the advanced settings" before a change. Expected: disabled.
 3. Set "Event retention (days)" to 0, then to 3651. Expected: an error for each value.
 4. Set the retention to 30 and the rate limit to 500. Click "Save the advanced settings". Expected: "Project settings saved." The values stay after a reload.

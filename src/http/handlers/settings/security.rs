@@ -37,7 +37,12 @@ pub async fn edit(Authenticated(mut user): Authenticated<User>, session: Session
 }
 
 /// `PUT /settings/password`. The new password logs out the other sessions of the user.
-pub async fn update(auth: Auth<User>, Valid(form): Valid<UpdatePassword>) -> laravel::Result<Redirect> {
+pub async fn update(
+    auth: Auth<User>,
+    Authenticated(user): Authenticated<User>,
+    Valid(form): Valid<UpdatePassword>,
+) -> laravel::Result<Redirect> {
+    password_rules::refuse_common(&form.password, &user.email).await?;
     auth.update_password(&form.password).await?;
     inertia::flash("toast", json!({ "type": "success", "message": "Password updated." }))?;
 

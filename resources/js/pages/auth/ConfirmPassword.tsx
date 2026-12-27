@@ -19,7 +19,7 @@ export default function ConfirmPassword({
             title="Confirm your password"
             description={
                 interrupted
-                    ? 'Enter your password to continue. Then click the button again.'
+                    ? 'Enter your password to continue. Then fill in the form or click the button again.'
                     : 'Enter your password to continue.'
             }
         >

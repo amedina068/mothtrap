@@ -214,7 +214,7 @@ A setting that most teams never change goes in `components/common/Advanced.tsx`,
 - Text has 4.5:1 contrast and the ring has 3:1, in both themes. The contrast script proves it.
 - Each page has one `h1` and the landmarks `header`, `nav` and `main`. After a navigation, focus goes to the `h1`. If the link names a section (`#id`) in `main`, focus goes to that section.
 - "Skip to main content" is the first Tab stop of the shell. It moves the focus to `main`.
-- The breadcrumbs are a `nav` with the label "Breadcrumb". The last item is the current page.
+- The breadcrumbs are a `nav` with the label "Breadcrumb". The last item is the current page. Below 640 px, a header with page controls shows only the last item, so a long path does not cut the name of the page.
 - One polite live region announces toasts, poll changes and the "Paused" state.
 - Every action works with the keyboard. Each input has a label. A field error connects to its input with `aria-describedby` and sets `aria-invalid`.
 - axe is clean in the smoke test (wcag2a, wcag2aa, wcag21aa, best-practice).
@@ -231,8 +231,8 @@ A setting that most teams never change goes in `components/common/Advanced.tsx`,
 | `e` | Issue page | Resolve the issue, with Undo |
 | `m` | Issue page | Mute the issue until it gets worse, with Undo |
 | `a` | Issue page | Open the "Assign" menu |
-| `j` | Issue page | Go to the next issue of the last list |
-| `k` | Issue page | Go to the previous issue of the last list |
+| `j` | Issue page | Go to the next issue of the last list. At its end, a message says so |
+| `k` | Issue page | Go to the previous issue of the last list. At its start, a message says so |
 | `?` | Issues list, issue page | Open the help dialog with every shortcut |
 
 ## States

@@ -126,6 +126,8 @@ pub async fn edit(Params(token): Params<String>, Query(query): Query<ResetQuery>
 /// login of the user, because a reset is the path to recover a stolen account. The user logs in
 /// on the login page.
 pub async fn update(passwords: Passwords<User>, Valid(form): Valid<ResetPassword>) -> laravel::Result<Redirect> {
+    password_rules::refuse_common(&form.password, &form.email).await?;
+
     let user = passwords.reset(&form.email, &form.token, &form.password).await?;
     api_tokens::revoke_all_of_user(user.id).await?;
     device_authorizations::deny_all_of_user(user.id).await?;

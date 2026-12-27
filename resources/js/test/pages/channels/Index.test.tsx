@@ -205,10 +205,7 @@ describe('channels page', () => {
         expect(banner).toHaveTextContent(LOGGING);
         expect(
             within(banner).getByRole('link', { name: 'Set up email' }),
-        ).toHaveAttribute(
-            'href',
-            expect.stringContaining('#run-in-production'),
-        );
+        ).toHaveAttribute('href', expect.stringContaining('#set-up-email'));
     });
 
     it('starts with a type that works when the server sends no email', () => {

@@ -81,6 +81,7 @@ pub async fn store(auth: Auth<User>, Params(token): Params<String>, request: Req
         }
         None => {
             let account: NewAccount = request.validate().await?;
+            password_rules::refuse_common(&account.password, &invitation.email).await?;
 
             Joiner::New {
                 name: account.name,

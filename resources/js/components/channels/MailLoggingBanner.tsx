@@ -2,7 +2,7 @@ import { usePage } from '@inertiajs/react';
 
 import { Banner } from '@/components/common/Banner';
 
-const SET_UP_EMAIL = 'https://github.com/amedina068/mothtrap#run-in-production';
+const SET_UP_EMAIL = 'https://github.com/amedina068/mothtrap#set-up-email';
 
 /**
  * Says why the server sends no email. The text comes from the shared

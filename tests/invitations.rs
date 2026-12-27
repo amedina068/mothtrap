@@ -64,7 +64,8 @@ fn production_password_app() -> Application {
         .create()
 }
 
-/// The rule reads only the length. It has no rule for capital letters, numbers or symbols.
+/// The rule has no part for capital letters, numbers or symbols. `tests/common_passwords.rs` has the
+/// rule for common passwords.
 #[laravel::test(app = production_password_app)]
 async fn a_production_password_needs_only_12_characters(app: Application) -> laravel::Result<()> {
     let (_, organization) = workspace().await?;

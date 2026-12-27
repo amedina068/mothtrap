@@ -201,7 +201,7 @@ describe('changeIssueState', () => {
             onSuccess,
         });
 
-        flash(0, 'Issue resolved.');
+        flash(0, 'MOTH-3 resolved.');
         finish(0);
         clickUndo();
 
@@ -226,7 +226,7 @@ describe('changeIssueState', () => {
         });
 
         expect(visits()[0].options).not.toHaveProperty('onUndo');
-        flash(0, 'Issue resolved.');
+        flash(0, 'MOTH-3 resolved.');
         finish(0);
         expect(onUndo).not.toHaveBeenCalled();
 
@@ -274,7 +274,7 @@ describe('changeIssueState', () => {
                 { assignee_id: 9 },
             );
         });
-        flash(0, 'Issue assigned.');
+        flash(0, 'MOTH-3 assigned.');
         finish(0);
         clickUndo();
 
@@ -304,7 +304,7 @@ describe('changeIssueState', () => {
                 { status: 'muted' },
             );
         });
-        flash(0, 'Issue muted.');
+        flash(0, 'MOTH-3 muted.');
 
         expect(toast.success).not.toHaveBeenCalled();
     });

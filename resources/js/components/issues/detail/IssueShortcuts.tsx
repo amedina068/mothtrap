@@ -1,6 +1,7 @@
 import { Link, router } from '@inertiajs/react';
 import { ChevronDown, ChevronUp, Keyboard } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -27,6 +28,11 @@ type Help = Pick<Hotkey, 'key' | 'label'>;
 const STEP_CLASS =
     'pointer-coarse:size-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-card';
 
+/** One toast for both ends: a second press does not add a second one. */
+function sayEnd(message: string): void {
+    toast(message, { id: 'issue-step' });
+}
+
 /**
  * The previous and the next issue of the last list, and the help of the
  * keyboard shortcuts. `IssueActions` runs the shortcuts of its own buttons.
@@ -34,6 +40,7 @@ const STEP_CLASS =
  */
 export function IssueShortcuts({ issue, canUpdate }: IssueShortcutsProps) {
     const [helpOpen, setHelpOpen] = useState(false);
+    const beforeHelp = useRef<Element | null>(null);
     const neighbors = useMemo(
         () => issueNeighbors(issue.project_id, issue.id),
         [issue.project_id, issue.id],
@@ -45,12 +52,14 @@ export function IssueShortcuts({ issue, canUpdate }: IssueShortcutsProps) {
                   label: 'Previous issue',
                   icon: ChevronUp,
                   target: neighbors.previous,
+                  end: 'First issue of this page.',
               },
               {
                   key: 'j',
                   label: 'Next issue',
                   icon: ChevronDown,
                   target: neighbors.next,
+                  end: 'Last issue of this page.',
               },
           ]
         : [];
@@ -75,11 +84,12 @@ export function IssueShortcuts({ issue, canUpdate }: IssueShortcutsProps) {
     ];
 
     useHotkeys([
-        ...steps.flatMap(({ key, label, target }) =>
-            target === null
-                ? []
-                : [{ key, label, run: () => router.visit(href(target)) }],
-        ),
+        ...steps.map(({ key, label, target, end }) => ({
+            key,
+            label,
+            run: () =>
+                target === null ? sayEnd(end) : router.visit(href(target)),
+        })),
         {
             key: '?',
             label: 'Show the keyboard shortcuts',
@@ -89,7 +99,7 @@ export function IssueShortcuts({ issue, canUpdate }: IssueShortcutsProps) {
 
     return (
         <div className="flex items-center gap-1">
-            {steps.map(({ key, label, icon: Icon, target }) =>
+            {steps.map(({ key, label, icon: Icon, target, end }) =>
                 target === null ? (
                     <Button
                         key={key}
@@ -98,7 +108,8 @@ export function IssueShortcuts({ issue, canUpdate }: IssueShortcutsProps) {
                         className={STEP_CLASS}
                         aria-label={label}
                         aria-disabled="true"
-                        title={label}
+                        title={end}
+                        onClick={() => sayEnd(end)}
                     >
                         <Icon aria-hidden />
                     </Button>
@@ -131,7 +142,20 @@ export function IssueShortcuts({ issue, canUpdate }: IssueShortcutsProps) {
                 <Keyboard />
             </Button>
             <Dialog open={helpOpen} onOpenChange={setHelpOpen}>
-                <DialogContent>
+                <DialogContent
+                    // The dialog has no Radix trigger, so Radix gives the
+                    // focus to the page body when it closes.
+                    onOpenAutoFocus={() => {
+                        beforeHelp.current = document.activeElement;
+                    }}
+                    onCloseAutoFocus={(event) => {
+                        event.preventDefault();
+
+                        if (beforeHelp.current instanceof HTMLElement) {
+                            beforeHelp.current.focus();
+                        }
+                    }}
+                >
                     <DialogHeader>
                         <DialogTitle>Keyboard shortcuts</DialogTitle>
                         <DialogDescription>

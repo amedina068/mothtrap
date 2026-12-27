@@ -572,8 +572,9 @@ fn app_debug() -> Check {
     }
 }
 
-/// `TRUSTED_PROXIES=*`, or requests of a proxy on a private address that is not trusted, as from a
-/// proxy on the host in front of the Compose stack.
+/// `TRUSTED_PROXIES=*`, or requests that look like those of a proxy on a private address that is not
+/// trusted, as from a proxy on the host in front of the Compose stack. A client on the private network
+/// can send the same headers, so the text never says that the address is a proxy.
 async fn trusted_proxies() -> Check {
     let proxies = laravel::config().section::<Trust>().proxies();
 
@@ -589,12 +590,12 @@ async fn trusted_proxies() -> Check {
         return Check::warn(
             "trusted_proxies",
             format!(
-                "A reverse proxy at the private address {} sends requests, and the app does not trust it (last at {}). The app sees that address for each client, so the login limit and the ingest limits are one limit for all clients.",
+                "Requests with the signs of a reverse proxy come from the private address {}, and the app does not trust this address (last at {}). If it is your proxy, the app sees this address for each client, so the login limit and the ingest limits are one limit for all clients.",
                 record.address,
                 laravel::time::Timestamp::from_second(record.at).map_or_else(|_| record.at.to_string(), iso8601)
             ),
             format!(
-                "Set TRUSTED_PROXIES={} and start the container again. For a Compose stack, this address is the gateway of its Docker network.",
+                "Only if {0} is your reverse proxy, set TRUSTED_PROXIES={0} and start the container again. Never use the address of a client: that client can then send a false address to the IP limits. A proxy on the host has the address of the gateway of the Docker network.",
                 record.address
             ),
         );

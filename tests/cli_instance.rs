@@ -687,6 +687,18 @@ async fn doctor_warns_about_requests_from_an_untrusted_private_address(app: Appl
         proxies["fix"].as_str().unwrap().contains("TRUSTED_PROXIES=172.18.0.77"),
         "{proxies}"
     );
+    // A client on the private network can send the headers of a proxy too.
+    assert!(
+        proxies["fix"]
+            .as_str()
+            .unwrap()
+            .starts_with("Only if 172.18.0.77 is your reverse proxy, "),
+        "{proxies}"
+    );
+    assert!(
+        !proxies["message"].as_str().unwrap().contains("A reverse proxy at"),
+        "{proxies}"
+    );
 
     // After one day the record is old, and the check is ok again.
     app.travel(25.hours());

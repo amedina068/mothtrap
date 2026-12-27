@@ -193,14 +193,14 @@ describe('ConfirmPassword', () => {
         ).toHaveAttribute('action', '/user/confirm-password');
     });
 
-    it('tells to click again when a button sent the person here', () => {
+    it('tells to do the action again when a button sent the person here', () => {
         // After a POST, Laravel sends the user back to the last page, and
         // the action did not run (T-083a).
         render(<ConfirmPassword interrupted />);
 
         expect(
             screen.getByText(
-                'Enter your password to continue. Then click the button again.',
+                'Enter your password to continue. Then fill in the form or click the button again.',
             ),
         ).toBeInTheDocument();
     });

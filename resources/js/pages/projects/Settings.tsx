@@ -103,11 +103,63 @@ function NameForm({
     );
 }
 
+/** `password, token and 2 more`. */
+function shortList(names: string[]): string {
+    const more = names.length - 3;
+
+    return more > 0
+        ? `${names.slice(0, 3).join(', ')} and ${more} more`
+        : names.join(', ');
+}
+
+/**
+ * True when the own rule hides each spelling of the allowed key. The key
+ * `user_token` also allows `userToken`, which the rule `user_token` does
+ * not hide, and the rule `token` does.
+ */
+function hides(rule: string, allowed: string): boolean {
+    const normal = (name: string) => name.toLowerCase().replace(/[-\s]/g, '_');
+    const name = normal(allowed);
+
+    return [name, name.replaceAll('_', '')].every((spelling) =>
+        spelling.includes(normal(rule)),
+    );
+}
+
+/**
+ * What the filter hides. With an allowed key, the text does not say that
+ * passwords are hidden, because the key can have one. An own rule wins over
+ * an allowed key. If the default rules are off, only the own rules work.
+ */
+function filterSummary(project: ProjectSettings): string {
+    const { scrub_rules: rules, scrub_allow: allowed } = project;
+
+    if (!project.scrub_defaults) {
+        return rules.length === 0
+            ? 'Passwords and tokens are not hidden.'
+            : `The default filter rules are off. Hidden: only keys with ${shortList(rules)}.`;
+    }
+
+    const shown = allowed.filter(
+        (name) => !rules.some((rule) => hides(rule, name)),
+    );
+
+    return [
+        shown.length === 0
+            ? 'Passwords and tokens are hidden.'
+            : `The default filter rules are on. Not hidden: ${shortList(shown)}.`,
+        project.hide_emails && 'Email addresses are hidden.',
+        rules.length > 0 &&
+            `${rules.length} own ${rules.length === 1 ? 'filter rule' : 'filter rules'}.`,
+    ]
+        .filter(Boolean)
+        .join(' ');
+}
+
 /** The present values of the closed part, in short sentences. */
 function advancedSummary(project: ProjectSettings): string {
     const { rate_limit_per_minute: rate, issue_limit_per_minute: perIssue } =
         project;
-    const ownRules = project.scrub_rules.length + project.scrub_allow.length;
     const days = project.event_retention_days;
 
     return [
@@ -118,14 +170,7 @@ function advancedSummary(project: ProjectSettings): string {
         perIssue === null
             ? 'No limit for each issue.'
             : `At most ${formatNumber(perIssue)} for each issue.`,
-        project.scrub_defaults
-            ? 'Passwords and tokens are hidden.'
-            : 'Passwords and tokens are not hidden.',
-        project.scrub_defaults &&
-            project.hide_emails &&
-            'Email addresses are hidden.',
-        ownRules > 0 &&
-            `${ownRules} own ${ownRules === 1 ? 'filter rule' : 'filter rules'}.`,
+        filterSummary(project),
     ]
         .filter(Boolean)
         .join(' ');

@@ -24,10 +24,13 @@ const project: ProjectSettings = {
     hide_emails: false,
 };
 
-function renderPage(update = true): void {
+function renderPage(
+    update = true,
+    changes: Partial<ProjectSettings> = {},
+): void {
     render(
         <Settings
-            project={project}
+            project={{ ...project, ...changes }}
             platforms={[{ value: 'laravel', label: 'Laravel' }]}
             environments={[]}
             omitted_environments={0}
@@ -72,6 +75,56 @@ describe('project settings page', () => {
         expect(advanced().querySelector('summary')).toHaveTextContent(
             'Events stay 90 days. At most 600 events each minute. No limit for each issue. Passwords and tokens are hidden. 1 own filter rule.',
         );
+    });
+
+    it.each<[string, Partial<ProjectSettings>, string]>([
+        [
+            'names the allowed keys, and does not say that passwords are hidden',
+            { scrub_rules: [], scrub_allow: ['password', 'token'] },
+            'The default filter rules are on. Not hidden: password, token.',
+        ],
+        [
+            'counts the own rules apart from the allowed keys',
+            { scrub_rules: ['iban', 'phone'], scrub_allow: ['session_kind'] },
+            'The default filter rules are on. Not hidden: session_kind. 2 own filter rules.',
+        ],
+        [
+            'shortens a long list of allowed keys',
+            { scrub_rules: [], scrub_allow: ['a', 'b', 'c', 'd', 'e'] },
+            'The default filter rules are on. Not hidden: a, b, c and 2 more.',
+        ],
+        [
+            // An own rule wins over an allowed key.
+            'does not name an allowed key that an own rule hides',
+            { scrub_rules: ['Token'], scrub_allow: ['user_token'] },
+            'Passwords and tokens are hidden. 1 own filter rule.',
+        ],
+        [
+            // The rule does not hide the key `userToken`.
+            'names an allowed key that an own rule hides only in one spelling',
+            { scrub_rules: ['user_token'], scrub_allow: ['user_token'] },
+            'The default filter rules are on. Not hidden: user_token. 1 own filter rule.',
+        ],
+        [
+            'says that nothing is hidden when the default rules are off',
+            {
+                scrub_defaults: false,
+                hide_emails: true,
+                scrub_rules: [],
+                scrub_allow: ['password'],
+            },
+            'Passwords and tokens are not hidden.',
+        ],
+        [
+            'names the own rules when the default rules are off',
+            { scrub_defaults: false, scrub_rules: ['password', 'iban'] },
+            'The default filter rules are off. Hidden: only keys with password, iban.',
+        ],
+    ])('%s', (_name, changes, expected) => {
+        renderPage(true, changes);
+
+        const text = advanced().querySelector('summary')!.textContent!;
+        expect(text.slice(text.indexOf('each issue. ') + 12)).toBe(expected);
     });
 
     it('saves the name and keeps the saved advanced settings', () => {

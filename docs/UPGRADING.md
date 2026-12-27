@@ -231,7 +231,7 @@ The ingest waits for the migrations and keeps the new events in the spool. The m
 
 ### Email
 
-Mothtrap no longer sends with SMTP. If `MAIL_MAILER` is `smtp` or `failover`, change the mailer to Amazon SES or Resend. See [Run in production](../README.md#run-in-production) for the variables. Until the change, the instance takes events, but the emails do not leave the server. The Channels page and `mothtrap doctor` show a warning.
+Mothtrap no longer sends with SMTP. If `MAIL_MAILER` is `smtp` or `failover`, change the mailer to Amazon SES or Resend. See [Set up email](../README.md#set-up-email) for the variables. Until the change, the instance takes events, but the emails do not leave the server. The Channels page and `mothtrap doctor` show a warning.
 
 ### API tokens
 
@@ -260,5 +260,6 @@ The OpenAPI document had some wrong types. If you generated a client from it, ge
 ### Settings, passwords and doctor
 
 - **Project settings.** The retention, the limits and the PII rules are now in **Advanced** on the settings page of the project. The values do not change.
-- **Passwords.** A new password needs 12 characters or more and has no other rule. The passwords that you have continue to work.
+- **Passwords.** A new password needs 12 characters or more. The app refuses a common password, for example `password1234`, and the email of the account. The passwords that you have continue to work.
 - **`doctor`.** The `mail` check is `ok` when the server has no mailer and no active email channel. If a script expects `warn` there, change the script. A `trusted_proxies` warning that v0.11 recorded goes away with the upgrade.
+- **The nginx config.** The new config of the installer also sends `X-Real-IP`. With an http `APP_URL`, `doctor` finds nginx only by this header. A config that you have continues to work. To add the header, put `proxy_set_header X-Real-IP $remote_addr;` in the `location` block.
