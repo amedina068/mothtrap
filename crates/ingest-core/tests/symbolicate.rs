@@ -427,7 +427,7 @@ const NAMES: [((&str, u64), &str); 6] = [
 /// All the maps of the two builds, by the name of an upload.
 fn vite_maps() -> ByName {
     let mut maps = HashMap::new();
-    for build in ["one", "two", "broken"] {
+    for build in ["one", "two", "broken", "vendor", "grown", "raw"] {
         for entry in std::fs::read_dir(fixture("vite").join(build)).expect("the build") {
             let path = entry.expect("a file").path();
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -664,6 +664,151 @@ fn a_newer_frame_of_a_library_or_of_a_bundler_file_is_no_proof() {
     assert_eq!(in_app(&[STACK_ONE[0], STACK_ONE[2]]), [true, false]);
     assert_eq!(in_app(&[STACK_ONE[0], STACK_TWO[0]]), [true, false]);
     assert_eq!(in_app(&STACK_ONE), [false, true, false], "the page is a proof");
+}
+
+/// The maps of the builds, as the debug ids find them.
+struct ByFile(ByName);
+
+impl Maps for ByFile {
+    fn map_for(&mut self, url: &str, debug_id: Option<&str>) -> Option<Arc<SourceMap>> {
+        self.0.map_for(url, debug_id)
+    }
+
+    fn by_debug_id(&self) -> bool {
+        true
+    }
+}
+
+/// The event of a stack of `vite/stacks.txt`. A line has the form `at total (URL:1:41)`, `at URL:1:41` or
+/// `total@URL:1:41`.
+fn real_event(title: &str) -> Event {
+    let text = std::fs::read_to_string(fixture("vite/stacks.txt")).unwrap();
+    let (_, stack) = text.split_once(&format!("{title}: ")).expect("the stack");
+    let lines = stack.lines().skip(1).take_while(|line| line.starts_with(' '));
+    let mut stack: Vec<Value> = lines
+        .map(|line| {
+            let line = line.trim().trim_end_matches(')');
+            let (name, place) = line.split_at(line.find("https://").expect("a URL"));
+            let name = name.trim_start_matches("at ").trim_end_matches([' ', '(', '@']);
+            let mut place = place.rsplitn(3, ':');
+            let mut number = || place.next().unwrap().parse::<u64>().unwrap();
+            let (column, line) = (number(), number());
+            let url = place.next().unwrap();
+            let mut frame =
+                json!({ "abs_path": url, "filename": url, "lineno": line, "colno": column, "in_app": true });
+            if !name.is_empty() {
+                frame["function"] = json!(name);
+            }
+            frame
+        })
+        .collect();
+    stack.reverse();
+    js_event(json!({
+        "exception": { "values": [
+            { "type": "RangeError", "value": "The cart is empty", "stacktrace": { "frames": stack } }
+        ] },
+    }))
+}
+
+fn in_app(event: &Event) -> Vec<bool> {
+    frames(event).iter().map(|frame| frame.in_app).collect()
+}
+
+/// In `vendor`, the code of Vite is before the first token of its line. In `grown`, the app has more code, so
+/// the minifier gives other names, and a token with no source is before the code of Vite. In `raw`, the line
+/// has no token. The map of a debug id is of exactly this file, so the three are the same code.
+#[test]
+fn with_a_debug_id_a_position_with_no_token_has_no_source() {
+    // Firefox also gives the function that called `then`, and the function that called `import()`.
+    let browsers = [
+        ("chromium", vec![false, true, true]),
+        ("firefox", vec![true, false, false, true, true]),
+    ];
+    for (browser, expected) in browsers {
+        let mut fingerprints = Vec::new();
+        for build in ["vendor", "grown", "raw"] {
+            let mut event = real_event(&format!("{build}, {browser}"));
+            symbolicate::symbolicate(&mut event, &mut ByFile(vite_maps()));
+
+            assert_eq!(in_app(&event), expected, "{build}, {browser}");
+            fingerprints.push(grouping::group(&event).fingerprint);
+        }
+        fingerprints.dedup();
+        assert_eq!(fingerprints.len(), 1, "{browser}: one error is one issue");
+    }
+}
+
+/// The map of a release can be of another build, so a position with no token stays as before.
+#[test]
+fn with_the_map_of_a_release_a_position_with_no_token_stays_code_of_the_app() {
+    for title in ["vendor, chromium", "vendor, firefox", "raw, chromium", "raw, firefox"] {
+        let mut event = real_event(title);
+        symbolicate::symbolicate(&mut event, &mut vite_maps());
+
+        assert!(in_app(&event).iter().all(|in_app| *in_app), "{title}");
+    }
+}
+
+/// The hashes are from the code before the rule: the hash of all the frames, and the two hashes of
+/// version 1.
+#[test]
+fn with_a_debug_id_an_event_finds_its_old_issue() {
+    let hashes: Vec<[String; 3]> = ["vendor, chromium", "vendor, firefox", "raw, firefox"]
+        .into_iter()
+        .map(|title| {
+            let mut event = real_event(title);
+            symbolicate::symbolicate(&mut event, &mut ByFile(vite_maps()));
+            let (fingerprint, secondary) = grouping::hashes(&event, Version::One);
+            [
+                grouping::hashes(&event, Version::Two).1.unwrap(),
+                fingerprint,
+                secondary.unwrap(),
+            ]
+        })
+        .collect();
+
+    assert_eq!(
+        hashes,
+        [
+            [
+                "be60ecf4bf31c6e747ba5bb7ca9856fd86fe9c37ab687a8ec652300bb7cd60de",
+                "4948b60b2c4389f1fbac06d0611de707c29f9456e70f4d7184ca1e3244668aa7",
+                "125d5d5d6a2bf5e90507d63eddd4fd6f3d92fc8dafc039c84c4ef723d8f9b069"
+            ],
+            [
+                "8e6fcf3d423865a4c5b8b73ade7c19620979af970fbd5277036b1bff5f0e35a6",
+                "e48bff2a06e32b9a71ebcd64da78302711d4274bc7f11071c2b0d63a621c8a90",
+                "f050eaddf85d11a56f0b4d096c90a4e88cb5741256a18247970e73e012d8a2cb"
+            ],
+            [
+                "ffbe81adfb3b8dcefc7840797696656f890a36089a6958f18385100a59c4b6ca",
+                "e37d7fcd911e74e3817c0536b76d923a83be72fe1e1b54f8ee5bfedb8d0d4958",
+                "0bfafc83f848ae0070a46db04313a0fe9783342ca6667dce7b9dcc4dcc4d5887"
+            ]
+        ]
+    );
+}
+
+/// The newer source of the app is necessary for a map of a debug id too. A map does not name the last lines
+/// of a file when they have no source, so a line after the last token is the same as a line with no token.
+#[test]
+fn with_a_debug_id_a_position_with_no_token_needs_a_newer_source_of_the_app() {
+    let at_line = |line: u64, function: Option<&str>, stack: &[(&str, u64)]| {
+        let mut event = vite_event("The cart is empty", stack);
+        let oldest = event.frames_mut().next().unwrap();
+        oldest.lineno = Some(line);
+        oldest.function = function.map(str::to_owned);
+        symbolicate::symbolicate(&mut event, &mut ByFile(vite_maps()));
+        in_app(&event)
+    };
+
+    assert_eq!(at_line(9, None, &STACK_ONE), [false, true, true]);
+    assert_eq!(
+        at_line(9, None, &STACK_ONE[..1]),
+        [true],
+        "a person must see this frame"
+    );
+    assert_eq!(at_line(9, Some("parsed"), &STACK_ONE), [true; 3], "a name of the app");
 }
 
 /// A position that the map does not have can come from a wrong map. So a person sees the frame as before.

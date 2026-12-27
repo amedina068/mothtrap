@@ -218,7 +218,8 @@ The ingest waits for the migrations and keeps the new events in the spool. The m
 - **The code of a bundler.** A frame in the helper code of Vite 8 or Rolldown is no longer code of the app. This can change the group of an error only for browser apps that have such a frame. An app that you build with Vite 8 and that uses `import()` is the usual case. The issues and the events that you have do not change.
   - Most errors stay in their issue, because the next event finds it by all its frames.
   - An error whose only app frames were in the files `preload-helper`, `modulepreload-polyfill` or `rolldown-runtime` of a build opens a new issue one time.
-  - If a build after the upgrade moves the helper code to another file, an error with an older issue opens a new issue one time. After that, a move of the helper code does not change the issue.
+  - If a build after the upgrade moves the helper code to another file, or gives it another short name, an error with an older issue opens a new issue one time. After that, such a build does not change the issue.
+  - The rule finds the helper code in all builds only when the source maps have debug IDs. The plugin `@mothtrap/vite` adds them.
 
 ### Mute, delete and discard
 

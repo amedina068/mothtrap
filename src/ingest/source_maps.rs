@@ -268,19 +268,19 @@ impl SourceMaps {
     }
 
     /// The row of the map of a frame: the map of the debug id, else the map of the release whose
-    /// `source_file` is the best candidate of the URL.
-    fn row(&self, project_id: i64, release: Option<&str>, url: &str, debug_id: Option<&str>) -> Option<MapRow> {
+    /// `source_file` is the best candidate of the URL. The second value is true for the debug id.
+    fn row(&self, project_id: i64, release: Option<&str>, url: &str, debug_id: Option<&str>) -> Option<(MapRow, bool)> {
         let state = self.lock();
         if let Some(debug_id) = debug_id
             && let Some((_, Some(row))) = state.debug_ids.get(&(project_id, debug_id.to_owned()))
         {
-            return Some(row.clone());
+            return Some((row.clone(), true));
         }
         let (_, rows) = state.releases.get(&(project_id, release?.to_owned()))?;
         symbolicate::candidates(url)
             .iter()
             .find_map(|name| rows.iter().find(|row| row.source_file == *name))
-            .cloned()
+            .map(|row| (row.clone(), false))
     }
 
     /// What the memory has about the map of the row.
@@ -364,6 +364,7 @@ impl Batch {
             release: release.map(str::to_owned),
             maps: HashMap::new(),
             bytes: 0,
+            by_debug_id: false,
             over_limit: false,
         }
     }
@@ -404,21 +405,29 @@ pub struct Resolver<'a> {
     maps: HashMap<String, Option<Arc<SourceMap>>>,
     /// The size of the files of `maps`.
     bytes: u64,
+    /// True when the last lookup found its map by the debug id.
+    by_debug_id: bool,
     /// True when the last lookup gave no map because of [`EVENT_BYTES`].
     over_limit: bool,
 }
 
 impl Maps for Resolver<'_> {
+    fn by_debug_id(&self) -> bool {
+        self.by_debug_id
+    }
+
     fn over_limit(&self) -> bool {
         self.over_limit
     }
 
     fn map_for(&mut self, url: &str, debug_id: Option<&str>) -> Option<Arc<SourceMap>> {
         self.over_limit = false;
-        let row = self
+        self.by_debug_id = false;
+        let (row, by_debug_id) = self
             .batch
             .maps
             .row(self.project_id, self.release.as_deref(), url, debug_id)?;
+        self.by_debug_id = by_debug_id;
         let map = if let Some(map) = self.maps.get(&row.sha256) {
             map.clone()
         } else {

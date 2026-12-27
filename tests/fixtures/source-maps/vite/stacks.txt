@@ -20,3 +20,33 @@ broken, openCart: RangeError: The cart is empty
     at Module.e (https://shop.example.com/build/cart-DFBrzpRk.js:1:41)
     at https://shop.example.com/build/broken-CAd71Ube.js:1:2487
     at https://shop.example.com/build/broken-CAd71Ube.js:1:2435
+vendor, chromium: RangeError: The cart is empty
+    at Module.e (https://shop.example.com/build/cart-DFBrzpRk.js:1:41)
+    at https://shop.example.com/build/shop-Do9BFDEo.js:1:2527
+    at https://shop.example.com/build/shop-Do9BFDEo.js:1:2399
+grown, chromium: RangeError: The cart is empty
+    at Module.e (https://shop.example.com/build/cart-DFBrzpRk.js:1:41)
+    at https://shop.example.com/build/grown-UME88UU5.js:1:2837
+    at https://shop.example.com/build/grown-UME88UU5.js:1:2709
+raw, chromium: RangeError: The cart is empty
+    at Module.total (https://shop.example.com/build/cart-C3Uwm73I.js:3:36)
+    at https://shop.example.com/build/shop-CE2D0y7D.js:145:89
+    at https://shop.example.com/build/shop-CE2D0y7D.js:142:123
+vendor, firefox: RangeError: The cart is empty
+    e@https://shop.example.com/build/cart-DFBrzpRk.js:1:41
+    openCart/</</<@https://shop.example.com/build/shop-Do9BFDEo.js:1:2527
+    o/<@https://shop.example.com/build/shop-Do9BFDEo.js:1:2396
+    promise callback*o@https://shop.example.com/build/shop-Do9BFDEo.js:1:2388
+    openCart@https://shop.example.com/build/shop-Do9BFDEo.js:1:2478
+grown, firefox: RangeError: The cart is empty
+    e@https://shop.example.com/build/cart-DFBrzpRk.js:1:41
+    openCart/</</<@https://shop.example.com/build/grown-UME88UU5.js:1:2837
+    d/<@https://shop.example.com/build/grown-UME88UU5.js:1:2706
+    promise callback*d@https://shop.example.com/build/grown-UME88UU5.js:1:2698
+    openCart@https://shop.example.com/build/grown-UME88UU5.js:1:2788
+raw, firefox: RangeError: The cart is empty
+    total@https://shop.example.com/build/cart-C3Uwm73I.js:3:36
+    openCart/</</<@https://shop.example.com/build/shop-CE2D0y7D.js:145:89
+    __vitePreloadThunk/<@https://shop.example.com/build/shop-CE2D0y7D.js:142:116
+    promise callback*__vitePreloadThunk@https://shop.example.com/build/shop-CE2D0y7D.js:142:100
+    openCart@https://shop.example.com/build/shop-CE2D0y7D.js:145:9

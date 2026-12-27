@@ -36,6 +36,12 @@ pub trait Maps {
     /// `debug_meta`, when the event has one. `None` when no map matches.
     fn map_for(&mut self, url: &str, debug_id: Option<&str>) -> Option<Arc<SourceMap>>;
 
+    /// True when the last `map_for` found the map by the debug id. The map is then of exactly this file. A
+    /// map of the release and the name of the file can be of another build.
+    fn by_debug_id(&self) -> bool {
+        false
+    }
+
     /// True when the last `map_for` gave no map because the event is over its limit of map files.
     fn over_limit(&self) -> bool {
         false
@@ -238,7 +244,7 @@ enum Lookup {
     Original(Box<Original>),
     /// The bundler wrote the code of the file, and it makes no map for it.
     Bundler,
-    /// The token of the position has no source. It is the code that the bundler puts between the
+    /// The map has no source for the position. It is the code that the bundler puts between the
     /// modules, or a module of the app whose plugin gave no map.
     NoSource,
     /// No map, or a position that the map does not have. The frame stays as the event sent it.
@@ -269,9 +275,7 @@ fn symbolicate_stack(
             let lookup = lookup(frame, debug_ids, maps, scopes, &mut skipped);
             frame.source_map_skipped = skipped;
             match lookup {
-                Lookup::NoSource if newer_source && has_no_name(frame.function.as_deref().unwrap_or("")) => {
-                    Lookup::Bundler
-                }
+                Lookup::NoSource if newer_source && !names_a_function(frame.function.as_deref()) => Lookup::Bundler,
                 Lookup::Original(original) => {
                     newer_source |= frame.in_app && !original.path.as_deref().is_some_and(is_library);
                     Lookup::Original(original)
@@ -334,12 +338,14 @@ fn lookup(
         *skipped = maps.over_limit();
         return Lookup::Unknown;
     };
-    // A position before the first token of its line can come from a wrong map, so a person must see it.
+    // A position with no token can come from a wrong map, so a person must see it. The map of a debug id is
+    // the map of this file, so there the position has no source.
+    let exact = maps.by_debug_id();
     let Some(token) = map
         .lookup_token(line, column)
         .filter(|token| token.get_dst_line() == line)
     else {
-        return Lookup::Unknown;
+        return if exact { Lookup::NoSource } else { Lookup::Unknown };
     };
     if !token.has_source() {
         return Lookup::NoSource;
@@ -433,6 +439,12 @@ fn apply(frame: &mut Frame, original: Original, caller_name: Option<String>) {
     frame.pre_context = pre.filter(|lines| !lines.is_empty());
     frame.context_line = line;
     frame.post_context = post.filter(|lines| !lines.is_empty());
+}
+
+/// True for the name of the function that ran. Firefox also gives the function that started an async call:
+/// `promise callback*o`. This function is not the caller, and the code of Vite has such a frame.
+fn names_a_function(function: Option<&str>) -> bool {
+    function.is_some_and(|name| !has_no_name(name) && !name.contains('*'))
 }
 
 /// True for the source of a package.
