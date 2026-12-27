@@ -26,6 +26,9 @@ type KeysProps = {
     project: ProjectRef;
     keys: ProjectKey[];
     mothtrap: { url: string };
+    project_rate_limit: number | null;
+    /** The limit when the key and the project have none. Null is no limit. */
+    default_rate_limit: number | null;
     can: { manage: boolean };
 };
 
@@ -41,7 +44,14 @@ function serverFirst(left: ProjectKey, right: ProjectKey): number {
     return rank(left) - rank(right) || left.id - right.id;
 }
 
-export default function Keys({ project, keys, mothtrap, can }: KeysProps) {
+export default function Keys({
+    project,
+    keys,
+    mothtrap,
+    project_rate_limit: projectRateLimit,
+    default_rate_limit: defaultRateLimit,
+    can,
+}: KeysProps) {
     const heading = useRef<HTMLHeadingElement>(null);
     const { run, processing } = useMutation();
     const [rotating, setRotating] = useState({
@@ -74,6 +84,8 @@ export default function Keys({ project, keys, mothtrap, can }: KeysProps) {
     const sortedKeys = [...keys].sort(serverFirst);
 
     const listProps = {
+        projectRateLimit,
+        defaultRateLimit,
         canManage: can.manage,
         onRotate: (key: ProjectKey) => setRotating({ open: true, key }),
         onEdit: (key: ProjectKey) => openForm(key),
@@ -169,6 +181,8 @@ export default function Keys({ project, keys, mothtrap, can }: KeysProps) {
                     }
                     projectId={project.id}
                     projectKey={form.projectKey}
+                    projectRateLimit={projectRateLimit}
+                    defaultRateLimit={defaultRateLimit}
                     onFlash={readServerToken}
                 />
             )}

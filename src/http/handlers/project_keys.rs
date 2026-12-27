@@ -21,6 +21,7 @@ use serde_json::json;
 use crate::actions::project_keys::{self, KeyChanges, OriginsError};
 use crate::http::access::ProjectManager;
 use crate::http::toast_success;
+use crate::ingest::config::IngestConfig;
 use crate::models::{KeyKind, KeyScope, KeyValue, ProjectId, ProjectKey};
 use crate::queries;
 use crate::services::project_access::{self, ProjectMember};
@@ -110,6 +111,8 @@ pub async fn index(ProjectMember { project, role }: ProjectMember) -> laravel::R
             project => json!({ "id": project.id, "name": project.name }),
             keys,
             mothtrap => json!({ "url": project_urls::mothtrap() }),
+            project_rate_limit => project.rate_limit_per_minute,
+            default_rate_limit => laravel::config().section::<IngestConfig>().page_rate_limit(),
             can => json!({ "manage": role >= project_access::MANAGE }),
         },
     ))

@@ -26,6 +26,8 @@ import type {
 type SettingsProps = {
     project: ProjectSettings;
     platforms: PlatformOption[];
+    /** The limit when the key and the project have none. Null is no limit. */
+    default_rate_limit: number | null;
     environments: ProjectEnvironment[];
     /** The number of environments that `environments` does not have. */
     omitted_environments: number;
@@ -156,10 +158,15 @@ function filterSummary(project: ProjectSettings): string {
         .join(' ');
 }
 
+const OVER_THE_LIMIT = 'Over the limit, the SDK gets 429 with Retry-After.';
+
 /** The present values of the closed part, in short sentences. */
-function advancedSummary(project: ProjectSettings): string {
-    const { rate_limit_per_minute: rate, issue_limit_per_minute: perIssue } =
-        project;
+function advancedSummary(
+    project: ProjectSettings,
+    defaultRateLimit: number | null,
+): string {
+    const rate = project.rate_limit_per_minute ?? defaultRateLimit;
+    const perIssue = project.issue_limit_per_minute;
     const days = project.event_retention_days;
 
     return [
@@ -204,10 +211,12 @@ function Group({
 function AdvancedForm({
     project,
     platforms,
+    defaultRateLimit,
     canUpdate,
 }: {
     project: ProjectSettings;
     platforms: PlatformOption[];
+    defaultRateLimit: number | null;
     canUpdate: boolean;
 }) {
     const { name, ...saved } = savedValues(project);
@@ -224,7 +233,7 @@ function AdvancedForm({
     return (
         <Advanced
             id="advanced-heading"
-            summary={advancedSummary(project)}
+            summary={advancedSummary(project, defaultRateLimit)}
             hasError={Object.keys(errors).length > 0}
         >
             <form
@@ -267,7 +276,11 @@ function AdvancedForm({
                             type="number"
                             inputMode="numeric"
                             min={1}
-                            placeholder="No limit"
+                            placeholder={
+                                defaultRateLimit === null
+                                    ? 'No limit'
+                                    : `${formatNumber(defaultRateLimit)} (default)`
+                            }
                             value={form.data.rate_limit_per_minute}
                             onChange={(event) =>
                                 form.setData(
@@ -275,7 +288,11 @@ function AdvancedForm({
                                     event.target.value,
                                 )
                             }
-                            hint="Over the limit, the SDK gets 429 with Retry-After."
+                            hint={
+                                defaultRateLimit === null
+                                    ? OVER_THE_LIMIT
+                                    : `To accept more events, type a higher number. ${OVER_THE_LIMIT}`
+                            }
                             error={form.errors.rate_limit_per_minute}
                             disabled={disabled}
                         />
@@ -368,6 +385,7 @@ function AdvancedForm({
 export default function Settings({
     project,
     platforms,
+    default_rate_limit: defaultRateLimit,
     environments,
     omitted_environments,
     repository,
@@ -438,6 +456,7 @@ export default function Settings({
                 <AdvancedForm
                     project={project}
                     platforms={platforms}
+                    defaultRateLimit={defaultRateLimit}
                     canUpdate={can.update}
                 />
 

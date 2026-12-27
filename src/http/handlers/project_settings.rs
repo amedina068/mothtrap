@@ -13,6 +13,7 @@ use crate::actions::update_project::{self, Settings};
 use crate::http::access::ProjectManager;
 use crate::http::handlers::projects;
 use crate::http::toast_success;
+use crate::ingest::config::IngestConfig;
 use crate::integrations::github::tokens::{self, Scope};
 use crate::integrations::github::{client, linked};
 use crate::models::{Deploy, GithubApp, GithubInstallation, OrganizationId, ProjectId};
@@ -121,6 +122,7 @@ pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Re
                 "hide_emails": project.hide_emails,
             }),
             platforms => platforms::options(),
+            default_rate_limit => laravel::config().section::<IngestConfig>().page_rate_limit(),
             environments,
             omitted_environments,
             repository => inertia::defer(async move || repository(project_id).await),

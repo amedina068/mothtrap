@@ -26,6 +26,8 @@ function renderList(canManage: boolean) {
         <KeyList
             keys={[key]}
             canManage={canManage}
+            projectRateLimit={null}
+            defaultRateLimit={1000}
             onRotate={vi.fn()}
             onEdit={onEdit}
             onToggle={vi.fn()}
@@ -37,6 +39,48 @@ function renderList(canManage: boolean) {
 }
 
 describe('KeyList', () => {
+    it.each<[string, number | null, number | null, number | null, string]>([
+        ['its own limit', 5000, 600, 1000, 'Limit: 5,000 events a minute.'],
+        [
+            'the limit of the project',
+            null,
+            600,
+            1000,
+            'Limit of the project: 600 events a minute.',
+        ],
+        [
+            'the default limit',
+            null,
+            null,
+            1000,
+            'Default limit of the project: 1,000 events a minute.',
+        ],
+        [
+            'no limit when the default is off',
+            null,
+            null,
+            null,
+            'No rate limit.',
+        ],
+    ])('shows %s', (_name, own, projectLimit, defaultLimit, text) => {
+        render(
+            <KeyList
+                keys={[{ ...key, rate_limit_per_minute: own }]}
+                canManage
+                projectRateLimit={projectLimit}
+                defaultRateLimit={defaultLimit}
+                onRotate={vi.fn()}
+                onEdit={vi.fn()}
+                onToggle={vi.fn()}
+                busy={() => false}
+            />,
+        );
+
+        expect(screen.getByText(/limit/i)).toHaveTextContent(
+            `${text} Last used never.`,
+        );
+    });
+
     it('opens the edit form of the key', () => {
         const onEdit = renderList(true);
 
@@ -79,6 +123,8 @@ describe('KeyList with Mothtrap keys', () => {
             <KeyList
                 keys={[serverKey, browserKey]}
                 canManage={canManage}
+                projectRateLimit={null}
+                defaultRateLimit={1000}
                 onRotate={vi.fn()}
                 onEdit={vi.fn()}
                 onToggle={vi.fn()}
@@ -134,6 +180,8 @@ describe('KeyList with Mothtrap keys', () => {
             <KeyList
                 keys={[{ ...browserKey, name: 'Web' }]}
                 canManage
+                projectRateLimit={null}
+                defaultRateLimit={1000}
                 onRotate={vi.fn()}
                 onEdit={vi.fn()}
                 onToggle={vi.fn()}
@@ -150,6 +198,8 @@ describe('KeyList with a server key from a browser page', () => {
             <KeyList
                 keys={keys}
                 canManage
+                projectRateLimit={null}
+                defaultRateLimit={1000}
                 onRotate={vi.fn()}
                 onEdit={vi.fn()}
                 onToggle={vi.fn()}
@@ -199,6 +249,8 @@ describe('KeyList allowed origins', () => {
             <KeyList
                 keys={keys}
                 canManage={canManage}
+                projectRateLimit={null}
+                defaultRateLimit={1000}
                 onRotate={vi.fn()}
                 onEdit={onEdit}
                 onToggle={vi.fn()}

@@ -36,6 +36,58 @@ fn valid_settings() -> Value {
     })
 }
 
+fn other_default_app() -> Application {
+    app::testing::configure()
+        .with_envs([("MOTHTRAP_DEFAULT_RATE_LIMIT", "250")])
+        .create()
+}
+
+fn no_default_app() -> Application {
+    app::testing::configure()
+        .with_envs([("MOTHTRAP_DEFAULT_RATE_LIMIT", "0")])
+        .create()
+}
+
+/// The settings page and the Keys page of a project with no limit show the default of the ingest.
+async fn assert_default_rate_limit(app: &Application, expected: Value) -> laravel::Result<()> {
+    let (user, _, mut project) = project_workspace(Role::Admin).await?;
+    let changes = SettingsPatch {
+        rate_limit_per_minute: Some(None),
+        ..SettingsPatch::default()
+    };
+    update_project::patch_settings(&mut project, changes).await?;
+
+    app.get(format!("/projects/{}/settings", project.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("project.rate_limit_per_minute", json!(null))
+        .equals("default_rate_limit", expected.clone());
+    app.get(format!("/projects/{}/keys", project.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("project_rate_limit", json!(null))
+        .equals("default_rate_limit", expected);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_pages_show_the_default_rate_limit(app: Application) -> laravel::Result<()> {
+    assert_default_rate_limit(&app, json!(1000)).await
+}
+
+#[laravel::test(app = other_default_app)]
+async fn the_pages_show_the_default_rate_limit_of_the_environment(app: Application) -> laravel::Result<()> {
+    assert_default_rate_limit(&app, json!(250)).await
+}
+
+#[laravel::test(app = no_default_app)]
+async fn the_pages_show_no_default_rate_limit_when_it_is_off(app: Application) -> laravel::Result<()> {
+    assert_default_rate_limit(&app, json!(null)).await
+}
+
 #[laravel::test]
 async fn the_settings_page_and_update(app: Application) -> laravel::Result<()> {
     let (user, _, project) = project_workspace(Role::Admin).await?;

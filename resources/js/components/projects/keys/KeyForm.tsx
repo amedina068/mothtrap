@@ -15,6 +15,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import type { MutationOptions } from '@/hooks/use-mutation';
 import { useSaveFailure } from '@/hooks/use-request-failure';
+import { formatNumber } from '@/lib/format';
 import { keyPhrase } from '@/lib/key-names';
 import { update } from '@/routes/projects/keys';
 import type { ProjectKey } from '@/types/projects';
@@ -25,6 +26,8 @@ type KeyFormProps = {
     projectId: number;
     /** The key that the form changes. */
     projectKey: ProjectKey;
+    projectRateLimit: number | null;
+    defaultRateLimit: number | null;
     /** Reads a server key from the flash of the save. */
     onFlash: MutationOptions['onFlash'];
 };
@@ -40,9 +43,37 @@ export function originList(text: string): string[] {
         .filter((origin) => origin !== '');
 }
 
-/** An empty limit is no limit. */
+/** An empty limit is no limit of the key itself. */
 function limitValue(limit: string): number | null {
     return limit.trim() === '' ? null : Number(limit);
+}
+
+/**
+ * Which limit applies to the key. The limit of the project always applies.
+ * The default applies only when the key and the project have no limit.
+ */
+function limitHelp(
+    project: number | null,
+    byDefault: number | null,
+): { placeholder: string; hint: string } {
+    if (project !== null) {
+        return {
+            placeholder: `${formatNumber(project)} (project)`,
+            hint: `The limit of the project also applies: ${formatNumber(project)} events each minute.`,
+        };
+    }
+
+    if (byDefault === null) {
+        return {
+            placeholder: 'No limit',
+            hint: 'If it is empty, the key has no limit.',
+        };
+    }
+
+    return {
+        placeholder: `${formatNumber(byDefault)} (default)`,
+        hint: `If it is empty, the default of the project applies: ${formatNumber(byDefault)} events each minute. A limit here replaces the default.`,
+    };
 }
 
 /**
@@ -54,6 +85,8 @@ export function KeyForm({
     onOpenChange,
     projectId,
     projectKey,
+    projectRateLimit,
+    defaultRateLimit,
     onFlash,
 }: KeyFormProps) {
     // Only a Mothtrap browser key can have allowed origins.
@@ -140,12 +173,11 @@ export function KeyForm({
                         name="rate_limit_per_minute"
                         id="key-limit"
                         label="Rate limit (events each minute)"
-                        hint="Leave it empty for no limit on the key. The limit of the project still applies."
+                        {...limitHelp(projectRateLimit, defaultRateLimit)}
                         type="number"
                         inputMode="numeric"
                         min={1}
                         max={1000000}
-                        placeholder="No limit"
                         value={form.data.rate_limit_per_minute}
                         error={errors.rate_limit_per_minute}
                         onChange={(event) =>

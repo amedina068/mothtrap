@@ -380,7 +380,7 @@ QA steps:
 5. Send a batch to `POST /api/ingest/v1/batch` with the new server key, with no wait. Expected: `202`. After 5 seconds, send it with the old key. Expected: `403 invalid_key`.
 6. Click "Rotate" on the browser key, then "Rotate the key". Expected: "Key rotated. Update the SDKs that use the old value." The card shows the new `mtp_` key in full. No one-time box shows.
 7. Click "Disable" on the browser key. Expected: "Key disabled. The ingest refuses it within 5 seconds." and "Disabled". After 5 seconds, a batch with the key gets `403 key_disabled`. Click "Enable". Expected: "Key enabled." and the key works again.
-8. Click "Edit" on a Mothtrap key. Change the name and set the rate limit to 5. Expected: "Key saved." The card shows "Limit: 5 events a minute."
+8. Click "Edit" on a Mothtrap key. Change the name and set the rate limit to 5. Expected: "Key saved." The card shows "Limit: 5 events a minute." Clear the limit. Expected: "Limit of the project: 1,000 events a minute." If the project has no limit, the card says "Default limit of the project: 1,000 events a minute."
 9. Send a batch with the server key and the header `Origin: https://shop.example.com`. Expected: `403 server_key_in_browser`. Reload "Keys". Expected: the server key card has the warning "This server key was used from a browser at <time>." and "Rotate it, and use the browser key in the front end." Rotate the server key. Expected: the warning goes away.
 10. Look for Sentry or Rollbar text on the page. Expected: no section, no key and no endpoint URL of Sentry or Rollbar.
 11. As the member, open "Keys". Expected: no edit, rotate or disable controls. The Mothtrap server key shows its hint and "Only an owner or an admin can rotate it."
@@ -628,7 +628,7 @@ QA steps:
 2. Look at "Save the name" and "Save the advanced settings" before a change. Expected: disabled.
 3. Set "Event retention (days)" to 0, then to 3651. Expected: an error for each value.
 4. Set the retention to 30 and the rate limit to 500. Click "Save the advanced settings". Expected: "Project settings saved." The values stay after a reload.
-5. Clear the rate limit. Save. Expected: no limit.
+5. Clear the rate limit. Save. Expected: the field shows "1,000 (default)", and the line below "Advanced" says "At most 1,000 events each minute." With `MOTHTRAP_DEFAULT_RATE_LIMIT=0`, they say "No limit" and "No rate limit."
 6. Click "Delete the project". Expected: a dialog that asks you to type the project name. "Delete" is disabled until the name matches.
 7. Type the name and click "Delete". Expected: "Project <name> deleted." and the projects page. The keys of the project get `403 invalid_key` from the ingest.
 8. As the member, open "Settings". Expected: disabled fields and "Only an admin or an owner can change these settings." No delete section.
