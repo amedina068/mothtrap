@@ -1,0 +1,2 @@
+import{t}from"./preload-helper-Cz78mqem.js";import{t as e}from"./label-BsY1ush-.js";document.title=e(`Shop`),window.openCart=function(e){return t(()=>import(`./cart-DFBrzpRk.js`).then(t=>()=>t.total(e)),[])};
+//# sourceMappingURL=index-CfB-9daY.js.map

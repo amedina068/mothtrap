@@ -58,6 +58,8 @@ One migration adds two tables for the issue search. After the upgrade, a job add
 
 ### Fixed
 
+- An error in a file that Vite 8 loads with `import()` stays one issue when a build moves the helper code of Vite to another file. The frame of this code is no longer code of the app, and it shows with **All frames**. A small number of errors can get a new issue one time. Read [UPGRADING](docs/UPGRADING.md#source-maps).
+- The issue page no longer asks for source maps for a minified frame that is not code of the app.
 - After the upload of a map with a new debug ID, the next events use it after at most 5 seconds. This helps a server that runs the build in the live folder.
 - After a delete and a new upload of the same source map, the worker reads the map again after at most 30 seconds. Before, it waited one hour.
 - The `export MOTHTRAP_TOKEN` line of `mcp:connect`, `/llms.txt` and the API tokens page has quotes. Without them, a shell reads the `|` of the token as a pipe.
