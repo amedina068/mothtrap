@@ -9,6 +9,8 @@
 
 Mothtrap is a self-hosted error tracker. Your apps send their errors to your own server, not to a cloud service.
 
+[Website](https://mothtrap.amedina.me) · [SDKs](#supported-sdks) · [Client CLI](https://github.com/amedina068/mothtrap-cli) · [Ingest protocol](https://github.com/amedina068/mothtrap-protocol)
+
 Install the Mothtrap SDK of your app: `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/vue`, `@mothtrap/react`, `@mothtrap/browser`, `@mothtrap/node` or `mothtrap` (Python). See [Supported SDKs](#supported-sdks).
 
 ```bash
@@ -68,26 +70,25 @@ The screenshots show the demo data of `mothtrap demo`.
 
 ### Planned
 
-These features are not in Mothtrap yet:
+Mothtrap does not have these features:
 
-- **v0.10 or later:** cron monitors (check-ins) and user feedback.
-- **Later:** a simple search (`is:unresolved release:1.2`), and these integrations:
-  - Ticket creation in Jira.
-  - Alert channels for Microsoft Teams and PagerDuty.
-  - Notification settings for each user, and a digest email.
-- **After that:** a query language, tracing, logs, uptime checks, and SSO.
+- Cron monitors (check-ins) and user feedback.
+- Ticket creation in Jira.
+- Alert channels for Microsoft Teams and PagerDuty.
+- Notification settings for each user, and a digest email.
+- Tracing, log storage, uptime checks and SSO.
 
 ## Supported SDKs
 
 | Package | Platform | Key | Source |
 |---|---|---|---|
-| `mothtrap/mothtrap-laravel` | Laravel 11, 12 and 13 on PHP 8.2 to 8.5 | Server key | [mothtrap-laravel](https://github.com/amedina068/mothtrap-laravel) |
-| `mothtrap/mothtrap-php` | PHP 8.2 to 8.5, with no framework | Server key | [mothtrap-php](https://github.com/amedina068/mothtrap-php) |
-| `@mothtrap/vue` | Vue 3.3 and later, with Inertia 1, 2 and 3 as an option | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/vue) |
-| `@mothtrap/react` | React 18 and later, with Inertia as an option | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/react) |
-| `@mothtrap/browser` | Browsers with `fetch` and `Promise` | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/browser) |
-| `@mothtrap/node` | Node.js 18 and later, with Express, Connect and `node:http` helpers | Server key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/node) |
-| `mothtrap` (Python) | Python 3.10 to 3.14, with Django, Flask, FastAPI, Starlette, WSGI and ASGI integrations | Server key | [mothtrap-python](https://github.com/amedina068/mothtrap-python) |
+| [`mothtrap/mothtrap-laravel`](https://packagist.org/packages/mothtrap/mothtrap-laravel) | Laravel 11, 12 and 13 on PHP 8.2 to 8.5 | Server key | [mothtrap-laravel](https://github.com/amedina068/mothtrap-laravel) |
+| [`mothtrap/mothtrap-php`](https://packagist.org/packages/mothtrap/mothtrap-php) | PHP 8.2 to 8.5, with no framework | Server key | [mothtrap-php](https://github.com/amedina068/mothtrap-php) |
+| [`@mothtrap/vue`](https://www.npmjs.com/package/@mothtrap/vue) | Vue 3.3 and later, with Inertia 1, 2 and 3 as an option | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/vue) |
+| [`@mothtrap/react`](https://www.npmjs.com/package/@mothtrap/react) | React 18 and later, with Inertia as an option | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/react) |
+| [`@mothtrap/browser`](https://www.npmjs.com/package/@mothtrap/browser) | Browsers with `fetch` and `Promise` | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/browser) |
+| [`@mothtrap/node`](https://www.npmjs.com/package/@mothtrap/node) | Node.js 18 and later, with Express, Connect and `node:http` helpers | Server key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/node) |
+| [`mothtrap`](https://pypi.org/project/mothtrap/) (Python) | Python 3.10 to 3.14, with Django, Flask, FastAPI, Starlette, WSGI and ASGI integrations | Server key | [mothtrap-python](https://github.com/amedina068/mothtrap-python) |
 
 The SDKs are pre-1.0. Their options can change before 1.0. Each SDK needs Mothtrap v0.4.0 or later. The README of each SDK lists all the options. The packages are on Packagist, npm and PyPI.
 
@@ -684,7 +685,7 @@ A minified JavaScript build has stack traces like `app-3f9c2a1b.js:1:48`. Upload
 
 #### With Vite
 
-The plugin `@mothtrap/vite` gives each JavaScript file and its map the same debug ID, and uploads the maps in each build. An event finds its map by the debug ID. Thus the release of the event does not matter, and the event can have no release.
+The plugin [`@mothtrap/vite`](https://github.com/amedina068/mothtrap-js/tree/main/vite) gives each JavaScript file and its map the same debug ID, and uploads the maps in each build. An event finds its map by the debug ID. Thus the release of the event does not matter, and the event can have no release.
 
 1. Install the plugin: `npm install --save-dev @mothtrap/vite`.
 2. Add `mothtrap()` to `plugins` in `vite.config.js`.
@@ -1290,14 +1291,14 @@ The client CLI needs Mothtrap v0.7.0 or later. The device login, the project slu
    mothtrap mcp connect --client claude
    ```
 
-   In Claude Code, v0.2.1 of the CLI adds the server only for the current folder. For all folders, use the command of the page **AI agents (MCP)**.
+   In Claude Code, the CLI v0.3.0 or later adds the server for all your folders. An older version adds it only for the current folder.
 
 When stdout is not a terminal, or with `--json`, each command writes one JSON envelope. `mothtrap commands --json` describes each command, its flags and its exit codes.
 
 - `mothtrap auth status` shows the URL, the project, the masked token and the user of the token.
 - `mothtrap doctor` checks the setup of the CLI on this computer: the config file, the server, the token, the abilities, the project, the clock and the agent skills. It is not the `doctor` server command.
 - `mothtrap skills install` writes the agent skills of the CLI for Claude Code, Codex and Cursor in the project. Add `--global` for the home folder.
-- `mothtrap mcp connect` prints the MCP config of Claude Code, Codex or Cursor for the instance. Add `--write` to apply it. The config holds only the name `MOTHTRAP_TOKEN`, never the token.
+- `mothtrap mcp connect` prints the MCP config of Claude Code, Codex or Cursor for the instance. Add `--write` to apply it. The config holds only the name of a variable, never the token.
 
 The client CLI does not run the server commands. If you type one, for example `token:create`, it prints the `docker exec` line and exits `2`.
 
