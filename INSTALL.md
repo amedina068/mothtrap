@@ -452,18 +452,18 @@ The load tests of [docs/benchmarks.md](docs/benchmarks.md) give these sizes. Eac
 | Up to 10 million | 400 | 2 vCPU, 2 GB | SQLite | 150 GB |
 | Up to 30 million | 400 | 4 vCPU, 4 GB | SQLite, or Postgres on its own server | 450 GB |
 
-- One worker writes the events to the database, one batch at a time. This worker sets the limit of one instance: about 800 events each second on SQLite and about 700 on Postgres. More CPUs do not increase this limit.
+- One worker writes the events to the database, one batch at a time. This worker sets the limit of one instance: about 700 events each second on SQLite and about 650 on Postgres. More CPUs do not increase this limit much. The test computer has a slow disk, so a faster disk gives a higher limit.
 - More than 400 events each second for a long time is more than the tested sizes can hold with a safety margin. Lower the volume first: set a rate limit for each project, and set a sample rate in the SDKs.
 - The ingest keeps a burst in the spool on disk and writes it later. In the tests, a burst of 5,000 events in 10 s got no `429`. When the spool share of a project is full, the ingest answers `429` with `Retry-After`. Then the SDKs send no events until that time is over.
-- Other work on the same host lowers the limit. On a busy host, 1 vCPU wrote only 220 events each second. In a 45-minute test at 200 events each second on a busy host, 1 vCPU answered `429` to 3.6 % of the events. On a shared VPS, use the next larger size.
+- Other work on the same host lowers the limit. In a test of an older image on a busy host, 1 vCPU wrote only 220 events each second. On a shared VPS, use the next larger size.
 - A new project accepts 1,000 events each minute (about 17 each second). To accept more, change the rate limit in **Advanced** on the settings page of the project.
 - After 100 events of one issue in one minute, Mothtrap counts the next events of that issue but does not store their details. These events do not use the rate limit of the project. To change the limit, open **Advanced** on the settings page of the project. Keep this limit lower than the rate limit, because a loop can otherwise use the full rate limit. An empty field turns the limit off.
 - When the server refuses or drops events, the issue list of the project shows the count of the last 24 hours, the time of the last one, the reason and the next action.
 - One client address can send 100 events each minute with a browser key (`mtp_`). A browser key is public, so this limit stops one client before it uses the limit of the whole project. An IPv6 address counts with its /64 network. To change the limit, set `MOTHTRAP_BROWSER_RATE_LIMIT` in the file of the installer option `--env-file`, or in `.env` of the Compose stack. `0` turns the limit off.
 - If a reverse proxy on the host sends the requests to Mothtrap, set `TRUSTED_PROXIES`. Without it, all clients have the address of the proxy, and they share the limit of one client address. `mothtrap doctor` warns about this case.
-- The app container used less than 800 MB of memory in all tests. With the 1 GB limit, it used less than 700 MB.
+- The app container used less than 450 MB of memory in all tests. With the 1 GB limit, it used less than 300 MB.
 - The smallest tested size is one container with 1 vCPU and 1 GB of memory, with no swap.
-- The image of v0.11.0 uses about 155 MB of disk. The download is 43 MB.
+- The image of v0.12.0 uses about 166 MB of disk. The download is 46 MB.
 
 ### Disk
 
@@ -473,7 +473,7 @@ Use this formula for the disk of the database:
 disk = bytes for each event × events in the retention period × 1.5
 ```
 
-- In the tests, one event used about 2.5 KB in SQLite and in Postgres. The test events were large (23 KB of JSON each, with stack traces of up to 70 frames), so use 3 KB if you do not know your own value.
+- In the tests, one event used about 2.6 KB in SQLite and in Postgres. The test events were large (23 KB of JSON each, with stack traces of up to 70 frames), so use 3 KB if you do not know your own value.
 - The factor 1.5 is for the write-ahead log (WAL), the free space after the retention job, and the spool. The spool can use up to 512 MiB (`MOTHTRAP_SPOOL_MAX_MB`).
 - Postgres also keeps up to 1 GB of WAL with its default settings.
 - For example, 1 million events each month with 90 days of retention: 3 KB × 3 million × 1.5 = 13.5 GB.

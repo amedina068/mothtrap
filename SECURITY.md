@@ -31,7 +31,7 @@ One person maintains this project, so answers are not immediate. The maintainer 
 
 ## Secrets and integrations
 
-This section describes how Mothtrap keeps the secrets of the integrations of v0.6. [docs/integrations/github.md](docs/integrations/github.md) and [docs/integrations/linear.md](docs/integrations/linear.md) give the setup.
+This section describes how Mothtrap keeps the secrets of the integrations. [docs/integrations/github.md](docs/integrations/github.md) and [docs/integrations/linear.md](docs/integrations/linear.md) give the setup.
 
 ### Stored secrets
 
@@ -39,7 +39,8 @@ This section describes how Mothtrap keeps the secrets of the integrations of v0.
 |---|---|---|
 | The private key, the client secret and the webhook secret of the GitHub App | `github_apps.credentials` | GitHub, in the manifest flow of the instance owner |
 | The Linear API key | `organization_integrations.config` | An owner or an admin of the organization |
-| The Telegram bot token | `notification_channels.config` | An owner or an admin of the organization |
+| The Telegram bot token, the Slack and Discord webhook URLs, and the signing secret of a webhook | `notification_channels.config` | An owner or an admin of the organization, or Mothtrap for the signing secret |
+| The two-factor secret and the recovery codes of a user | `users.two_factor_secret`, `users.two_factor_recovery_codes` | Mothtrap, when the user turns on two-factor login |
 
 - Each value is encrypted with `APP_KEY`: AES-256-CBC with a random IV and an HMAC-SHA256. A read tries `APP_KEY`, then each key in `APP_PREVIOUS_KEYS`.
 - No prop, log line, error text, REST answer or MCP answer holds a secret. The Integrations page shows only the workspace name and the last 4 characters of the Linear key.
