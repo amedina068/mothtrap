@@ -2,7 +2,11 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SLOW_AFTER_MS, useLeaveFor } from '@/hooks/use-leave-for';
-import { resetInertiaMock } from '@/test/inertia-mock';
+import {
+    forgetRemembered,
+    navigate,
+    resetInertiaMock,
+} from '@/test/inertia-mock';
 
 vi.mock('@inertiajs/react', () => import('@/test/inertia-mock'));
 
@@ -91,6 +95,30 @@ describe('useLeaveFor', () => {
 
         act(() => void vi.advanceTimersByTime(200_000));
         expect(second.result.current.state).toBe('expired');
+    });
+
+    it('keeps the deadline when the first load clears the history entry', () => {
+        const first = renderHook(() => useLeaveFor(600, KEY));
+        const { deadline } = first.result.current;
+        forgetRemembered();
+        navigate('initial');
+        first.unmount();
+        act(() => void vi.advanceTimersByTime(400_000));
+
+        const second = renderHook(() => useLeaveFor(600, KEY));
+        expect(second.result.current.deadline).toBe(deadline);
+    });
+
+    it('does not write the deadline to the entry of another page', () => {
+        const first = renderHook(() => useLeaveFor(600, KEY));
+        const { deadline } = first.result.current;
+        forgetRemembered();
+        navigate('visit');
+        first.unmount();
+        act(() => void vi.advanceTimersByTime(400_000));
+
+        const second = renderHook(() => useLeaveFor(600, KEY));
+        expect(second.result.current.deadline).not.toBe(deadline);
     });
 
     it('starts as expired when the deadline passed', () => {
