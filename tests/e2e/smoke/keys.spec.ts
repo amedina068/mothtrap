@@ -6,7 +6,7 @@ import { checkEveryViewport, fixtures, logInOnce } from '../fixtures';
 async function openKeys(page: Page): Promise<void> {
     await page.goto(`/projects/${fixtures().projects[0].id}/keys`);
     await expect(
-        page.getByRole('heading', { level: 1, name: 'Client keys' }),
+        page.getByRole('heading', { level: 1, name: 'Keys', exact: true }),
     ).toBeVisible();
 }
 
@@ -20,9 +20,7 @@ function keyItem(page: Page, name: string) {
 }
 
 test.describe('project keys page', () => {
-    test('lists the Mothtrap keys and masks the server key', async ({
-        page,
-    }) => {
+    test('lists the keys and masks the server key', async ({ page }) => {
         test.slow();
         await logInOnce(page, fixtures().users.owner);
         await openKeys(page);
@@ -32,9 +30,6 @@ test.describe('project keys page', () => {
         );
         // The server key shows its hint, and the browser key is public.
         const main = page.getByRole('main');
-        await expect(
-            main.getByRole('heading', { level: 2, name: 'Mothtrap keys' }),
-        ).toBeVisible();
         await expect(
             main.getByRole('button', { name: 'Copy the Mothtrap URL' }),
         ).toBeVisible();
@@ -54,7 +49,7 @@ test.describe('project keys page', () => {
         ).toHaveCount(0);
         await expect(
             keyItem(page, 'Browser key').getByRole('button', {
-                name: 'Copy the key Browser key',
+                name: 'Copy the browser key',
             }),
         ).toBeVisible();
         await expect(

@@ -516,7 +516,7 @@ The scrubber runs after the normalization and before the worker writes the event
 
 ### Email addresses
 
-An email address tells who has the error, so it stays by default. `projects.hide_emails` is the switch **Hide email addresses** on the settings page of the project. The default is false. An owner or an admin can also change it with `PATCH /api/v1/projects/{project}`.
+An email address tells who has the error, so it stays by default. `projects.hide_emails` is the switch **Hide email addresses** in **Advanced** on the settings page of the project. The default is false. An owner or an admin can also change it with `PATCH /api/v1/projects/{project}`.
 
 If the switch is on, each email address in the places of rule 5 becomes `[Filtered]`. The switch also applies to these names:
 

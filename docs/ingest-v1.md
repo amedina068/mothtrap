@@ -1685,7 +1685,7 @@ Section 7 gives the rules. This server applies them as follows:
 
 ### The limit for each issue
 
-Each project has a limit of events for each issue in one clock minute. The default is 100. The limit is on the settings page of the project, and an empty field turns it off. A repeat is an event of an issue over this limit:
+Each project has a limit of events for each issue in one clock minute. The default is 100. The limit is in **Advanced** on the settings page of the project, and an empty field turns it off. A repeat is an event of an issue over this limit:
 
 - The answer for a repeat is `accepted`. The server counts the repeat but does not store its details.
 - A repeat takes no token from the bucket of the key and of the project. A repeat of a browser key takes a token from the bucket of the client address. If the request has no address bucket, the repeat of a browser key takes a token from the key and the project.

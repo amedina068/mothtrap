@@ -39,13 +39,16 @@ pub fn editable(config: &Value) -> Value {
     json!({ "url": { "value": null, "set": !stored_url(config).is_empty() } })
 }
 
-/// The masked stored URL, see [`mask`].
+/// The scheme and the host of the stored URL, with `…` for all the rest.
 pub fn target(config: &Value) -> String {
-    mask(stored_url(config))
+    let (scheme, authority, _) = split(stored_url(config));
+
+    format!("{scheme}://{authority}/…")
 }
 
-/// The scheme, the host and the path with `…` for the last path segment. The token of a Slack or
-/// Discord URL is the last segment, so no part of it shows. The query is never shown.
+/// The URL for a debug text of the server: the scheme, the host and the path, with `…` for the last
+/// path segment. The token of a Slack or Discord URL is the last segment, so no part of it shows.
+/// The query is never shown.
 ///
 /// The token of a Telegram Bot API URL is the first segment (`/bot<token>/sendMessage`), so the
 /// mask of that host is `https://api.telegram.org/bot…`.
@@ -65,13 +68,6 @@ pub fn mask(url: &str) -> String {
     };
 
     format!("{scheme}://{authority}{path}")
-}
-
-/// The scheme and the host, with `…` for all the rest.
-pub fn host_target(config: &Value) -> String {
-    let (scheme, authority, _) = split(stored_url(config));
-
-    format!("{scheme}://{authority}/…")
 }
 
 /// The scheme, the host with its port, and the text after them. The user and the password of the
@@ -189,7 +185,7 @@ mod tests {
                 "https://hooks.example.com/…",
             ),
         ] {
-            assert_eq!(host_target(&json!({ "url": url })), host, "{url}");
+            assert_eq!(target(&json!({ "url": url })), host, "{url}");
             assert_eq!(mask(url), host, "{url}");
         }
 

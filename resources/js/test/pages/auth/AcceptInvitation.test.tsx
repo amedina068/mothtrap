@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AcceptInvitation from '@/pages/auth/AcceptInvitation';
@@ -20,7 +20,14 @@ beforeEach(() => {
 
 describe('AcceptInvitation', () => {
     it('makes an account and posts to the URL of the link', () => {
-        render(<AcceptInvitation invitation={invitation} mode="new" />);
+        render(
+            <AcceptInvitation
+                invitation={invitation}
+                mode="new"
+                passwordRules="minlength: 12;"
+                passwordHint="12 characters or more."
+            />,
+        );
 
         expect(
             screen.getByRole('heading', {
@@ -32,8 +39,16 @@ describe('AcceptInvitation', () => {
             'Join Example Inc as admin with dev@example.com.',
         );
         expect(screen.getByLabelText('Your name')).toBeRequired();
-        expect(screen.getByLabelText('Password')).toBeRequired();
-        expect(screen.getByLabelText('Password again')).toBeRequired();
+        const password = screen.getByLabelText('Password');
+        expect(password).toBeRequired();
+        expect(password).toHaveAttribute('passwordrules', 'minlength: 12;');
+        expect(password).toHaveAccessibleDescription('12 characters or more.');
+        // One field, because the person can read what they typed.
+        expect(document.querySelectorAll('[type="password"]')).toHaveLength(1);
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Show the password' }),
+        );
+        expect(password).toHaveAttribute('type', 'text');
 
         const form = screen
             .getByRole('button', { name: 'Make the account and join' })
@@ -45,7 +60,7 @@ describe('AcceptInvitation', () => {
     it('shows a password error on its field and keeps the busy button', () => {
         setFormState({
             errors: {
-                password: 'The password field confirmation does not match.',
+                password: 'The password field must be at least 12 characters.',
             },
             processing: true,
         });
@@ -55,7 +70,9 @@ describe('AcceptInvitation', () => {
             'aria-invalid',
             'true',
         );
-        expect(screen.getByRole('alert')).toHaveTextContent('does not match');
+        expect(screen.getByRole('alert')).toHaveTextContent(
+            'at least 12 characters',
+        );
         expect(
             screen.getByRole('button', { name: 'Make the account and join' }),
         ).toHaveAttribute('aria-busy', 'true');

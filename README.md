@@ -112,7 +112,7 @@ http://localhost:5173
 - Use `https`. Only `localhost` and `127.0.0.1` can use `http`.
 - `https://*.example.com` matches each subdomain one level deep, for example `https://eu.example.com`. It does not match `https://example.com` or `https://a.b.example.com`.
 - A key can have at most 20 origins. A server key cannot have a list.
-- With an empty list, the key accepts events from each website. The Keys page warns about it.
+- With an empty list, the key accepts events from each website. The Keys page says "Allowed origins: any."
 
 With a list, the ingest refuses a request from another origin, or a request with no `Origin` header, with `403 origin_not_allowed`. The SDK then stops sending. A change reaches the ingest within 5 seconds. A program that is not a browser can send any `Origin` header, so the list does not replace the rate limits.
 
@@ -753,13 +753,20 @@ HTTPS is automatic. Caddy gets the certificate on the first request. `APP_DOMAIN
 - If nginx, Apache or Caddy already uses ports 80 and 443, read [Behind nginx, Apache or Caddy](#behind-nginx-apache-or-caddy). The same section tells how to set `TRUSTED_PROXIES` for your own proxy.
 - Set `APP_DOMAIN` or `APP_URL` to the address that people open. The app answers `400` for a request to another host name. The loopback names `localhost` and `127.0.0.1` always work. To add more host names, set `TRUSTED_HOSTS` to a comma-separated list. The links in emails always use `APP_URL`.
 - The Slack, Discord, Telegram and webhook channels send only to public addresses. The Telegram channel sends only to `api.telegram.org`. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked. With this setting, the "Send a test" button of a channel shows the HTTP status of the private address. Thus an admin of an organization can find the open ports of your private network. Set it only when you trust each admin.
-- To send the alert emails, set `MAIL_FROM_ADDRESS` and one mailer. Without a mailer, the emails go to the log.
-  - Amazon SES: `MAIL_MAILER=ses`, `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. The key needs `ses:SendEmail` and `ses:SendRawEmail`.
-  - Resend: `MAIL_MAILER=resend` and `RESEND_API_KEY`.
+- To send the alert emails, read [Set up email](#set-up-email).
 - To send a webhook to a container, put both containers on one Docker network and use its container name. `docker network connect` does not last: each installer run makes a new container. Set `MOTHTRAP_NETWORK=<network>` on each installer run, and the installer attaches the new container to the network.
 - To run the queue worker in a separate container, set `MOTHTRAP_QUEUE_WORKER=false`.
 
 A version tag (`v0.1.0` and later) publishes the image for `linux/amd64` and `linux/arm64`. To build the image from a clone, run `docker build -t ghcr.io/amedina068/mothtrap .`
+
+### Set up email
+
+Without a mailer, the emails go to the log and do not leave the server. To send them, set `MAIL_FROM_ADDRESS` and the variables of one mailer:
+
+- Amazon SES: `MAIL_MAILER=ses`, `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. The key needs `ses:SendEmail` and `ses:SendRawEmail`.
+- Resend: `MAIL_MAILER=resend` and `RESEND_API_KEY`.
+
+Set the variables with `-e` in `docker run`, in the file of `--env-file`, or in the `.env` file of the Compose stack. Then make the container again. To test the mailer, add an email channel on the **Channels** page and click **Send a test**.
 
 ### Behind nginx, Apache or Caddy
 
@@ -776,10 +783,10 @@ curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh
 
 4. Install the config of the web server with the commands that the installer prints. The sections below show the same config and commands for port 8080.
 5. Get the TLS certificate. For nginx and Apache, run the `certbot` command of the installer. Caddy gets the certificate by itself.
-6. Run `docker exec mothtrap mothtrap doctor`. The `trusted_proxies` check must be `ok`.
-7. Open the setup URL over https and create the owner account.
+6. Open the setup URL over https and create the owner account.
+7. Run `docker exec mothtrap mothtrap doctor`. The `trusted_proxies` check must be `ok`.
 
-Mothtrap needs https. The session cookie is `Secure`, so a login over http does not stay. Do step 5 before step 7.
+Mothtrap needs https. The session cookie is `Secure`, so a login over http does not stay. Do step 5 before step 6.
 
 Use `--proxy=apache` or `--proxy=caddy` for the other web servers. `--proxy=auto` finds the web server. An explicit `--proxy=<server>` or `MOTHTRAP_PROXY` always wins over the detection. If you give a domain with no `--proxy`, and port 80 or 443 is in use, the installer finds the process on the port:
 
@@ -798,7 +805,7 @@ An `APP_URL` or a `TRUSTED_PROXIES` in the file of `--env-file` wins over the va
 
 Each config sends all the paths to the app: the dashboard, the API, the MCP server, the ingest route `/api/ingest/v1/batch` and the GitHub webhook.
 
-With v0.6.0 and older images, a request to `127.0.0.1:8080` from the server itself, for example `curl http://localhost:8080/healthz`, makes the `trusted_proxies` check of `doctor` warn about the gateway address for one day. Run `doctor` before such a request.
+With v0.11.0 and older images, a request to `127.0.0.1:8080` from the server itself, for example `curl http://localhost:8080/healthz`, makes the `trusted_proxies` check of `doctor` warn about the gateway address for one day. Newer images ignore such a request.
 
 The certificate step needs these items:
 
@@ -833,6 +840,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_read_timeout 300s;
         proxy_send_timeout 300s;
     }
@@ -864,6 +872,7 @@ sudo certbot --nginx -d errors.example.com
 - certbot adds the TLS lines to the server block and a redirect from http to https.
 - The default body limit of nginx is 1 MB. Without `client_max_body_size 50m`, the SDKs get `413`. An ingest batch can have 20 MiB, and a source map upload 50 MiB. The app limit is for each request, so the same limit in nginx is correct.
 - `X-Forwarded-Proto $scheme` tells the app that the client uses https. The app then makes https links.
+- `X-Real-IP $remote_addr` lets `mothtrap doctor` see that a proxy sends the requests. The app does not read the address of the client from it.
 - The server block is for the domain only. Another host name that reaches this block gets `400` from the app. Keep the `default_server` of your own sites.
 - If IPv6 is off in the kernel, `nginx -t` fails on `listen [::]:80;`. Remove that line.
 
@@ -927,7 +936,7 @@ sudo certbot --apache -d errors.example.com
 ```
 
 - certbot copies the virtual host to a TLS virtual host. There, `expr=%{REQUEST_SCHEME}` sends `X-Forwarded-Proto: https`.
-- Apache sends `X-Forwarded-For` and `X-Forwarded-Host` by itself.
+- Apache sends `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Server` by itself.
 - `AllowEncodedSlashes NoDecode` and `nocanon` send a path with `%2F` to the app with no change, for example `/api/v1/projects/acme%2Fweb`. Without them, Apache answers `404` with HTML. An Apache config from an installer before v0.8.0 does not have these two lines. Add them by hand. Or run the installer again with `--proxy=apache`, install the new config and run the `certbot` command again. certbot keeps its TLS copy of the virtual host in `mothtrap-le-ssl.conf`, and the new config does not change this copy. Add the two lines to the TLS copy too.
 - A body over 50 MiB with a `Content-Length` header gets `413` from Apache. Apache answers `502` when the app refuses a large body before it reads all of it, for example a chunked body over 50 MiB or a large upload with a wrong token. The app answers first and closes the connection, and Apache cannot send the rest of the body.
 - If the domain shows another site, run `sudo apache2ctl -S` and look at the order of the virtual hosts.

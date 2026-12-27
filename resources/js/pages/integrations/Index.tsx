@@ -5,6 +5,7 @@ import { GithubSection } from '@/components/integrations/GithubSection';
 import { LinearSection } from '@/components/integrations/LinearSection';
 import AppLayout from '@/layouts/AppLayout';
 import { index as agentsIndex } from '@/routes/agents';
+import { index as integrationsIndex } from '@/routes/integrations';
 import type {
     GithubIntegration,
     LinearIntegration,
@@ -20,7 +21,9 @@ export default function Index({ github, linear, can }: IndexProps) {
     const heading = useRef<HTMLHeadingElement>(null);
 
     return (
-        <AppLayout>
+        <AppLayout
+            breadcrumbs={[{ title: 'Integrations', href: integrationsIndex() }]}
+        >
             <Head title="Integrations" />
 
             <div className="flex max-w-3xl flex-col gap-10">

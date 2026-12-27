@@ -12,9 +12,12 @@ const PASSWORD_FIELDS = [
 /** Changes the password of the signed-in user. The server flashes a toast. */
 export function PasswordForm({
     passwordRules,
+    passwordHint,
 }: {
     /** The rules for a password manager, in the `passwordrules` format. */
     passwordRules: string;
+    /** The same rules in words. Null when each password is good. */
+    passwordHint?: string | null;
 }) {
     // React has no type for this attribute. It renders it as is.
     const rules = { passwordrules: passwordRules };
@@ -43,6 +46,7 @@ export function PasswordForm({
                         autoComplete="new-password"
                         {...rules}
                         required
+                        hint={passwordHint}
                         error={errors.password}
                     />
                     <Field

@@ -1,6 +1,6 @@
 import { Check, ChevronDown, RotateCcw, UserRound } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { AssigneeMenuItems } from '@/components/issues/AssigneeMenuItems';
 import { DeleteIssuesMenu } from '@/components/issues/DeleteIssuesMenu';
@@ -12,10 +12,11 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useHotkeys } from '@/hooks/use-hotkeys';
 import { useMutation, type MutationOptions } from '@/hooks/use-mutation';
 import { focusAfterToast } from '@/lib/focus';
 import { lastIssueList } from '@/lib/issue-history';
-import type { IssueStateChange } from '@/lib/issue-state';
+import { MUTE_UNTIL_WORSE, type IssueStateChange } from '@/lib/issue-state';
 import { shortRelease } from '@/lib/release';
 import { TOUCH } from '@/lib/touch';
 import { destroy } from '@/routes/projects/issues';
@@ -47,6 +48,7 @@ export function IssueActions({
     canDelete,
 }: IssueActionsProps) {
     const { processing, changeIssueState } = useMutation();
+    const [assignOpen, setAssignOpen] = useState(false);
     const group = useRef<HTMLDivElement>(null);
     const stateButton = useRef<HTMLButtonElement>(null);
     const shownStatus = useRef(issue.status);
@@ -82,14 +84,6 @@ export function IssueActions({
         }
     }, [issue.status, busy]);
 
-    if (!canUpdate) {
-        return (
-            <p className="text-sm text-muted-foreground xl:max-w-xs">
-                You can view this issue. Ask an admin to change its status.
-            </p>
-        );
-    }
-
     const onUndo = () => {
         undoClicked.current = true;
     };
@@ -105,6 +99,40 @@ export function IssueActions({
             ...options,
             onUndo: key === 'assign' ? undefined : onUndo,
         });
+
+    // `IssueShortcuts` shows the same keys in its help dialog.
+    useHotkeys(
+        [
+            ...(issue.status === 'unresolved'
+                ? [
+                      {
+                          key: 'e',
+                          label: 'Resolve the issue',
+                          run: () => change('status', { status: 'resolved' }),
+                      },
+                      {
+                          key: 'm',
+                          label: 'Mute the issue until it gets worse',
+                          run: () => change('mute', MUTE_UNTIL_WORSE),
+                      },
+                  ]
+                : []),
+            {
+                key: 'a',
+                label: 'Assign the issue',
+                run: () => setAssignOpen(true),
+            },
+        ],
+        { enabled: canUpdate && !busy },
+    );
+
+    if (!canUpdate) {
+        return (
+            <p className="text-sm text-muted-foreground xl:max-w-xs">
+                You can view this issue. Ask an admin to change its status.
+            </p>
+        );
+    }
 
     return (
         <div
@@ -195,7 +223,11 @@ export function IssueActions({
                 </Button>
             )}
 
-            <DropdownMenu modal={false}>
+            <DropdownMenu
+                modal={false}
+                open={assignOpen}
+                onOpenChange={setAssignOpen}
+            >
                 <DropdownMenuTrigger asChild>
                     <Button
                         size="sm"

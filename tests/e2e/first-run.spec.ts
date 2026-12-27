@@ -143,7 +143,7 @@ test('a new instance goes from setup to the first event and an alert channel', a
         await page.getByLabel('Email address').fill(OWNER.email);
         await page.getByLabel('Password', { exact: true }).fill(OWNER.password);
         await page.getByRole('button', { name: 'Create your account' }).click();
-        await heading(page, /^Send the first event to /);
+        await heading(page, 'Setup guide');
     }
 
     // 2. Create a project. It opens the setup guide of the project.
@@ -156,7 +156,7 @@ test('a new instance goes from setup to the first event and an alert channel', a
     await page.getByRole('button', { name: 'Create the project' }).click();
 
     // 3. The setup guide waits for the first event.
-    await heading(page, `Send the first event to ${name}`);
+    await heading(page, 'Setup guide');
     const projectId = projectOf(page);
     await expectNoAxeViolations(page);
     const menu = page.getByRole('navigation', { name: 'Main' });
@@ -186,7 +186,7 @@ test('a new instance goes from setup to the first event and an alert channel', a
 
     // 5. The default alert rules, with the note that they send to no one.
     await page.goto(`/projects/${projectId}/alerts`);
-    await heading(page, 'Alert rules');
+    await heading(page, 'Alerts');
     await expect(
         page.getByRole('heading', { level: 2, name: 'New issues' }),
     ).toBeVisible();
@@ -202,7 +202,7 @@ test('a new instance goes from setup to the first event and an alert channel', a
     // The issue list sends an admin to this page.
     await page.goto(`/projects/${projectId}/issues`);
     await nobody.getByRole('link', { name: 'Add a channel' }).click();
-    await heading(page, 'Alert rules');
+    await heading(page, 'Alerts');
 
     // 6. Add an email channel and send a test: logged, not sent.
     await page.goto('/channels');
@@ -225,9 +225,7 @@ test('a new instance goes from setup to the first event and an alert channel', a
         page.getByText('Test email logged, not sent.', { exact: false }),
     ).toBeVisible();
     await expect(
-        page
-            .getByRole('status')
-            .filter({ hasText: 'Email alerts stay on this server.' }),
+        page.getByRole('status').filter({ hasText: 'Email is not set up' }),
     ).toBeVisible();
     await expectNoAxeViolations(page);
 
@@ -245,7 +243,7 @@ function projectOf(page: Page): number {
 }
 
 async function openChannelForm(page: Page) {
-    await heading(page, 'Notification channels');
+    await heading(page, 'Channels');
     await page.getByRole('button', { name: 'Add a channel' }).first().click();
 
     return page.getByRole('dialog', { name: 'Add a channel' });
@@ -256,7 +254,7 @@ async function createProject(page: Page, name: string) {
     await page.goto('/projects/create');
     await page.getByLabel('Name').fill(name);
     await page.getByRole('button', { name: 'Create the project' }).click();
-    await heading(page, `Send the first event to ${name}`);
+    await heading(page, 'Setup guide');
     await page.getByRole('tab', { name: 'Other' }).click();
     const key = /mts_[A-Za-z0-9]{8,}/.exec(await page.content())?.[0] ?? '';
     expect(key).not.toBe('');
@@ -344,12 +342,12 @@ test('a webhook gets the new errors with no other step', async ({ page }) => {
         await nobody.getByRole('link', { name: 'Choose a channel' }).click();
 
         // 3. One click, with the keyboard, and the next error goes out.
-        await heading(page, 'Alert rules');
+        await heading(page, 'Alerts');
         await page.getByRole('button', { name: `Use Bot-${long}` }).focus();
         await page.keyboard.press('Enter');
         await expect(nobody).toHaveCount(0);
         await expect(
-            page.getByRole('heading', { level: 1, name: 'Alert rules' }),
+            page.getByRole('heading', { level: 1, name: 'Alerts' }),
         ).toBeFocused();
 
         await sendError(page, second.key, 'Cart 9 is empty');

@@ -6,11 +6,22 @@ import { Button } from '@/components/ui/button';
 import AuthLayout from '@/layouts/AuthLayout';
 import { store } from '@/routes/password/confirm';
 
-export default function ConfirmPassword() {
+type ConfirmPasswordProps = {
+    /** True when a button sent the person here. The action did not run. */
+    interrupted?: boolean;
+};
+
+export default function ConfirmPassword({
+    interrupted = false,
+}: ConfirmPasswordProps) {
     return (
         <AuthLayout
             title="Confirm your password"
-            description="Enter your password again to continue. Then Mothtrap sends you back to the page. If you clicked a button there, click it again."
+            description={
+                interrupted
+                    ? 'Enter your password to continue. Then fill in the form or click the button again.'
+                    : 'Enter your password to continue.'
+            }
         >
             <Head title="Confirm your password" />
 

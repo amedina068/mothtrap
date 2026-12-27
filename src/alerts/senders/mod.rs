@@ -79,22 +79,13 @@ impl ChannelType {
         }
     }
 
-    /// The destination for the channel list, with no secret part.
+    /// The destination for the pages, the REST API and the MCP tools, with no secret part. Of a
+    /// URL, only the scheme and the host show, because each part of a path can be a secret.
     pub fn target(self, config: &Value) -> String {
         match self {
             Self::Email => email::address(config).to_owned(),
             Self::Telegram => telegram::target(config),
             _ => url::target(config),
-        }
-    }
-
-    /// The destination for the REST API and the MCP tools: only the host of a URL. A person knows
-    /// which part of a path is a secret, and an agent sends the answer to other services.
-    pub fn public_target(self, config: &Value) -> String {
-        if self.uses_url() {
-            url::host_target(config)
-        } else {
-            self.target(config)
         }
     }
 

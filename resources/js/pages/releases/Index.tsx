@@ -165,8 +165,7 @@ export default function Index({ project, releases, sourceMaps }: IndexProps) {
                     </h1>
                     <p className="text-muted-foreground sm:text-sm">
                         Mothtrap adds a release when an event or a deploy names
-                        a new version. The counts include the stored events
-                        only. Open a release to see its deploys.
+                        a new version.
                     </p>
                 </header>
 

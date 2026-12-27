@@ -47,6 +47,41 @@ async fn the_html_404_page_has_the_php_text_and_the_headers(app: Application) ->
 }
 
 #[laravel::test(app = production_like)]
+async fn a_missing_issue_links_to_the_issues(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.get("/projects/999999/issues/7")
+        .acting_as(&user)
+        .await
+        .assert_not_found()
+        .assert_see("We cannot find this page")
+        .assert_see_html(r#"href="/projects/999999/issues">Go to issues</a>"#)
+        .assert_see_html(r#"href="/">Go to projects</a>"#)
+        .assert_header("x-frame-options", "DENY")
+        .assert_header_present("content-security-policy");
+
+    for path in ["/projects/999999/issues", "/projects/999999/issues/abc", "/nothing"] {
+        app.get(path)
+            .acting_as(&user)
+            .await
+            .assert_not_found()
+            .assert_see("Go to projects")
+            .assert_dont_see("Go to issues");
+    }
+
+    Ok(())
+}
+
+/// The error pages show the mark of the product, not a letter.
+#[laravel::test(app = production_like)]
+async fn the_error_pages_have_the_logo(app: Application) {
+    app.get("/_test/abort/404")
+        .await
+        .assert_see_html(r#"<svg viewBox="0 0 32 32""#)
+        .assert_dont_see_html(r#"aria-hidden="true">r</span>"#);
+}
+
+#[laravel::test(app = production_like)]
 async fn a_server_error_shows_the_php_page_and_hides_the_message(app: Application) {
     app.get("/_test/fail")
         .await

@@ -40,11 +40,11 @@ test.describe('setup guide', () => {
         await expect(
             page.getByRole('heading', {
                 level: 1,
-                name: `Send the first event to ${project?.name}`,
+                name: 'Setup guide',
             }),
         ).toBeVisible();
         await expect(page).toHaveTitle(
-            `Send the first event to ${project?.name} - Mothtrap`,
+            `Setup guide - ${project?.name} - Mothtrap`,
         );
 
         const main = page.getByRole('main');
@@ -169,9 +169,9 @@ test.describe('setup guide', () => {
 
         await page.goto(`/projects/${id}/first-event`);
         const main = page.getByRole('main');
-        await expect(page.getByRole('heading', { level: 1 })).toContainText(
-            name,
-        );
+        await expect(
+            main.getByText(`Send the first error to ${name}.`),
+        ).toBeVisible();
 
         const status = main
             .getByRole('status')

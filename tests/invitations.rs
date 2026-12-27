@@ -52,11 +52,39 @@ async fn invitation(
     .await
 }
 
-const NEW_ACCOUNT: [(&str, &str); 3] = [
-    ("name", " Dev Example "),
-    ("password", "a-long-password"),
-    ("password_confirmation", "a-long-password"),
-];
+/// The page asks for the password one time, so there is no `password_confirmation`.
+const NEW_ACCOUNT: [(&str, &str); 2] = [("name", " Dev Example "), ("password", "a-long-password")];
+
+/// An app with the password rule of production. The test database refuses `APP_ENV=production`.
+fn production_password_app() -> Application {
+    app::testing::configure()
+        .with_services(|app| {
+            app.instance(app::services::password_rules::rule(true));
+        })
+        .create()
+}
+
+/// The rule has no part for capital letters, numbers or symbols. `tests/common_passwords.rs` has the
+/// rule for common passwords.
+#[laravel::test(app = production_password_app)]
+async fn a_production_password_needs_only_12_characters(app: Application) -> laravel::Result<()> {
+    let (_, organization) = workspace().await?;
+    invitation(&organization, "the-token", "dev@example.com", Role::Member).await?;
+
+    app.post("/invitations/the-token")
+        .form([("name", "Dev Example"), ("password", "elevenchars")])
+        .await
+        .assert_invalid_messages(&[("password", "The password field must be at least 12 characters.")])
+        .assert_guest();
+
+    app.post("/invitations/the-token")
+        .form([("name", "Dev Example"), ("password", "twelve chars")])
+        .await
+        .assert_valid(&[])
+        .assert_redirect_to("/projects");
+
+    Ok(())
+}
 
 #[laravel::test]
 async fn a_guest_accepts_an_invitation_with_a_new_account(app: Application) -> laravel::Result<()> {
@@ -69,6 +97,8 @@ async fn a_guest_accepts_an_invitation_with_a_new_account(app: Application) -> l
         .assert_inertia()
         .component("auth/AcceptInvitation")
         .equals("mode", "new")
+        .equals("passwordRules", "minlength: 1;")
+        .equals("passwordHint", json!(null))
         .equals(
             "invitation",
             json!({
@@ -120,16 +150,12 @@ async fn a_guest_accepts_an_invitation_with_a_new_account(app: Application) -> l
 }
 
 #[laravel::test]
-async fn a_new_account_needs_a_name_and_a_confirmed_password(app: Application) -> laravel::Result<()> {
+async fn a_new_account_needs_a_name_and_a_password(app: Application) -> laravel::Result<()> {
     let (_, organization) = workspace().await?;
     let pending = invitation(&organization, "the-token", "dev@example.com", Role::Member).await?;
 
     app.post("/invitations/the-token")
-        .form([
-            ("name", ""),
-            ("password", "a-long-password"),
-            ("password_confirmation", "other"),
-        ])
+        .form([("name", ""), ("password", "")])
         .await
         .assert_invalid(&["name", "password"])
         .assert_guest();

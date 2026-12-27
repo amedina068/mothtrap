@@ -344,11 +344,7 @@ export default function Tokens({
                     <TokenList tokens={tokens} onRevoke={revocation.ask} />
                 </Section>
 
-                <Section
-                    id="create-token-heading"
-                    title="Create a token"
-                    description="Give the token only the abilities that it needs."
-                >
+                <Section id="create-token-heading" title="Create a token">
                     <CreateTokenForm
                         abilities={abilities}
                         expiries={expiries}

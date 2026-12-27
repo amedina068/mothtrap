@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { KeyList } from '@/components/projects/keys/KeyList';
@@ -74,11 +74,10 @@ const browserKey: ProjectKey = {
 };
 
 describe('KeyList with Mothtrap keys', () => {
-    function renderKeys(canManage: boolean, headingLevel?: 3 | 4) {
+    function renderKeys(canManage: boolean) {
         render(
             <KeyList
                 keys={[serverKey, browserKey]}
-                headingLevel={headingLevel}
                 canManage={canManage}
                 onRotate={vi.fn()}
                 onEdit={vi.fn()}
@@ -108,7 +107,7 @@ describe('KeyList with Mothtrap keys', () => {
         renderKeys(true);
 
         expect(
-            screen.getByRole('button', { name: 'Copy the key Browser key' }),
+            screen.getByRole('button', { name: 'Copy the browser key' }),
         ).toBeInTheDocument();
     });
 
@@ -125,15 +124,23 @@ describe('KeyList with Mothtrap keys', () => {
         ).not.toBeInTheDocument();
     });
 
-    it('uses the heading level of the section', () => {
-        renderKeys(true, 4);
+    it('shows the scope only when the name does not say it', () => {
+        renderKeys(true);
+        expect(screen.queryByText('server')).toBeNull();
+        expect(screen.queryByText('browser')).toBeNull();
+        cleanup();
 
-        expect(
-            screen.getByRole('heading', { level: 4, name: 'Server key' }),
-        ).toBeInTheDocument();
-        expect(
-            screen.queryByRole('heading', { level: 3 }),
-        ).not.toBeInTheDocument();
+        render(
+            <KeyList
+                keys={[{ ...browserKey, name: 'Web' }]}
+                canManage
+                onRotate={vi.fn()}
+                onEdit={vi.fn()}
+                onToggle={vi.fn()}
+                busy={() => false}
+            />,
+        );
+        expect(screen.getByText('browser')).toBeVisible();
     });
 });
 
@@ -186,17 +193,20 @@ describe('KeyList allowed origins', () => {
         allowed_origins: ['https://shop.example.com', 'https://*.example.com'],
     };
 
-    function renderKeys(keys: ProjectKey[]) {
+    function renderKeys(keys: ProjectKey[], canManage = true) {
+        const onEdit = vi.fn();
         render(
             <KeyList
                 keys={keys}
-                canManage
+                canManage={canManage}
                 onRotate={vi.fn()}
-                onEdit={vi.fn()}
+                onEdit={onEdit}
                 onToggle={vi.fn()}
                 busy={() => false}
             />,
         );
+
+        return onEdit;
     }
 
     it('lists the allowed origins of a browser key', () => {
@@ -209,23 +219,29 @@ describe('KeyList allowed origins', () => {
         expect(list).toHaveTextContent('https://*.example.com');
     });
 
-    it('warns when a browser key accepts each origin', () => {
-        renderKeys([{ ...browserKey, allowed_origins: [] }]);
+    it('says that each origin is allowed, with a button to change it', () => {
+        const openKey = { ...browserKey, allowed_origins: [] };
+        const onEdit = renderKeys([openKey]);
 
-        expect(
-            screen.getByText(
-                'This browser key accepts events from each website.',
-            ),
-        ).toBeInTheDocument();
+        expect(screen.getByText(/^Allowed origins: any\./)).toBeVisible();
+        fireEvent.click(
+            screen.getByRole('button', {
+                name: 'Change the allowed origins of the browser key',
+            }),
+        );
+        expect(onEdit).toHaveBeenCalledWith(openKey);
+    });
+
+    it('gives a member no button to change the origins', () => {
+        renderKeys([{ ...browserKey, allowed_origins: [] }], false);
+
+        expect(screen.getByText(/^Allowed origins: any\./)).toBeVisible();
+        expect(screen.queryByRole('button', { name: /^Change/ })).toBeNull();
     });
 
     it('says nothing about origins for another key', () => {
         renderKeys([key]);
 
-        expect(
-            screen.queryByText(
-                'This browser key accepts events from each website.',
-            ),
-        ).not.toBeInTheDocument();
+        expect(screen.queryByText(/Allowed origins/)).toBeNull();
     });
 });

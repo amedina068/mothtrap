@@ -3,7 +3,11 @@ import { Head, useForm } from '@inertiajs/react';
 import { GeneralForm } from '@/components/projects/settings/GeneralForm';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout';
-import { store } from '@/routes/projects';
+import {
+    create as projectsCreate,
+    index as projectsIndex,
+    store,
+} from '@/routes/projects';
 import type { GeneralValues, PlatformOption } from '@/types/projects';
 
 export default function Create({ platforms }: { platforms: PlatformOption[] }) {
@@ -13,7 +17,12 @@ export default function Create({ platforms }: { platforms: PlatformOption[] }) {
     });
 
     return (
-        <AppLayout>
+        <AppLayout
+            breadcrumbs={[
+                { title: 'Projects', href: projectsIndex() },
+                { title: 'New project', href: projectsCreate() },
+            ]}
+        >
             <Head title="New project" />
 
             <div className="flex max-w-2xl flex-col gap-8">

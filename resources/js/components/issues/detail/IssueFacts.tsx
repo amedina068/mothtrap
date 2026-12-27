@@ -92,7 +92,7 @@ function SampledNote({
             in the chart, but their details are not stored. Users and Tags do
             not include them.{' '}
             <Link
-                href={settingsEdit(projectId)}
+                href={`${settingsEdit(projectId).url}#issue-limit`}
                 className="font-medium text-foreground underline underline-offset-4"
             >
                 Open the project settings

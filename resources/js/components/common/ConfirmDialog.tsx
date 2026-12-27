@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button';
 type ConfirmDialogProps = {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    /** Names the object, for example "Rotate the key Server key?" */
+    /** Names the object, for example "Rotate the server key?" */
     title: string;
     /** Gives the result, for example "The old key stops working now." */
     description: string;

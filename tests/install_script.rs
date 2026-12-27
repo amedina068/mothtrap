@@ -694,6 +694,7 @@ fn a_proxy_install_writes_the_config_and_prints_the_commands() {
                 "proxy_set_header Host $host;",
                 "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
                 "proxy_set_header X-Forwarded-Proto $scheme;",
+                "proxy_set_header X-Real-IP $remote_addr;",
             ][..],
             &[
                 "/etc/nginx/sites-available/mothtrap.conf",
