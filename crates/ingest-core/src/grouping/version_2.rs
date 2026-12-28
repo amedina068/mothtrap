@@ -16,10 +16,11 @@
 //! The code of the bundler is not code of the app, and the next build can put it into another file. So
 //! its frames count only in the hash of all the frames, which finds the older issues.
 //!
-//! Version 3 (`Version::Three`) has these rules too, and one more: the page of an inline script does not
+//! Version 3 (`Version::Three`) has these rules too, and two more. The page of an inline script does not
 //! count, because one script of a layout is in each page. The name of a function in such a script is not
 //! enough, because each page can have its own `init`. So the message always counts when the newest frame
-//! of the app is of an inline script.
+//! of the app is of an inline script. The column of each inline frame counts too, because many scripts give
+//! the same message. The line does not count: it changes with the HTML before the script.
 //!
 //! A repeated frame counts one time, so the depth of a recursion does not change the hash.
 //!
@@ -60,10 +61,19 @@ const FUNCTION_STARTS: [&str; 6] = ["=>", "function", "fn(", "fn (", "def ", "la
 
 const SCRIPT_EXTENSIONS: [&str; 4] = [".js", ".mjs", ".cjs", ".jsx"];
 
-/// True when version 3 can give the event other hashes than version 2.
-pub(super) fn has_inline_script(event: &Event) -> bool {
-    let mut values = event.exception.iter().flat_map(|list| &list.values);
-    values.any(|value| frames_of(value).iter().any(|frame| frame.notes.inline_script))
+/// True when the default hash of version 2 reads the page of an inline script, so the event has
+/// version 3. With a frame of the app, only the frames of the app count.
+///
+/// An inline frame that does not count must keep version 2. Its event has the default hash of an error of
+/// a file. A visitor can add such a frame to a copy of that error, and version 3 then gives the issue of
+/// the file another hash.
+pub(super) fn reads_a_page(event: &Event) -> bool {
+    let frames = || {
+        let values = event.exception.iter().flat_map(|list| &list.values);
+        values.flat_map(frames_of)
+    };
+    let has_app = frames().any(|frame| frame.in_app);
+    frames().any(|frame| frame.notes.inline_script && (frame.in_app || !has_app))
 }
 
 /// The default hash and the hash of all the frames, with the rules of version 2 or of version 3.
@@ -198,12 +208,16 @@ fn message_part(value: &Exception) -> String {
 
 fn frame_part(frame: &Frame, code: &Code<'_>, version: Version) -> String {
     let place = place(frame, version).unwrap_or_default();
-    match code {
+    let part = match code {
         Code::Name(name) => format!("frame:{place}:{name}"),
         Code::Line { name, line, start } => {
             let (line, start) = (line.unwrap_or_default(), start.unwrap_or_default());
             format!("code:{place}:{name}\n{line}\n{start}")
         }
+    };
+    match frame.colno {
+        Some(column) if is_on_any_page(frame, version) => format!("{part}\ncolumn:{column}"),
+        _ => part,
     }
 }
 

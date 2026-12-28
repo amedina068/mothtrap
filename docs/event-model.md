@@ -389,7 +389,7 @@ An inline script is a `<script>` in the HTML of a page, or an attribute such as 
 - The file name in the URL has no extension of a script: `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, `.tsx`, `.vue`, `.svelte`, `.astro` or `.wasm`.
 - The URL is not a path of the Vite dev server: `/@vite`, `/@react-refresh`, `/@id` or `/@fs`.
 
-The place of such a frame is the same for each page, so one error of a layout is one issue. If the newest in-app frame is of an inline script, the normalized message is always in the hash. The name of the function is not sufficient, because each page can have its own `init`. A script with no extension from another origin keeps its module, for example `https://www.googletagmanager.com/gtag/js`.
+The place of such a frame is the same for each page, so one error of a layout is one issue. If the newest in-app frame is of an inline script, the normalized message is always in the hash. The name of the function is not sufficient, because each page can have its own `init`. The column of each inline frame is in the hash too, because many scripts give the same message. The line is not, because it changes with the HTML before the script. A script with no extension from another origin keeps its module, for example `https://www.googletagmanager.com/gtag/js`.
 
 If the event has no exception, the hash has the normalized message.
 
@@ -420,7 +420,8 @@ A number of 2 digits or more in another name is a counter, so it gets a placehol
 
 Known limits:
 
-- A script with no extension on the origin of the page counts as an inline script, for example `/scripts/loader`. Two errors with a different type or message are still two issues.
+- A script with no extension on the origin of the page counts as an inline script, for example `/scripts/loader`. Two errors with a different type, message or column are still two issues.
+- When a minifier puts the HTML and the script on one line, the column of an inline script can change with the page. Then each such page has its own issue. A change of the text before the script on its line does the same.
 - When an event has no `request.url`, its inline scripts keep the path of their page, so each page has its own issue.
 - The browsers have different messages for one fault, for example Firefox and Chrome. So one error of an inline script can have one issue for each browser engine.
 - With no source map, each build of a minified bundle can give a new name to a function. Then the error makes a new issue. A server bundle with a hash in its file name, for example `cart-BSAFX8RB.js`, also makes a new issue for each build. Upload the source maps to prevent this.

@@ -112,6 +112,13 @@ impl NewEvent {
         self.version_2.iter().cloned().chain(self.old.iter().map(Old::hashes))
     }
 
+    /// True when an old issue or an old group that the second hash finds can take the hashes of the event.
+    /// The second hash has the frames that are not of the app. So for an event of an inline script, it can
+    /// find the error of a file, and a visitor can send such an event.
+    fn takes_by_secondary_hash(&self) -> bool {
+        self.version_2.is_none()
+    }
+
     /// The start of the day of `received_at`, in the database format.
     fn received_day(&self) -> String {
         format!("{} 00:00:00", self.received_at.get(..10).unwrap_or(&self.received_at))

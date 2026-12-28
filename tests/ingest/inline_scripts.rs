@@ -115,21 +115,16 @@ async fn an_issue_of_version_1_takes_the_new_hash(laravel: Application) {
     Box::pin(the_first_page_takes_its_issue(&laravel, Version::One)).await;
 }
 
-/// The two frames of the event are the same, but an older SDK did not mark the script as code of the app.
+/// An older SDK marked the file as code of the app. The second hash joins the event to the issue, and the
+/// issue keeps its hashes, as before version 3.
 #[laravel::test]
 async fn the_second_hash_of_version_2_finds_the_issue(laravel: Application) {
-    let with_library = |in_app: bool| {
-        let mut event = on_page("/cart/12");
-        let frames = event["exceptions"][0]["frames"].as_array_mut().unwrap();
-        let file = "https://shop.example.com/js/menu.js";
-        frames.push(json!({ "abs_path": file, "file": file, "function": "load", "line": 3, "in_app": in_app }));
-        event
-    };
     let mut app = app_with_browser_key(&laravel).await;
-    let id = issue_of(&mut app, &with_library(true), Version::Two).await;
-    visitor_sends(&mut app, &with_library(false)).await;
+    let id = issue_of(&mut app, &with_menu("/cart/12", true), Version::Two).await;
+    visitor_sends(&mut app, &with_menu("/cart/12", false)).await;
     assert_eq!(times_seen(&app, id).await, 2);
     assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+    assert_eq!(app.count("SELECT grouping_version FROM issues").await, 2);
 }
 
 /// The project has an open issue of `/orders/981`, and the owner discarded the error of `/cart/12`.
@@ -143,6 +138,7 @@ async fn discarded_cart(laravel: &Application) -> laravel::Result<(TestApp, i64)
 }
 
 const DISCARDED: &str = "SELECT events FROM discarded_groups";
+const OPEN_ISSUES: &str = "SELECT COUNT(*) FROM issues WHERE deleted_at IS NULL";
 
 #[laravel::test]
 async fn a_discarded_page_stays_discarded_when_the_issue_has_the_hash(laravel: Application) -> laravel::Result<()> {
@@ -153,29 +149,227 @@ async fn a_discarded_page_stays_discarded_when_the_issue_has_the_hash(laravel: A
 
     assert_eq!(app.count(DISCARDED).await, 2);
     assert_eq!(times_seen(&app, orders).await, 3);
-    assert_eq!(
-        app.count("SELECT COUNT(*) FROM issues WHERE deleted_at IS NULL").await,
-        1
-    );
+    assert_eq!(app.count(OPEN_ISSUES).await, 1);
     assert_eq!(app.count("SELECT COUNT(*) FROM issue_signals").await, 0);
     Ok(())
 }
 
+/// The group is of one page, so it does not decide for the other pages.
 #[laravel::test]
-async fn an_open_issue_stays_open_when_the_discarded_group_has_the_hash(laravel: Application) -> laravel::Result<()> {
+async fn an_issue_of_another_page_takes_the_hash_after_a_discarded_page(laravel: Application) -> laravel::Result<()> {
     let (mut app, orders) = discarded_cart(&laravel).await?;
     for path in ["/cart/12", "/orders/981", "/help", "/cart/12", "/orders/981"] {
         visitor_sends(&mut app, &on_page(path)).await;
     }
 
-    assert_eq!(app.count(DISCARDED).await, 3);
-    assert_eq!(times_seen(&app, orders).await, 3);
-    assert_eq!(
-        app.count("SELECT COUNT(*) FROM issues WHERE deleted_at IS NULL").await,
-        1
-    );
+    assert_eq!(app.count(DISCARDED).await, 2);
+    assert_eq!(times_seen(&app, orders).await, 4);
+    assert_eq!(app.count(OPEN_ISSUES).await, 1);
     assert_eq!(app.count("SELECT COUNT(*) FROM issue_signals").await, 0);
     Ok(())
+}
+
+/// The state after the event of `/cart/12` made one issue for all the pages, and a person deleted this
+/// issue. The old issue of `/orders/981` is resolved.
+async fn deleted_merged_issue(laravel: &Application, discard: bool) -> laravel::Result<(TestApp, i64)> {
+    let mut app = app_with_browser_key(laravel).await;
+    let (user, project) = owner().await?;
+    let orders = issue_of(&mut app, &on_page("/orders/981"), Version::Two).await;
+    let cart = issue_of(&mut app, &on_page("/cart/12"), Version::Two).await;
+    visitor_sends(&mut app, &on_page("/cart/12")).await;
+    app.exec(&format!(
+        "UPDATE issues SET status = 'resolved', resolved_at = '2026-12-11 09:59:00' WHERE id = {orders}"
+    ))
+    .await;
+    issues::delete(&project, &[IssueId::new(cart)], &user, discard).await?;
+    Ok((app, orders))
+}
+
+#[laravel::test]
+async fn a_discard_of_the_merged_issue_is_for_each_page(laravel: Application) -> laravel::Result<()> {
+    let (mut app, orders) = deleted_merged_issue(&laravel, true).await?;
+    for path in ["/orders/981", "/cart/12", "/help"] {
+        visitor_sends(&mut app, &on_page(path)).await;
+    }
+
+    assert_eq!(app.count(DISCARDED).await, 3);
+    let resolved =
+        format!("SELECT COUNT(*) FROM issues WHERE id = {orders} AND status = 'resolved' AND times_seen = 1");
+    assert_eq!(app.count(&resolved).await, 1);
+    assert_eq!(app.count(OPEN_ISSUES).await, 1);
+    assert_eq!(app.count("SELECT COUNT(*) FROM issue_signals").await, 0);
+    Ok(())
+}
+
+/// With no discard, the person wants to see the next event. It opens the old issue of its page, one time.
+#[laravel::test]
+async fn after_a_delete_with_no_discard_the_old_issue_of_the_page_comes_back(
+    laravel: Application,
+) -> laravel::Result<()> {
+    let (mut app, orders) = deleted_merged_issue(&laravel, false).await?;
+    for path in ["/orders/981", "/cart/12", "/help"] {
+        visitor_sends(&mut app, &on_page(path)).await;
+    }
+
+    let back = format!(
+        "SELECT COUNT(*) FROM issues WHERE id = {orders} AND status = 'unresolved' AND times_seen = 4 \
+         AND grouping_version = 3"
+    );
+    assert_eq!(app.count(&back).await, 1);
+    assert_eq!(app.count(OPEN_ISSUES).await, 1);
+    assert_eq!(
+        app.count("SELECT COUNT(*) FROM issue_signals WHERE kind = 'regression'")
+            .await,
+        1
+    );
+    assert_eq!(app.count("SELECT COUNT(*) FROM issue_signals").await, 1);
+    Ok(())
+}
+
+/// The error on the page, with a file that the SDK marks as code of the app or not.
+fn with_menu(path: &str, in_app: bool) -> Value {
+    let mut event = on_page(path);
+    let frames = event["exceptions"][0]["frames"].as_array_mut().unwrap();
+    let file = "https://shop.example.com/js/menu.js";
+    frames.push(json!({ "abs_path": file, "file": file, "function": "load", "line": 3, "in_app": in_app }));
+    event
+}
+
+/// The issue of `/orders/981` has the new hash, and only an old hash of `version` finds the group.
+async fn the_page_stays_discarded(
+    laravel: &Application,
+    discarded: &Value,
+    version: Version,
+    page: impl Fn(&str) -> Value,
+) -> laravel::Result<()> {
+    let mut app = app_with_browser_key(laravel).await;
+    let (user, project) = owner().await?;
+    let cart = issue_of(&mut app, discarded, version).await;
+    issues::delete(&project, &[IssueId::new(cart)], &user, true).await?;
+    let mut app = app.restart().await;
+    for path in ["/orders/981", "/cart/12", "/help", "/cart/12"] {
+        visitor_sends(&mut app, &page(path)).await;
+    }
+
+    assert_eq!(app.count(DISCARDED).await, 2);
+    assert_eq!(app.count(OPEN_ISSUES).await, 1);
+    assert_eq!(
+        app.count("SELECT SUM(times_seen) FROM issues WHERE deleted_at IS NULL")
+            .await,
+        2
+    );
+    // The group has the hash of its page and not the hash of all the pages.
+    assert_eq!(app.count("SELECT grouping_version FROM discarded_groups").await, 2);
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_second_hash_finds_the_discarded_page(laravel: Application) -> laravel::Result<()> {
+    let discarded = with_menu("/cart/12", true);
+    let page = |path: &str| with_menu(path, false);
+    Box::pin(the_page_stays_discarded(&laravel, &discarded, Version::Two, page)).await
+}
+
+#[laravel::test]
+async fn a_hash_of_version_1_finds_the_discarded_page(laravel: Application) -> laravel::Result<()> {
+    Box::pin(the_page_stays_discarded(
+        &laravel,
+        &on_page("/cart/12"),
+        Version::One,
+        on_page,
+    ))
+    .await?;
+    Ok(())
+}
+
+/// The error of a script file, with an inline frame of the page when `inline` has its `in_app`.
+fn in_file(inline: Option<bool>) -> Value {
+    let (file, page) = (
+        "https://shop.example.com/js/cart.js",
+        "https://shop.example.com/cart/12",
+    );
+    let mut event = on_page("/cart/12");
+    let mut frames = vec![json!({ "abs_path": file, "file": file, "function": "openCart", "line": 3, "column": 8 })];
+    if let Some(in_app) = inline {
+        frames.push(json!({ "abs_path": page, "file": page, "line": 41, "column": 1, "in_app": in_app }));
+    }
+    event["exceptions"][0]["frames"] = json!(frames);
+    event
+}
+
+/// A visitor copies a real event and changes its inline frame. The next real event still finds the issue
+/// or the group of the file.
+async fn the_file_keeps_its_error(laravel: &Application, version: Version) -> laravel::Result<()> {
+    // The last value is true when the event of the visitor also counts on the issue of the file.
+    let cases = [
+        (in_file(None), in_file(Some(false)), true),
+        (in_file(None), in_file(Some(true)), false),
+        (in_file(Some(false)), in_file(Some(true)), true),
+    ];
+    let mut app = app_with_browser_key(laravel).await;
+    let (user, project) = owner().await?;
+    for (real, fake, joins) in cases {
+        for discard in [false, true] {
+            let id = issue_of(&mut app, &real, version).await;
+            if discard {
+                issues::delete(&project, &[IssueId::new(id)], &user, true).await?;
+            }
+            // The server looks for issues of version 1 at its start.
+            app = app.restart().await;
+            visitor_sends(&mut app, &fake).await;
+            visitor_sends(&mut app, &real).await;
+
+            let what = format!("joins: {joins}, discard: {discard}");
+            let events = 1 + i64::from(joins);
+            if discard {
+                assert_eq!(app.count(DISCARDED).await, events, "{what}");
+            } else {
+                assert_eq!(times_seen(&app, id).await, 1 + events, "{what}");
+            }
+            let others = i64::from(!discard) + i64::from(!joins);
+            assert_eq!(app.count(OPEN_ISSUES).await, others, "{what}");
+            let signals = app.count("SELECT COUNT(*) FROM issue_signals").await;
+            assert_eq!(signals, i64::from(!joins), "{what}");
+            // The next case starts with no issue and no group.
+            for table in ["issue_signals", "discarded_groups", "issues"] {
+                app.exec(&format!("DELETE FROM {table}")).await;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_visitor_cannot_take_the_error_of_a_file_with_an_inline_frame(laravel: Application) -> laravel::Result<()> {
+    Box::pin(the_file_keeps_its_error(&laravel, Version::Two)).await
+}
+
+#[laravel::test]
+async fn a_visitor_cannot_take_an_error_of_version_1_with_an_inline_frame(laravel: Application) -> laravel::Result<()> {
+    Box::pin(the_file_keeps_its_error(&laravel, Version::One)).await
+}
+
+/// The shape of an error in production: Firefox, four pages, and three frames of one inline script. The
+/// lines change with the page, and the columns do not.
+#[laravel::test]
+async fn an_error_in_nested_callbacks_on_four_pages_is_one_issue(laravel: Application) {
+    let mut app = app_with_browser_key(&laravel).await;
+    for (path, line) in [("/cart/12", 414), ("/orders/981", 1524), ("/", 423), ("/help", 427)] {
+        let url = format!("https://shop.example.com{path}");
+        let frame = |function: &str, line: u32, column: u32| json!({ "abs_path": url, "file": url, "function": function, "line": line, "column": column });
+        let mut event = on_page(path);
+        event["exceptions"][0]["frames"] = json!([
+            frame("observer</</addedElements<", line + 4, 84),
+            frame("observer</<", line + 3, 69),
+            frame("observer<", line, 21),
+        ]);
+        visitor_sends(&mut app, &event).await;
+    }
+
+    assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+    assert_eq!(app.count("SELECT times_seen FROM issues").await, 4);
+    let culprit = app.text("SELECT culprit FROM issues").await;
+    assert_eq!(culprit.as_deref(), Some("observer</</addedElements<"));
 }
 
 /// Each visitor can read the browser key and copy the hash of an issue of the server.

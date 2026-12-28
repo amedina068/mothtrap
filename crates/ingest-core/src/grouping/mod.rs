@@ -13,10 +13,10 @@
 //!    in-app flags changed.
 //! 3. The exception type plus the normalized message.
 //!
-//! Version 3 is version 2 with one more rule: the page of an inline script does not count. Only an event
-//! with a frame of an inline script has it. Each other event stays in version 2, so it keeps its hash and
-//! never looks for an issue of version 2 with another hash. An event of version 3 also has its hashes of
-//! version 2 (`Grouping::version_2`), which find the issue from before.
+//! Version 3 is version 2 for an inline script: its page does not count, and its column does. Only an event
+//! whose default hash of version 2 reads such a frame has it. Each other event stays in version 2, so it
+//! keeps its hash and never looks for an issue of version 2 with another hash. An event of version 3 also
+//! has its hashes of version 2 (`Grouping::version_2`), which find the issue from before.
 //!
 //! The hashes are SHA-256 as 64 lowercase hex characters. The input of each default hash starts with
 //! the version, so a hash of version 2 is never a hash of version 1.
@@ -48,7 +48,7 @@ pub enum Version {
     One,
     /// One cause is one issue.
     Two,
-    /// Version 2 for an event with a frame of an inline script: the page does not count.
+    /// Version 2 for an event of an inline script: the page does not count, and the column does.
     Three,
 }
 
@@ -120,7 +120,7 @@ const CLOSURE: &str = "{closure}";
 /// Computes the hashes, the title and the culprit of an event.
 pub fn group(event: &Event) -> Grouping {
     let version_2 = hashes(event, Version::Two);
-    let version_3 = version_2::has_inline_script(event)
+    let version_3 = version_2::reads_a_page(event)
         .then(|| hashes(event, Version::Three))
         // A fingerprint of the app has the same hash in each version.
         .filter(|version_3| *version_3 != version_2);

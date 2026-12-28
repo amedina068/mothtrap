@@ -115,6 +115,46 @@ fn two_errors_of_inline_scripts_are_two_issues() {
     );
 }
 
+/// Many scripts give this message, and each one is at its own column. The line changes with the page.
+#[test]
+fn one_message_in_two_inline_scripts_is_two_issues() {
+    let at = |path: &str, line: u32, column: Value| {
+        let mut event = error(
+            path,
+            "Cannot read properties of null (reading 'addEventListener')",
+            &[(path, json!(null), line)],
+        );
+        event["exceptions"][0]["frames"][0]["column"] = column;
+        event
+    };
+    let menu = at("/cart/12", 262, json!(31));
+    assert_eq!(hashes(&menu), hashes(&at("/orders/981", 318, json!(31))));
+    assert_two_issues(&menu, &at("/cart/12", 262, json!(44)));
+
+    // With no column, only the message decides.
+    let no_column = at("/cart/12", 262, json!(null));
+    assert_eq!(hashes(&no_column), hashes(&at("/orders/981", 318, json!(null))));
+    assert_two_issues(&menu, &no_column);
+}
+
+/// Version 2 does not read the inline frame in the hash that finds the issue. So the event has the hash of
+/// an error of the file, and version 3 must not give this issue another hash.
+#[test]
+fn an_inline_frame_that_does_not_count_keeps_version_2() {
+    let with = |file: bool, inline: bool| {
+        let frames = [("/js/cart.js", json!("openCart"), 3), ("/cart/12", json!(null), 41)];
+        let mut event = error("/cart/12", FIREFOX, &frames);
+        event["exceptions"][0]["frames"][0]["in_app"] = json!(file);
+        event["exceptions"][0]["frames"][1]["in_app"] = json!(inline);
+        grouping(&event).version()
+    };
+    assert_eq!(with(true, false), Version::Two);
+    assert_eq!(with(true, true), Version::Three);
+    assert_eq!(with(false, true), Version::Three);
+    // With no frame of the app, each frame counts.
+    assert_eq!(with(false, false), Version::Three);
+}
+
 /// The inline script only starts the function of the file, so the file and the function decide.
 #[test]
 fn an_inline_script_that_calls_a_file_does_not_split_the_issue() {

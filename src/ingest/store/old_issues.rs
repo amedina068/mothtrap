@@ -5,10 +5,12 @@
 //! takes the hash of today. It keeps its id, and thus its status, mute, notes, assignee and counts.
 //!
 //! An inline script had one issue for each page before version 3. The first event takes the issue of its
-//! page, and the events of the other pages then go to this issue by its new hash. A person can discard
-//! the error of one page and keep the issue of another one. The discarded group and the issue then cannot
-//! both have the new hash. The first one takes it. The other one keeps the hash of its page, and the
-//! events of this page still find it.
+//! page, and the events of the other pages then go to this issue by its new hash. When a person discards
+//! this issue, its group has the new hash, so it is for all the pages: the old issue of another page gets
+//! no event. The group of an issue of one page is only for this page (`discards`).
+//!
+//! The second hash has the frames that are not of the app. So it can find the issue of a file for an event
+//! of an inline script. Such an event counts on the issue, and the issue keeps its hashes.
 //!
 //! The first event takes the issue. An old issue can have two causes. Then the event of the second
 //! cause finds no old issue, and it makes a new one. So the issue also takes the title and the culprit
@@ -78,13 +80,17 @@ pub async fn has_old_issues(project_id: i64) -> Result<bool, WriteError> {
 /// Returns `None` when no old issue matches. An event of a visitor does not change an issue of the server,
 /// and it never writes a text of its own into a title or a culprit.
 pub(super) async fn adopt(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent) -> laravel::Result<Option<IssueState>> {
-    let Some((issue, platform)) = find(tx, pg, event).await? else {
+    let Some(Found { issue, platform, takes }) = find(tx, pg, event).await? else {
         return Ok(None);
     };
+    // A person discarded the inline script on all the pages.
+    if event.version_2.is_some() && discards::group_by_hashes(tx, pg, event).await?.is_some() {
+        return Ok(None);
+    }
     if event.browser && platform.as_deref() != Some(BROWSER) {
         return Ok(Some(issue));
     }
-    if event.version_2.is_some() && discards::has_fingerprint(tx, pg, event).await? {
+    if !takes {
         return Ok(Some(issue));
     }
     let culprit = event.culprit.as_deref();
@@ -125,19 +131,26 @@ pub(super) async fn adopt(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent) 
     }
 }
 
-/// The old issue of the event, and its platform.
-async fn find(
-    tx: &mut Transaction<'_>,
-    pg: bool,
-    event: &NewEvent,
-) -> laravel::Result<Option<(IssueState, Option<String>)>> {
+struct Found {
+    issue: IssueState,
+    platform: Option<String>,
+    /// True when the issue can take the hashes of the event.
+    takes: bool,
+}
+
+/// The old issue of the event.
+async fn find(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent) -> laravel::Result<Option<Found>> {
     let hashes = event.old_hashes().flat_map(|(fingerprint, secondary_hash)| {
         [
-            (OLD_ISSUE_BY_FINGERPRINT, Some(fingerprint)),
-            (OLD_ISSUE_BY_SECONDARY_HASH, secondary_hash),
+            (OLD_ISSUE_BY_FINGERPRINT, Some(fingerprint), true),
+            (
+                OLD_ISSUE_BY_SECONDARY_HASH,
+                secondary_hash,
+                event.takes_by_secondary_hash(),
+            ),
         ]
     });
-    for (query, hash) in hashes {
+    for (query, hash, takes) in hashes {
         let Some(hash) = hash else { continue };
         let row = q(tx, pg, query)
             .bind(event.project_id)
@@ -146,7 +159,11 @@ async fn find(
             .select_one()
             .await?;
         if let Some(row) = row {
-            return Ok(Some((issue_state(&row)?, row.try_get(11)?)));
+            return Ok(Some(Found {
+                issue: issue_state(&row)?,
+                platform: row.try_get(11)?,
+                takes,
+            }));
         }
     }
     Ok(None)

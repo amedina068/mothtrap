@@ -3,7 +3,7 @@
 //!
 //! `tests/fixtures/grouping/pinned.jsonl` has its own events. Thus a new event of another test, or a
 //! change of the random events, does not touch it. The hashes of version 1 are the hashes that
-//! `main` at 620b7c35 gave, before the server had version 2. The last 24 events have a script or a page
+//! `main` at 620b7c35 gave, before the server had version 2. The last 25 events have a script or a page
 //! at a URL. The tag v0.13.0 gave their hashes of version 1 and version 2, before the server had version 3.
 
 #![expect(clippy::expect_used, reason = "the test helpers stop the test on the first failure")]
@@ -52,6 +52,6 @@ fn each_version_keeps_its_hashes() {
         count += 1;
         inline += usize::from(version_3.is_some());
     }
-    assert!(count > 480, "{count} events");
-    assert_eq!(inline, 7, "the events of inline scripts");
+    assert!(count > 487, "{count} events");
+    assert_eq!(inline, 8, "the events of inline scripts");
 }
