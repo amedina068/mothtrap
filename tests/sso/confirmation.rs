@@ -6,7 +6,14 @@ use laravel::testing::prelude::*;
 
 use crate::provider::{EMAIL, ISSUER, Provider, authorize_query, find, identity, member, on, organization, with};
 
+const CONFIRM_PAGE: &str = "/user/confirm-password?return=%2Fsettings%2Fsecurity";
 const CONFIRMED_AT: &str = "auth.password_confirmed_at";
+
+fn google() -> Application {
+    with(&[("OIDC_ISSUER", GOOGLE)])
+}
+
+const GOOGLE: &str = "https://accounts.google.com";
 
 fn microsoft() -> Application {
     with(&[(
@@ -22,9 +29,17 @@ async fn ada(app: &Application, provider: &Provider) -> laravel::Result<(User, T
     let session = provider.log_in(app, &json!({})).await;
     session.assert_authenticated_as(&user);
     let guarded = app.get("/settings/security").with_cookies_from(&session).await;
-    guarded.assert_redirect_to("/user/confirm-password");
+    guarded.assert_redirect_to(CONFIRM_PAGE);
 
     Ok((user, guarded))
+}
+
+/// Starts the confirmation as the form of the page does.
+async fn confirm(app: &Application, session: &TestResponse) -> TestResponse {
+    app.post("/auth/oidc/confirm")
+        .with_cookies_from(session)
+        .form([("return", "/settings/security")])
+        .await
 }
 
 fn errors(response: &TestResponse) -> String {
@@ -43,7 +58,7 @@ async fn the_provider_confirms_and_the_user_comes_back(app: Application) -> lara
         .equals("canUsePassword", false)
         .equals("canUseSso", true);
 
-    let start = app.post("/auth/oidc/confirm").with_cookies_from(&guarded).await;
+    let start = confirm(&app, &guarded).await;
     let query = authorize_query(&start);
     assert_eq!(find(&query, "prompt"), "login");
     assert_eq!(find(&query, "max_age"), "0");
@@ -76,12 +91,12 @@ async fn another_identity_does_not_confirm(app: Application) -> laravel::Result<
         json!({ "sub": "new-3" }),
         json!({ "sub": "new-4", "email": "new@example.com" }),
     ] {
-        let start = app.post("/auth/oidc/confirm").with_cookies_from(&guarded).await;
+        let start = confirm(&app, &guarded).await;
+        let mut claims = claims;
+        claims["auth_time"] = json!(laravel::now().timestamp().as_second());
         let (refused, _) = provider.come_back(&app, &start, &claims).await;
 
-        refused
-            .assert_redirect_to("/user/confirm-password")
-            .assert_authenticated_as(&user);
+        refused.assert_redirect_to(CONFIRM_PAGE).assert_authenticated_as(&user);
         assert_eq!(refused.session(CONFIRMED_AT), None, "{claims}");
         assert!(errors(&refused).contains("another account"), "{}", errors(&refused));
     }
@@ -95,13 +110,52 @@ async fn another_identity_does_not_confirm(app: Application) -> laravel::Result<
 async fn an_old_login_at_the_provider_does_not_confirm(app: Application) -> laravel::Result<()> {
     let provider = Provider::start();
     let (_, guarded) = ada(&app, &provider).await?;
-    let start = app.post("/auth/oidc/confirm").with_cookies_from(&guarded).await;
+    let start = confirm(&app, &guarded).await;
     let old = laravel::now().timestamp().as_second() - 3600;
 
     let (refused, _) = provider.come_back(&app, &start, &json!({ "auth_time": old })).await;
 
-    refused.assert_redirect_to("/user/confirm-password");
+    refused.assert_redirect_to(CONFIRM_PAGE);
     assert_eq!(refused.session(CONFIRMED_AT), None);
+    assert!(
+        errors(&refused).contains("did not ask you to log in again. Log out there, then try again."),
+        "{}",
+        errors(&refused)
+    );
+
+    Ok(())
+}
+
+/// With no `auth_time`, nothing shows that the provider asked for the password again.
+#[laravel::test(app = on)]
+async fn a_token_with_no_login_time_does_not_confirm(app: Application) -> laravel::Result<()> {
+    let provider = Provider::start();
+    let (_, guarded) = ada(&app, &provider).await?;
+    let start = confirm(&app, &guarded).await;
+
+    let (refused, _) = provider.come_back(&app, &start, &json!({})).await;
+
+    refused.assert_redirect_to(CONFIRM_PAGE);
+    assert_eq!(refused.session(CONFIRMED_AT), None);
+    let text = errors(&refused);
+    assert!(text.contains("auth_time") && text.contains("docs/sso.md"), "{text}");
+
+    Ok(())
+}
+
+/// Google sends no `auth_time`, and it does not document `prompt=login` or `max_age`.
+#[laravel::test(app = google)]
+async fn google_confirms_with_the_choice_of_the_account(app: Application) -> laravel::Result<()> {
+    let provider = Provider::with_issuer(GOOGLE);
+    member(&organization().await?, EMAIL, Role::Member).await?;
+    let session = provider.log_in(&app, &json!({ "iss": GOOGLE })).await;
+    let start = app.post("/auth/oidc/confirm").with_cookies_from(&session).await;
+    let query = authorize_query(&start);
+    assert_eq!(find(&query, "prompt"), "select_account");
+    assert_eq!(find(&query, "max_age"), "");
+
+    let (confirmed, _) = provider.come_back(&app, &start, &json!({ "iss": GOOGLE })).await;
+    assert!(confirmed.session(CONFIRMED_AT).is_some());
 
     Ok(())
 }
@@ -111,7 +165,7 @@ async fn an_old_login_at_the_provider_does_not_confirm(app: Application) -> lara
 async fn a_confirmation_never_logs_a_guest_in(app: Application) -> laravel::Result<()> {
     let provider = Provider::start();
     let (_, guarded) = ada(&app, &provider).await?;
-    let start = app.post("/auth/oidc/confirm").with_cookies_from(&guarded).await;
+    let start = confirm(&app, &guarded).await;
     let out = app.post("/logout").with_cookies_from(&start).await;
     out.assert_guest();
 
@@ -136,15 +190,20 @@ async fn the_first_confirmation_links_with_the_rules_of_a_login(app: Application
         .delete()
         .await?;
 
-    let start = app.post("/auth/oidc/confirm").with_cookies_from(&guarded).await;
+    let start = confirm(&app, &guarded).await;
     let (refused, _) = provider
-        .come_back(&app, &start, &json!({ "email_verified": false }))
+        .come_back(
+            &app,
+            &start,
+            &json!({ "email_verified": false, "auth_time": laravel::now().timestamp().as_second() }),
+        )
         .await;
     assert_eq!(refused.session(CONFIRMED_AT), None);
     assert!(errors(&refused).contains("verified"), "{}", errors(&refused));
 
-    let start = app.post("/auth/oidc/confirm").with_cookies_from(&guarded).await;
-    let (confirmed, _) = provider.come_back(&app, &start, &json!({})).await;
+    let start = confirm(&app, &guarded).await;
+    let now = laravel::now().timestamp().as_second();
+    let (confirmed, _) = provider.come_back(&app, &start, &json!({ "auth_time": now })).await;
     confirmed.assert_redirect_to("/settings/security");
     assert!(UserIdentity::exists_for(user.id, ISSUER).await?);
 
@@ -229,7 +288,7 @@ async fn the_delete_of_the_account_needs_a_new_confirmation(app: Application) ->
             .with_session(session)
             .form(form)
             .await
-            .assert_redirect_to("/user/confirm-password");
+            .assert_redirect_to("/user/confirm-password?return=%2Fsettings%2Fprofile&interrupted=1");
     }
     assert!(User::find(user.id).await?.is_some());
 
@@ -248,6 +307,12 @@ async fn the_delete_of_the_account_needs_a_new_confirmation(app: Application) ->
 async fn a_new_email_needs_a_new_confirmation(app: Application) -> laravel::Result<()> {
     let provider = Provider::start();
     let (user, _) = ada(&app, &provider).await?;
+    User::query()
+        .filter(User::id.eq(user.id))
+        .update()
+        .is_owner(true)
+        .await?;
+    let user = User::find_or_fail(user.id).await?;
     let form = [("name", "Ada"), ("email", "new@example.com")];
 
     app.patch("/settings/profile")
@@ -255,7 +320,7 @@ async fn a_new_email_needs_a_new_confirmation(app: Application) -> laravel::Resu
         .from("/settings/profile")
         .form(form)
         .await
-        .assert_redirect_to("/user/confirm-password");
+        .assert_redirect_to("/user/confirm-password?return=%2Fsettings%2Fprofile&interrupted=1");
     assert_eq!(User::find_or_fail(user.id).await?.email, EMAIL);
 
     app.patch("/settings/profile")
@@ -265,6 +330,106 @@ async fn a_new_email_needs_a_new_confirmation(app: Application) -> laravel::Resu
         .await
         .assert_redirect_to("/settings/profile");
     assert_eq!(User::find_or_fail(user.id).await?.email, "new@example.com");
+
+    Ok(())
+}
+
+/// Another request can save an old copy of the session while the person is at the provider.
+#[laravel::test(app = on)]
+async fn the_page_to_open_does_not_need_the_session_of_the_first_page(app: Application) -> laravel::Result<()> {
+    let provider = Provider::start();
+    let (_, guarded) = ada(&app, &provider).await?;
+    let start = confirm(&app, &guarded).await;
+    assert_eq!(start.session("url.intended"), None);
+
+    let now = laravel::now().timestamp().as_second();
+    let (confirmed, _) = provider.come_back(&app, &start, &json!({ "auth_time": now })).await;
+    confirmed.assert_redirect_to("/settings/security");
+
+    for unsafe_url in [
+        "//evil.example.com",
+        "https://evil.example.com/a",
+        "/\\evil.example.com",
+    ] {
+        let start = app
+            .post("/auth/oidc/confirm")
+            .with_cookies_from(&guarded)
+            .form([("return", unsafe_url)])
+            .await;
+        let (confirmed, _) = provider.come_back(&app, &start, &json!({ "auth_time": now })).await;
+        confirmed.assert_redirect_to("/dashboard");
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = on)]
+async fn after_an_interrupted_action_a_message_says_that_nothing_changed(app: Application) -> laravel::Result<()> {
+    let provider = Provider::start();
+    let (_, guarded) = ada(&app, &provider).await?;
+    let start = app
+        .post("/auth/oidc/confirm")
+        .with_cookies_from(&guarded)
+        .form([("return", "/settings/profile"), ("interrupted", "1")])
+        .await;
+    let now = laravel::now().timestamp().as_second();
+    let (confirmed, _) = provider.come_back(&app, &start, &json!({ "auth_time": now })).await;
+    confirmed.assert_redirect_to("/settings/profile");
+
+    app.get("/settings/profile")
+        .with_cookies_from(&confirmed)
+        .await
+        .assert_inertia()
+        .flash("toast.message", "Nothing changed yet. Do the action again.");
+
+    Ok(())
+}
+
+/// The session lost the attempt. The person must not think that the confirmation worked.
+#[laravel::test(app = on)]
+async fn a_lost_confirmation_goes_back_to_its_page(app: Application) -> laravel::Result<()> {
+    let provider = Provider::start();
+    let (user, _) = ada(&app, &provider).await?;
+
+    let lost = app.get("/auth/oidc/callback?code=x&state=y").acting_as(&user).await;
+    lost.assert_redirect_to("/user/confirm-password");
+    assert!(errors(&lost).contains("Confirm again"), "{}", errors(&lost));
+
+    // The back button after a confirmation that worked.
+    app.get("/auth/oidc/callback?code=x&state=y")
+        .acting_as(&user)
+        .with_session(json!({ CONFIRMED_AT: laravel::now().timestamp().as_second() }))
+        .await
+        .assert_redirect_to("/dashboard");
+
+    Ok(())
+}
+
+/// A user with no identity yet, and another email at the provider.
+#[laravel::test(app = on)]
+async fn another_email_at_the_first_confirmation_has_its_own_text(app: Application) -> laravel::Result<()> {
+    let provider = Provider::start();
+    let (user, guarded) = ada(&app, &provider).await?;
+    UserIdentity::query()
+        .filter(UserIdentity::user_id.eq(user.id))
+        .delete()
+        .await?;
+    let now = laravel::now().timestamp().as_second();
+
+    let start = confirm(&app, &guarded).await;
+    let (refused, _) = provider
+        .come_back(
+            &app,
+            &start,
+            &json!({ "email": "lovelace@example.com", "auth_time": now }),
+        )
+        .await;
+
+    assert_eq!(refused.session(CONFIRMED_AT), None);
+    let text = errors(&refused);
+    assert!(text.contains("is not the email of your Mothtrap account"), "{text}");
+    assert!(text.contains("person who installed Mothtrap"), "{text}");
+    assert_eq!(UserIdentity::query().count().await?, 0);
 
     Ok(())
 }

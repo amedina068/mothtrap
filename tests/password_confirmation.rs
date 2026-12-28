@@ -4,6 +4,8 @@
 use app::models::User;
 use laravel::testing::prelude::*;
 
+const PAGE: &str = "/user/confirm-password?return=%2Fsettings%2Fsecurity";
+
 #[laravel::test]
 async fn the_confirm_password_page_renders(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
@@ -30,21 +32,28 @@ async fn a_protected_page_goes_to_the_confirmation_and_back(app: Application) ->
     let user = User::factory().create().await?;
 
     let guarded = app.get("/settings/security").acting_as(&user).await;
-    guarded.assert_redirect_to("/user/confirm-password");
-    assert_eq!(guarded.session("url.intended"), Some(&json!("/settings/security")));
+    guarded.assert_redirect_to(PAGE);
+    app.get(PAGE)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("returnTo", "/settings/security");
 
+    // The form carries the page, so the session does not need it. A parallel request saves the
+    // session at its end, and can remove a value.
     app.post("/user/confirm-password")
         .acting_as(&user)
-        .with_cookies_from(&guarded)
-        .form([("password", "password")])
+        .form([("password", "password"), ("return", "/settings/security")])
         .await
-        .assert_redirect_to("/settings/security");
+        .assert_redirect_to("/settings/security")
+        .assert_session_missing("url.intended");
 
     Ok(())
 }
 
 /// The confirmation does not run a button that sent the person here, so the page says to click it
-/// again. A page that opens after the confirmation needs no such text.
+/// again, and the page after it says that nothing changed yet. A page that opens after the
+/// confirmation needs no such text.
 #[laravel::test]
 async fn the_page_knows_if_an_action_waits(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
@@ -56,28 +65,59 @@ async fn the_page_knows_if_an_action_waits(app: Application) -> laravel::Result<
         .from("/settings/security")
         .await;
 
-    for (guarded, interrupted) in [(page, false), (action, true)] {
-        guarded.assert_redirect_to("/user/confirm-password");
-        app.get("/user/confirm-password")
+    let interrupted = format!("{PAGE}&interrupted=1");
+
+    for (guarded, url, is_interrupted) in [(page, PAGE, false), (action, interrupted.as_str(), true)] {
+        guarded.assert_redirect_to(url);
+        app.get(url)
             .acting_as(&user)
-            .with_cookies_from(&guarded)
             .await
             .assert_inertia()
-            .equals("interrupted", interrupted);
+            .equals("interrupted", is_interrupted)
+            .equals("returnTo", "/settings/security");
     }
+
+    let confirmed = app
+        .post("/user/confirm-password")
+        .acting_as(&user)
+        .form([
+            ("password", "password"),
+            ("return", "/settings/security"),
+            ("interrupted", "1"),
+        ])
+        .await;
+    app.get("/settings/security")
+        .acting_as(&user)
+        .with_cookies_from(&confirmed)
+        .await
+        .assert_inertia()
+        .flash("toast.type", "info")
+        .flash("toast.message", "Nothing changed yet. Do the action again.");
 
     Ok(())
 }
 
 #[laravel::test]
-async fn an_unsafe_intended_url_is_dropped(app: Application) -> laravel::Result<()> {
+async fn an_unsafe_return_page_is_dropped(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
 
-    for intended in ["//evil.example/a", "https://evil.example/a", "/\\evil.example"] {
+    for unsafe_url in [
+        "//evil.example/a",
+        "https://evil.example/a",
+        "/\\evil.example",
+        "javascript:alert(1)",
+        "http://localhost.evil.example/a",
+        "/a\nb",
+    ] {
+        let query: String = form_urlencoded::byte_serialize(unsafe_url.as_bytes()).collect();
+        app.get(format!("/user/confirm-password?return={query}"))
+            .acting_as(&user)
+            .await
+            .assert_inertia()
+            .equals("returnTo", json!(null));
         app.post("/user/confirm-password")
             .acting_as(&user)
-            .with_session(json!({ "url.intended": intended }))
-            .form([("password", "password")])
+            .form([("password", "password"), ("return", unsafe_url)])
             .await
             .assert_redirect_to("/dashboard");
     }
@@ -92,7 +132,7 @@ async fn a_wrong_password_is_an_error(app: Application) -> laravel::Result<()> {
     app.post("/user/confirm-password")
         .acting_as(&user)
         .from("/user/confirm-password")
-        .form([("password", "wrong")])
+        .form([("password", "wrong"), ("return", "/settings/security")])
         .await
         .assert_invalid_messages(&[("password", "The provided password was incorrect.")])
         .assert_session_missing("auth.password_confirmed_at");
@@ -145,14 +185,14 @@ async fn a_confirmation_lasts_three_hours(app: Application) -> laravel::Result<(
         .acting_as(&user)
         .with_session(json!({ "auth.password_confirmed_at": now - 10_800 }))
         .await
-        .assert_redirect_to("/user/confirm-password");
+        .assert_redirect_to(PAGE);
 
     // A time in the future does not count.
     app.get("/settings/security")
         .acting_as(&user)
         .with_session(json!({ "auth.password_confirmed_at": now + 60 }))
         .await
-        .assert_redirect_to("/user/confirm-password");
+        .assert_redirect_to(PAGE);
 
     Ok(())
 }

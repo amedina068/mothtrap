@@ -8,23 +8,49 @@ use laravel::prelude::*;
 use laravel::validation::{ValidRequest, invalid};
 use serde_json::json;
 
+use crate::http::toast_info;
 use crate::models::User;
-use crate::services::{password_confirmation, sso};
+use crate::services::password_confirmation::{self, Waiting};
+use crate::services::sso;
 
 #[laravel::input]
 #[validate(authenticated)]
 pub struct ConfirmPassword {
     pub password: Option<Password>,
+    /// The page to open after the confirmation.
+    #[serde(default, rename = "return")]
+    pub return_to: Option<String>,
+    /// `1` when an action waits.
+    #[serde(default)]
+    pub interrupted: Option<String>,
+}
+
+#[laravel::query]
+pub struct WaitingQuery {
+    #[serde(rename = "return")]
+    pub return_to: Option<String>,
+    pub interrupted: Option<String>,
 }
 
 /// `GET /user/confirm-password`. `interrupted` tells that the person must click a button again. With
 /// single sign-on, the identity provider confirms the user, and an instance owner can also use the
 /// password.
-pub async fn show(Authenticated(user): Authenticated<User>, session: Session) -> Page {
+pub async fn show(
+    Authenticated(user): Authenticated<User>,
+    Query(query): Query<WaitingQuery>,
+    request: Request,
+) -> Page {
+    let waiting = Waiting::new(
+        query.return_to.as_deref(),
+        query.interrupted.as_deref(),
+        &request.origin(),
+    );
+
     inertia::render(
         "auth/ConfirmPassword",
         props! {
-            interrupted => password_confirmation::interrupted_an_action(&session),
+            returnTo => waiting.return_to,
+            interrupted => waiting.interrupted,
             canUsePassword => sso::can_use_password(&user),
             canUseSso => sso::is_on(),
         },
@@ -32,7 +58,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, session: Session) ->
 }
 
 /// `POST /user/confirm-password`. A wrong password is an error on `password`. A JSON client gets
-/// `201`. A browser goes to the intended page, or to the dashboard.
+/// `201`. A browser goes to the page that waits, or to the dashboard.
 pub async fn store(
     auth: Auth<User>,
     Authenticated(user): Authenticated<User>,
@@ -56,10 +82,23 @@ pub async fn store(
         return Ok((StatusCode::CREATED, Json(json!({}))).into_response());
     }
 
-    let target =
-        password_confirmation::pull_intended(session, &request.origin()).unwrap_or_else(|| "/dashboard".to_owned());
+    let waiting = Waiting::new(
+        form.return_to.as_deref(),
+        form.interrupted.as_deref(),
+        &request.origin(),
+    );
 
-    Ok(Redirect::to(target).into_response())
+    Ok(continue_to(&waiting)?.into_response())
+}
+
+/// Opens the page that waited for the confirmation. When an action waited, a message says that it
+/// did not run.
+pub fn continue_to(waiting: &Waiting) -> laravel::Result<Redirect> {
+    if waiting.interrupted {
+        toast_info("Nothing changed yet. Do the action again.")?;
+    }
+
+    Ok(Redirect::to(waiting.page()))
 }
 
 /// `GET /user/confirmed-password-status`: `{confirmed: bool}`.

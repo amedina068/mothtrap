@@ -234,7 +234,7 @@ async fn the_security_page_needs_a_password_confirmation(app: Application) -> la
     app.get("/settings/security")
         .acting_as(&user)
         .await
-        .assert_redirect_to("/user/confirm-password");
+        .assert_redirect_to("/user/confirm-password?return=%2Fsettings%2Fsecurity");
 
     Ok(())
 }

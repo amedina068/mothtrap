@@ -69,7 +69,7 @@ pub async fn show(auth: Auth<User>, Params(token): Params<String>) -> laravel::R
 /// `POST /invitations/{token}`. A guest whose email has an account goes to the login page, and
 /// comes back to the link after the login. With single sign-on, each guest goes to the identity
 /// provider, and `sso_login` accepts the invitation of a new person.
-pub async fn store(auth: Auth<User>, Params(token): Params<String>, request: Request) -> laravel::Result<Redirect> {
+pub async fn store(auth: Auth<User>, Params(token): Params<String>, request: Request) -> laravel::Result<Response> {
     let Some(invitation) = pending(&token).await? else {
         invalid!(token => NOT_VALID);
     };
@@ -78,15 +78,14 @@ pub async fn store(auth: Auth<User>, Params(token): Params<String>, request: Req
         Some(user) if user.email.eq_ignore_ascii_case(&invitation.email) => Joiner::Existing(Box::new(user)),
         Some(_) => invalid!(token => OTHER_EMAIL),
         None if sso::is_on() => {
-            let session = request.session()?;
-            session.put(INTENDED, format!("/invitations/{token}"));
+            request.session()?.put(INTENDED, format!("/invitations/{token}"));
 
-            return sso_handler::start_login(session, Some(invitation.id)).await;
+            return sso_handler::start_login(&request, invitation.id).await;
         }
         None if users::has_account(&invitation.email).await? => {
             request.session()?.put(INTENDED, request.full_url());
 
-            return Ok(redirect!(session::create));
+            return Ok(redirect!(session::create).into_response());
         }
         None => {
             let account: NewAccount = request.validate().await?;
@@ -109,7 +108,7 @@ pub async fn store(auth: Auth<User>, Params(token): Params<String>, request: Req
     let organization = Organization::find_or_fail(invitation.organization_id).await?;
     toast(format!("You joined {}.", organization.name))?;
 
-    Ok(redirect!(projects::index))
+    Ok(redirect!(projects::index).into_response())
 }
 
 async fn pending(token: &str) -> laravel::Result<Option<OrganizationInvitation>> {

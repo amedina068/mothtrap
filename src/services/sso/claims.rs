@@ -1,14 +1,14 @@
-//! The checks of the ID token after the framework decoded it.
+//! The checks of the ID token.
 //!
-//! The framework checks the audience. It does not check the signature, because the token comes
-//! from the token endpoint over TLS (`OpenID` Connect Core 3.1.3.7). `config::sso` and `discovery`
-//! refuse a URL with no TLS, except on this computer.
+//! Mothtrap does not check the signature, because the token comes from the token endpoint over TLS
+//! (`OpenID` Connect Core 3.1.3.7). `config::sso` and `discovery` refuse a URL with no TLS, except
+//! on this computer.
 
 use std::fmt;
 
 use serde_json::Value;
 
-use crate::config::sso::microsoft_tenant;
+use crate::config::sso::{GOOGLE, microsoft_tenant};
 use crate::support::crypto::constant_time_eq;
 
 /// How far the clock of the provider can be from the clock of this server.
@@ -21,18 +21,21 @@ const MAX_SUBJECT: usize = 255;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClaimError {
     Issuer,
+    Audience,
     AuthorizedParty,
     Expired,
     IssuedLater,
     Subject,
     Nonce,
     OldLogin,
+    NoLoginTime,
 }
 
 impl fmt::Display for ClaimError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Issuer => "The `iss` of the ID token is not OIDC_ISSUER.",
+            Self::Audience => "The `aud` of the ID token has no OIDC_CLIENT_ID.",
             Self::AuthorizedParty => "The `azp` of the ID token is not OIDC_CLIENT_ID.",
             Self::Expired => "The ID token has no `exp`, or it expired. Make sure that the clock is correct.",
             Self::IssuedLater => {
@@ -41,19 +44,31 @@ impl fmt::Display for ClaimError {
             Self::Subject => "The ID token has no usable `sub`.",
             Self::Nonce => "The `nonce` of the ID token is not the nonce of this login.",
             Self::OldLogin => "The `auth_time` of the ID token is before the start of the confirmation.",
+            Self::NoLoginTime => {
+                "The ID token has no `auth_time`, so nothing shows that the person logged in again. Read docs/sso.md."
+            }
         })
     }
 }
 
 impl std::error::Error for ClaimError {}
 
-/// Checks `iss`, `azp`, `exp`, `iat` and `sub`. `now` is in Unix seconds.
+/// Checks `iss`, `aud`, `azp`, `exp`, `iat` and `sub`. `now` is in Unix seconds.
 pub fn check(claims: &Value, issuer: &str, client_id: &str, now: i64) -> Result<(), ClaimError> {
     if claims["iss"].as_str() != Some(issuer) {
         return Err(ClaimError::Issuer);
     }
 
-    let many_audiences = claims["aud"].as_array().is_some_and(|audiences| audiences.len() > 1);
+    let audiences = claims["aud"].as_array();
+    let is_for_mothtrap = match audiences {
+        Some(audiences) => audiences.iter().any(|audience| audience.as_str() == Some(client_id)),
+        None => claims["aud"].as_str() == Some(client_id),
+    };
+    if !is_for_mothtrap {
+        return Err(ClaimError::Audience);
+    }
+
+    let many_audiences = audiences.is_some_and(|audiences| audiences.len() > 1);
     let party = &claims["azp"];
     if (many_audiences || !party.is_null()) && party.as_str() != Some(client_id) {
         return Err(ClaimError::AuthorizedParty);
@@ -81,15 +96,15 @@ pub fn check_nonce(claims: &Value, nonce: &str) -> Result<(), ClaimError> {
     }
 }
 
-/// Checks that the person logged in at the provider after `started_at`. Some providers do not send
-/// `auth_time`, and then nothing shows if the provider asked for the password again.
-pub fn check_fresh_login(claims: &Value, started_at: i64) -> Result<(), ClaimError> {
-    let login = &claims["auth_time"];
-
-    if login.is_null() || seconds(login).is_some_and(|at| at >= started_at - CLOCK_TOLERANCE_SECONDS) {
-        Ok(())
-    } else {
-        Err(ClaimError::OldLogin)
+/// Checks that the person logged in at the provider after `started_at`. With no `auth_time`, nothing
+/// shows that the provider asked for the password again. Google never sends it, so there a person at
+/// an open browser can confirm. `docs/sso.md` tells the operator.
+pub fn check_fresh_login(claims: &Value, issuer: &str, started_at: i64) -> Result<(), ClaimError> {
+    match &claims["auth_time"] {
+        Value::Null if issuer == GOOGLE => Ok(()),
+        Value::Null => Err(ClaimError::NoLoginTime),
+        login if seconds(login).is_some_and(|at| at >= started_at - CLOCK_TOLERANCE_SECONDS) => Ok(()),
+        _ => Err(ClaimError::OldLogin),
     }
 }
 
@@ -180,6 +195,9 @@ mod tests {
             (json!({ "iss": "https://id.example.com/" }), ClaimError::Issuer),
             (json!({ "iss": null }), ClaimError::Issuer),
             (json!({ "aud": ["app", "other"] }), ClaimError::AuthorizedParty),
+            (json!({ "aud": "other" }), ClaimError::Audience),
+            (json!({ "aud": ["other"] }), ClaimError::Audience),
+            (json!({ "aud": null }), ClaimError::Audience),
             (
                 json!({ "aud": ["app", "other"], "azp": "other" }),
                 ClaimError::AuthorizedParty,
@@ -214,14 +232,15 @@ mod tests {
 
     #[test]
     fn an_old_login_does_not_confirm() {
-        assert_eq!(check_fresh_login(&json!({ "auth_time": NOW }), NOW), Ok(()));
-        assert_eq!(check_fresh_login(&json!({}), NOW), Ok(()));
+        let fresh = |claims: Value| check_fresh_login(&claims, ISSUER, NOW);
+
+        assert_eq!(fresh(json!({ "auth_time": NOW })), Ok(()));
+        assert_eq!(fresh(json!({ "auth_time": NOW - 61 })), Err(ClaimError::OldLogin));
+        assert_eq!(fresh(json!({ "auth_time": "now" })), Err(ClaimError::OldLogin));
+        assert_eq!(fresh(json!({})), Err(ClaimError::NoLoginTime));
+        assert_eq!(check_fresh_login(&json!({}), GOOGLE, NOW), Ok(()));
         assert_eq!(
-            check_fresh_login(&json!({ "auth_time": NOW - 61 }), NOW),
-            Err(ClaimError::OldLogin)
-        );
-        assert_eq!(
-            check_fresh_login(&json!({ "auth_time": "now" }), NOW),
+            check_fresh_login(&json!({ "auth_time": NOW - 61 }), GOOGLE, NOW),
             Err(ClaimError::OldLogin)
         );
     }

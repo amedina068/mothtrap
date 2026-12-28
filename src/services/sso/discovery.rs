@@ -5,14 +5,14 @@
 //! cannot make the server send many requests to a provider that does not answer.
 
 use std::fmt;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{PoisonError, RwLock};
 use std::time::Duration;
 
 use laravel::http::client::Client;
-use laravel::stream::TryStreamExt;
 use serde::Deserialize;
 use url::Url;
 
+use super::{one_line, transport};
 use crate::config::sso::is_protected;
 
 /// How long a document stays in the memory.
@@ -24,8 +24,7 @@ const ERROR_LIFETIME_SECONDS: i64 = 5;
 /// The time for the full answer.
 const TIMEOUT: Duration = Duration::from_secs(5);
 
-const MAX_BYTES: usize = 256 * 1024;
-
+const BASIC: &str = "client_secret_basic";
 const POST: &str = "client_secret_post";
 
 /// The fields of the document that Mothtrap uses.
@@ -38,22 +37,51 @@ pub struct Document {
     pub token_endpoint_auth_methods_supported: Option<Vec<String>>,
 }
 
+/// Where the token request has the client ID and the client secret.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClientAuthentication {
+    /// The `Authorization` header (`client_secret_basic`).
+    Basic,
+    /// The form (`client_secret_post`).
+    Form,
+}
+
 impl Document {
-    /// Whether the provider says that it does not take the client secret in the form. A provider
-    /// with no list gives no answer, so this function does not guess.
-    pub fn refuses_the_secret_in_the_form(&self) -> bool {
+    /// The header, when the document lists it or has no list. A document with no list means
+    /// `client_secret_basic` (`OpenID` Connect Discovery 1.0, section 3).
+    pub fn client_authentication(&self) -> ClientAuthentication {
+        if self.has_no_list() || self.lists(BASIC) {
+            ClientAuthentication::Basic
+        } else {
+            ClientAuthentication::Form
+        }
+    }
+
+    /// Whether the document lists methods, and none of them takes a client secret as Mothtrap
+    /// sends it.
+    pub fn refuses_a_client_secret(&self) -> bool {
+        !(self.has_no_list() || self.lists(BASIC) || self.lists(POST))
+    }
+
+    fn has_no_list(&self) -> bool {
         self.token_endpoint_auth_methods_supported
             .as_ref()
-            .is_some_and(|methods| !methods.iter().any(|method| method == POST))
+            .is_none_or(Vec::is_empty)
+    }
+
+    fn lists(&self, name: &str) -> bool {
+        self.token_endpoint_auth_methods_supported
+            .as_ref()
+            .is_some_and(|methods| methods.iter().any(|method| method == name))
     }
 }
 
 /// Why Mothtrap cannot use the document. The text is safe to show to the operator and to log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiscoveryError {
-    /// No answer in time, no connection, or a `5xx`.
+    /// No answer in time, no connection, a `429` or a `5xx`.
     Unreachable(String),
-    /// A status that is not `2xx` or `5xx`.
+    /// Another status that is not `2xx`.
     Status(u16),
     TooLarge,
     NotADocument,
@@ -99,14 +127,12 @@ struct Kept {
     result: Result<Document, DiscoveryError>,
 }
 
-/// The document of this process. Clones share it, so the login driver reads the document that a
-/// handler loaded.
-#[derive(Clone)]
+/// The document of this process, and the HTTP client for each request to the provider.
 pub struct Discovery {
-    kept: Arc<RwLock<Option<Kept>>>,
+    kept: RwLock<Option<Kept>>,
     /// Only one request loads the document. The others wait for its result.
-    loading: Arc<tokio::sync::Mutex<()>>,
-    http: Client,
+    loading: tokio::sync::Mutex<()>,
+    pub(super) http: Client,
 }
 
 impl fmt::Debug for Discovery {
@@ -118,21 +144,14 @@ impl fmt::Debug for Discovery {
 impl Default for Discovery {
     fn default() -> Self {
         Self {
-            kept: Arc::default(),
-            loading: Arc::default(),
-            // A redirect can leave https, so the client follows none.
-            http: Client::new().configure_transport(|transport| transport.redirect(reqwest::redirect::Policy::none())),
+            kept: RwLock::default(),
+            loading: tokio::sync::Mutex::default(),
+            http: transport::client(),
         }
     }
 }
 
 impl Discovery {
-    /// The document that is in the memory, also when it is old. The login driver has no async
-    /// function for its URLs, so a handler calls [`Self::load`] first.
-    pub fn current(&self) -> Option<Document> {
-        self.read().and_then(|kept| kept.result.ok())
-    }
-
     /// The document, from the memory or from the provider.
     pub async fn load(&self, issuer: &str) -> Result<Document, DiscoveryError> {
         if let Some(kept) = self.fresh() {
@@ -162,45 +181,20 @@ impl Discovery {
 
     /// Reads the document from the provider, with no use of the memory. `doctor` calls it.
     pub async fn fetch(&self, issuer: &str) -> Result<Document, DiscoveryError> {
-        let body = tokio::time::timeout(TIMEOUT, self.download(&document_url(issuer)))
+        let answer = transport::send(self.http.get(document_url(issuer)), TIMEOUT)
             .await
-            .map_err(|_| DiscoveryError::Unreachable(format!("no answer in {} seconds.", TIMEOUT.as_secs())))??;
+            .map_err(|error| DiscoveryError::Unreachable(error.0))?;
+
+        match answer.status {
+            200..=299 => {}
+            429 | 500..=599 => return Err(DiscoveryError::Unreachable(format!("status {}.", answer.status))),
+            status => return Err(DiscoveryError::Status(status)),
+        }
+
+        let body = answer.body.ok_or(DiscoveryError::TooLarge)?;
         let document: Document = serde_json::from_slice(&body).map_err(|_| DiscoveryError::NotADocument)?;
 
         check(document, issuer)
-    }
-
-    async fn download(&self, url: &str) -> Result<Vec<u8>, DiscoveryError> {
-        let unreachable =
-            |error: laravel::http::client::Error| DiscoveryError::Unreachable(one_line(&error.to_string()));
-        let response = self
-            .http
-            .get(url)
-            .accept_json()
-            .timeout(TIMEOUT)
-            .stream()
-            .await
-            .map_err(unreachable)?;
-        let status = response.status().as_u16();
-
-        match status {
-            200..=299 => {}
-            500..=599 => return Err(DiscoveryError::Unreachable(format!("status {status}."))),
-            _ => return Err(DiscoveryError::Status(status)),
-        }
-
-        let mut body = Vec::new();
-        let mut chunks = response.chunks();
-
-        while let Some(chunk) = chunks.try_next().await.map_err(unreachable)? {
-            if body.len() + chunk.len() > MAX_BYTES {
-                return Err(DiscoveryError::TooLarge);
-            }
-
-            body.extend_from_slice(&chunk);
-        }
-
-        Ok(body)
     }
 
     fn fresh(&self) -> Option<Kept> {
@@ -236,11 +230,6 @@ fn check(document: Document, issuer: &str) -> Result<Document, DiscoveryError> {
     }
 
     Ok(document)
-}
-
-/// A text of another system for a log line or `doctor`: one line, at most 200 characters.
-pub fn one_line(text: &str) -> String {
-    crate::support::names::clean(text).chars().take(200).collect()
 }
 
 fn now() -> i64 {
@@ -323,15 +312,23 @@ mod tests {
     }
 
     #[test]
-    fn a_list_with_no_post_refuses_the_form() {
+    fn the_header_comes_before_the_form() {
         let with = |methods: Option<Vec<&str>>| Document {
             token_endpoint_auth_methods_supported: methods
                 .map(|methods| methods.into_iter().map(str::to_owned).collect()),
             ..document()
         };
 
-        assert!(!with(None).refuses_the_secret_in_the_form());
-        assert!(!with(Some(vec!["client_secret_basic", "client_secret_post"])).refuses_the_secret_in_the_form());
-        assert!(with(Some(vec!["client_secret_basic"])).refuses_the_secret_in_the_form());
+        for (methods, authentication, refuses) in [
+            (None, ClientAuthentication::Basic, false),
+            (Some(vec![]), ClientAuthentication::Basic, false),
+            (Some(vec![POST, BASIC]), ClientAuthentication::Basic, false),
+            (Some(vec![POST]), ClientAuthentication::Form, false),
+            (Some(vec!["private_key_jwt"]), ClientAuthentication::Form, true),
+        ] {
+            let document = with(methods);
+            assert_eq!(document.client_authentication(), authentication, "{document:?}");
+            assert_eq!(document.refuses_a_client_secret(), refuses, "{document:?}");
+        }
     }
 }

@@ -1,12 +1,15 @@
-//! `user:list` and `user:password`: the users of the instance, and a one-time
-//! link that sets a new password with no email. No command takes or shows a password.
+//! `user:list`, `user:password` and `user:sso`: the users of the instance, a one-time link that sets
+//! a new password with no email, and a new link to the identity provider. No command takes or shows
+//! a password.
 
 use laravel::console::{Console, command};
-use serde_json::{Value, json};
+use serde_json::json;
 
-use crate::actions::two_factor;
-use crate::console::envelope::{EXIT_BAD_INPUT, EXIT_OK, Output};
+use crate::actions::{sso_login, two_factor};
+use crate::config::sso::Setup;
+use crate::console::envelope::{EXIT_BAD_INPUT, EXIT_CONFLICT, EXIT_OK, Output};
 use crate::console::projects::text;
+use crate::mcp::args::is_email;
 use crate::models::User;
 use crate::services::{sso, users};
 
@@ -35,7 +38,7 @@ pub async fn user_list(
         return Ok(EXIT_OK);
     }
 
-    let rows: Vec<[String; 6]> = list
+    let rows: Vec<[String; 7]> = list
         .iter()
         .map(|user| {
             let organizations = user["organizations"]
@@ -49,25 +52,24 @@ pub async fn user_list(
                 })
                 .unwrap_or_default();
 
+            let yes_or_no = |name: &str| if user[name] == true { "yes" } else { "no" }.to_owned();
+
             [
                 user["id"].to_string(),
                 text(&user["name"]),
                 text(&user["email"]),
-                if user["is_owner"] == Value::Bool(true) {
-                    "yes"
-                } else {
-                    "no"
-                }
-                .to_owned(),
+                yes_or_no("email_verified"),
+                yes_or_no("is_owner"),
                 organizations,
                 text(&user["created_at"]).chars().take(10).collect(),
             ]
         })
         .collect();
 
-    output
-        .console
-        .table(["ID", "Name", "Email", "Owner", "Organizations", "Created"], rows);
+    output.console.table(
+        ["ID", "Name", "Email", "Verified", "Owner", "Organizations", "Created"],
+        rows,
+    );
 
     Ok(EXIT_OK)
 }
@@ -95,11 +97,9 @@ pub async fn user_password(
         );
     };
 
-    if reset_two_factor {
-        two_factor::disable(&mut user).await?;
-    }
+    let can_use_password = sso::can_use_password(&user);
 
-    if !sso::can_use_password(&user) {
+    if !can_use_password && !reset_two_factor {
         return output.fail(
             EXIT_BAD_INPUT,
             "single_sign_on",
@@ -107,8 +107,30 @@ pub async fn user_password(
                 "{} logs in with single sign-on. Only an instance owner can use a password.",
                 user.email
             ),
-            "To let each user log in with a password again, remove the OIDC_* variables and restart Mothtrap.",
+            &format!(
+                "If the user cannot log in, run mothtrap user:sso {}. To let each user log in with a password again, remove the OIDC_* variables. {}",
+                user.email,
+                sso::APPLY_VARIABLES
+            ),
         );
+    }
+
+    if reset_two_factor {
+        two_factor::disable(&mut user).await?;
+    }
+
+    if !can_use_password {
+        output.note(format!(
+            "Two-factor authentication is off for {}. The user logs in with single sign-on, so this command makes no password link.",
+            user.email
+        ));
+
+        return output.ok(&json!({
+            "user": { "id": user.id, "email": user.email },
+            "reset_url": null,
+            "expires_in_minutes": null,
+            "two_factor_reset": true,
+        }));
     }
 
     let url = users::reset_link(&user).await?;
@@ -131,5 +153,80 @@ pub async fn user_password(
         "reset_url": url,
         "expires_in_minutes": minutes,
         "two_factor_reset": reset_two_factor,
+    }))
+}
+
+/// Let a user link to the identity provider again at the next login.
+#[command("user:sso")]
+pub async fn user_sso(
+    /// The email of the user in Mothtrap.
+    email: String,
+    /// The email of the user at the identity provider, when it is another one.
+    #[arg(long = "email", value_name = "EMAIL")]
+    new_email: Option<String>,
+    /// Write one JSON object to stdout.
+    #[arg(long)]
+    json: bool,
+    console: &mut Console,
+) -> laravel::Result<u8> {
+    let mut output = Output::new(console, "user:sso", json);
+    let Setup::On { issuer, .. } = sso::setup() else {
+        return output.fail(
+            EXIT_BAD_INPUT,
+            "single_sign_on_off",
+            "Single sign-on is off.",
+            "Run mothtrap doctor. The check sso says why it is off.",
+        );
+    };
+    let new_email = new_email.map(|email| email.trim().to_owned());
+
+    if new_email
+        .as_deref()
+        .is_some_and(|email| !is_email(email) || email.len() > 255)
+    {
+        return output.fail(
+            EXIT_BAD_INPUT,
+            "invalid_email",
+            "The value of --email is not an email address.",
+            "Use the email of the user at the identity provider.",
+        );
+    }
+
+    let Some(user) = users::find_by_email(&email).await? else {
+        return output.fail(
+            EXIT_BAD_INPUT,
+            "user_not_found",
+            &format!("No user has the email {email}."),
+            "Run mothtrap user:list to find the email.",
+        );
+    };
+    let Some(changed) = sso_login::let_link_again(user.id, &issuer, new_email.as_deref()).await? else {
+        return output.fail(
+            EXIT_CONFLICT,
+            "email_in_use",
+            "Another user has this email.",
+            "Run mothtrap user:list to find the user.",
+        );
+    };
+
+    if !output.wants_json() {
+        output.note(format!(
+            "The next login of {} at {issuer} links to this account.",
+            changed.user.email
+        ));
+        output.line(if changed.identity_removed {
+            "  Mothtrap removed the old identity of the user."
+        } else {
+            "  The user had no identity of this provider."
+        });
+        output.line("  The email counts as verified. Make sure that it is the email of this person at the provider.");
+        output.line("  The open sessions and the API tokens of the user stay.");
+    }
+
+    output.ok(&json!({
+        "user": { "id": changed.user.id, "email": changed.user.email },
+        "issuer": issuer,
+        "identity_removed": changed.identity_removed,
+        "email_changed": changed.email_changed,
     }))
 }

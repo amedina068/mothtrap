@@ -1,29 +1,31 @@
 //! The login with an identity provider (`OpenID` Connect).
 //!
-//! The framework makes the state and the PKCE values, and gets the tokens. This module adds the
-//! discovery document, the nonce, the checks of the ID token and the confirmation. The action
-//! `sso_login` decides who can log in.
+//! `discovery` reads the document of the provider, `exchange` gets the ID token, and `claims` checks
+//! it. The action `sso_login` decides who can log in.
 
 pub mod claims;
 pub mod discovery;
-mod driver;
+mod exchange;
+mod transport;
 
-use laravel::auth::social;
-use laravel::config::social::Social;
+use laravel::config::social::{Credentials, Social};
+use laravel::inertia;
 use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use self::discovery::Discovery;
-pub use self::driver::Oidc;
-use crate::config::sso::{self as config, Setup, Sso, microsoft_tenant};
+use self::exchange::{ExchangeError, Secrets};
+use crate::config::sso::{self as config, GOOGLE, Setup, Sso, microsoft_tenant};
 use crate::models::{User, UserId};
 use crate::services::app_url;
+use crate::services::password_confirmation::Waiting;
 
-/// The name of the driver. The framework reads `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` for it.
-pub const PROVIDER: &str = "oidc";
+/// The client in the section `social` of the framework. It reads `OIDC_CLIENT_ID` and
+/// `OIDC_CLIENT_SECRET`.
+const PROVIDER: &str = "oidc";
 
-pub const CALLBACK_PATH: &str = "/auth/oidc/callback";
+const CALLBACK_PATH: &str = "/auth/oidc/callback";
 
 /// The text of each form that takes a password when single sign-on is on. It is the same for each
 /// email, so it does not tell who has an account and who is the owner.
@@ -35,8 +37,6 @@ const ATTEMPT: &str = "sso.attempt";
 /// How long the person can stay at the provider.
 const ATTEMPT_SECONDS: i64 = 30 * 60;
 
-const NONCE_LENGTH: usize = 40;
-
 pub fn setup() -> Setup {
     laravel::config().section::<Sso>().setup()
 }
@@ -45,13 +45,11 @@ pub fn is_on() -> bool {
     matches!(setup(), Setup::On { .. })
 }
 
-/// Changes the framework config of the client. The callback is always on `APP_URL`, as `doctor` and
-/// the docs show it, and never on the host of the request.
-pub fn configure(app_url: &str, social: &mut Social) {
+/// Takes the spaces away that an operator copied with the client ID or the secret.
+pub fn configure(social: &mut Social) {
     if let Some(client) = social.clients.get_mut(PROVIDER) {
         client.client_id = client.client_id.trim().to_owned();
         client.client_secret = client.client_secret.trim().to_owned();
-        client.redirect = Some(format!("{}{CALLBACK_PATH}", app_url.trim_end_matches('/')));
     }
 }
 
@@ -61,7 +59,8 @@ pub fn can_use_password(user: &User) -> bool {
     user.is_owner || !is_on()
 }
 
-/// The URL that the operator copies to the provider.
+/// The URL that the operator copies to the provider. It is always on `APP_URL`, and never on the host
+/// of the request.
 pub fn callback_url() -> String {
     app_url::to(CALLBACK_PATH)
 }
@@ -85,19 +84,28 @@ pub fn warning(setup: &Setup) -> Option<String> {
 }
 
 /// What the person does at the provider.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Purpose {
     /// A login. The invitation is the page that the person came from.
     Login { invitation: Option<i64> },
     /// A confirmation of the logged-in user before a sensitive page.
-    Confirm { user: UserId },
+    Confirm { user: UserId, waiting: Waiting },
+}
+
+/// Which account the provider uses for a login.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Account {
+    /// The account of the open session at the provider, or a new login.
+    Any,
+    /// The provider asks, because Mothtrap refused the last account.
+    Other,
 }
 
 /// A login or a confirmation that waits for the provider.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Attempt {
-    nonce: String,
+    secrets: Secrets,
     started_at: i64,
     pub purpose: Purpose,
 }
@@ -113,14 +121,39 @@ pub enum Failure {
     Configuration,
     /// The provider did not verify the email.
     Unverified,
-    /// A user with the email exists, but the login cannot link to it.
+    /// The user with the email has another identity of this provider.
     NotLinked,
+    /// The user with the email exists, but Mothtrap did not verify that email.
+    EmailNotProven,
+    /// Two users have the email, with other capital letters.
+    TwoAccounts,
     NoAccess,
+    /// The person came from an invitation, and its email is not the email at the provider.
+    OtherInvitation,
     /// The confirmation came from another identity than the logged-in user.
     OtherIdentity,
+    /// The logged-in user has no identity yet, and another email than the person at the provider.
+    OtherEmail,
+    /// The provider did not ask for the password at the confirmation.
+    OldLogin,
+    /// The provider does not say when the person logged in.
+    NoLoginTime,
 }
 
 impl Failure {
+    /// Whether the same account at the provider gets the same answer again.
+    pub fn needs_other_account(self) -> bool {
+        matches!(
+            self,
+            Self::NoAccess
+                | Self::OtherInvitation
+                | Self::Unverified
+                | Self::NotLinked
+                | Self::EmailNotProven
+                | Self::TwoAccounts
+        )
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Self::Denied => "You did not log in",
@@ -128,9 +161,11 @@ impl Failure {
             Self::Unavailable => "The identity provider does not answer",
             Self::Configuration => "Single sign-on has a fault",
             Self::Unverified => "Your email is not verified",
-            Self::NotLinked => "Mothtrap cannot link your account",
+            Self::NotLinked | Self::EmailNotProven | Self::TwoAccounts => "Mothtrap cannot link your account",
             Self::NoAccess => "You have no access",
-            Self::OtherIdentity => "This is another account",
+            Self::OtherInvitation => "This invitation is for another email address",
+            Self::OtherIdentity | Self::OtherEmail => "This is another account",
+            Self::OldLogin | Self::NoLoginTime => "You did not log in again",
         }
     }
 
@@ -148,51 +183,101 @@ impl Failure {
                     .to_owned()
             }
             Self::NotLinked => {
-                "An account with your email exists, but Mothtrap cannot make sure that it is yours. Ask an admin for help."
+                "The Mothtrap account with your email belongs to another account at the identity provider. Ask the person who installed Mothtrap."
                     .to_owned()
+            }
+            Self::EmailNotProven => {
+                "A Mothtrap account with your email exists, but nobody verified the email in Mothtrap. Ask the person who installed Mothtrap."
+                    .to_owned()
+            }
+            Self::TwoAccounts => {
+                "Two Mothtrap accounts have your email. Ask the person who installed Mothtrap.".to_owned()
             }
             Self::NoAccess => format!(
                 "Ask an admin of {} for an invitation.",
                 organization.unwrap_or("this Mothtrap")
             ),
+            Self::OtherInvitation => {
+                "Log in with the account that has the invited email address. If you do not have it, ask for an invitation for your email address."
+                    .to_owned()
+            }
             Self::OtherIdentity => {
                 "You used another account at the identity provider. Use the account of the logged-in user.".to_owned()
+            }
+            Self::OtherEmail => {
+                "Your email at the identity provider is not the email of your Mothtrap account. Use another account there, or ask the person who installed Mothtrap."
+                    .to_owned()
+            }
+            Self::OldLogin => {
+                "The identity provider did not ask you to log in again. Log out there, then try again.".to_owned()
+            }
+            Self::NoLoginTime => {
+                "The identity provider does not send the claim auth_time. Ask the person who installed Mothtrap to read \"The confirmation before a sensitive page\" in docs/sso.md."
+                    .to_owned()
             }
         }
     }
 }
 
 /// Sends the person to the provider.
-pub async fn start(session: &Session, purpose: Purpose) -> laravel::Result<Result<Redirect, Failure>> {
-    let Setup::On { issuer, .. } = setup() else {
+pub async fn start(
+    request: &Request,
+    purpose: Purpose,
+    account: Account,
+) -> laravel::Result<Result<Response, Failure>> {
+    let Setup::On { issuer, client_id } = setup() else {
         laravel::abort!(StatusCode::NOT_FOUND);
     };
-
-    if let Err(error) = load(&issuer).await? {
-        return Ok(Err(error));
-    }
-
-    let attempt = Attempt {
-        nonce: laravel::str::random(NONCE_LENGTH),
-        started_at: now(),
-        purpose,
+    let service = laravel::resolve::<Discovery>().await?;
+    let document = match load(&service, &issuer).await {
+        Ok(document) => document,
+        Err(failure) => return Ok(Err(failure)),
     };
-    let mut parameters = vec![("nonce", attempt.nonce.clone())];
 
-    if matches!(purpose, Purpose::Confirm { .. }) {
-        parameters.push(("prompt", "login".to_owned()));
+    let secrets = Secrets::random();
+    let parameters = match (&purpose, account) {
+        (Purpose::Confirm { .. }, _) => new_login(&issuer),
+        (Purpose::Login { .. }, Account::Other) => other_account(&issuer),
+        (Purpose::Login { .. }, Account::Any) => Vec::new(),
+    };
+    let Some(url) = secrets.authorization_url(&document.authorization_endpoint, &client_id, &parameters) else {
+        return Ok(Err(Failure::Configuration));
+    };
 
-        // With `max_age=0`, Microsoft Entra ID gives an ID token that expired. It asks for the
-        // password with `prompt=login` alone.
-        if microsoft_tenant(&issuer).is_none() {
-            parameters.push(("max_age", "0".to_owned()));
-        }
+    request.session()?.put(
+        ATTEMPT,
+        &Attempt {
+            secrets,
+            started_at: now(),
+            purpose,
+        },
+    );
+
+    // An Inertia visit cannot follow a redirect to another site.
+    Ok(Ok(inertia::location(url)?.into_response()))
+}
+
+/// The parameters that ask for a new login. Google documents only the choice of the account. With
+/// `max_age=0`, Microsoft Entra ID gives an ID token that expired, and it asks for the password with
+/// `prompt=login` alone.
+fn new_login(issuer: &str) -> Vec<(&'static str, &'static str)> {
+    if issuer == GOOGLE {
+        vec![("prompt", "select_account")]
+    } else if microsoft_tenant(issuer).is_some() {
+        vec![("prompt", "login")]
+    } else {
+        vec![("prompt", "login"), ("max_age", "0")]
     }
+}
 
-    let redirect = social::provider(PROVIDER).with(parameters).redirect()?;
-    session.put(ATTEMPT, &attempt);
-
-    Ok(Ok(redirect))
+/// The parameter that lets the person use another account. Only Google and Microsoft document the
+/// choice of the account.
+fn other_account(issuer: &str) -> Vec<(&'static str, &'static str)> {
+    if issuer == GOOGLE || microsoft_tenant(issuer).is_some() {
+        vec![("prompt", "select_account")]
+    } else {
+        vec![("prompt", "login")]
+    }
 }
 
 /// Takes the attempt of the session. Each attempt works one time.
@@ -204,159 +289,86 @@ pub fn take_attempt(session: &Session) -> Option<Attempt> {
 
 /// The claims of the person that the provider sent back, after each check.
 pub async fn finish(attempt: &Attempt, request: &Request) -> laravel::Result<Result<Value, Failure>> {
-    let Setup::On { issuer, .. } = setup() else {
+    let config = laravel::config();
+    let (Setup::On { issuer, .. }, Some(client)) = (setup(), config.section::<Social>().client(PROVIDER)) else {
         laravel::abort!(StatusCode::NOT_FOUND);
     };
-
+    let service = laravel::resolve::<Discovery>().await?;
     // The server can start again while the person is at the provider.
-    if let Err(error) = load(&issuer).await? {
-        return Ok(Err(error));
-    }
+    let document = match load(&service, &issuer).await {
+        Ok(document) => document,
+        Err(failure) => return Ok(Err(failure)),
+    };
+    let query = request.uri().query().unwrap_or_default();
 
-    let claims = match social::user(PROVIDER).await {
-        Ok(person) => person.raw,
-        Err(social::Error::Denied) => return Ok(Err(Failure::Denied)),
-        Err(social::Error::InvalidState) => return Ok(Err(Failure::Expired)),
-        Err(social::Error::Provider(detail)) => {
-            let failure = failure_of(&detail);
-            tracing::warn!(detail = %redact(&detail, request), "The login with the identity provider failed.");
-
-            return Ok(Err(failure));
-        }
-        Err(error) => return Err(error.into()),
+    let code = match attempt.secrets.code(query) {
+        Ok(code) => code,
+        Err(error) => return Ok(Err(log(&error, client, ""))),
     };
 
-    let mut checked = claims::check_nonce(&claims, &attempt.nonce);
-    if matches!(attempt.purpose, Purpose::Confirm { .. }) {
-        checked = checked.and_then(|()| claims::check_fresh_login(&claims, attempt.started_at));
-    }
-
-    if let Err(error) = checked {
-        tracing::warn!(detail = %error, "The login with the identity provider failed.");
-
-        return Ok(Err(match error {
-            claims::ClaimError::OldLogin => Failure::Expired,
-            _ => Failure::Configuration,
-        }));
-    }
-
-    Ok(Ok(claims))
+    Ok(claims_of(attempt, &service, &document, client, &code)
+        .await
+        .map_err(|error| log(&error, client, &code)))
 }
 
-async fn load(issuer: &str) -> laravel::Result<Result<(), Failure>> {
-    let discovery = laravel::resolve::<Discovery>().await?;
+async fn claims_of(
+    attempt: &Attempt,
+    service: &Discovery,
+    document: &discovery::Document,
+    client: &Credentials,
+    code: &str,
+) -> Result<Value, ExchangeError> {
+    let issuer = &document.issuer;
+    let mut tokens = attempt.secrets.tokens(&service.http, document, client, code).await?;
 
-    Ok(match discovery.load(issuer).await {
-        Ok(_) => Ok(()),
-        Err(error) => {
-            tracing::warn!(detail = %error, "The discovery document of the identity provider cannot be used.");
+    claims::check(&tokens.claims, issuer, &client.client_id, now())?;
+    claims::check_nonce(&tokens.claims, &attempt.secrets.nonce)?;
+    if matches!(attempt.purpose, Purpose::Confirm { .. }) {
+        claims::check_fresh_login(&tokens.claims, issuer, attempt.started_at)?;
+    }
 
-            Err(if error.is_temporary() {
-                Failure::Unavailable
-            } else {
-                Failure::Configuration
-            })
+    let has_no_email = tokens.claims["email"].is_null();
+    let has_no_answer = tokens.claims["email_verified"].is_null() && microsoft_tenant(issuer).is_none();
+    if has_no_email || has_no_answer {
+        tokens.add_user_info(&service.http, document).await;
+    }
+
+    Ok(tokens.claims)
+}
+
+fn log(error: &ExchangeError, client: &Credentials, code: &str) -> Failure {
+    // A person who cancels is not a fault.
+    if *error != ExchangeError::Denied {
+        let detail = exchange::redact(&error.to_string(), client, code);
+        tracing::warn!(%detail, "The login with the identity provider failed.");
+    }
+
+    error.failure()
+}
+
+async fn load(service: &Discovery, issuer: &str) -> Result<discovery::Document, Failure> {
+    service.load(issuer).await.map_err(|error| {
+        tracing::warn!(detail = %error, "The discovery document of the identity provider cannot be used.");
+
+        if error.is_temporary() {
+            Failure::Unavailable
+        } else {
+            Failure::Configuration
         }
     })
 }
 
-/// The kind of a provider error. The framework gives only a text.
-fn failure_of(detail: &str) -> Failure {
-    let has = |parts: &[&str]| parts.iter().any(|part| detail.contains(part));
-
-    if has(&["`invalid_grant`"]) {
-        Failure::Expired
-    } else if has(&[
-        "couldn't reach",
-        "`temporarily_unavailable`",
-        "`server_error`",
-        "HTTP 5",
-    ]) {
-        Failure::Unavailable
-    } else {
-        Failure::Configuration
-    }
-}
-
-/// The error of the provider for the log, on one line. The provider can repeat what the app sent,
-/// so the client secret, the code, the state and each token go away.
-fn redact(detail: &str, request: &Request) -> String {
-    let config = laravel::config();
-    let social = config.section::<Social>();
-    let mut secrets: Vec<String> = form_urlencoded::parse(request.uri().query().unwrap_or_default().as_bytes())
-        .filter(|(name, _)| matches!(name.as_ref(), "code" | "state" | "id_token" | "access_token"))
-        .map(|(_, value)| value.into_owned())
-        .collect();
-    secrets.extend(social.client(PROVIDER).map(|client| client.client_secret.clone()));
-
-    without_secrets(detail, &secrets)
-}
-
-fn without_secrets(detail: &str, secrets: &[String]) -> String {
-    const REDACTED: &str = "[redacted]";
-
-    let text = secrets
-        .iter()
-        .filter(|secret| !secret.is_empty())
-        .fold(detail.to_owned(), |text, secret| {
-            let encoded: String = form_urlencoded::byte_serialize(secret.as_bytes()).collect();
-
-            text.replace(secret.as_str(), REDACTED).replace(&encoded, REDACTED)
-        });
-    // A JWT starts with the base64 of `{"`.
-    let text = text
-        .split_inclusive(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '&' | '=' | ',' | '`'))
-        .map(|word| if word.starts_with("eyJ") { "[redacted] " } else { word })
-        .collect::<String>();
-
-    discovery::one_line(&text)
+/// A text of another system for a log line or `doctor`: one line, at most 200 characters.
+fn one_line(text: &str) -> String {
+    crate::support::names::clean(text).chars().take(200).collect()
 }
 
 fn now() -> i64 {
     laravel::now().timestamp().as_second()
 }
 
+/// How a change of the variables comes into the container. `docker restart` keeps the old values.
+pub const APPLY_VARIABLES: &str = "Then make the container again, because a restart keeps the old values. For the installer, run curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh | bash -s -- --env-file=<file>, and add the other options that you used before. For Docker Compose, run docker compose up -d.";
+
 /// The names of the three variables, for the texts of `doctor`.
 pub const VARIABLES: [&str; 3] = [config::ISSUER, config::CLIENT_ID, config::CLIENT_SECRET];
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_log_text_has_no_secret() {
-        let secrets = ["hush+hush/1".to_owned(), "the-code".to_owned(), String::new()];
-        let text = without_secrets(
-            "refused: hush+hush/1 hush%2Bhush%2F1 code=the-code\n{\"id_token\":\"eyJhbGciOi.J9.x\"}",
-            &secrets,
-        );
-
-        for secret in ["hush+hush", "hush%2B", "the-code", "eyJ", "\n"] {
-            assert!(!text.contains(secret), "{text}");
-        }
-        assert!(text.starts_with("refused: [redacted]"), "{text}");
-        assert!(without_secrets(&"x".repeat(5000), &secrets).len() <= 200);
-    }
-
-    #[test]
-    fn a_provider_error_has_a_kind() {
-        for (detail, failure) in [
-            ("couldn't reach oidc's token endpoint: timeout", Failure::Unavailable),
-            (
-                "oidc refused the token exchange with HTTP 503: busy",
-                Failure::Unavailable,
-            ),
-            (
-                "oidc refused the token exchange with HTTP 401 and `invalid_client`",
-                Failure::Configuration,
-            ),
-            (
-                "oidc refused the token exchange with HTTP 400 and `invalid_grant`",
-                Failure::Expired,
-            ),
-            ("The ID token has no usable `sub`.", Failure::Configuration),
-        ] {
-            assert_eq!(failure_of(detail), failure, "{detail}");
-        }
-    }
-}

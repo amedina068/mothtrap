@@ -24,10 +24,15 @@ impl UserIdentity {
             .await
     }
 
-    pub async fn exists_for(user_id: UserId, issuer: &str) -> laravel::Result<bool> {
+    /// The identity of the user at the issuer. A user has at most one.
+    pub async fn of_user(user_id: UserId, issuer: &str) -> laravel::Result<Option<Self>> {
         Self::query()
             .filter(Self::user_id.eq(user_id) & Self::issuer.eq(issuer))
-            .exists()
+            .first()
             .await
+    }
+
+    pub async fn exists_for(user_id: UserId, issuer: &str) -> laravel::Result<bool> {
+        Ok(Self::of_user(user_id, issuer).await?.is_some())
     }
 }

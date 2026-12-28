@@ -21,6 +21,11 @@ use crate::services::{api_tokens, app_url, mail_health, password_rules, sso};
 
 pub const LINK_SENT: &str = "We have emailed your password reset link.";
 
+/// With single sign-on, the answer says who gets a link. It does not say that Mothtrap sent an
+/// email, because most people get none.
+const OWNERS_ONLY: &str =
+    "Only an instance owner gets a reset link by email. Each other user logs in with single sign-on.";
+
 pub const RESET_DONE: &str = "Your password has been reset.";
 
 /// The command that makes a reset link with no email.
@@ -102,7 +107,7 @@ pub async fn store(passwords: Passwords<User>, Valid(form): Valid<ForgotPassword
         })
         .await?;
 
-    Ok(Redirect::back().with("status", LINK_SENT))
+    Ok(Redirect::back().with("status", if sso::is_on() { OWNERS_ONLY } else { LINK_SENT }))
 }
 
 /// Percent-encodes a query value: each byte that is not a letter, a digit or `-_.~`.

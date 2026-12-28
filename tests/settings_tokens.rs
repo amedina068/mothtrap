@@ -58,8 +58,7 @@ async fn the_page_and_the_create_need_a_recent_password_confirmation(app: Applic
     let user = User::factory().create().await?;
 
     let guarded = app.get(PAGE).acting_as(&user).await;
-    guarded.assert_redirect_to("/user/confirm-password");
-    assert_eq!(guarded.session("url.intended"), Some(&json!(PAGE)));
+    guarded.assert_redirect_to("/user/confirm-password?return=%2Fsettings%2Ftokens");
 
     // The Inertia client asks for HTML, so it goes to the confirmation page and back.
     app.post(PAGE)
@@ -69,8 +68,7 @@ async fn the_page_and_the_create_need_a_recent_password_confirmation(app: Applic
         .header("x-inertia", "true")
         .header("accept", "text/html, application/xhtml+xml")
         .await
-        .assert_redirect_to("/user/confirm-password")
-        .assert_session_has("url.intended", PAGE);
+        .assert_redirect_to("/user/confirm-password?return=%2Fsettings%2Ftokens&interrupted=1");
 
     // An old confirmation does not count. A JSON client gets 423.
     let expired = laravel::now().timestamp().as_second() - 10_801;

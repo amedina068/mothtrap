@@ -237,6 +237,7 @@ async fn user_list_shows_the_users_and_their_organizations(app: Application) -> 
         .await
         .assert_successful()
         .assert_output_contains("second@example.com")
+        .assert_output_contains("Verified")
         .assert_output_contains("Acme (owner)");
 
     Ok(())
@@ -508,7 +509,7 @@ async fn setup_url_has_the_json_envelope(app: Application) -> laravel::Result<()
 #[laravel::test]
 async fn every_agent_command_accepts_json(app: Application) -> laravel::Result<()> {
     owner().await?;
-    let commands: [&[&str]; 15] = [
+    let commands: [&[&str]; 16] = [
         &["status"],
         &["doctor"],
         &["setup-url"],
@@ -518,6 +519,7 @@ async fn every_agent_command_accepts_json(app: Application) -> laravel::Result<(
         &["token:revoke", "9999"],
         &["user:list"],
         &["user:password", "owner@example.com"],
+        &["user:sso", "owner@example.com"],
         &["project:list"],
         &["project:keys", "shop"],
         &["project:create", "--name=Web"],

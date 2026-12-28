@@ -9,6 +9,9 @@ pub const ISSUER: &str = "OIDC_ISSUER";
 pub const CLIENT_ID: &str = "OIDC_CLIENT_ID";
 pub const CLIENT_SECRET: &str = "OIDC_CLIENT_SECRET";
 
+/// The issuer of Google.
+pub const GOOGLE: &str = "https://accounts.google.com";
+
 /// The issuer paths of Microsoft that accept the accounts of each tenant.
 const MICROSOFT_SHARED: [&str; 3] = ["common", "organizations", "consumers"];
 
@@ -22,8 +25,8 @@ const MICROSOFT_HOSTS: [&str; 4] = [
     "sts.windows.net",
 ];
 
-/// The `OIDC_*` variables. The social login of the framework reads the client secret by itself, so
-/// this section keeps only if the secret is set.
+/// The `OIDC_*` variables. The section `social` of the framework holds the client secret, and hides
+/// it in each debug text. So this section keeps only if the secret is set.
 #[derive(Debug, Clone, Section)]
 pub struct Sso {
     /// The issuer of the identity provider, for example `https://accounts.google.com`.

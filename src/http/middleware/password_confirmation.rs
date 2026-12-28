@@ -2,7 +2,7 @@ use laravel::http::{Next, middleware};
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::services::password_confirmation;
+use crate::services::password_confirmation::{self, Waiting};
 
 /// Asks for the password again when the last confirmation is older than the timeout, as
 /// `RequirePassword` in Laravel PHP. A browser goes to `/user/confirm-password` and comes back to
@@ -21,7 +21,5 @@ pub async fn require_password(request: Request, next: Next) -> laravel::Result<R
         return Ok((StatusCode::LOCKED, body).into_response());
     }
 
-    password_confirmation::remember_intended(session, &request);
-
-    Ok(Redirect::to("/user/confirm-password").into_response())
+    Ok(Redirect::to(Waiting::of(&request).url()).into_response())
 }

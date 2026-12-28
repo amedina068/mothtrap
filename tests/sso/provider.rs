@@ -57,10 +57,22 @@ impl Provider {
     }
 
     pub fn with_issuer(issuer: &str) -> Self {
+        Self::with_document(discovery(issuer))
+    }
+
+    /// The document lists these methods for the client secret.
+    pub fn with_methods(methods: &[&str]) -> Self {
+        let mut document = discovery(ISSUER);
+        document["token_endpoint_auth_methods_supported"] = json!(methods);
+
+        Self::with_document(document)
+    }
+
+    fn with_document(document: Value) -> Self {
         let token = Arc::new(Mutex::new(Value::Null));
         let answer = Arc::clone(&token);
         let http = client::fake()
-            .with("*/.well-known/openid-configuration", discovery(issuer))
+            .with("*/.well-known/openid-configuration", document)
             .with("id.example.com/token", move |_: &client::Request| {
                 answer.lock().unwrap().clone()
             });

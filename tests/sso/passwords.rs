@@ -113,7 +113,9 @@ async fn only_the_instance_owner_gets_a_reset_link(app: Application) -> laravel:
         answer.assert_redirect_to("/forgot-password");
         assert_eq!(
             answer.session("status"),
-            Some(&json!("We have emailed your password reset link."))
+            Some(&json!(
+                "Only an instance owner gets a reset link by email. Each other user logs in with single sign-on."
+            ))
         );
     }
 

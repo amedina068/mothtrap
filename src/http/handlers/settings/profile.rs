@@ -11,7 +11,13 @@ use serde_json::json;
 use crate::actions::{last_owner, profile};
 use crate::mail::email_changed_mail::EmailChangedMail;
 use crate::models::User;
-use crate::services::{password_checks, password_confirmation, sso};
+use crate::services::password_confirmation::{self, Waiting};
+use crate::services::{password_checks, sso, users};
+
+/// The text of the framework for the rule `unique`.
+const EMAIL_TAKEN: &str = "The email has already been taken.";
+
+const EMAIL_IS_FIXED: &str = "You log in with single sign-on, so you cannot change the email address here. Ask the person who installed Mothtrap.";
 
 pub const PASSWORD_REQUIRED: &str = "Enter your current password to change the email address.";
 
@@ -44,8 +50,15 @@ pub async fn edit(Authenticated(user): Authenticated<User>, session: Session) ->
             mustVerifyEmail => !user.has_verified_email(),
             status => session.get::<String>("status"),
             confirmsOnPage => sso::is_on(),
+            canChangeEmail => can_change_email(&user),
         },
     )
+}
+
+/// With single sign-on, only an instance owner can change the own email. The email decides which
+/// person of the provider gets the account at the first login, so a member must not choose it.
+fn can_change_email(user: &User) -> bool {
+    user.is_owner || !sso::is_on()
 }
 
 /// `PATCH /settings/profile`. A new email address needs the current password and a new
@@ -56,9 +69,16 @@ pub async fn update(
     Authenticated(mut user): Authenticated<User>,
     form: ValidRequest<UpdateProfile>,
 ) -> laravel::Result<Redirect> {
-    if form.email == user.email {
+    if form.email.eq_ignore_ascii_case(&user.email) {
         profile::change_name(&mut user, form.name.clone()).await?;
     } else {
+        if !can_change_email(&user) {
+            invalid!(email => EMAIL_IS_FIXED);
+        }
+        // The rule `unique` compares the exact text, and old data can have capital letters.
+        if users::has_another_account(&form.email, user.id).await? {
+            invalid!(email => EMAIL_TAKEN);
+        }
         if sso::is_on() {
             if let Some(redirect) = ask_for_confirmation(form.request())? {
                 return Ok(redirect);
@@ -93,9 +113,7 @@ fn ask_for_confirmation(request: &Request) -> laravel::Result<Option<Redirect>> 
         return Ok(None);
     }
 
-    password_confirmation::remember_intended(session, request);
-
-    Ok(Some(Redirect::to("/user/confirm-password")))
+    Ok(Some(Redirect::to(Waiting::of(request).url())))
 }
 
 /// Queues the notice to the old address. A mail fault does not undo the change: the log keeps it.

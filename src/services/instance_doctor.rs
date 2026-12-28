@@ -22,8 +22,9 @@ use crate::ingest::store::schema::EXPECTED_MIGRATION;
 use crate::integrations::github::client::{self, GithubError};
 use crate::integrations::github::jwt;
 use crate::models::{GithubApp, GithubInstallation, NotificationChannel, User};
-use crate::services::sso::{self, Discovery, discovery};
-use crate::services::{heartbeats, ingest_health, instance_status, mail_health, proxy_trust};
+use crate::services::sso::discovery::{self, DiscoveryError};
+use crate::services::sso::{self, Discovery};
+use crate::services::{heartbeats, ingest_health, instance_status, mail_health, proxy_trust, users};
 use crate::support::utc;
 use crate::support::utc::iso8601;
 
@@ -651,8 +652,9 @@ async fn sso_login() -> Check {
                     missing.join(", ")
                 ),
                 format!(
-                    "Set {}, then restart Mothtrap. To keep single sign-on off, remove all of them.",
-                    sso::VARIABLES.join(", ")
+                    "Set {}. To keep single sign-on off, remove all of them. {}",
+                    sso::VARIABLES.join(", "),
+                    sso::APPLY_VARIABLES
                 ),
             );
         }
@@ -660,7 +662,7 @@ async fn sso_login() -> Check {
             return Check::fail(
                 "sso",
                 format!("Single sign-on is off. {reason}"),
-                "Correct OIDC_ISSUER, then restart Mothtrap.",
+                format!("Correct OIDC_ISSUER. {}", sso::APPLY_VARIABLES),
             );
         }
         Setup::On { issuer, .. } => issuer,
@@ -671,28 +673,64 @@ async fn sso_login() -> Check {
     };
 
     match service.fetch(&issuer).await {
-        Ok(document) if document.refuses_the_secret_in_the_form() => Check::warn(
+        Ok(document) if document.refuses_a_client_secret() => Check::warn(
             "sso",
-            format!("The identity provider {issuer} does not list the client authentication client_secret_post."),
-            "Permit client_secret_post for the client of Mothtrap at the identity provider.",
+            format!("The identity provider {issuer} does not list a client authentication with a client secret."),
+            "Permit client_secret_basic for the client of Mothtrap at the identity provider.",
         ),
-        Ok(_) => Check::ok(
-            "sso",
-            format!("Single sign-on uses {issuer}. The callback URL is {callback}."),
-        ),
+        Ok(_) => sso_members(&issuer, &callback).await,
         // The instance owner can still use the password.
         Err(error) if error.is_temporary() => Check::warn(
             "sso",
             error.to_string(),
             format!("Make sure that this server can open {url}."),
         ),
-        Err(error) => Check::fail(
-            "sso",
-            error.to_string(),
-            format!(
-                "Open {url}. Set OIDC_ISSUER to the exact value of \"issuer\" in that document, then restart Mothtrap."
-            ),
-        ),
+        Err(error) => {
+            let fix = match error {
+                DiscoveryError::OtherIssuer(_) => format!(
+                    "Open {url}. Set OIDC_ISSUER to the exact value of \"issuer\" in that document. {}",
+                    sso::APPLY_VARIABLES
+                ),
+                DiscoveryError::Unprotected(_) => {
+                    format!("Correct the provider. Each URL in {url} must start with https://.")
+                }
+                // The path is wrong, so the document at the correct path is not known.
+                _ => format!(
+                    "Compare OIDC_ISSUER with the example for your provider in docs/sso.md. The issuer can need a path, for example /realms/<realm>. {}",
+                    sso::APPLY_VARIABLES
+                ),
+            };
+
+            Check::fail("sso", error.to_string(), fix)
+        }
+    }
+}
+
+/// The provider answers. A member whose email is not verified still cannot link at the first login.
+async fn sso_members(issuer: &str, callback: &str) -> Check {
+    let message = format!(
+        "Single sign-on uses {issuer}. The callback URL is {callback}. This check does not test the client ID or the client secret. To test them, log in one time."
+    );
+
+    match users::count_without_a_link(issuer).await {
+        // The check of the database shows a fault of the query.
+        Ok(0) | Err(_) => Check::ok("sso", message),
+        Ok(count) => {
+            let members = if count == 1 {
+                "1 member has an email that Mothtrap did not verify, so the first login of this member does not work."
+                    .to_owned()
+            } else {
+                format!(
+                    "{count} members have an email that Mothtrap did not verify, so the first login of these members does not work."
+                )
+            };
+
+            Check::warn(
+                "sso",
+                format!("{message} {members}"),
+                "Find them with mothtrap user:list. If the email is the email of the person at the provider, run mothtrap user:sso <email>. If it is another one, add --email=<address at the provider>.",
+            )
+        }
     }
 }
 

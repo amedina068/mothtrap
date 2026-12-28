@@ -29,7 +29,7 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_config(|config, _| {
             crate::mail::services::configure(&mut config.mail);
-            sso::configure(&config.app.url, &mut config.social);
+            sso::configure(&mut config.social);
         })
         .with_services(|app| {
             crate::mail::services::register(app);
@@ -38,12 +38,7 @@ pub fn configure() -> ApplicationBuilder {
             app.instance(ProxyTrust::default());
             app.singleton(async |app| Ingest::from_config(app.config()).await);
 
-            let discovery = sso::Discovery::default();
-            app.social().extend(sso::PROVIDER, {
-                let discovery = discovery.clone();
-                move |config| sso::Oidc::new(discovery, config)
-            });
-            app.instance(discovery);
+            app.instance(sso::Discovery::default());
         })
         .with_ticks(|ticks, _| {
             // The ingest worker writes the spooled events to the database. Each run writes until

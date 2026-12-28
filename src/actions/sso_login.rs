@@ -9,17 +9,19 @@
 //!    proves nothing.
 //! 3. A pending invitation has the email: the person gets an account with its role.
 //! 4. The domain of the email is in `OIDC_ALLOWED_DOMAINS`: the person gets an account as a member.
+//!    A person who came from the page of an invitation for another email gets no account.
 //! 5. Else nobody logs in. With a public client, each account of the provider can come here.
 
 use laravel::db;
 use laravel::hash::{self, Password, PasswordHash};
-use laravel::model::create;
+use laravel::model::{create, update};
 
 use crate::actions::invitations::{self, HashedJoiner};
 use crate::config::sso::Sso;
-use crate::models::{Organization, OrganizationInvitation, OrganizationUser, Role, User, UserIdentity};
+use crate::models::{Organization, OrganizationInvitation, OrganizationUser, Role, User, UserId, UserIdentity};
 use crate::services::sso::{Failure, claims};
 use crate::services::two_factor::random_alphanumeric;
+use crate::services::users;
 use crate::support::{names, transaction};
 
 /// The person at the provider, after the checks of the ID token.
@@ -103,9 +105,9 @@ async fn enter_once(person: &Person, invitation: Option<i64>) -> laravel::Result
         match (users.as_slice(), password) {
             ([user], _) => link(person, user).await,
             ([], Some(password)) => make(person, &email, &password, invitation).await,
-            ([], None) => Ok(Entry::Refused(Failure::NoAccess)),
+            ([], None) => Ok(Entry::Refused(no_access(&email, invitation).await?)),
             // Old data can hold one email two times, with other capital letters.
-            _ => Ok(Entry::Refused(Failure::NotLinked)),
+            _ => Ok(Entry::Refused(Failure::TwoAccounts)),
         }
     })
     .await
@@ -122,10 +124,6 @@ pub async fn confirm(person: &Person, user: &User) -> laravel::Result<Result<(),
         });
     }
 
-    let Some(email) = person.email.clone() else {
-        return Ok(Err(Failure::Unverified));
-    };
-
     let user_id = user.id;
 
     transaction::write(async move |_| {
@@ -134,16 +132,26 @@ pub async fn confirm(person: &Person, user: &User) -> laravel::Result<Result<(),
             .lock_for_update()
             .first()
             .await?;
-        let Some(user) = user.filter(|user| user.email.eq_ignore_ascii_case(&email)) else {
+        let Some(user) = user else {
             return Ok(Err(Failure::OtherIdentity));
         };
 
-        Ok(match link(person, &user).await? {
-            Entry::Refused(failure) if user.email_verified_at.is_none() => Err(failure),
-            // The user has another identity of this provider.
-            Entry::Refused(_) => Err(Failure::OtherIdentity),
-            _ => Ok(()),
-        })
+        if let Some(identity) = UserIdentity::of_user(user.id, &person.issuer).await? {
+            return Ok(if identity.subject == person.subject {
+                Ok(())
+            } else {
+                Err(Failure::OtherIdentity)
+            });
+        }
+
+        match &person.email {
+            None => Ok(Err(Failure::Unverified)),
+            Some(email) if !user.email.eq_ignore_ascii_case(email) => Ok(Err(Failure::OtherEmail)),
+            Some(_) => Ok(match link(person, &user).await? {
+                Entry::Refused(failure) => Err(failure),
+                _ => Ok(()),
+            }),
+        }
     })
     .await
 }
@@ -164,15 +172,72 @@ async fn known(person: &Person) -> laravel::Result<Option<User>> {
 }
 
 /// Links the identity to a user with the same email. The caller holds the lock of the user row, so
-/// the user cannot change the email at the same time.
-async fn link(person: &Person, user: &User) -> laravel::Result<Entry> {
-    if user.email_verified_at.is_none() || UserIdentity::exists_for(user.id, &person.issuer).await? {
-        return Ok(Entry::Refused(Failure::NotLinked));
+/// the user cannot change the email at the same time. A parallel login of the same person can come
+/// first, for example from a second tab. Then the user has the identity already.
+pub async fn link(person: &Person, user: &User) -> laravel::Result<Entry> {
+    match UserIdentity::of_user(user.id, &person.issuer).await? {
+        Some(identity) if identity.subject == person.subject => {}
+        Some(_) => return Ok(Entry::Refused(Failure::NotLinked)),
+        None if user.email_verified_at.is_none() => return Ok(Entry::Refused(Failure::EmailNotProven)),
+        None => add_identity(person, user).await?,
     }
 
-    add_identity(person, user).await?;
-
     Ok(Entry::User(Box::new(user.clone())))
+}
+
+/// What `user:sso` changed.
+#[derive(Debug, Clone)]
+pub struct Relinked {
+    pub user: User,
+    pub identity_removed: bool,
+    pub email_changed: bool,
+}
+
+/// Lets the next login of the person link to `user_id` again: the user loses the identity of the
+/// issuer, and the email counts as verified. The operator knows the person, so no mail is
+/// necessary. `None` when another user has the new email.
+pub async fn let_link_again(
+    user_id: UserId,
+    issuer: &str,
+    new_email: Option<&str>,
+) -> laravel::Result<Option<Relinked>> {
+    let issuer = issuer.to_owned();
+    let new_email = new_email.map(str::to_lowercase);
+
+    transaction::write(async move |_| {
+        let mut user = User::query()
+            .filter(User::id.eq(user_id))
+            .lock_for_update()
+            .first_or_fail()
+            .await?;
+        let email = match &new_email {
+            Some(email) if users::has_another_account(email, user_id).await? => return Ok(None),
+            Some(email) if !user.email.eq_ignore_ascii_case(email) => email.clone(),
+            _ => user.email.clone(),
+        };
+        let email_changed = email != user.email;
+        let verified_at = user
+            .email_verified_at
+            .filter(|_| !email_changed)
+            .unwrap_or_else(|| laravel::now().timestamp());
+
+        update!(user {
+            email: email,
+            email_verified_at: Some(verified_at),
+        })
+        .await?;
+        let removed = UserIdentity::query()
+            .filter(UserIdentity::user_id.eq(user_id) & UserIdentity::issuer.eq(&issuer))
+            .delete()
+            .await?;
+
+        Ok(Some(Relinked {
+            user,
+            identity_removed: removed > 0,
+            email_changed,
+        }))
+    })
+    .await
 }
 
 /// Makes the user from an invitation, or as a member when the domain is allowed.
@@ -198,6 +263,11 @@ async fn make(
 
             return Ok(Entry::Joined(Box::new(user), organization.name));
         }
+    }
+
+    // The person wants the role of the invitation. An account as a member is not the answer.
+    if invitation_is_for_another(email, invitation).await? {
+        return Ok(Entry::Refused(Failure::OtherInvitation));
     }
 
     let Some(organization) = home_organization().await?.filter(|_| domain_is_allowed(email)) else {
@@ -250,6 +320,25 @@ async fn with_email(email: &str) -> laravel::Result<Vec<User>> {
 /// Whether a person with no account can get one.
 async fn has_access(email: &str) -> laravel::Result<bool> {
     Ok(domain_is_allowed(email) || !pending_invitations(email).await?.is_empty())
+}
+
+async fn no_access(email: &str, invitation: Option<i64>) -> laravel::Result<Failure> {
+    Ok(if invitation_is_for_another(email, invitation).await? {
+        Failure::OtherInvitation
+    } else {
+        Failure::NoAccess
+    })
+}
+
+/// Whether the person came from the page of an invitation with another email.
+async fn invitation_is_for_another(email: &str, invitation: Option<i64>) -> laravel::Result<bool> {
+    let Some(id) = invitation else {
+        return Ok(false);
+    };
+
+    Ok(OrganizationInvitation::find(id)
+        .await?
+        .is_some_and(|found| !found.email.eq_ignore_ascii_case(email)))
 }
 
 async fn pending_invitations(email: &str) -> laravel::Result<Vec<OrganizationInvitation>> {

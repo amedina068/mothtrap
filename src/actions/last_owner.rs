@@ -11,13 +11,18 @@
 
 use laravel::validation::invalid;
 
+use crate::actions::sso_login;
+use crate::config::sso::Sso;
 use crate::models::{Organization, OrganizationId, OrganizationUser, Role, User, UserId};
+use crate::services::sso;
 use crate::support::transaction;
 
 pub const LAST_OWNER: &str = "The organization must keep at least one owner.";
 
 pub const ONLY_INSTANCE_OWNER: &str =
     "You are the only owner of this Mothtrap instance. Make another user an instance owner first.";
+
+pub const NOT_A_MEMBER: &str = "You are not a member of the organization, so you cannot delete this account. Ask the person who installed Mothtrap.";
 
 /// Locks the organization row, then fails on `role` when `member_id` is the last owner of the
 /// organization. Call it inside the transaction that makes the change.
@@ -54,6 +59,7 @@ pub async fn delete_account(user: &User) -> laravel::Result<()> {
 
         let message = match organization_message(user_id).await? {
             Some(message) => Some(message),
+            None if can_come_back(user_id).await? => Some(NOT_A_MEMBER.to_owned()),
             None if instance_owners == [user_id] => Some(ONLY_INSTANCE_OWNER.to_owned()),
             None => None,
         };
@@ -67,6 +73,25 @@ pub async fn delete_account(user: &User) -> laravel::Result<()> {
         Ok(())
     })
     .await
+}
+
+/// Whether the delete of the account gives the user more than the user has now. An admin removed the
+/// person from the organization. With single sign-on, the next login makes a new member when no
+/// account exists, so the person must keep the account with no access.
+async fn can_come_back(user_id: UserId) -> laravel::Result<bool> {
+    if !sso::is_on() {
+        return Ok(false);
+    }
+
+    let mine = OrganizationUser::query()
+        .filter(OrganizationUser::user_id.eq(user_id))
+        .pluck(OrganizationUser::organization_id)
+        .await?;
+    // A new member always comes to the first organization.
+    let home = sso_login::home_organization().await?.map(|home| home.id);
+    let domains = laravel::config().section::<Sso>().domains();
+
+    Ok(mine.is_empty() || (!domains.is_empty() && home.is_some_and(|home| !mine.contains(&home))))
 }
 
 /// Whether the organization has an owner other than `user_id`.
