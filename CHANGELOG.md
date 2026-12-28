@@ -6,17 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-The upgrade adds one migration. It adds the empty tables `alert_incidents` and `alert_incident_closes`, and changes no old row.
+## [0.13.0] - 2026-12-28
+
+The upgrade adds one migration. It adds the empty tables `alert_incidents` and `alert_incident_closes`, and changes no old row. Back up the `/data` volume first. Read [From v0.12 to v0.13](docs/UPGRADING.md#from-v012-to-v013) before the upgrade.
 
 ### Added
 
 - **PagerDuty.** A new alert channel opens an incident in PagerDuty for each issue that alerts. The next alerts of the issue go to the same incident. When a person resolves, mutes or deletes the issue, or a commit fixes it, Mothtrap closes the incident. Paste the integration key of a PagerDuty service on the page Channels, or in the setup step "Where do alerts go?". Read [Send alerts to PagerDuty](README.md#send-alerts-to-pagerduty).
 - Alerts to Microsoft Teams. Make a workflow with the template "Send webhook alerts to a channel" and paste its URL. If you paste the URL of an old connector, the form says that Microsoft retired it and how to make a workflow. The README has the [steps](README.md#send-alerts-to-microsoft-teams).
 - Alerts to Google Chat. Paste the link of an incoming webhook of a space. The README has the [steps](README.md#send-alerts-to-google-chat).
+- A [guide of the alerts](docs/alerts.md): when a rule sends an alert, what occurs when many alerts come at once, the steps for Slack and Discord, and the headers, the body and the signature of a webhook.
 
 ### Changed
 
 - "Where do alerts go?" finds the type of a Teams or Google Chat URL. A pasted URL of a Power Automate or Azure Logic Apps workflow now makes a Teams channel. To send the signed JSON to your own logic app, add a **Webhook** channel on the Channels page.
+
+### Fixed
+
+- The setup page of the GitHub App shows the correct end time after **Back**.
 
 ### Security
 
@@ -1290,7 +1297,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/amedina068/mothtrap/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/amedina068/mothtrap/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/amedina068/mothtrap/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/amedina068/mothtrap/compare/v0.9.2...v0.10.0

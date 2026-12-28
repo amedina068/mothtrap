@@ -56,7 +56,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression. A muted issue is quiet. It comes back by itself, with an alert, when it becomes much more frequent.
 - **Delete and discard.** Delete an issue with its events. "Delete and discard" also stops the storage of its next events: Mothtrap only counts them. The issue list says how many errors are discarded, and one page has a button to stop each discard. The title and the culprit of the error stay on that page until then. A delete with no discard removes them too.
 - **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP tools. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
-- **Alerts.** Email, Slack, Microsoft Teams, Google Chat, Discord, Telegram, PagerDuty and webhook alerts for a new issue, a regression, an issue that gets worse or a threshold rule. A PagerDuty incident closes when you take care of the issue.
+- **Alerts.** Email, Slack, Microsoft Teams, Google Chat, Discord, Telegram, PagerDuty and webhook alerts for a new issue, a regression, an issue that gets worse or a threshold rule. A PagerDuty incident closes when you take care of the issue (see [Alerts](docs/alerts.md)).
 - **Releases and environments.** Mothtrap records each release and each environment that the SDKs send.
 - **Source maps.** A CI job uploads the source maps of a JavaScript build. With the plugin for Vite, no release and no second command are necessary. The stack traces of minified code then show the original files, lines and functions, with a button for the minified frames (see "Upload source maps").
 - **Deploys.** A deploy script sends the release, the environment and the commit, with an API token to the REST API or with the server key as a `deploy` item. The release page lists the deploys with a link to each commit, and the commit of the deploy gives the code links and the suspect commits (see "Send a deploy").
@@ -1024,6 +1024,10 @@ The `invite-user` tool of the instance-admin MCP server makes the same invitatio
 - A password reset with the "Forgot password" link revokes each API token of the user.
 - A password change on the Security page does not revoke the API tokens. To revoke them, open **Account**, then **API tokens**, and click **Revoke token** for each token. On the server, you can also run `docker exec mothtrap mothtrap token:list --user=<email>`, then `docker exec mothtrap mothtrap token:revoke <id>` for each token.
 - A change of the email address needs the current password. Mothtrap sends a notice to the old address.
+
+## Send alerts to Slack, Discord or a webhook
+
+[docs/alerts.md](docs/alerts.md) is the guide of the alerts. It tells when a rule sends an alert, and what occurs when many alerts come at once. It has the steps for [Slack](docs/alerts.md#slack) and [Discord](docs/alerts.md#discord), and the body and the signature of a [webhook](docs/alerts.md#signed-webhook).
 
 ## Send alerts to Microsoft Teams
 
