@@ -1,7 +1,7 @@
 import { Link, router } from '@inertiajs/react';
 import { ChevronDown, Ticket, Unlink } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { useRef, useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
+import { useState } from 'react';
 
 import {
     CreateTicketDialog,
@@ -114,8 +114,8 @@ export function TicketLinks({
     );
 }
 
-/** One item of the menu: what it does, and one line about it. */
-function ItemText({ title, note }: { title: string; note: ReactNode }) {
+/** One item of a menu: what it does, and one line about it. */
+export function ItemText({ title, note }: { title: string; note: ReactNode }) {
     return (
         <span className="grid">
             <span>{title}</span>{' '}
@@ -124,140 +124,144 @@ function ItemText({ title, note }: { title: string; note: ReactNode }) {
     );
 }
 
-type TicketMenuProps = IssueRef & {
-    /** Undefined until they load. */
-    providers?: TicketProviders;
-    /** True when the server could not load them. */
-    failed?: boolean;
-};
+const TICKET_PROPS = ['ticketProviders'];
 
 /**
- * The "Ticket" menu: create a ticket in a connected tracker, or link a
- * ticket that exists. A link needs no tracker. With no tracker, an admin
- * also gets a link to the Integrations page.
+ * The choices for a ticket in a menu, and the dialogs that they open. A
+ * person can create a ticket in a connected tracker, or link a ticket that
+ * exists. A link needs no tracker. With no tracker, an admin also gets a
+ * link to the Integrations page.
+ *
+ * `current` is the deferred prop `ticketProviders`. It is not in a
+ * `<Deferred>`: the answer to a refused ticket has no deferred props, and
+ * the open dialog must keep its text and show the error.
  */
-export function TicketMenu({
+export function useTicketMenu({
     projectId,
     issueId,
-    providers,
-    failed = false,
-}: TicketMenuProps) {
-    const trigger = useRef<HTMLButtonElement>(null);
+    providers: current,
+    opener,
+}: IssueRef & {
+    /** Undefined until they load. */
+    providers?: TicketProviders;
+    /** The button of the menu. It gets the focus when a dialog closes. */
+    opener: RefObject<HTMLButtonElement | null>;
+}): { items: ReactNode; dialogs: ReactNode } {
+    const { value: providers, failed } = useDeferredProp(
+        TICKET_PROPS[0],
+        current,
+    );
     const [creating, setCreating] = useState<TicketProviderItem | null>(null);
     const [linking, setLinking] = useState(false);
-    const items = providers?.providers ?? [];
+    const trackers = providers?.providers ?? [];
 
     // The menu item that opened the dialog is gone. Focus the menu button.
     const onCloseAutoFocus = (event: Event) => {
         event.preventDefault();
-        trigger.current?.focus();
+        opener.current?.focus();
     };
 
-    return (
-        <>
-            <DropdownMenu modal={false}>
-                <DropdownMenuTrigger asChild>
-                    <Button
-                        ref={trigger}
-                        size="sm"
-                        variant="outline"
-                        className={TOUCH}
+    return {
+        items: (
+            <>
+                {trackers.map((item) => (
+                    <DropdownMenuItem
+                        key={item.provider}
+                        disabled={!item.available}
+                        onSelect={() => setCreating(item)}
                     >
-                        <Ticket /> Ticket <ChevronDown />
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                    align="start"
-                    collisionPadding={16}
-                    className="w-72"
-                >
-                    {items.map((item) => (
-                        <DropdownMenuItem
-                            key={item.provider}
-                            disabled={!item.available}
-                            onSelect={() => setCreating(item)}
-                        >
-                            <ItemText
-                                title={
-                                    item.available
-                                        ? `Create a ${item.label}`
-                                        : item.label
-                                }
-                                note={
-                                    item.available ? item.target : item.reason
-                                }
-                            />
-                        </DropdownMenuItem>
-                    ))}
-                    {providers?.can_connect && items.length === 0 && (
-                        <DropdownMenuItem asChild>
-                            <Link href={integrationsIndex()}>
-                                <ItemText
-                                    title="Connect GitHub or Linear"
-                                    note="Open the Integrations page"
-                                />
-                            </Link>
-                        </DropdownMenuItem>
-                    )}
-                    {!providers && !failed && (
-                        <DropdownMenuItem disabled>
-                            <ItemText
-                                title="Create a ticket"
-                                note="Loading the connected trackers"
-                            />
-                        </DropdownMenuItem>
-                    )}
-                    {!providers && failed && (
-                        <DropdownMenuItem
-                            onSelect={() =>
-                                router.reload({ only: TICKET_PROPS })
-                            }
-                        >
-                            <ItemText
-                                title="Try again"
-                                note="The connected trackers did not load."
-                            />
-                        </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem onSelect={() => setLinking(true)}>
                         <ItemText
-                            title="Link a ticket"
-                            note="Paste the URL of a ticket that exists"
+                            title={
+                                item.available
+                                    ? `Create a ${item.label}`
+                                    : item.label
+                            }
+                            note={item.available ? item.target : item.reason}
                         />
                     </DropdownMenuItem>
-                </DropdownMenuContent>
-            </DropdownMenu>
-
-            {providers && (
-                <CreateTicketDialog
+                ))}
+                {providers?.can_connect && trackers.length === 0 && (
+                    <DropdownMenuItem asChild>
+                        <Link href={integrationsIndex()}>
+                            <ItemText
+                                title="Connect GitHub or Linear"
+                                note="Open the Integrations page"
+                            />
+                        </Link>
+                    </DropdownMenuItem>
+                )}
+                {!providers && !failed && (
+                    <DropdownMenuItem disabled>
+                        <ItemText
+                            title="Create a ticket"
+                            note="Loading the connected trackers"
+                        />
+                    </DropdownMenuItem>
+                )}
+                {!providers && failed && (
+                    <DropdownMenuItem
+                        onSelect={() => router.reload({ only: TICKET_PROPS })}
+                    >
+                        <ItemText
+                            title="Try again"
+                            note="The connected trackers did not load."
+                        />
+                    </DropdownMenuItem>
+                )}
+                <DropdownMenuItem onSelect={() => setLinking(true)}>
+                    <ItemText
+                        title="Link a ticket"
+                        note="Paste the URL of a ticket that exists"
+                    />
+                </DropdownMenuItem>
+            </>
+        ),
+        dialogs: (
+            <>
+                {providers && (
+                    <CreateTicketDialog
+                        projectId={projectId}
+                        issueId={issueId}
+                        provider={creating}
+                        draft={providers.draft}
+                        onClose={() => setCreating(null)}
+                        onCloseAutoFocus={onCloseAutoFocus}
+                    />
+                )}
+                <LinkTicketDialog
                     projectId={projectId}
                     issueId={issueId}
-                    provider={creating}
-                    draft={providers.draft}
-                    onClose={() => setCreating(null)}
+                    open={linking}
+                    onOpenChange={setLinking}
                     onCloseAutoFocus={onCloseAutoFocus}
                 />
-            )}
-            <LinkTicketDialog
-                projectId={projectId}
-                issueId={issueId}
-                open={linking}
-                onOpenChange={setLinking}
-                onCloseAutoFocus={onCloseAutoFocus}
-            />
-        </>
-    );
+            </>
+        ),
+    };
 }
 
-const TICKET_PROPS = ['ticketProviders'];
-
-/**
- * The menu of the deferred prop `ticketProviders`. It is not in a
- * `<Deferred>`: the answer to a refused ticket has no deferred props, and
- * the open dialog must keep its text and show the error.
- */
-export function DeferredTicketMenu({ providers, ...issue }: TicketMenuProps) {
-    const { value, failed } = useDeferredProp(TICKET_PROPS[0], providers);
-
-    return <TicketMenu {...issue} providers={value} failed={failed} />;
+/** The "Ticket" button with the menu of its choices. */
+export function TicketMenuButton({
+    ref,
+    children,
+}: {
+    ref: RefObject<HTMLButtonElement | null>;
+    children: ReactNode;
+}) {
+    return (
+        <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+                <Button ref={ref} size="sm" variant="outline" className={TOUCH}>
+                    <Ticket /> Ticket <ChevronDown />
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+                align="start"
+                collisionPadding={16}
+                className="w-72"
+            >
+                {children}
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
 }

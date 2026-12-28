@@ -411,7 +411,7 @@ test.describe('issue actions on a phone', () => {
         hasTouch: true,
     });
 
-    test('the action buttons are 44 px in at most two rows, with no sideways scroll', async ({
+    test('the action buttons are 44 px in one row, with no sideways scroll', async ({
         page,
     }) => {
         await openUnresolvedIssue(page);
@@ -422,15 +422,14 @@ test.describe('issue actions on a phone', () => {
             'More resolve options',
             'Mute',
             'More mute options',
-            'Assign',
-            'Delete',
+            'More actions',
         ]) {
             const box = await button(page, name).boundingBox();
             expect(box?.height, name).toBeGreaterThanOrEqual(44);
             expect(box?.width, name).toBeGreaterThanOrEqual(44);
         }
 
-        // Director delta T-064, UX-5: at most two rows.
+        // One row, so the stack trace comes sooner.
         const rows = await actions(page)
             .getByRole('button')
             .evaluateAll(
@@ -441,9 +440,38 @@ test.describe('issue actions on a phone', () => {
                         ),
                     ).size,
             );
-        expect(rows).toBeLessThanOrEqual(2);
+        expect(rows).toBe(1);
         expect(
             await page.evaluate(() => document.documentElement.scrollWidth),
         ).toBe(360);
+    });
+    test('assigns and asks before a delete in "More actions"', async ({
+        page,
+    }) => {
+        await openUnresolvedIssue(page);
+
+        await button(page, 'More actions').tap();
+        await page.getByRole('menuitem', { name: /^Assign/ }).tap();
+        const members = page.getByRole('menu');
+        await expect(members.getByText('Assign to')).toBeVisible();
+        await expect(
+            members.getByRole('menuitemradio').first(),
+        ).toBeInViewport();
+        await page.keyboard.press('Escape');
+        await expect(members).toHaveCount(0);
+
+        // The key opens the members with no step between.
+        await page.keyboard.press('a');
+        await expect(members.getByText('Assign to')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(members).toHaveCount(0);
+
+        await button(page, 'More actions').tap();
+        await page.getByRole('menuitem', { name: /^Delete…/ }).tap();
+        const dialog = page.getByRole('alertdialog');
+        await expect(dialog).toBeVisible();
+        await dialog.getByRole('button', { name: 'Cancel' }).tap();
+        await expect(dialog).toHaveCount(0);
+        await expect(button(page, 'More actions')).toBeFocused();
     });
 });

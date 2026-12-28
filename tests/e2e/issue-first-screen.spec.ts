@@ -125,7 +125,7 @@ test.describe('first screen of an issue on a phone', () => {
         hasTouch: true,
     });
 
-    test('shows the message and the first app frame with no scroll', async ({
+    test('shows the message and the error line with no scroll', async ({
         page,
     }) => {
         await openDeclinedCard(page);
@@ -135,6 +135,9 @@ test.describe('first screen of an issue on a phone', () => {
         });
         await expect(
             trace(page).getByRole('button', { name: /CheckoutController/ }),
+        ).toBeInViewport({ ratio: 1 });
+        await expect(
+            trace(page).getByText('Error line:').locator('..'),
         ).toBeInViewport({ ratio: 1 });
         expect(await page.evaluate(() => window.scrollY)).toBe(0);
     });
@@ -149,7 +152,7 @@ test.describe('first screen of an issue on a phone', () => {
 
         // Line 2 has at most two rows, and no text after them.
         const cut = await page
-            .locator('td a + p')
+            .locator('[data-slot="issue-origin"]')
             .evaluateAll((lines) =>
                 lines
                     .filter((line) => line.scrollHeight > line.clientHeight + 1)

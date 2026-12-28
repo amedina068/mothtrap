@@ -1,11 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { useRef } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-    DeferredTicketMenu,
     ticketHref,
     TicketLinks,
-    TicketMenu,
+    TicketMenuButton,
+    useTicketMenu,
 } from '@/components/issues/detail/IssueTickets';
 import { CreateTicketDialog } from '@/components/issues/detail/TicketDialogs';
 import { resetInertiaMock, setRescuedProps } from '@/test/inertia-mock';
@@ -43,6 +44,23 @@ function providers(overrides: Partial<TicketProviders> = {}): TicketProviders {
 }
 
 const ids = { projectId: 2, issueId: 7 };
+
+/** The menu with its own button, as on a wide screen. */
+function TicketMenu(props: {
+    projectId: number;
+    issueId: number;
+    providers?: TicketProviders;
+}) {
+    const button = useRef<HTMLButtonElement>(null);
+    const { items, dialogs } = useTicketMenu({ ...props, opener: button });
+
+    return (
+        <>
+            <TicketMenuButton ref={button}>{items}</TicketMenuButton>
+            {dialogs}
+        </>
+    );
+}
 
 function openMenu() {
     fireEvent.keyDown(screen.getByRole('button', { name: 'Ticket' }), {
@@ -155,12 +173,12 @@ describe('TicketMenu', () => {
     });
 });
 
-describe('DeferredTicketMenu', () => {
+describe('TicketMenu with the deferred trackers', () => {
     const connected = providers({ providers: [github] });
 
     it('keeps the dialog and its text while the server loads the page again', () => {
         const { rerender } = render(
-            <DeferredTicketMenu {...ids} providers={connected} />,
+            <TicketMenu {...ids} providers={connected} />,
         );
         openMenu();
         fireEvent.click(
@@ -171,16 +189,16 @@ describe('DeferredTicketMenu', () => {
         });
 
         // The answer to a POST does not have the deferred props.
-        rerender(<DeferredTicketMenu {...ids} providers={undefined} />);
+        rerender(<TicketMenu {...ids} providers={undefined} />);
         expect(screen.getByLabelText('Body')).toHaveValue('My own words');
 
-        rerender(<DeferredTicketMenu {...ids} providers={{ ...connected }} />);
+        rerender(<TicketMenu {...ids} providers={{ ...connected }} />);
         expect(screen.getByLabelText('Body')).toHaveValue('My own words');
     });
 
     it('links a ticket while the trackers load, and after a failure', () => {
         const { rerender } = render(
-            <DeferredTicketMenu {...ids} providers={undefined} />,
+            <TicketMenu {...ids} providers={undefined} />,
         );
         openMenu();
         expect(
@@ -191,7 +209,7 @@ describe('DeferredTicketMenu', () => {
         ]);
 
         setRescuedProps(['ticketProviders']);
-        rerender(<DeferredTicketMenu {...ids} providers={undefined} />);
+        rerender(<TicketMenu {...ids} providers={undefined} />);
         expect(
             screen.getAllByRole('menuitem').map((item) => item.textContent),
         ).toEqual([

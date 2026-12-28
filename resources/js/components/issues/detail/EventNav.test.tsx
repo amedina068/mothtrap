@@ -51,4 +51,17 @@ describe('EventNav', () => {
 
         expect(screen.getByText('2026-12-25 03:15:00')).toBeVisible();
     });
+
+    it('keeps the older and the newer event on a phone', () => {
+        render(nav('a', null));
+
+        for (const name of ['Oldest event', 'Latest event']) {
+            expect(screen.getByLabelText(name)).toHaveClass('max-sm:hidden');
+        }
+        for (const name of ['Older event', 'Newer event']) {
+            expect(screen.getByLabelText(name)).not.toHaveClass(
+                'max-sm:hidden',
+            );
+        }
+    });
 });

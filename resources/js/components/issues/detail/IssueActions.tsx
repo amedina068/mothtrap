@@ -1,18 +1,34 @@
-import { Check, ChevronDown, RotateCcw, UserRound } from 'lucide-react';
-import type { ReactNode } from 'react';
+import {
+    Check,
+    ChevronDown,
+    MoreHorizontal,
+    RotateCcw,
+    UserRound,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { AssigneeMenuItems } from '@/components/issues/AssigneeMenuItems';
-import { DeleteIssuesMenu } from '@/components/issues/DeleteIssuesMenu';
+import {
+    DeleteMenuButton,
+    useDeleteIssues,
+} from '@/components/issues/DeleteIssuesMenu';
+import {
+    ItemText,
+    TicketMenuButton,
+    useTicketMenu,
+} from '@/components/issues/detail/IssueTickets';
 import { MuteButton } from '@/components/issues/MuteButton';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useHotkeys } from '@/hooks/use-hotkeys';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { useMutation, type MutationOptions } from '@/hooks/use-mutation';
 import { focusAfterToast } from '@/lib/focus';
 import { lastIssueList } from '@/lib/issue-history';
@@ -20,7 +36,7 @@ import { MUTE_UNTIL_WORSE, type IssueStateChange } from '@/lib/issue-state';
 import { shortRelease } from '@/lib/release';
 import { TOUCH } from '@/lib/touch';
 import { destroy } from '@/routes/projects/issues';
-import type { IssueSummary } from '@/types/issues';
+import type { IssueSummary, TicketProviders } from '@/types/issues';
 import type { Member } from '@/types/members';
 
 type IssueActionsProps = {
@@ -28,27 +44,52 @@ type IssueActionsProps = {
     members: Member[];
     /** False for a member who can only read the issue. */
     canUpdate: boolean;
-    /** The "Ticket" menu. It comes after "Assign". */
-    ticketMenu?: ReactNode;
+    /** The deferred `ticketProviders` prop. Undefined until it loads. */
+    ticketProviders?: TicketProviders;
     /** True for an admin and an owner. */
     canDelete: boolean;
 };
 
+/** The open menu. `more` is only on a phone, where it has the other actions. */
+type Menu = 'assign' | 'more';
+
 /**
- * Resolve, mute, assign and delete one issue. Each change shows a toast with Undo.
- * All controls wait for the running request, because a second visit
- * cancels the first one and its Undo toast. After a status change, the
- * focus moves to the button of the new state (QA-a11y-4).
+ * Resolve, mute, assign and delete one issue, and give it a ticket. Below
+ * 768 px, one "More actions" menu has the actions after Resolve and Mute, so
+ * the stack trace comes sooner. Each change shows a toast with Undo. All
+ * controls wait for the running request, because a second visit cancels the
+ * first one and its Undo toast. After a status change, the focus moves to
+ * the button of the new state (QA-a11y-4).
  */
 export function IssueActions({
     issue,
     members,
     canUpdate,
-    ticketMenu,
+    ticketProviders,
     canDelete,
 }: IssueActionsProps) {
     const { processing, changeIssueState } = useMutation();
-    const [assignOpen, setAssignOpen] = useState(false);
+    const isMobile = useIsMobile();
+    // The content of a menu stays while the menu closes.
+    const [menu, setMenu] = useState<Menu>('assign');
+    const [menuOpen, setMenuOpen] = useState(false);
+    // "Assign" in "More actions" opens the members in the same place.
+    const assignNext = useRef(false);
+    const moreButton = useRef<HTMLButtonElement>(null);
+    const ticketButton = useRef<HTMLButtonElement>(null);
+    const deleteButton = useRef<HTMLButtonElement>(null);
+    const ticket = useTicketMenu({
+        projectId: issue.project_id,
+        issueId: issue.id,
+        providers: ticketProviders,
+        opener: isMobile ? moreButton : ticketButton,
+    });
+    const deletion = useDeleteIssues({
+        issues: [issue],
+        list: () => lastIssueList(issue.project_id),
+        route: destroy({ project: issue.project_id, issue: issue.id }),
+        opener: isMobile ? moreButton : deleteButton,
+    });
     const group = useRef<HTMLDivElement>(null);
     const stateButton = useRef<HTMLButtonElement>(null);
     const shownStatus = useRef(issue.status);
@@ -100,6 +141,11 @@ export function IssueActions({
             onUndo: key === 'assign' ? undefined : onUndo,
         });
 
+    const openMenu = (next: Menu) => {
+        setMenu(next);
+        setMenuOpen(true);
+    };
+
     // `IssueShortcuts` shows the same keys in its help dialog.
     useHotkeys(
         [
@@ -120,7 +166,7 @@ export function IssueActions({
             {
                 key: 'a',
                 label: 'Assign the issue',
-                run: () => setAssignOpen(true),
+                run: () => openMenu('assign'),
             },
         ],
         { enabled: canUpdate && !busy },
@@ -133,6 +179,14 @@ export function IssueActions({
             </p>
         );
     }
+
+    const assignees = (
+        <AssigneeMenuItems
+            members={members}
+            current={issue.assignee?.id ?? null}
+            onAssign={(id) => change('assign', { assignee_id: id })}
+        />
+    );
 
     return (
         <div
@@ -223,55 +277,113 @@ export function IssueActions({
                 </Button>
             )}
 
-            <DropdownMenu
-                modal={false}
-                open={assignOpen}
-                onOpenChange={setAssignOpen}
-            >
-                <DropdownMenuTrigger asChild>
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        className={`max-w-full ${TOUCH}`}
-                        loading={processing('assign')}
-                        disabled={busy}
-                    >
-                        {!busy && <UserRound />}
-                        {issue.assignee ? (
-                            <span className="truncate">
-                                Assignee: {issue.assignee.name}
-                            </span>
-                        ) : (
-                            'Assign'
-                        )}
-                        <ChevronDown />
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                    align="start"
-                    className="max-h-72 w-56 overflow-y-auto"
+            {isMobile ? (
+                <DropdownMenu
+                    modal={false}
+                    open={menuOpen}
+                    onOpenChange={(open) =>
+                        open ? openMenu('more') : setMenuOpen(false)
+                    }
                 >
-                    <AssigneeMenuItems
-                        members={members}
-                        current={issue.assignee?.id ?? null}
-                        onAssign={(id) => change('assign', { assignee_id: id })}
-                    />
-                </DropdownMenuContent>
-            </DropdownMenu>
-
-            {ticketMenu}
-
-            {canDelete && (
-                <DeleteIssuesMenu
-                    issues={[issue]}
-                    list={() => lastIssueList(issue.project_id)}
-                    route={destroy({
-                        project: issue.project_id,
-                        issue: issue.id,
-                    })}
-                    disabled={busy}
-                />
+                    <DropdownMenuTrigger asChild>
+                        <Button
+                            ref={moreButton}
+                            size="icon-sm"
+                            variant="outline"
+                            className={`${TOUCH} pointer-coarse:w-11`}
+                            loading={processing('assign')}
+                            disabled={busy}
+                            aria-label="More actions"
+                        >
+                            {!processing('assign') && <MoreHorizontal />}
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                        align="end"
+                        collisionPadding={16}
+                        className="w-72"
+                        onCloseAutoFocus={(event) => {
+                            if (assignNext.current) {
+                                assignNext.current = false;
+                                event.preventDefault();
+                                openMenu('assign');
+                            }
+                        }}
+                    >
+                        {menu === 'assign' ? (
+                            <>
+                                <DropdownMenuLabel>Assign to</DropdownMenuLabel>
+                                {assignees}
+                            </>
+                        ) : (
+                            <>
+                                <DropdownMenuItem
+                                    onSelect={() => (assignNext.current = true)}
+                                >
+                                    <ItemText
+                                        title="Assign"
+                                        note={issue.assignee?.name ?? 'Nobody'}
+                                    />
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                {ticket.items}
+                                {canDelete && (
+                                    <>
+                                        <DropdownMenuSeparator />
+                                        {deletion.items}
+                                    </>
+                                )}
+                            </>
+                        )}
+                    </DropdownMenuContent>
+                </DropdownMenu>
+            ) : (
+                <>
+                    <DropdownMenu
+                        modal={false}
+                        open={menuOpen}
+                        onOpenChange={(open) =>
+                            open ? openMenu('assign') : setMenuOpen(false)
+                        }
+                    >
+                        <DropdownMenuTrigger asChild>
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                className={`max-w-full ${TOUCH}`}
+                                loading={processing('assign')}
+                                disabled={busy}
+                            >
+                                {!busy && <UserRound />}
+                                {issue.assignee ? (
+                                    <span className="truncate">
+                                        Assignee: {issue.assignee.name}
+                                    </span>
+                                ) : (
+                                    'Assign'
+                                )}
+                                <ChevronDown />
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent
+                            align="start"
+                            className="max-h-72 w-56 overflow-y-auto"
+                        >
+                            {assignees}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                    <TicketMenuButton ref={ticketButton}>
+                        {ticket.items}
+                    </TicketMenuButton>
+                    {canDelete && (
+                        <DeleteMenuButton ref={deleteButton} disabled={busy}>
+                            {deletion.items}
+                        </DeleteMenuButton>
+                    )}
+                </>
             )}
+            {ticket.dialogs}
+            {canDelete && deletion.dialog}
         </div>
     );
 }
