@@ -66,6 +66,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Storm protection.** One issue that repeats does not hide the other errors. After 100 events of one issue in one minute, Mothtrap counts the next events but does not store their details, and they do not use the rate limit. Each project can change or turn off this limit. When the server loses events, the issue list says how many, why and what to do. An alert storm sends 10 alerts and then one message with the count of the others and the most severe issues.
 - **Retention.** Mothtrap removes old events after the retention period of the project (90 days by default). The issues and their counters stay.
 - **Roles.** One organization with the owner, admin and member roles, and API tokens. There is no public sign-up. New users join by invitation (see "Add users").
+- **Single sign-on.** Members log in with OpenID Connect, for example with Google Workspace, Microsoft Entra ID, Okta or Keycloak. The instance owner keeps a password for an emergency (see [Single sign-on](docs/sso.md)).
 - **Agent-first.** Each Mothtrap command accepts `--json`. An MCP server lets Claude Code, Codex or Cursor read an issue and its stack trace, and resolve the issue. A client CLI for your computer triages the errors, records deploys and installs the agent skills. Install it with one command (see [Client CLI (on your computer)](#client-cli-on-your-computer)).
 
 ### Planned
@@ -77,7 +78,8 @@ Mothtrap does not have these features:
 - Access to projects by team. Each member of the organization sees all its projects.
 - An audit log of the dashboard, and a rule that makes two-factor login necessary for all members.
 - Notification settings for each user, and a digest email.
-- Tracing, log storage, uptime checks and SSO.
+- Tracing, log storage and uptime checks.
+- Single sign-on with SAML, and user provisioning with SCIM.
 
 ## Supported SDKs
 

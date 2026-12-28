@@ -157,6 +157,8 @@ The app reads these variables. To set one, put it in the file of the installer o
 | `MOTHTRAP_SOURCE_MAP_PROJECT_MB` | `1024` | The most megabytes of source maps that one project can hold. An upload with no release first removes old maps with no release. An upload that does not fit gets `422`. |
 | `MOTHTRAP_SOURCE_MAP_CACHE_MB` | `256` | The most megabytes of parsed source maps that the ingest worker keeps in memory. A parsed map uses about 3 times its file size. |
 | `MOTHTRAP_BROWSER_RATE_LIMIT` | `100` | The events of one client address each minute with a browser key. `0` turns the limit off. |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | None | The three variables turn on the login with an identity provider. [docs/sso.md](docs/sso.md) has the steps for each provider. |
+| `OIDC_ALLOWED_DOMAINS` | None | The email domains whose users get an account at the first login with the identity provider, for example `example.com,example.org`. |
 
 A change of `MOTHTRAP_ISSUE_PREFIX` changes the short id of each issue. Commit messages with the old prefix then resolve nothing.
 
@@ -524,5 +526,6 @@ Postgres does not increase the ingest limit. In the tests, Postgres wrote about 
 | The ingest does not answer | Run `docker exec mothtrap curl -fsS http://127.0.0.1:8080/healthz`. Then run `docker exec mothtrap mothtrap doctor --json`. |
 | The setup URL is lost | Run `docker exec mothtrap mothtrap setup-url --json`. |
 | A user cannot log in | Run `docker exec mothtrap mothtrap user:password <email> --json`. Give the one-time link in `data` to the user. |
+| A user cannot log in, and the login page has **Log in with single sign-on** | Run `docker exec mothtrap mothtrap doctor --json` and read the check `sso`. The one-time link works only for an instance owner. Read [docs/sso.md](docs/sso.md#troubleshooting). |
 | A user lost the two-factor device | Add `--reset-two-factor` to the command above. |
 | `users_without_owner`, exit code `3` | Run `docker exec mothtrap mothtrap user:list --json`. Ask the human which user becomes the owner. |
