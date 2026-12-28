@@ -33,6 +33,7 @@ mod release;
 mod source_map;
 mod team;
 mod user;
+mod user_identity;
 
 pub use alert_rule::{AlertRule, AlertRuleChannel};
 pub use deploy::Deploy;
@@ -68,3 +69,4 @@ pub use release::Release;
 pub use source_map::SourceMap;
 pub use team::{Team, TeamUser};
 pub use user::{User, UserFactory};
+pub use user_identity::UserIdentity;

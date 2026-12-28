@@ -37,5 +37,6 @@ pub mod releases;
 pub mod session;
 pub mod settings;
 pub mod setup;
+pub mod sso;
 pub mod two_factor;
 pub mod two_factor_challenge;
