@@ -439,7 +439,7 @@ The ingest finds the issue of an event in this order:
 
 1. The fingerprint. The SDK `fingerprint` wins, and `{{ default }}` in it expands to the default hash.
 2. The secondary hash: the hash of all the frames. An event joins its issue when only the in-app flags changed.
-3. The hashes of the old rules, when the project has an issue from before the rules of today (`issues.grouping_version` is less than the version of the server).
+3. The hashes of the old rules. An event of an inline script has its hashes of version 2. When the project has an issue of version 1, each event also has its hashes of version 1.
 4. If no issue matches, the event makes a new issue.
 
 An issue of a Sentry or Rollbar SDK keeps its own fingerprint, so the same error from a Mothtrap SDK makes a new issue. The next event of an issue that still has a fingerprint of v0.3.3 also makes a new issue.
@@ -450,7 +450,14 @@ An issue of a Sentry or Rollbar SDK keeps its own fingerprint, so the same error
 - When an event has a new hash, the ingest computes its old hash and looks for the old issue (`ingest/store/old_issues.rs`). The old issue takes the new hash and the new version. It keeps its id, so it keeps its status, mute, comments, assignee, counts and links. It takes the title and the culprit of the event, because an issue with two causes can have the title of the other one. An event of a browser key can take only an old issue with the platform `javascript`, because each visitor can read the key. It does not change the title and the culprit. On another old issue, the event changes no hash and no title. It counts, and it can open a resolved issue again, as before the upgrade.
 - One old issue can have two causes. The first event takes the issue. The event of the other cause then finds no old issue, and it makes a new one.
 - The condition `grouping_version < ?` in the `UPDATE` lets only one writer take the issue. When two writers give one hash to two old issues on Postgres, the unique index refuses the second one. That event then goes to the first issue.
-- The worker asks the database one time for each project if it has old issues, and keeps the answer in memory. A project with no old issue never runs the old rules. An event of a known issue never runs them.
+- The worker asks the database one time for each project if it has issues of version 1, and keeps the answer in memory. A project with no such issue never runs the rules of version 1. An event of a known issue never runs them.
+
+**Version 3 is only for inline scripts.** In version 3, the page of an inline script does not count. An event with no frame of an inline script stays in version 2 and keeps its hash. So a new error of such an event looks for no old issue, and its cost does not change.
+
+- An event with a frame of an inline script has the hashes of version 3 and of version 2 (`Grouping::version_2`). When it matches no issue by the new hash, the ingest looks for an old issue and an old discarded group, with at most four more reads of an index. This cost has no end date, because the database cannot tell which issues of version 2 are of an inline script. When the event has an issue, the ingest reads one index of `discarded_groups`.
+- Before, each page had its own issue. The first event takes the issue of its page. The other old issues stay as they are, and get no more events.
+- A person can discard the error of one page and keep the issue of another page. A group and an issue cannot both have the new hash. The first one takes it, and the other one keeps the hash of its page. The events of a discarded page stay discarded, and the events of an open issue still go to it.
+- The signature of the door has the hashes of version 2 too, because two pages can have two old issues.
 
 `projects.grouping_version` has no reader now. The column stays, because v0.9.2 reads it after a downgrade.
 

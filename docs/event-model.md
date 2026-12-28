@@ -279,7 +279,7 @@ These rules apply now:
 - `contexts.os`, `runtime`, `browser` and `device` get their typed fields. Each other context that is an object is a free context. The server drops the `mothtrap`, the `rustybar` and the `trace` contexts of the SDK. The top-level `trace` object becomes `contexts.trace`, with only `trace_id`, `span_id` and `parent_span_id`.
 - `contexts.mothtrap` holds the facts of the server: `clock_skew_seconds`, `request_body_omitted` (the `request.body_omitted` of the SDK), `tags_omitted` (see "`tags`") and `values_omitted` (see "The values of a very large event"). The events that the server stored before v0.5.0 have these facts in `contexts.rustybar`. The dashboard, the API and the MCP servers show each context as it is stored, so both names show.
 - The clock correction: when `sent_at` of the batch and `received_at` differ by more than 60 seconds, the worker moves `timestamp` and each breadcrumb `timestamp` by the difference. `clock_skew_seconds` is an integer: `received_at` minus `sent_at`, in whole seconds, with the fraction dropped. A positive value means that the clock of the client is behind. If a moved time is outside the years 0001 to 9999, the event gets `received_at`.
-- The module rule of JavaScript frames: in an event with `platform = javascript`, a frame with no `module` gets the path of its `abs_path` (else `filename`) with no origin, no query and no content hash. The content hash follows a `-` or a `.` at the end of the file name. It is 8 to 32 lowercase hex characters with a digit (webpack), or 8 characters of `A-Za-z0-9_-` with a digit or an uppercase letter (Rollup, Vite, esbuild). `https://shop.example.com/build/assets/app-3f9c2a1b.js` becomes `build/assets/app.js`.
+- The module rule of JavaScript frames: in an event with `platform = javascript`, a frame with no `module` gets the path of its `abs_path` (else `filename`) with no origin, no query and no content hash. The content hash follows a `-` or a `.` at the end of the file name. It is 8 to 32 lowercase hex characters with a digit (webpack), or 8 characters of `A-Za-z0-9_-` with a digit or an uppercase letter (Rollup, Vite, esbuild). `https://shop.example.com/build/assets/app-3f9c2a1b.js` becomes `build/assets/app.js`. A frame of an inline script gets the path of its page (see "Grouping").
 - The normalizer drops each field that the protocol does not define.
 
 ## PHP 8.4 closure names
@@ -382,6 +382,15 @@ If the event has exceptions but no in-app frame, the hash has the type, the norm
 
 The code of a bundler (see "Source maps") is not in-app, and the next build can put it into another file. So its frames count only in `secondary_hash`. If all the frames of an event are in the files of a bundler, the hash has the type and the normalized message. Two errors with a different type or message are thus two issues.
 
+An inline script is a `<script>` in the HTML of a page, or an attribute such as `onclick`. A browser gives its frame the URL of the page. A frame of a `javascript` event is of an inline script when it obeys all these conditions:
+
+- The frame has no `module` from the SDK.
+- The URL of the frame (`abs_path`, else `filename`) has the scheme, the host and the port of `request.url`. The paths can be different, because a router can change the URL of the page with no load.
+- The file name in the URL has no extension of a script: `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, `.tsx`, `.vue`, `.svelte`, `.astro` or `.wasm`.
+- The URL is not a path of the Vite dev server: `/@vite`, `/@react-refresh`, `/@id` or `/@fs`.
+
+The place of such a frame is the same for each page, so one error of a layout is one issue. If the newest in-app frame is of an inline script, the normalized message is always in the hash. The name of the function is not sufficient, because each page can have its own `init`. A script with no extension from another origin keeps its module, for example `https://www.googletagmanager.com/gtag/js`.
+
 If the event has no exception, the hash has the normalized message.
 
 If the event has an exception group, the order of the exceptions and a copy of an exception do not change the hash. The title and the culprit come from the first cause of the group, because each group has the same type and message.
@@ -411,6 +420,9 @@ A number of 2 digits or more in another name is a counter, so it gets a placehol
 
 Known limits:
 
+- A script with no extension on the origin of the page counts as an inline script, for example `/scripts/loader`. Two errors with a different type or message are still two issues.
+- When an event has no `request.url`, its inline scripts keep the path of their page, so each page has its own issue.
+- The browsers have different messages for one fault, for example Firefox and Chrome. So one error of an inline script can have one issue for each browser engine.
 - With no source map, each build of a minified bundle can give a new name to a function. Then the error makes a new issue. A server bundle with a hash in its file name, for example `cart-BSAFX8RB.js`, also makes a new issue for each build. Upload the source maps to prevent this.
 - When a function moves to another file, its next error makes a new issue.
 - When a plugin of a build gives no map for a module, a function with no name in this module counts as code of the bundler if it calls a function of the app with a source. The frame stays in the full stack trace.

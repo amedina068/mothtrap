@@ -16,6 +16,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::finish::finish;
+use crate::grouping::Hashes;
 use crate::model::{DebugMeta, Event, ExceptionList, Level, Message, Stacktrace};
 use crate::normalize::Received;
 use crate::normalize::mothtrap::{self, Batch};
@@ -33,6 +34,8 @@ pub struct Signature {
     fingerprint: String,
     /// The second hash can select an issue too.
     secondary_hash: Option<String>,
+    /// The hashes of version 2 can select an old issue or a discarded group of one page.
+    version_2: Option<Hashes>,
     level: Level,
     release: Option<String>,
     dist: Option<String>,
@@ -75,6 +78,7 @@ pub fn sign(data: &[u8], batch: &Batch, received: &Received, scrubber: &Scrubber
     Some(Signature {
         fingerprint: grouping.fingerprint,
         secondary_hash: grouping.secondary_hash,
+        version_2: grouping.version_2,
         level: grouping.level,
         release: event.release,
         dist: event.dist,

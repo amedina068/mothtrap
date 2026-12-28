@@ -445,6 +445,7 @@ fn new_event(
             .collect(),
         fingerprint: grouping.fingerprint,
         secondary_hash: grouping.secondary_hash,
+        version_2: grouping.version_2,
         old: None,
         title: grouping.title,
         culprit: grouping.culprit,

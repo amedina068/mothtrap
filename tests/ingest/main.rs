@@ -8,6 +8,7 @@ mod batch;
 mod deploys;
 mod discards;
 mod http;
+mod inline_scripts;
 mod large_batch;
 mod memory;
 mod mutes;

@@ -4,6 +4,12 @@
 //! error must go to its old issue. So the ingest finds the old issue by the old hash, and the issue
 //! takes the hash of today. It keeps its id, and thus its status, mute, notes, assignee and counts.
 //!
+//! An inline script had one issue for each page before version 3. The first event takes the issue of its
+//! page, and the events of the other pages then go to this issue by its new hash. A person can discard
+//! the error of one page and keep the issue of another one. The discarded group and the issue then cannot
+//! both have the new hash. The first one takes it. The other one keeps the hash of its page, and the
+//! events of this page still find it.
+//!
 //! The first event takes the issue. An old issue can have two causes. Then the event of the second
 //! cause finds no old issue, and it makes a new one. So the issue also takes the title and the culprit
 //! of the first event: else it can have the title of the other cause.
@@ -23,10 +29,10 @@
 //! `javascript` stays open to this. The SDKs send `javascript` only from a browser: a Node server sends
 //! `node`.
 
-use ingest_core::grouping::{Old, Version};
+use ingest_core::grouping::{INLINE_SCRIPT, Version};
 use laravel::db::{DatabaseError, Transaction};
 
-use super::{IssueState, NewEvent, WriteError, backend, connection, issue_by_hashes, issue_state, q, sql};
+use super::{IssueState, NewEvent, WriteError, backend, connection, discards, issue_by_hashes, issue_state, q, sql};
 
 /// The platform of the events of a browser.
 pub(super) const BROWSER: &str = "javascript";
@@ -41,7 +47,8 @@ pub const OLD_ISSUE_BY_SECONDARY_HASH: &str = "SELECT id, status, resolved_in_re
      mute_condition, mute_target, mute_baseline, mute_usual, muted_at, times_seen, platform \
      FROM issues WHERE project_id = ? AND secondary_hash = ? AND grouping_version < ? ORDER BY id LIMIT 1";
 
-/// True when the project has an issue or a discarded group with a hash of the old rules.
+/// True when the project has an issue or a discarded group with a hash of version 1. An event of
+/// version 3 does not ask, because almost each project has an issue of version 2.
 ///
 /// # Errors
 ///
@@ -69,19 +76,18 @@ pub async fn has_old_issues(project_id: i64) -> Result<bool, WriteError> {
 
 /// Finds the old issue of the event and gives it the hashes, the title and the culprit of the event.
 /// Returns `None` when no old issue matches. An event of a visitor does not change an issue of the server,
-/// and it never changes a title.
-pub(super) async fn adopt(
-    tx: &mut Transaction<'_>,
-    pg: bool,
-    event: &NewEvent,
-    old: &Old,
-) -> laravel::Result<Option<IssueState>> {
-    let Some((issue, platform)) = find(tx, pg, event, old).await? else {
+/// and it never writes a text of its own into a title or a culprit.
+pub(super) async fn adopt(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent) -> laravel::Result<Option<IssueState>> {
+    let Some((issue, platform)) = find(tx, pg, event).await? else {
         return Ok(None);
     };
     if event.browser && platform.as_deref() != Some(BROWSER) {
         return Ok(Some(issue));
     }
+    if event.version_2.is_some() && discards::has_fingerprint(tx, pg, event).await? {
+        return Ok(Some(issue));
+    }
+    let culprit = event.culprit.as_deref();
     // The savepoint keeps the batch when Postgres refuses the hash.
     let mut savepoint = tx.begin().await?;
     let taken = q(
@@ -93,11 +99,12 @@ pub(super) async fn adopt(
     )
     .bind(event.fingerprint.as_str())
     .bind(event.secondary_hash.as_deref())
-    .bind(Version::CURRENT.number())
+    .bind(event.version().number())
     .bind((!event.browser).then_some(event.title.as_str()))
-    .bind(event.culprit.as_deref().filter(|_| !event.browser))
+    // The culprit of an inline script is a text of the server. The old one is the path of one page.
+    .bind(culprit.filter(|culprit| !event.browser || *culprit == INLINE_SCRIPT))
     .bind(issue.id)
-    .bind(Version::CURRENT.number())
+    .bind(event.version().number())
     .update()
     .await;
     match taken {
@@ -123,19 +130,19 @@ async fn find(
     tx: &mut Transaction<'_>,
     pg: bool,
     event: &NewEvent,
-    old: &Old,
 ) -> laravel::Result<Option<(IssueState, Option<String>)>> {
-    let (fingerprint, secondary_hash) = old.hashes();
-    let hashes = [
-        (OLD_ISSUE_BY_FINGERPRINT, Some(fingerprint)),
-        (OLD_ISSUE_BY_SECONDARY_HASH, secondary_hash),
-    ];
+    let hashes = event.old_hashes().flat_map(|(fingerprint, secondary_hash)| {
+        [
+            (OLD_ISSUE_BY_FINGERPRINT, Some(fingerprint)),
+            (OLD_ISSUE_BY_SECONDARY_HASH, secondary_hash),
+        ]
+    });
     for (query, hash) in hashes {
         let Some(hash) = hash else { continue };
         let row = q(tx, pg, query)
             .bind(event.project_id)
             .bind(hash.as_str())
-            .bind(Version::CURRENT.number())
+            .bind(event.version().number())
             .select_one()
             .await?;
         if let Some(row) = row {

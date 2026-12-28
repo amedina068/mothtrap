@@ -28,7 +28,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use ingest_core::grouping::{Old, Version};
+use ingest_core::grouping::{Hashes, Old, Version};
 use laravel::db::{self, Connection, Driver, Row, Transaction};
 
 use self::mutes::{Ended, Mute, Windows};
@@ -79,7 +79,9 @@ pub struct NewEvent {
     pub tags: Vec<(String, String)>,
     pub fingerprint: String,
     pub secondary_hash: Option<String>,
-    /// The facts for the hashes of the old rules. `None` when the project has no issue with such a
+    /// The hashes of version 2, for an event of an inline script (`Grouping::version_2`).
+    pub version_2: Option<Hashes>,
+    /// The facts for the hashes of version 1. `None` when the project has no issue with such a
     /// hash (`has_old_issues`).
     pub old: Option<Old>,
     pub title: String,
@@ -100,6 +102,16 @@ pub struct NewEvent {
 }
 
 impl NewEvent {
+    /// The version of the hashes.
+    const fn version(&self) -> Version {
+        Version::of(self.version_2.as_ref())
+    }
+
+    /// The hashes of the event in the old rules, the newest rules first. Most events have none.
+    fn old_hashes(&self) -> impl Iterator<Item = Hashes> {
+        self.version_2.iter().cloned().chain(self.old.iter().map(Old::hashes))
+    }
+
     /// The start of the day of `received_at`, in the database format.
     fn received_day(&self) -> String {
         format!("{} 00:00:00", self.received_at.get(..10).unwrap_or(&self.received_at))
@@ -865,6 +877,7 @@ async fn write_event<'a>(
     // On Postgres, another writer can add the issue after the read of this batch and commit
     // first. The insert then adds no row, and the event counts on that issue.
     let issue = match find_issue(tx, pg, event).await? {
+        Some(_) if discards::discard_page(tx, pg, event, count, state).await? => return Ok(()),
         Some(issue) => IssueOf::Existing(issue),
         None if discards::discard(tx, pg, event, count, state).await? => return Ok(()),
         None => match insert_issue(tx, pg, event, count, now_text).await? {
@@ -1318,10 +1331,7 @@ pub const ISSUE_BY_SECONDARY_HASH: &str = "SELECT id, status, resolved_in_releas
 /// else the issue from before the rules of today.
 async fn find_issue(tx: &mut Transaction<'_>, pg: bool, event: &NewEvent) -> laravel::Result<Option<IssueState>> {
     match issue_by_hashes(tx, pg, event).await? {
-        None => match &event.old {
-            Some(old) => old_issues::adopt(tx, pg, event, old).await,
-            None => Ok(None),
-        },
+        None => old_issues::adopt(tx, pg, event).await,
         issue => Ok(issue),
     }
 }
@@ -1383,7 +1393,7 @@ async fn insert_issue(
     .bind(event.project_id)
     .bind(event.fingerprint.as_str())
     .bind(event.secondary_hash.as_deref())
-    .bind(Version::CURRENT.number())
+    .bind(event.version().number())
     .bind(event.title.as_str())
     .bind(event.culprit.as_deref())
     .bind(event.level.as_str())
@@ -1688,6 +1698,7 @@ pub(crate) mod tests {
             tags: Vec::new(),
             fingerprint: String::new(),
             secondary_hash: None,
+            version_2: None,
             old: None,
             title: String::new(),
             culprit: None,

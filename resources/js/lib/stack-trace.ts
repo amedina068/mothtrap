@@ -5,13 +5,17 @@ export function frameFunction(frame: Frame): string {
     return asText(frame.function) ?? 'anonymous function';
 }
 
-/** The file and the line, for example "app/Jobs/Sync.php:42:7". */
+/**
+ * The file and the line, for example "app/Jobs/Sync.php:42:7". The file of an
+ * inline script is a page: "inline script in https://shop.example.com/cart:262".
+ */
 export function frameLocation(frame: Frame): string {
-    const file =
+    const path =
         asText(frame.filename) ??
         asText(frame.abs_path) ??
         asText(frame.module) ??
         '<unknown>';
+    const file = frame.inline_script ? `inline script in ${path}` : path;
     const line = asText(frame.lineno);
     const column = asText(frame.colno);
 
@@ -28,7 +32,9 @@ export function frameLocation(frame: Frame): string {
  */
 export function sourceLabel(frame: Frame): string {
     const path = asText(frame.filename) ?? asText(frame.abs_path) ?? '';
-    const file = path.split(/[\\/]/).pop() || frameLocation(frame);
+    const file = frame.inline_script
+        ? 'the inline script'
+        : path.split(/[\\/]/).pop() || frameLocation(frame);
     const line = asText(frame.lineno);
 
     return line ? `Source of ${file}, line ${line}` : `Source of ${file}`;

@@ -16,6 +16,11 @@
 //! The code of the bundler is not code of the app, and the next build can put it into another file. So
 //! its frames count only in the hash of all the frames, which finds the older issues.
 //!
+//! Version 3 (`Version::Three`) has these rules too, and one more: the page of an inline script does not
+//! count, because one script of a layout is in each page. The name of a function in such a script is not
+//! enough, because each page can have its own `init`. So the message always counts when the newest frame
+//! of the app is of an inline script.
+//!
 //! A repeated frame counts one time, so the depth of a recursion does not change the hash.
 //!
 //! The issues of the projects have these hashes. If a change of this file or of a file of `message/`
@@ -27,7 +32,9 @@ use std::collections::HashSet;
 
 use sha2::{Digest, Sha256};
 
-use super::{exception_message, exception_type, frames_of, lower_hex, message, message_text};
+use super::{
+    Hashes, INLINE_SCRIPT, Version, exception_message, exception_type, frames_of, lower_hex, message, message_text,
+};
 use crate::model::{Event, Exception, Frame};
 use crate::normalize::mothtrap::javascript_module;
 
@@ -53,24 +60,31 @@ const FUNCTION_STARTS: [&str; 6] = ["=>", "function", "fn(", "fn (", "def ", "la
 
 const SCRIPT_EXTENSIONS: [&str; 4] = [".js", ".mjs", ".cjs", ".jsx"];
 
-/// The default hash and the hash of all the frames.
-pub(super) fn hashes(event: &Event) -> (String, Option<String>) {
+/// True when version 3 can give the event other hashes than version 2.
+pub(super) fn has_inline_script(event: &Event) -> bool {
+    let mut values = event.exception.iter().flat_map(|list| &list.values);
+    values.any(|value| frames_of(value).iter().any(|frame| frame.notes.inline_script))
+}
+
+/// The default hash and the hash of all the frames, with the rules of version 2 or of version 3.
+pub(super) fn hashes(event: &Event, version: Version) -> Hashes {
     let values: &[Exception] = event
         .exception
         .as_ref()
         .map(|list| list.values.as_slice())
         .unwrap_or_default();
     if values.is_empty() {
-        return (hash("message", &[vec![message::normalize(message_text(event))]]), None);
+        let message = message::normalize(message_text(event));
+        return (hash(version, "message", &[vec![message]]), None);
     }
     if !values.iter().flat_map(frames_of).any(|frame| frame.in_app) {
-        let blocks = values.iter().map(library_error).collect();
-        return (hash("message", &in_order(values, blocks)), None);
+        let blocks = values.iter().map(|value| library_error(value, version)).collect();
+        return (hash(version, "message", &in_order(values, blocks)), None);
     }
 
-    let (app, all) = values.iter().map(app_error).unzip();
-    let app = hash("exception", &in_order(values, app));
-    (app, Some(hash("frames", &in_order(values, all))))
+    let (app, all) = values.iter().map(|value| app_error(value, version)).unzip();
+    let app = hash(version, "exception", &in_order(values, app));
+    (app, Some(hash(version, "frames", &in_order(values, all))))
 }
 
 /// The exception that tells the cause: the last one, or the first cause in an exception group.
@@ -104,7 +118,7 @@ fn in_order(values: &[Exception], mut blocks: Vec<Vec<String>>) -> Vec<Vec<Strin
 ///
 /// The code of the bundler was code of the app before v0.12. The hash of all the frames keeps that
 /// rule for the message, so an event finds the issue that it had before.
-fn app_error(value: &Exception) -> (Vec<String>, Vec<String>) {
+fn app_error(value: &Exception, version: Version) -> (Vec<String>, Vec<String>) {
     let mut app = vec![type_part(value)];
     let mut all = app.clone();
     let mut seen_app = HashSet::new();
@@ -114,14 +128,14 @@ fn app_error(value: &Exception) -> (Vec<String>, Vec<String>) {
 
     for frame in frames_of(value).iter().rev() {
         let code = Code::of(frame);
-        if frame.in_app && seen_app.is_empty() && needs_message(value, frame, &code) {
+        if frame.in_app && seen_app.is_empty() && needs_message(value, frame, &code, version) {
             app.push(message.clone());
         }
         let was_app = frame.in_app || (frame.notes.bundler && frame.notes.outside_app);
-        if was_app && std::mem::take(&mut newest_of_all) && needs_message(value, frame, &code) {
+        if was_app && std::mem::take(&mut newest_of_all) && needs_message(value, frame, &code, version) {
             all.push(message.clone());
         }
-        let part = frame_part(frame, &code);
+        let part = frame_part(frame, &code, version);
         if frame.in_app && seen_app.insert(part.clone()) {
             app.push(part.clone());
         }
@@ -135,8 +149,11 @@ fn app_error(value: &Exception) -> (Vec<String>, Vec<String>) {
 /// True when the newest frame of the app does not tell the fault: its function has no name, and
 /// the event has no source line of it. The line of a PHP fatal error is not enough: a memory limit
 /// and a time limit can stop the same line. A short name of a bundle with no source map is the name of
-/// many functions.
-fn needs_message(value: &Exception, frame: &Frame, code: &Code<'_>) -> bool {
+/// many functions. An inline script always needs the message, because nothing tells its page.
+fn needs_message(value: &Exception, frame: &Frame, code: &Code<'_>, version: Version) -> bool {
+    if is_on_any_page(frame, version) {
+        return true;
+    }
     let mechanism = value.mechanism.as_ref();
     let fatal = mechanism.is_some_and(|mechanism| mechanism.ty == PHP_SHUTDOWN);
     let url = frame.abs_path.as_deref().or(frame.filename.as_deref());
@@ -150,10 +167,10 @@ fn needs_message(value: &Exception, frame: &Frame, code: &Code<'_>) -> bool {
 /// have one newest frame, for example the function that runs each query, so all the frames count. The
 /// message is in the hash, so the source line of a library adds only noise. The code of the bundler does
 /// not count, because its file changes with the build.
-fn library_error(value: &Exception) -> Vec<String> {
+fn library_error(value: &Exception, version: Version) -> Vec<String> {
     let mut parts = vec![type_part(value), message_part(value)];
     let mut seen = HashSet::new();
-    let counts = |frame: &&Frame| !frame.notes.bundler && place(frame).is_some();
+    let counts = |frame: &&Frame| !frame.notes.bundler && place(frame, version).is_some();
     for frame in frames_of(value).iter().rev().filter(counts) {
         let code = match Code::of(frame) {
             Code::Line { name, .. } => Code::Line {
@@ -163,7 +180,7 @@ fn library_error(value: &Exception) -> Vec<String> {
             },
             named @ Code::Name(_) => named,
         };
-        let part = frame_part(frame, &code);
+        let part = frame_part(frame, &code, version);
         if seen.insert(part.clone()) {
             parts.push(part);
         }
@@ -179,8 +196,8 @@ fn message_part(value: &Exception) -> String {
     format!("message:{}", message::normalize(exception_message(value)))
 }
 
-fn frame_part(frame: &Frame, code: &Code<'_>) -> String {
-    let place = place(frame).unwrap_or_default();
+fn frame_part(frame: &Frame, code: &Code<'_>, version: Version) -> String {
+    let place = place(frame, version).unwrap_or_default();
     match code {
         Code::Name(name) => format!("frame:{place}:{name}"),
         Code::Line { name, line, start } => {
@@ -288,12 +305,20 @@ fn function_start(frame: &Frame) -> Option<&str> {
     None
 }
 
+/// True for a frame of an inline script in version 3. Version 2 reads the path of the page as its place.
+fn is_on_any_page(frame: &Frame, version: Version) -> bool {
+    version == Version::Three && frame.notes.inline_script
+}
+
 /// The module, or the path of the file with no name of a build or of a release folder. `None` for a
 /// frame of native code.
 ///
 /// A bundle at a URL has the hash of its content in its name, for example `app-BSAFX8RB.js`. A server
 /// file does not: `user-SignedUp.js` and `user-LoggedIn.js` are two files.
-fn place(frame: &Frame) -> Option<Cow<'_, str>> {
+fn place(frame: &Frame, version: Version) -> Option<Cow<'_, str>> {
+    if is_on_any_page(frame, version) {
+        return Some(Cow::Borrowed(INLINE_SCRIPT));
+    }
     let path = frame.filename.as_deref().or(frame.abs_path.as_deref());
     let path = path.map(|path| path.split(['?', '#']).next().unwrap_or(path));
     let script = path.filter(|path| SCRIPT_EXTENSIONS.iter().any(|extension| path.ends_with(extension)));
@@ -354,13 +379,13 @@ fn plain_release(path: Cow<'_, str>) -> Cow<'_, str> {
 
 /// The SHA-256 of the version, the kind and the parts of each exception. The length comes before
 /// each part, so no text of an event can look like two parts.
-fn hash(kind: &str, blocks: &[Vec<String>]) -> String {
+fn hash(version: Version, kind: &str, blocks: &[Vec<String>]) -> String {
     let mut hasher = Sha256::new();
     let mut add = |text: &str| {
         hasher.update((text.len() as u64).to_le_bytes());
         hasher.update(text.as_bytes());
     };
-    add("v2");
+    add(if version == Version::Three { "v3" } else { "v2" });
     add(kind);
     for block in blocks {
         add("exception");

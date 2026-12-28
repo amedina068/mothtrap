@@ -138,7 +138,7 @@ On a regression, Rust sets `level` to the level of the event that opened the iss
 | `project_id` | `integer` | `bigint` | no | Rust | |
 | `fingerprint` | `varchar` | `character varying(64)` | no | Rust | The SHA-256 of the grouping input, as 64 lowercase hex characters. Unique in a project. |
 | `secondary_hash` | `varchar` | `character varying(64)` | yes | Rust | The SHA-256 of all the frames. An event that matches the fingerprint or the secondary hash joins the issue. |
-| `grouping_version` | `integer` | `smallint` | no | Rust | The version of the grouping rules that made `fingerprint` and `secondary_hash`: `1` until v0.9.2, then `2`. The next event of an issue with an older version gives the issue the new hashes (`ARCHITECTURE.md`, "Grouping"). |
+| `grouping_version` | `integer` | `smallint` | no | Rust | The version of the grouping rules that made `fingerprint` and `secondary_hash`: `1` until v0.9.2, then `2`. An error with a frame of an inline script has `3`. The next event of an issue with an older version gives the issue the new hashes (`ARCHITECTURE.md`, "Grouping"). |
 | `title` | `varchar` | `character varying(1024)` | no | Rust | Set at insert. For an exception: `Type: message`. |
 | `culprit` | `varchar` | `character varying(1024)` | yes | Rust | Set at insert. The function or the route of the top in-app frame. |
 | `level` | `varchar` | `character varying(16)` | no | Rust | The level of the most severe event since the insert or since the last regression (see "The level of an issue"). `fatal`, `critical`, `error`, `warning`, `info`, or `debug`. The severity of `critical` is between `error` and `fatal`. |

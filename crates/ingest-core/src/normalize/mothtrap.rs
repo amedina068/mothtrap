@@ -148,7 +148,7 @@ pub fn normalize(data: &Value, batch: &Batch, received: &Received) -> Result<Eve
         platform,
     };
     if event.platform == "javascript" {
-        fill_javascript_modules(&mut event);
+        mark_frames_of_scripts(&mut event);
     }
     finish(&mut event);
     let omitted = values::limit(&mut event);
@@ -517,8 +517,9 @@ fn trace_context(value: &Value) -> Option<TraceContext> {
 }
 
 /// Gives each frame of a `javascript` event with no `module` the module of
-/// its URL (`abs_path`, else `filename`).
-fn fill_javascript_modules(event: &mut Event) {
+/// its URL (`abs_path`, else `filename`), and marks the frames of inline scripts.
+fn mark_frames_of_scripts(event: &mut Event) {
+    let page = event.request.as_ref().and_then(|request| request.url.as_deref());
     let chains = event
         .exception
         .iter_mut()
@@ -528,12 +529,63 @@ fn fill_javascript_modules(event: &mut Event) {
         .chain(event.stacktrace.as_mut())
         .flat_map(|stacktrace| stacktrace.frames.iter_mut());
     for frame in frames.filter(|frame| frame.module.is_none()) {
-        frame.module = frame
-            .abs_path
-            .as_deref()
-            .or(frame.filename.as_deref())
-            .and_then(javascript_module);
+        let Some(url) = frame.abs_path.as_deref().or(frame.filename.as_deref()) else {
+            continue;
+        };
+        frame.notes.inline_script = is_inline_script(page, url, None);
+        frame.module = javascript_module(url);
     }
+}
+
+/// The extensions of a script file at a URL, also of the files that a dev server sends.
+const SCRIPT_FILES: [&str; 12] = [
+    "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "vue", "svelte", "astro", "wasm",
+];
+
+/// The first folders of the scripts of the Vite dev server, which can have no extension.
+const VITE_FOLDERS: [&str; 4] = ["@vite", "@react-refresh", "@id", "@fs"];
+
+/// True for a frame of an inline `<script>` or of an attribute such as `onclick`. A browser gives such
+/// a frame the URL of the page. `page` is the URL of the page of the event, `url` is the URL of the
+/// frame, and `module` is the module of the frame.
+///
+/// A router can change the URL of the page with no load, and the frame keeps the first URL. So the rule
+/// compares the origins and not the URLs. A URL of the origin of the page is a page when it has no
+/// extension of a script. A URL of another origin is always a script, because a page cannot run the
+/// inline scripts of another origin.
+///
+/// The rule cannot see a script with no extension on the origin of the page. The grouping thus always
+/// reads the message of an inline script.
+pub fn is_inline_script(page: Option<&str>, url: &str, module: Option<&str>) -> bool {
+    let Some((origin, path)) = web_origin(url) else {
+        return false;
+    };
+    if page.and_then(web_origin).is_none_or(|(page, _)| page != origin) {
+        return false;
+    }
+    // The SDK knows the module.
+    if module.is_some_and(|module| javascript_module(url).as_deref() != Some(module)) {
+        return false;
+    }
+    let path = path.split(['?', '#']).next().unwrap_or(path);
+    let first = path.trim_start_matches('/').split('/').next().unwrap_or_default();
+    let file = path.rsplit('/').next().unwrap_or(path);
+    // Firefox writes `cart.js line 3 > eval` for the code of an `eval`.
+    let extension = file
+        .rsplit_once('.')
+        .and_then(|(_, end)| end.split(|c: char| !c.is_ascii_alphanumeric()).next());
+    !VITE_FOLDERS.contains(&first) && !extension.is_some_and(|extension| SCRIPT_FILES.contains(&extension))
+}
+
+/// The origin of a URL, for example `https://shop.example.com`, and the text after it. `None` for a URL
+/// with no host.
+fn web_origin(url: &str) -> Option<(&str, &str)> {
+    let (scheme, rest) = url.split_once("://")?;
+    let host = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    if host == 0 || !is_scheme(scheme) {
+        return None;
+    }
+    url.split_at_checked(scheme.len() + "://".len() + host)
 }
 
 /// The module of a JavaScript file: the path of the URL with no origin, no

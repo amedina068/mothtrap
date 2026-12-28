@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- **One issue for an error of an inline script.** An error of a script in the HTML of a layout made one issue for each page. Now all the pages have one issue. The page, the query and the line do not count. The type, the message and the names of the functions do. The upgrade needs no step: the next event takes the issue of its page, and the issue keeps its status, mute, comments and counts. The events of the other pages then go to this issue. The old issues of the other pages stay and get no more events, so you can resolve them. If the first event after the upgrade is from a page with no issue, it makes a new issue, as before.
+- The issue page names such a frame, for example `inline script in https://shop.example.com/cart:262:31`. If the function has no name, the text below the title of the issue is **Inline script**, not the path of one page.
+- **REST API and MCP:** a frame of an inline script has the new key `inline_script` with the value `true`.
+
 ## [0.13.0] - 2026-12-28
 
 The upgrade adds one migration. It adds the empty tables `alert_incidents` and `alert_incident_closes`, and changes no old row. Back up the `/data` volume first. Read [From v0.12 to v0.13](docs/UPGRADING.md#from-v012-to-v013) before the upgrade.
