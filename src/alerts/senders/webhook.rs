@@ -10,7 +10,7 @@
 use serde_json::{Map, Value, json};
 
 use super::{ChannelType, ConfigInput, SendError, config_text, url};
-use crate::alerts::message::AlertMessage;
+use crate::alerts::message::{AlertMessage, KIND_HELD, RULE_ID};
 use crate::alerts::{json, signature};
 use crate::models::NotificationChannel;
 
@@ -46,9 +46,18 @@ pub fn editable(config: &Value) -> Value {
     editable
 }
 
-/// The body: the message as PHP JSON.
+/// The body: the message as PHP JSON. The id of the rule is not a part of the body.
 pub fn body(message: &AlertMessage) -> serde_json::Result<String> {
-    json::encode(message)
+    if message.kind != KIND_HELD {
+        return json::encode(message);
+    }
+
+    let mut message = message.clone();
+    if let Value::Object(data) = &mut message.data {
+        data.remove(RULE_ID);
+    }
+
+    json::encode(&message)
 }
 
 /// The headers of a body, signed at `timestamp` (Unix seconds).

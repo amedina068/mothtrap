@@ -56,7 +56,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression. A muted issue is quiet. It comes back by itself, with an alert, when it becomes much more frequent.
 - **Delete and discard.** Delete an issue with its events. "Delete and discard" also stops the storage of its next events: Mothtrap only counts them. The issue list says how many errors are discarded, and one page has a button to stop each discard. The title and the culprit of the error stay on that page until then. A delete with no discard removes them too.
 - **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP tools. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
-- **Alerts.** Email, Slack, Discord, Telegram and webhook alerts for a new issue, a regression, an issue that gets worse or a threshold rule.
+- **Alerts.** Email, Slack, Discord, Telegram, PagerDuty and webhook alerts for a new issue, a regression, an issue that gets worse or a threshold rule. A PagerDuty incident closes when you take care of the issue.
 - **Releases and environments.** Mothtrap records each release and each environment that the SDKs send.
 - **Source maps.** A CI job uploads the source maps of a JavaScript build. With the plugin for Vite, no release and no second command are necessary. The stack traces of minified code then show the original files, lines and functions, with a button for the minified frames (see "Upload source maps").
 - **Deploys.** A deploy script sends the release, the environment and the commit, with an API token to the REST API or with the server key as a `deploy` item. The release page lists the deploys with a link to each commit, and the commit of the deploy gives the code links and the suspect commits (see "Send a deploy").
@@ -74,7 +74,7 @@ Mothtrap does not have these features:
 
 - Cron monitors (check-ins) and user feedback.
 - Ticket creation in Jira and GitLab.
-- Alert channels for Microsoft Teams and PagerDuty.
+- An alert channel for Microsoft Teams.
 - Access to projects by team. Each member of the organization sees all its projects.
 - An audit log of the dashboard, and a rule that makes two-factor login necessary for all members.
 - Notification settings for each user, and a digest email.
@@ -129,7 +129,7 @@ After the setup, the app opens the setup guide of your project. A new project op
 
 If you do not choose a platform for the project, the first event sets it. A new key works at once.
 
-The same page has the step "Where do alerts go?". Enter an email address, or a Slack, Discord or other webhook URL, then click **Send a test**. Mothtrap sends an alert when a new error starts, and when a resolved error comes back. If the server sends email at the setup, the owner already gets the alerts by email.
+The same page has the step "Where do alerts go?". Enter an email address, a Slack, Discord or other webhook URL, or a PagerDuty integration key, then click **Send a test**. Mothtrap sends an alert when a new error starts, and when a resolved error comes back. If the server sends email at the setup, the owner already gets the alerts by email.
 
 <!-- sdk-snippets:start -->
 <!-- resources/data/sdk-snippets.json makes this block. If you change the file, change this block to match. `cargo test --test sdk_snippets` compares them. -->
@@ -755,7 +755,7 @@ HTTPS is automatic. Caddy gets the certificate on the first request. `APP_DOMAIN
 
 - If nginx, Apache or Caddy already uses ports 80 and 443, read [Behind nginx, Apache or Caddy](#behind-nginx-apache-or-caddy). The same section tells how to set `TRUSTED_PROXIES` for your own proxy.
 - Set `APP_DOMAIN` or `APP_URL` to the address that people open. The app answers `400` for a request to another host name. The loopback names `localhost` and `127.0.0.1` always work. To add more host names, set `TRUSTED_HOSTS` to a comma-separated list. The links in emails always use `APP_URL`.
-- The Slack, Discord, Telegram and webhook channels send only to public addresses. The Telegram channel sends only to `api.telegram.org`. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked. With this setting, the "Send a test" button of a channel shows the HTTP status of the private address. Thus an admin of an organization can find the open ports of your private network. Set it only when you trust each admin.
+- The Slack, Discord, Telegram, PagerDuty and webhook channels send only to public addresses. The Telegram channel sends only to `api.telegram.org`. The PagerDuty channel sends only to `events.pagerduty.com` or `events.eu.pagerduty.com`. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked. With this setting, the "Send a test" button of a channel shows the HTTP status of the private address. Thus an admin of an organization can find the open ports of your private network. Set it only when you trust each admin.
 - To send the alert emails, read [Set up email](#set-up-email).
 - To send a webhook to a container, put both containers on one Docker network and use its container name. `docker network connect` does not last: each installer run makes a new container. Set `MOTHTRAP_NETWORK=<network>` on each installer run, and the installer attaches the new container to the network.
 - To run the queue worker in a separate container, set `MOTHTRAP_QUEUE_WORKER=false`.
@@ -1044,6 +1044,32 @@ The message shows the issue title, the project, the level, the environment, the 
 The bot token is a secret. Mothtrap stores it encrypted, and the page, the logs and the MCP tools never show it. To change the token, edit the channel and enter the new token. An empty field keeps the stored token.
 
 If Telegram refuses a message, the channel shows the cause and the fix, for example "The user blocked the bot". Mothtrap does not try again after this refusal. If Telegram limits the rate (HTTP 429), the alert waits for the time that Telegram gives, then Mothtrap tries again.
+
+## Send alerts to PagerDuty
+
+A PagerDuty channel opens an incident for each issue that alerts. When a person takes care of the issue in Mothtrap, the incident closes.
+
+1. In PagerDuty, open the service that gets the incidents. Open the tab **Integrations**.
+2. Add the integration **Events API V2**. Copy its **Integration Key** (32 characters).
+3. In Mothtrap, as an owner or an admin, open **Channels**. Click **Add a channel**. Select **PagerDuty**.
+4. Enter the integration key. If the address of your PagerDuty account has `.eu.`, select the service region **EU**.
+5. Click **Send a test**. Mothtrap opens an incident with the severity `info` and closes it at once. PagerDuty can notify the person on call.
+
+**One incident for each issue.** The first alert of an issue opens an incident. The next alerts of the same issue go to that incident: a regression, a threshold or a higher level. The incident has the title, the project, the environment, the release and a link to the issue. The levels `fatal` and `critical` have the severity `critical`, and `debug` has the severity `info`.
+
+**The close.** Mothtrap closes the incident when a person resolves, mutes or deletes the issue. This is the same for the dashboard, the REST API, the MCP server and a commit that fixes the issue. The delete of the project also closes its incidents. An assignment does not close an incident. If the issue comes back, the next alert opens a new incident.
+
+Some incidents need a person in PagerDuty:
+
+- If a rule reaches its limit of alerts, Mothtrap sends one incident with the count of the others. It has no issue, so a person must close it. The title says so.
+- If you delete the channel, its open incidents stay open.
+- If you change the integration key, Mothtrap cannot close the incidents of the old key. A message says so after the save.
+
+A paused channel opens no incident. It still closes the incidents that are open. An acknowledgement or a close in PagerDuty does not change the issue in Mothtrap.
+
+The integration key is a secret. Mothtrap stores it encrypted, and the page, the logs, the REST API and the MCP tools never show it. To change the key, edit the channel and enter the new key. An empty field keeps the stored key.
+
+If PagerDuty refuses the key (HTTP 400), the channel shows the cause and Mothtrap does not try again. If PagerDuty has a problem or limits the rate, Mothtrap tries again. It tries the close of an incident for about 3 hours.
 
 ## Connect GitHub
 

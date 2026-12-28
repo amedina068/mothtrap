@@ -85,7 +85,10 @@ async fn an_admin_adds_each_channel_type(app: Application) -> laravel::Result<()
         .component("channels/Index")
         .has_count("channels", 4)
         .equals("channels.1.editable.secret", json!({ "value": null, "set": true }))
-        .equals("types", json!(["email", "slack", "discord", "telegram", "webhook"]))
+        .equals(
+            "types",
+            json!(["email", "slack", "discord", "telegram", "pagerduty", "webhook"]),
+        )
         .equals("can.manage", true);
 
     Ok(())
@@ -404,7 +407,13 @@ async fn an_invalid_form_does_not_flash_a_secret_field(app: Application) -> lara
 
     assert_eq!(
         checked,
-        ["slack.url", "discord.url", "telegram.bot_token", "webhook.url"]
+        [
+            "slack.url",
+            "discord.url",
+            "telegram.bot_token",
+            "pagerduty.routing_key",
+            "webhook.url"
+        ]
     );
 
     Ok(())

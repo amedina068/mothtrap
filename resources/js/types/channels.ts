@@ -58,4 +58,6 @@ export type ChannelField = {
     input: string;
     secret: boolean;
     placeholder: string | null;
+    /** The choices of a `select` input, the default first. */
+    options?: { value: string; label: string }[];
 };

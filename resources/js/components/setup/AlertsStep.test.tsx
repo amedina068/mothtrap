@@ -90,6 +90,14 @@ describe('AlertsStep', () => {
                 url: 'https://user:pass@ops.example.com/hook?token=x',
             },
         ],
+        [
+            ' e93facc04764012d7bfb002500d5d1a6 ',
+            {
+                type: 'pagerduty',
+                name: 'PagerDuty (Shop)',
+                routing_key: 'e93facc04764012d7bfb002500d5d1a6',
+            },
+        ],
     ])('finds the type of %s', (text, channel) => {
         renderStep();
 
@@ -128,7 +136,7 @@ describe('AlertsStep', () => {
         expect(submitted).toEqual([]);
         expect(
             screen.getByText(
-                'Enter an email address, or a webhook URL that starts with https://.',
+                'Enter an email address, a webhook URL that starts with https://, or a PagerDuty integration key.',
             ),
         ).toBeVisible();
     });

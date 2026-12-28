@@ -8,7 +8,7 @@
 use laravel::db::{self, Values, col};
 
 use crate::alerts::message::AlertMessage;
-use crate::alerts::senders::{ChannelType, SendError};
+use crate::alerts::senders::{ChannelType, Delivery, SendError, pagerduty};
 use crate::alerts::webhook_http::HttpFailure;
 use crate::models::NotificationChannel;
 use crate::support::utc;
@@ -42,8 +42,38 @@ pub async fn deliver(
         None => Err(SendError::Other("InvalidArgumentException".to_owned())),
     };
 
+    save_result(channel, result, "").await
+}
+
+/// Closes an incident of a PagerDuty channel and keeps the result on the channel.
+///
+/// # Errors
+///
+/// Fails as [`deliver`] does.
+pub async fn resolve(
+    channel: &mut NotificationChannel,
+    dedup_key: &str,
+) -> laravel::Result<Result<(), ChannelSendFailed>> {
+    let result = pagerduty::resolve(channel, dedup_key).await.map(|()| Delivery::Sent);
+
+    save_result(
+        channel,
+        result,
+        "An incident can stay open in PagerDuty, because the close failed. ",
+    )
+    .await
+}
+
+/// Writes the result of a send to the channel. `context` goes before the safe text of a failure.
+async fn save_result(
+    channel: &mut NotificationChannel,
+    result: Result<Delivery, SendError>,
+    context: &str,
+) -> laravel::Result<Result<(), ChannelSendFailed>> {
     match result {
-        Ok(()) => {
+        // The channel sent nothing, so an old failure stays.
+        Ok(Delivery::NotNeeded) => Ok(Ok(())),
+        Ok(Delivery::Sent) => {
             if channel.last_error.is_some() {
                 save_error(channel, None).await?;
             }
@@ -51,7 +81,7 @@ pub async fn deliver(
             Ok(Ok(()))
         }
         Err(error) => {
-            let message = safe_message(&error, &channel.channel_type);
+            let message = format!("{context}{}", safe_message(&error, &channel.channel_type));
             let stored: String = message.chars().take(MAX_ERROR_CHARS).collect();
             let permanent = error.is_permanent();
             let retry_after = error.retry_after();
@@ -107,6 +137,7 @@ pub fn safe_message(error: &SendError, channel_type: &str) -> String {
         ),
         SendError::Refused(refused) => refused.to_string(),
         SendError::Telegram(failure) => failure.message(),
+        SendError::PagerDuty(failure) => failure.message(),
         SendError::Mail(failure) => failure.to_string(),
         SendError::Other(kind) => format!("The send failed ({kind})."),
     }

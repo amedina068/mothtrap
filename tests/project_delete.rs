@@ -4,15 +4,16 @@
 
 mod support;
 
+use app::actions::create_project::create_project;
 use app::actions::delete_project::{self, Progress};
-use app::jobs::PurgeProject;
+use app::jobs::{PurgeProject, ResolveIncident};
 use app::models::{KeyKind, KeyScope, Project, Role};
 use laravel::db::{self, Driver, col};
 use laravel::model::create;
 use laravel::queue;
 use laravel::testing::prelude::*;
 use std::time::{Duration, Instant};
-use support::{count, event, issue, key, project_workspace, utc};
+use support::{count, event, issue, key, open_incident, project_workspace, utc};
 
 /// Two issues with two events each, and two keys.
 async fn project_with_events(project: &Project) -> laravel::Result<()> {
@@ -237,6 +238,28 @@ async fn the_delete_writes_the_times_in_the_utc_format(app: Application) -> lara
             .await?;
     let expected = "2026-12-11 10:00:00".to_owned();
     assert_eq!(times, Some((expected.clone(), expected)));
+
+    Ok(())
+}
+
+/// No person can resolve an issue of a deleted project in Mothtrap.
+#[laravel::test]
+async fn the_delete_closes_the_pagerduty_incidents_of_the_project(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let (user, organization, project) = project_workspace(Role::Admin).await?;
+    let key = open_incident(&organization, issue(&project, "Boom", None).await?).await?;
+    let kept = create_project(&organization, "Kept", None).await?;
+    open_incident(&organization, issue(&kept, "Kept", None).await?).await?;
+
+    app.delete(format!("/projects/{}", project.id))
+        .acting_as(&user)
+        .form([("confirm_name", "Checkout")])
+        .await
+        .assert_redirect();
+
+    queue.assert_pushed_times::<ResolveIncident>(1);
+    queue.assert_pushed_where::<ResolveIncident>(move |job| job.dedup_key == key);
+    assert_eq!(count("alert_incidents").await?, 1);
 
     Ok(())
 }

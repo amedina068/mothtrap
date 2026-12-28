@@ -1,6 +1,7 @@
 //! The shared parts of the types that post JSON to the URL of the channel: Slack, Discord and the
 //! generic webhook. The URL holds a token, so it is a secret: the edit form never gets it back.
-//! Telegram builds its URL from the bot token and also posts through [`post_checked`].
+//! Telegram builds its URL from the bot token, and PagerDuty has a fixed URL. Both also post through
+//! [`post_checked`].
 
 use serde_json::{Map, Value, json};
 

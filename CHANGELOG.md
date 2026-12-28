@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+The upgrade adds one migration. It adds the empty table `alert_incidents` and changes no old row.
+
+### Added
+
+- **PagerDuty.** A new alert channel opens an incident in PagerDuty for each issue that alerts. The next alerts of the issue go to the same incident. When a person resolves, mutes or deletes the issue, or a commit fixes it, Mothtrap closes the incident. Paste the integration key of a PagerDuty service on the page Channels, or in the setup step "Where do alerts go?". Read [Send alerts to PagerDuty](README.md#send-alerts-to-pagerduty).
+
 ## [0.12.0] - 2026-12-27
 
 The upgrade adds six migrations. Four of them add six empty columns to `issues`, one empty column to `projects`, a small index, and the table `discarded_groups`. They change no old row. Back up the `/data` volume first. Read [From v0.11 to v0.12](docs/UPGRADING.md#from-v011-to-v012) before the upgrade.

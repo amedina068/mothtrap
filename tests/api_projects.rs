@@ -50,6 +50,7 @@ async fn channels_with_secrets(organization: &Organization) -> laravel::Result<V
             "telegram",
             json!({ "bot_token": format!("123456789:{MARKER}ABCDEFGHIJKLMNOPQRSTUVWXYZ"), "chat_id": "-100123" }),
         ),
+        ("pagerduty", json!({ "routing_key": MARKER, "region": "eu" })),
         (
             "webhook",
             json!({
@@ -280,7 +281,7 @@ async fn the_channels_never_show_a_secret(app: Application) -> laravel::Result<(
         .get(path(&project, "/channels"))
         .token(&token(&user, &["projects:read"]).await)
         .await;
-    answer.assert_ok().assert_json_count_at("data", 5);
+    answer.assert_ok().assert_json_count_at("data", 6);
     assert!(!answer.text().contains(MARKER), "{}", answer.text());
     assert!(!answer.text().contains("config"), "{}", answer.text());
 
@@ -301,14 +302,15 @@ async fn the_channels_never_show_a_secret(app: Application) -> laravel::Result<(
         [
             ("discord", "https://discord.com/…"),
             ("email", "alerts@example.com"),
+            ("pagerduty", "events.eu.pagerduty.com"),
             ("slack", "https://hooks.slack.com/…"),
             ("telegram", "-100123"),
             ("webhook", "https://hooks.example.com/…"),
         ]
     );
-    assert_eq!(rows[2]["is_active"], false);
-    assert_eq!(rows[2]["last_error"], "Slack returned HTTP 404. Check the webhook URL.");
-    assert!(rows[2]["last_error_at"].is_string());
+    assert_eq!(rows[3]["is_active"], false);
+    assert_eq!(rows[3]["last_error"], "Slack returned HTTP 404. Check the webhook URL.");
+    assert!(rows[3]["last_error_at"].is_string());
     assert_eq!(rows[0]["last_error"], Value::Null);
 
     Ok(())

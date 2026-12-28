@@ -11,6 +11,7 @@ use laravel::time::{Timestamp, civil};
 use laravel::validation::invalid;
 use serde_json::{Value, json};
 
+use crate::actions::alert_incidents;
 use crate::models::{
     ActivityKind, CommitRef, IssueId, IssueStatus, MuteCondition, OrganizationId, OrganizationUser, Project, ProjectId,
     User, UserId,
@@ -127,6 +128,7 @@ pub async fn change_one<'a>(
 
         if applied.changed {
             forget_totals_after_commit(project.id).await?;
+            close_incidents(change, &[issue_id]).await?;
         }
 
         record(actor, applied.activity).await?;
@@ -158,6 +160,7 @@ pub async fn change_many<'a>(
         let assignee = resolve_assignee(project, change).await?;
         let issues = locked(project.id, &ids).await?;
         let count = issues.len();
+        let found: Vec<IssueId> = issues.iter().map(|issue| issue.id).collect();
         let mut activity = Vec::new();
         let mut changed = false;
 
@@ -169,6 +172,7 @@ pub async fn change_many<'a>(
 
         if changed {
             forget_totals_after_commit(project.id).await?;
+            close_incidents(change, &found).await?;
         }
 
         record(actor, activity).await?;
@@ -189,6 +193,7 @@ pub(crate) async fn change_locked(
     actor: Actor<'_>,
     change: &IssueStateChange,
 ) -> laravel::Result<Option<IssueState>> {
+    let issue_id = current.id;
     let applied = apply(current, change, None, actor).await?;
 
     if !applied.changed {
@@ -196,6 +201,7 @@ pub(crate) async fn change_locked(
     }
 
     forget_totals_after_commit(project_id).await?;
+    close_incidents(change, &[issue_id]).await?;
     record(actor, applied.activity).await?;
 
     Ok(Some(applied.state))
@@ -278,6 +284,14 @@ pub(crate) async fn locked(project_id: ProjectId, ids: &[IssueId]) -> laravel::R
 /// registers it one time.
 pub(crate) async fn forget_totals_after_commit(project_id: ProjectId) -> laravel::Result<()> {
     db::after_commit(async move || issue_list::forget_totals(project_id).await).await
+}
+
+/// Closes the open incidents of the issues when the change resolves or mutes them.
+async fn close_incidents(change: &IssueStateChange, issues: &[IssueId]) -> laravel::Result<()> {
+    match change.status {
+        Some(IssueStatus::Resolved | IssueStatus::Muted) => alert_incidents::close(issues).await,
+        Some(IssueStatus::Unresolved) | None => Ok(()),
+    }
 }
 
 /// The result of a change to one issue.

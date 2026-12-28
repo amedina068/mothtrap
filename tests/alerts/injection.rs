@@ -3,7 +3,7 @@
 //! `tests/Feature/Alerts/AlertMessageInjectionTest.php` and `AlertMailTextTest.php`.
 
 use app::alerts::message::{AlertMessage, EventPart, IssuePart, ProjectPart, RulePart};
-use app::alerts::senders::{discord, slack, telegram};
+use app::alerts::senders::{discord, pagerduty, slack, telegram};
 use app::mail::alert_mail::AlertMail;
 use app::models::{IssueId, ProjectId};
 use laravel::mail;
@@ -151,6 +151,32 @@ fn telegram_shows_a_hostile_title_as_plain_text() {
     );
 }
 
+/// PagerDuty reads the event as JSON with no markup. The event text stays in the text fields, in one
+/// line, and the only links are links to Mothtrap.
+#[laravel::test]
+fn pagerduty_keeps_a_hostile_title_in_the_text_fields() {
+    let mut alert = hostile();
+    let issue = alert.issue.as_mut().unwrap();
+    issue.title = format!("{HOSTILE}\r\n\u{0}\u{1b}[31m\", \"severity\": \"info\", \"dedup_key\": \"x");
+    let body = pagerduty::trigger(&alert, "e93facc04764012d7bfb002500d5d1a6", "k-1");
+    let url = "http://localhost:8080/projects/1/issues/7";
+
+    assert_eq!(body["links"], json!([{ "href": url, "text": "Open the issue" }]));
+    assert_eq!(body["client_url"], url);
+    assert_eq!(body["dedup_key"], "k-1");
+    assert_eq!(body["payload"]["severity"], "error");
+    let summary = body["payload"]["summary"].as_str().unwrap();
+    assert!(summary.contains(HOSTILE), "{summary}");
+
+    let mut keys: Vec<&String> = body["payload"]["custom_details"].as_object().unwrap().keys().collect();
+    keys.sort();
+    assert_eq!(keys, ["Culprit", "Environment", "Events", "Level", "Release", "Rule"]);
+    let details = body["payload"]["custom_details"].as_object().unwrap().values();
+    for text in details.filter_map(Value::as_str).chain([summary]) {
+        assert!(!text.chars().any(char::is_control), "{text:?}");
+    }
+}
+
 #[laravel::test]
 fn the_email_shows_a_hostile_title_as_plain_text() {
     let text = AlertMail::new(hostile()).text();
@@ -246,6 +272,16 @@ fn each_channel_shows_the_count_of_the_held_alerts_with_a_link() {
     assert!(
         telegram.ends_with(&format!("\n\nOpen the issue list: {url}")),
         "{telegram}"
+    );
+
+    let pagerduty = pagerduty::trigger(&alert, "e93facc04764012d7bfb002500d5d1a6", "k-1");
+    assert_eq!(pagerduty["payload"]["severity"], "critical");
+    assert_eq!(
+        pagerduty["links"],
+        json!([
+            { "href": url, "text": "Open the issue list" },
+            { "href": issue_url, "text": "fatal: Bad](https://evil.example.com) <b> Open the issue" },
+        ])
     );
 
     let mail = AlertMail::new(alert.clone()).text();

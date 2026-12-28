@@ -46,7 +46,8 @@ function usedBy({ used_by }: ChannelChoice): string {
 /**
  * Gives a channel to the rules of a project whose alerts reach no one. It
  * lists the channels of the organization, each with one button, and has one
- * field for an email address or a webhook URL. Keep it on the page also when
+ * field for an email address, a webhook URL or a PagerDuty integration key.
+ * Keep it on the page also when
  * each rule has a channel, because it shows a new signing secret one time.
  * Only an admin or an owner can use it.
  */
@@ -82,8 +83,8 @@ export function ChooseChannel({
         if (channel === null) {
             refuse(
                 mailWorks
-                    ? 'Enter an email address, or a webhook URL that starts with https://.'
-                    : 'Enter a webhook URL that starts with https://.',
+                    ? 'Enter an email address, a webhook URL that starts with https://, or a PagerDuty integration key.'
+                    : 'Enter a webhook URL that starts with https://, or a PagerDuty integration key.',
             );
 
             return;
@@ -222,10 +223,13 @@ export function ChooseChannel({
                             autoCapitalize="none"
                             spellCheck={false}
                             hint={
-                                mailWorks ? undefined : (
+                                mailWorks ? (
+                                    'For PagerDuty, paste the integration key of a service.'
+                                ) : (
                                     <>
-                                        This server does not send email. To turn
-                                        email on, set{' '}
+                                        For PagerDuty, paste the integration key
+                                        of a service. This server does not send
+                                        email. To turn email on, set{' '}
                                         <code>MAIL_FROM_ADDRESS</code> and{' '}
                                         <code>MAIL_MAILER</code> to{' '}
                                         <code>ses</code> or <code>resend</code>.
@@ -236,6 +240,7 @@ export function ChooseChannel({
                                 problem ??
                                 errors.address ??
                                 errors.url ??
+                                errors.routing_key ??
                                 errors.name ??
                                 errors.type
                             }

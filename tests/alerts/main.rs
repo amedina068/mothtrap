@@ -13,6 +13,7 @@ mod http_client;
 mod http_proxy;
 mod injection;
 mod mailers;
+mod pagerduty;
 mod rules;
 mod scheduled;
 mod telegram;

@@ -1,4 +1,4 @@
-//! The only network path of the Slack, Discord, Telegram and generic webhook senders.
+//! The only network path of the Slack, Discord, Telegram, PagerDuty and generic webhook senders.
 //!
 //! Each send builds its own client with these rules:
 //!
@@ -26,6 +26,7 @@ use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 use reqwest::redirect::Policy;
+use tokio::sync::Notify;
 
 use crate::alerts::senders::url::mask;
 use crate::alerts::webhook_url::Pin;
@@ -37,7 +38,7 @@ pub const TIMEOUT: Duration = Duration::from_secs(10);
 pub const MAX_ANSWER_BYTES: usize = 64 * 1024;
 
 /// One outgoing webhook request. `Debug` masks the URL, because a Slack or Discord URL holds a
-/// token.
+/// token. It shows only the length of the body, because a PagerDuty body holds the integration key.
 #[derive(Clone)]
 pub struct WebhookRequest {
     pub url: Url,
@@ -52,7 +53,7 @@ impl fmt::Debug for WebhookRequest {
             .field("url", &mask(self.url.as_str()))
             .field("pin", &self.pin)
             .field("headers", &self.headers)
-            .field("body", &self.body)
+            .field("body_bytes", &self.body.len())
             .finish()
     }
 }
@@ -122,6 +123,8 @@ struct Fake {
 pub enum FakeAnswer {
     Status(u16, String),
     ConnectionError,
+    /// `202` after the test calls `notify_one`, for a change while a request is on its way.
+    AcceptedAfter(Arc<Notify>),
 }
 
 impl Default for FakeAnswer {
@@ -208,6 +211,11 @@ impl WebhookHttp {
                     answer,
                 }),
                 FakeAnswer::ConnectionError => Err(FailedPost::connection()),
+                FakeAnswer::AcceptedAfter(notify) => {
+                    notify.notified().await;
+
+                    Ok(())
+                }
             };
         }
 

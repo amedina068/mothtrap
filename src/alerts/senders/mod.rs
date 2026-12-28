@@ -1,12 +1,13 @@
-//! The five channel types. Each type owns its validation, its stored config, its form fields and
+//! The six channel types. Each type owns its validation, its stored config, its form fields and
 //! its send. To add a type, add a variant to [`ChannelType`] and a module here.
 //!
-//! The Slack, Discord, Telegram and generic webhook types post JSON to a URL. They send only
-//! through [`url::post_checked`], which checks the URL again and pins the connection (see
+//! The Slack, Discord, Telegram, PagerDuty and generic webhook types post JSON to a URL. They send
+//! only through [`url::post_checked`], which checks the URL again and pins the connection (see
 //! `alerts::webhook_url`). A test in `tests/alerts/architecture.rs` keeps it that way.
 
 pub mod discord;
 pub mod email;
+pub mod pagerduty;
 pub mod slack;
 pub mod telegram;
 pub mod url;
@@ -33,12 +34,21 @@ pub enum ChannelType {
     Slack,
     Discord,
     Telegram,
+    #[serde(rename = "pagerduty")]
+    PagerDuty,
     Webhook,
 }
 
 impl ChannelType {
     /// The types in the order of the buttons of the form.
-    pub const ALL: [Self; 5] = [Self::Email, Self::Slack, Self::Discord, Self::Telegram, Self::Webhook];
+    pub const ALL: [Self; 6] = [
+        Self::Email,
+        Self::Slack,
+        Self::Discord,
+        Self::Telegram,
+        Self::PagerDuty,
+        Self::Webhook,
+    ];
 
     pub fn parse(value: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.as_str() == value)
@@ -50,12 +60,13 @@ impl ChannelType {
             Self::Slack => "slack",
             Self::Discord => "discord",
             Self::Telegram => "telegram",
+            Self::PagerDuty => "pagerduty",
             Self::Webhook => "webhook",
         }
     }
 
-    /// Whether the form of the type has a URL field. Telegram posts to a fixed host, so its form
-    /// has no URL.
+    /// Whether the form of the type has a URL field. Telegram and PagerDuty have a fixed
+    /// host, so their forms have no URL.
     pub fn uses_url(self) -> bool {
         matches!(self, Self::Slack | Self::Discord | Self::Webhook)
     }
@@ -66,6 +77,7 @@ impl ChannelType {
             Self::Slack => "Slack",
             Self::Discord => "Discord",
             Self::Telegram => "Telegram",
+            Self::PagerDuty => "PagerDuty",
             _ => "The webhook",
         }
     }
@@ -75,6 +87,7 @@ impl ChannelType {
         match self {
             Self::Email => email::fields(),
             Self::Telegram => telegram::fields(),
+            Self::PagerDuty => pagerduty::fields(),
             _ => url::fields(),
         }
     }
@@ -85,6 +98,7 @@ impl ChannelType {
         match self {
             Self::Email => email::address(config).to_owned(),
             Self::Telegram => telegram::target(config),
+            Self::PagerDuty => pagerduty::target(config),
             _ => url::target(config),
         }
     }
@@ -94,6 +108,7 @@ impl ChannelType {
         match self {
             Self::Email => email::editable(config),
             Self::Telegram => telegram::editable(config),
+            Self::PagerDuty => pagerduty::editable(config),
             Self::Webhook => webhook::editable(config),
             _ => url::editable(config),
         }
@@ -105,6 +120,7 @@ impl ChannelType {
         match self {
             Self::Email => Ok(email::config(input)),
             Self::Telegram => Ok(telegram::config(input, stored)),
+            Self::PagerDuty => Ok(pagerduty::config(input, stored)),
             Self::Webhook => webhook::config(input, stored),
             _ => Ok(url::config(input, stored)),
         }
@@ -119,15 +135,27 @@ impl ChannelType {
     }
 
     /// Sends the message to the channel.
-    pub async fn send(self, channel: &NotificationChannel, message: &AlertMessage) -> Result<(), SendError> {
-        match self {
+    pub async fn send(self, channel: &NotificationChannel, message: &AlertMessage) -> Result<Delivery, SendError> {
+        let sent = match self {
             Self::Email => email::send(channel, message).await,
             Self::Slack => url::send_json(self, channel, &slack::payload(message), Vec::new()).await,
             Self::Discord => url::send_json(self, channel, &discord::payload(message), Vec::new()).await,
             Self::Telegram => telegram::send(channel, message).await,
+            Self::PagerDuty => return pagerduty::send(channel, message).await,
             Self::Webhook => webhook::send(channel, message).await,
-        }
+        };
+
+        sent.map(|()| Delivery::Sent)
     }
+}
+
+/// What a send with no error did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    /// The destination took the message.
+    Sent,
+    /// Nothing went out, because a person took care of the issue before the send.
+    NotNeeded,
 }
 
 /// The form values of a channel type.
@@ -138,6 +166,8 @@ pub struct ConfigInput {
     pub rotate_secret: bool,
     pub bot_token: Option<String>,
     pub chat_id: Option<String>,
+    pub routing_key: Option<String>,
+    pub region: Option<String>,
 }
 
 /// Why a send failed.
@@ -151,6 +181,8 @@ pub enum SendError {
     Mail(MailFailure),
     /// The Telegram Bot API refused the message, or did not answer.
     Telegram(telegram::Failure),
+    /// The Events API of PagerDuty refused the event, or did not answer.
+    PagerDuty(pagerduty::Failure),
     /// Any other failure, with a short name of its kind.
     Other(String),
 }
@@ -162,6 +194,7 @@ impl SendError {
         match self {
             Self::Mail(failure) => failure.permanent,
             Self::Telegram(failure) => failure.is_permanent(),
+            Self::PagerDuty(failure) => failure.is_permanent(),
             _ => false,
         }
     }
@@ -170,6 +203,7 @@ impl SendError {
     pub fn retry_after(&self) -> Option<u64> {
         match self {
             Self::Telegram(failure) => failure.retry_after(),
+            Self::PagerDuty(failure) => failure.retry_after(),
             _ => None,
         }
     }

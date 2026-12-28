@@ -5,13 +5,16 @@
 //! refuses its events within 5 seconds. The `PurgeProject` job then deletes the rows in batches,
 //! and deletes the project row last. The foreign keys cascade the few rows that are left: the
 //! releases, the environments and the alert rules.
+//!
+//! No person can resolve an issue of a deleted project, so the request also closes its open PagerDuty
+//! incidents.
 
 use std::time::Instant;
 
 use laravel::db;
 
-use crate::actions::prune_events;
 use crate::actions::purge_issues::TERM_STEP;
+use crate::actions::{alert_incidents, prune_events};
 use crate::jobs::PurgeProject;
 use crate::models::{Project, ProjectId, ProjectKey};
 use crate::support::{transaction, utc};
@@ -47,6 +50,7 @@ pub async fn start_delete(project: &Project) -> laravel::Result<()> {
             .delete()
             .await?;
 
+        alert_incidents::close_project(project_id).await?;
         PurgeProject { project_id }.dispatch().await?;
 
         Ok(())
