@@ -361,7 +361,7 @@ docker exec mothtrap mothtrap list
 
 - The first `mothtrap` is the container name (`MOTHTRAP_CONTAINER`, `mothtrap` by default). The second `mothtrap` is the binary.
 - With Docker Compose, run `docker compose exec -T web mothtrap <command>` in the `mothtrap` folder.
-- The server commands manage the instance: `install`, `doctor`, `status`, `setup-url`, `token:create`, `token:list`, `token:revoke`, `user:list`, `user:password`, `project:create`, `project:list`, `project:keys`, `mcp:connect` and `mcp:start`. `docker exec mothtrap mothtrap list` prints all of them.
+- The server commands manage the instance: `install`, `doctor`, `status`, `setup-url`, `token:create`, `token:list`, `token:revoke`, `user:list`, `user:password`, `user:sso`, `project:create`, `project:list`, `project:keys`, `mcp:connect` and `mcp:start`. `docker exec mothtrap mothtrap list` prints all of them.
 
 ## Client CLI (on your computer)
 
@@ -526,6 +526,6 @@ Postgres does not increase the ingest limit. In the tests, Postgres wrote about 
 | The ingest does not answer | Run `docker exec mothtrap curl -fsS http://127.0.0.1:8080/healthz`. Then run `docker exec mothtrap mothtrap doctor --json`. |
 | The setup URL is lost | Run `docker exec mothtrap mothtrap setup-url --json`. |
 | A user cannot log in | Run `docker exec mothtrap mothtrap user:password <email> --json`. Give the one-time link in `data` to the user. |
-| A user cannot log in, and the login page has **Log in with single sign-on** | Run `docker exec mothtrap mothtrap doctor --json` and read the check `sso`. The one-time link works only for an instance owner. Read [docs/sso.md](docs/sso.md#troubleshooting). |
+| A user cannot log in, and the login page has **Log in with single sign-on** | Run `docker exec mothtrap mothtrap doctor --json` and read the check `sso`. The one-time link works only for an instance owner. For one person, read [Repair the login of one person](docs/sso.md#repair-the-login-of-one-person). For the other problems, read [Troubleshooting](docs/sso.md#troubleshooting). |
 | A user lost the two-factor device | Add `--reset-two-factor` to the command above. |
 | `users_without_owner`, exit code `3` | Run `docker exec mothtrap mothtrap user:list --json`. Ask the human which user becomes the owner. |

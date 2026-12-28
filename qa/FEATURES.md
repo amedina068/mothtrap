@@ -804,7 +804,7 @@ QA steps:
 4. Run `project:keys no-such-project --json`. Expected: exit code 2 and the error code `project_not_found`.
 5. Run `project:create --name="CLI project" --json`. Expected: a new project with its Mothtrap server key and browser key, and no `dsn` field. A second `project:keys` of the project shows only the hint of the server key. Run it with `--legacy-keys`. Expected: exit code 2, because the option does not exist.
 6. Run `user:list --json`. Expected: the users.
-7. Run `user:password cleo@example.com --json`. Expected: a reset link that works for 60 minutes. No password in the output.
+7. Run `user:password cleo@example.com --json`. Expected: a reset link that works for 60 minutes. No password in the output. Run `user:sso cleo@example.com --json` with single sign-on off. Expected: exit code 2 and the error code `single_sign_on_off`.
 8. Run `demo --json` a second time. Expected: exit code 3 and the error code `demo_exists`.
 9. Run `setup-url --json` on a seeded instance. Expected: `setup_needed: false`.
 10. Run each command with `--help`. Expected: the options match the README.
