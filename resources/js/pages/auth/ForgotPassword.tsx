@@ -17,13 +17,18 @@ type ForgotPasswordProps = {
 };
 
 function description(command: boolean, ownerOnly: boolean): string {
-    const text = command
-        ? 'This server cannot send email. Run this command on the server to get a reset link.'
-        : 'Enter your email address. Mothtrap sends you a link to reset your password.';
+    if (command) {
+        const text =
+            'This server cannot send email. Run this command on the server to get a reset link.';
+
+        return ownerOnly
+            ? `Only the instance owner can use a password. ${text}`
+            : text;
+    }
 
     return ownerOnly
-        ? `Only the instance owner can use a password. ${text}`
-        : text;
+        ? 'Only the instance owner can use a password. If you are the instance owner, enter your email address to get a reset link.'
+        : 'Enter your email address. Mothtrap sends you a link to reset your password.';
 }
 
 export default function ForgotPassword({

@@ -100,9 +100,51 @@ describe('SsoFailed', () => {
             SSO_URL,
         );
     });
+
+    it('offers another account when the same one gets the same answer', () => {
+        const url = `${SSO_URL}?retry=1&account=other`;
+        render(
+            <SsoFailed
+                title="You have no access"
+                message="Ask an admin of Acme for an invitation."
+                loginUrl={url}
+                needsOtherAccount
+            />,
+        );
+
+        expect(
+            screen.getByRole('link', { name: 'Log in with another account' }),
+        ).toHaveAttribute('href', url);
+        expect(screen.queryByRole('link', { name: 'Try again' })).toBeNull();
+    });
 });
 
 describe('ConfirmPassword with single sign-on', () => {
+    it('carries the page to open and the action in both forms', () => {
+        const { container } = render(
+            <ConfirmPassword
+                canUsePassword
+                canUseSso
+                returnTo="/settings/profile"
+                interrupted
+            />,
+        );
+
+        const forms = [...container.querySelectorAll('form')];
+        expect(forms).toHaveLength(2);
+        for (const form of forms) {
+            const data = new FormData(form);
+            expect(data.get('return')).toBe('/settings/profile');
+            expect(data.get('interrupted')).toBe('1');
+        }
+    });
+
+    it('sends no page and no action when nothing waits', () => {
+        const { container } = render(<ConfirmPassword canUseSso />);
+
+        expect(container.querySelector('input[type="hidden"]')).toBeNull();
+    });
+
     it('has no password field for a user with no password', () => {
         setPageProps({ errors: { sso: 'You used another account.' } });
         render(<ConfirmPassword canUsePassword={false} canUseSso />);
@@ -153,8 +195,30 @@ describe('The other pages with single sign-on', () => {
         render(<ForgotPassword ownerOnly />);
 
         expect(document.body).toHaveTextContent(
-            'Only the instance owner can use a password.',
+            'If you are the instance owner, enter your email address to get a reset link.',
         );
+    });
+
+    it('shows the email of a member as text and says why', () => {
+        setPageProps({
+            auth: { user: { name: 'Ada', email: 'ada@example.com' } },
+        });
+        const { container } = render(
+            <Profile
+                mustVerifyEmail={false}
+                confirmsOnPage
+                canChangeEmail={false}
+            />,
+        );
+
+        expect(screen.getByLabelText('Name')).toBeRequired();
+        expect(screen.queryByLabelText('Email address')).toBeNull();
+        expect(screen.getByText('ada@example.com')).toBeVisible();
+        expect(document.body).toHaveTextContent(
+            'ask the person who installed Mothtrap',
+        );
+        const form = container.querySelector('form')!;
+        expect(new FormData(form).get('email')).toBe('ada@example.com');
     });
 
     it('shows no password form on the security page', () => {

@@ -11,6 +11,8 @@ type SsoFailedProps = {
     message: string;
     /** Null when single sign-on is off now. */
     loginUrl?: string | null;
+    /** True when the same account at the provider gets the same answer. */
+    needsOtherAccount?: boolean;
 };
 
 /** The end of a login with the identity provider that did not work. */
@@ -18,6 +20,7 @@ export default function SsoFailed({
     title,
     message,
     loginUrl = null,
+    needsOtherAccount = false,
 }: SsoFailedProps) {
     return (
         <AuthLayout title={title}>
@@ -27,7 +30,11 @@ export default function SsoFailed({
 
             {loginUrl !== null && (
                 <Button asChild className="h-10 w-full">
-                    <a href={loginUrl}>Try again</a>
+                    <a href={loginUrl}>
+                        {needsOtherAccount
+                            ? 'Log in with another account'
+                            : 'Try again'}
+                    </a>
                 </Button>
             )}
             <p className="text-center text-sm text-muted-foreground">

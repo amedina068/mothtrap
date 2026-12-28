@@ -1,4 +1,5 @@
 import { Head, usePage } from '@inertiajs/react';
+import type { ReactNode } from 'react';
 
 import { AuthForm } from '@/components/common/AuthForm';
 import { Field } from '@/components/common/Field';
@@ -10,6 +11,8 @@ import { confirm } from '@/routes/sso';
 type ConfirmPasswordProps = {
     /** True when a button sent the person here. The action did not run. */
     interrupted?: boolean;
+    /** The path of the page to open after the confirmation. */
+    returnTo?: string | null;
     /** False when the user logs in only with single sign-on. */
     canUsePassword?: boolean;
     /** True when single sign-on is on. */
@@ -31,6 +34,7 @@ function instruction(canUsePassword: boolean, canUseSso: boolean): string {
 
 export default function ConfirmPassword({
     interrupted = false,
+    returnTo = null,
     canUsePassword = true,
     canUseSso = false,
 }: ConfirmPasswordProps) {
@@ -38,6 +42,7 @@ export default function ConfirmPassword({
         ? 'Confirm your password'
         : 'Confirm that it is you';
     const text = instruction(canUsePassword, canUseSso);
+    const after = <AfterConfirmation {...{ returnTo, interrupted }} />;
 
     return (
         <AuthLayout
@@ -50,6 +55,7 @@ export default function ConfirmPassword({
                 <AuthForm {...store.form()} resetOnSuccess>
                     {({ errors, processing }) => (
                         <>
+                            {after}
                             <Field
                                 name="password"
                                 label="Password"
@@ -70,13 +76,46 @@ export default function ConfirmPassword({
                 </AuthForm>
             )}
 
-            {canUseSso && <SsoConfirmation primary={!canUsePassword} />}
+            {canUseSso && (
+                <SsoConfirmation primary={!canUsePassword}>
+                    {after}
+                </SsoConfirmation>
+            )}
         </AuthLayout>
     );
 }
 
+/**
+ * What the server does after the confirmation. The form carries it, because
+ * another request of the page can change the session at the same time.
+ */
+function AfterConfirmation({
+    returnTo,
+    interrupted,
+}: {
+    returnTo: string | null;
+    interrupted: boolean;
+}) {
+    return (
+        <>
+            {returnTo !== null && (
+                <input type="hidden" name="return" value={returnTo} />
+            )}
+            {interrupted && (
+                <input type="hidden" name="interrupted" value="1" />
+            )}
+        </>
+    );
+}
+
 /** Sends the user to the identity provider, which asks for the login again. */
-function SsoConfirmation({ primary }: { primary: boolean }) {
+function SsoConfirmation({
+    primary,
+    children,
+}: {
+    primary: boolean;
+    children: ReactNode;
+}) {
     // The error comes with a page load, because the provider is another site.
     const { errors } = usePage<{ errors: { sso?: string } }>().props;
 
@@ -84,6 +123,7 @@ function SsoConfirmation({ primary }: { primary: boolean }) {
         <AuthForm {...confirm.form()}>
             {({ processing }) => (
                 <>
+                    {children}
                     {errors?.sso && (
                         <p role="alert" className="text-sm text-destructive">
                             {errors.sso}
