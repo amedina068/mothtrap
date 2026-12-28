@@ -23,7 +23,6 @@ use crate::actions::alert_incidents;
 use crate::alerts::message::{AlertMessage, KIND_HELD};
 use crate::alerts::webhook_http::{FailedPost, HttpFailure};
 use crate::alerts::{json, text};
-use crate::jobs::ResolveIncident;
 use crate::models::NotificationChannel;
 use crate::services::app_url;
 
@@ -277,11 +276,25 @@ fn clean(value: &str, max: usize) -> String {
 /// incident, and the next held alerts of the rule go to the open one. Two servers can have a rule with
 /// the same id, so the key is a hash with the `APP_KEY` of the server.
 fn held_key(rule_id: i64) -> String {
+    format!(
+        "mothtrap-rule-{}",
+        server_hash(&format!("pagerduty:{}:{rule_id}", app_url::root()))
+    )
+}
+
+/// A name for the integration key of the channel, for the cache. PagerDuty limits the events of a key,
+/// and many channels can have the same key. The name is a hash, so it does not show the key.
+pub fn key_name(config: &Value) -> String {
+    server_hash(&format!("pagerduty-key:{}", stored_key(config)))
+}
+
+/// The hash of the text with the `APP_KEY` of the server.
+fn server_hash(text: &str) -> String {
     let secret = laravel::config().app.key.clone().unwrap_or_default();
     let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).expect("HMAC takes a key of any length");
-    mac.update(format!("pagerduty:{}:{rule_id}", app_url::root()).as_bytes());
+    mac.update(text.as_bytes());
 
-    format!("mothtrap-rule-{}", hex::encode(mac.finalize().into_bytes()))
+    hex::encode(mac.finalize().into_bytes())
 }
 
 /// Opens an incident for the alert, or adds the alert to the open incident of its issue.
@@ -310,11 +323,9 @@ pub async fn send(channel: &NotificationChannel, message: &AlertMessage) -> Resu
 
     // A person can take care of the issue while the event is on its way. The close of that change can
     // reach PagerDuty first and then does nothing, so close again. A send with no answer can have
-    // opened the incident too, so this step does not read `sent`.
-    let open = alert_incidents::is_open(channel.id, issue.id, &dedup_key).await;
-    if !open.map_err(|error| internal(channel, &error))? {
-        queue_close(channel, &dedup_key).await?;
-    }
+    // opened the incident too, so this step does not read `sent`. If this step fails, the job tries the
+    // alert again, and that try does this step again.
+    close_unless_open(channel, &dedup_key).await?;
 
     sent.map(|()| Delivery::Sent)
 }
@@ -326,7 +337,7 @@ async fn send_test(channel: &NotificationChannel, message: &AlertMessage) -> Res
     if let Err(error) = post(channel, &trigger(message, stored_key(&channel.config), &dedup_key)).await {
         // PagerDuty can have the event when only its answer is lost.
         if error == SendError::PagerDuty(Failure::Connection) {
-            queue_close(channel, &dedup_key).await?;
+            close_unless_open(channel, &dedup_key).await?;
         }
 
         return Err(error);
@@ -334,7 +345,7 @@ async fn send_test(channel: &NotificationChannel, message: &AlertMessage) -> Res
 
     if let Err(error) = resolve(channel, &dedup_key).await {
         tracing::warn!(channel = channel.id, failure = ?error, "The close of a test incident failed.");
-        queue_close(channel, &dedup_key).await?;
+        close_unless_open(channel, &dedup_key).await?;
 
         return Err(SendError::PagerDuty(Failure::TestIsOpen));
     }
@@ -347,18 +358,13 @@ pub async fn resolve(channel: &NotificationChannel, dedup_key: &str) -> Result<(
     post(channel, &close(stored_key(&channel.config), dedup_key)).await
 }
 
-async fn queue_close(channel: &NotificationChannel, dedup_key: &str) -> Result<(), SendError> {
-    ResolveIncident {
-        channel_id: channel.id,
-        dedup_key: dedup_key.to_owned(),
-    }
-    .dispatch()
-    .await
-    .map(|_| ())
-    .map_err(|error| internal(channel, &error))
+async fn close_unless_open(channel: &NotificationChannel, dedup_key: &str) -> Result<(), SendError> {
+    alert_incidents::close_unless_open(channel.id, dedup_key)
+        .await
+        .map_err(|error| internal(channel, &error))
 }
 
-/// An error of the database or the queue of Mothtrap. The log has the cause.
+/// An error of the database of Mothtrap. The log has the cause.
 fn internal(channel: &NotificationChannel, error: &laravel::Error) -> SendError {
     tracing::warn!(
         channel = channel.id,
@@ -398,7 +404,7 @@ pub enum Failure {
     Status(u16),
     /// No answer in time, or no connection.
     Connection,
-    /// PagerDuty took the test and refused its close. A job tries the close again.
+    /// PagerDuty took the test and refused its close. Mothtrap tries the close again.
     TestIsOpen,
 }
 
@@ -437,7 +443,7 @@ impl Failure {
             Self::Status(status) => {
                 format!("PagerDuty returned HTTP {status}. Check the integration key and the service region.")
             }
-            Self::Connection => "PagerDuty did not answer in 10 seconds, or Mothtrap could not connect to it. Check \
+            Self::Connection => "PagerDuty did not answer in time, or Mothtrap could not connect to it. Check \
                                  the network of this server, then try again."
                 .to_owned(),
             Self::TestIsOpen => "PagerDuty opened the test incident, but Mothtrap could not close it. Mothtrap tries \

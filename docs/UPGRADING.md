@@ -285,5 +285,5 @@ The OpenAPI document had some wrong types. If you generated a client from it, ge
 
 The next version has no breaking change. It adds no app variable, and the spool format does not change. Back up the `/data` volume first, as for each upgrade. A downgrade is not tested.
 
-- **One new migration.** `create_alert_incidents_table` creates the new table `alert_incidents` for the PagerDuty channel and changes no existing table. The new table is empty, so the size of your database does not matter. The ingest does not read the table, so `EXPECTED_MIGRATION` does not change and the ingest does not wait for this migration.
+- **One new migration.** `create_alert_incidents_table` creates the new tables `alert_incidents` and `alert_incident_closes` for the PagerDuty channel and changes no existing table. The new tables are empty, so the size of your database does not matter. The ingest does not read the tables, so `EXPECTED_MIGRATION` does not change and the ingest does not wait for this migration.
 - **PagerDuty channels before a downgrade.** v0.12 does not know the type `pagerduty`. Before a downgrade, delete each PagerDuty channel.

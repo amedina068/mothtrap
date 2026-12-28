@@ -6,14 +6,14 @@ mod support;
 
 use app::actions::create_project::create_project;
 use app::actions::delete_project::{self, Progress};
-use app::jobs::{PurgeProject, ResolveIncident};
+use app::jobs::{CloseIncidents, PurgeProject};
 use app::models::{KeyKind, KeyScope, Project, Role};
 use laravel::db::{self, Driver, col};
 use laravel::model::create;
 use laravel::queue;
 use laravel::testing::prelude::*;
 use std::time::{Duration, Instant};
-use support::{count, event, issue, key, open_incident, project_workspace, utc};
+use support::{count, event, issue, key, open_incident, project_workspace, utc, waiting_closes};
 
 /// Two issues with two events each, and two keys.
 async fn project_with_events(project: &Project) -> laravel::Result<()> {
@@ -257,8 +257,8 @@ async fn the_delete_closes_the_pagerduty_incidents_of_the_project(app: Applicati
         .await
         .assert_redirect();
 
-    queue.assert_pushed_times::<ResolveIncident>(1);
-    queue.assert_pushed_where::<ResolveIncident>(move |job| job.dedup_key == key);
+    queue.assert_pushed_times::<CloseIncidents>(1);
+    assert_eq!(waiting_closes().await?, [key]);
     assert_eq!(count("alert_incidents").await?, 1);
 
     Ok(())

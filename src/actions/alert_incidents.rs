@@ -8,17 +8,22 @@
 //! integration key do not mix their incidents. A late close of an old incident also cannot close the
 //! next incident of the same issue.
 //!
-//! **The order.** The worker can run many jobs at one time, so a close can run while an alert is on its
-//! way. The alert locks the issue, reads its state and adds the row in one transaction. The close
-//! removes the row in the transaction that changes the state. After the send, the alert looks for its
-//! row again. If the row is gone, it queues one more close, which then runs after the send.
+//! **The close.** The transaction that changes the state moves the row to `alert_incident_closes`. So a
+//! change of the state always leaves a record of its close, also when the process stops right after the
+//! commit. `actions::close_incidents` sends the waiting closes to PagerDuty.
+//!
+//! **The order.** A close can go out while an alert is on its way. The alert locks the issue, reads its
+//! state and adds the row in one transaction. After the send, the alert looks for its row again. If the
+//! row is gone, it adds one more close, which then goes out after the send.
 
 use laravel::db::{self, col, values};
-use laravel::queue;
 
-use crate::jobs::ResolveIncident;
+use super::close_incidents;
 use crate::models::{IssueId, IssueStatus, ProjectId};
 use crate::support::{transaction, utc};
+
+/// The most rows of one insert. SQLite and Postgres limit the values of a statement.
+const INSERT_ROWS: usize = 1000;
 
 /// An open incident of a channel.
 #[derive(Debug, Clone, db::FromRow)]
@@ -68,25 +73,24 @@ pub async fn open(channel_id: i64, issue_id: IssueId) -> laravel::Result<Option<
     .await
 }
 
-/// Whether the incident with this key is still open.
-pub async fn is_open(channel_id: i64, issue_id: IssueId, dedup_key: &str) -> laravel::Result<bool> {
-    db::table("alert_incidents")
-        .filter(col("notification_channel_id").eq(channel_id) & col("issue_id").eq(issue_id))
-        .filter(col("dedup_key").eq(dedup_key))
-        .exists()
-        .await
-}
-
-/// Whether the channel has an open incident.
+/// Whether the channel has an incident that PagerDuty can still show as open. A waiting close counts,
+/// because PagerDuty does not have it yet.
 pub async fn any_open(channel_id: i64) -> laravel::Result<bool> {
-    db::table("alert_incidents")
-        .filter(col("notification_channel_id").eq(channel_id))
-        .exists()
-        .await
+    for table in ["alert_incidents", "alert_incident_closes"] {
+        let found = db::table(table)
+            .filter(col("notification_channel_id").eq(channel_id))
+            .exists()
+            .await?;
+        if found {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
 }
 
 /// Closes each open incident of the issues. Call it in the transaction that changes the state of the
-/// issues. It does one statement for all the issues, and the queue gets the jobs after the commit.
+/// issues. With no open incident it does one statement for all the issues.
 pub async fn close(issues: &[IssueId]) -> laravel::Result<()> {
     if issues.is_empty() {
         return Ok(());
@@ -98,7 +102,7 @@ pub async fn close(issues: &[IssueId]) -> laravel::Result<()> {
     .delete_returning_all_as::<Incident>()
     .await?;
 
-    queue_closes(closed).await
+    wait_for_close(closed).await
 }
 
 /// Closes each open incident of the issues of the project. Call it in the transaction that hides the
@@ -112,19 +116,58 @@ pub async fn close_project(project_id: ProjectId) -> laravel::Result<()> {
     .delete_returning_all_as::<Incident>()
     .await?;
 
-    queue_closes(closed).await
+    wait_for_close(closed).await
 }
 
-async fn queue_closes(incidents: Vec<Incident>) -> laravel::Result<()> {
+/// Adds the closes in the transaction of the caller, and starts to send them after the commit.
+async fn wait_for_close(incidents: Vec<Incident>) -> laravel::Result<()> {
     if incidents.is_empty() {
         return Ok(());
     }
 
-    queue::bulk(incidents.into_iter().map(|incident| ResolveIncident {
-        channel_id: incident.notification_channel_id,
-        dedup_key: incident.dedup_key,
-    }))
+    let now = utc::now();
+    for chunk in incidents.chunks(INSERT_ROWS) {
+        let rows: Vec<_> = chunk
+            .iter()
+            .map(|incident| {
+                values! {
+                    notification_channel_id: incident.notification_channel_id,
+                    dedup_key: incident.dedup_key.as_str(),
+                    created_at: now,
+                }
+            })
+            .collect();
+        db::table("alert_incident_closes").insert(rows).await?;
+    }
+
+    db::after_commit(async || {
+        close_incidents::start().await;
+
+        Ok(())
+    })
+    .await
+}
+
+/// Closes the incident with this key, if it is not the open incident of an issue. The check and the
+/// insert are one statement, so no state change can come between them. A deleted channel gets no close.
+///
+/// # Errors
+///
+/// After an error, nobody knows if the incident is open. A close then can end the incident of an issue
+/// that still needs a person, so this function adds nothing. The caller tries the alert again.
+pub async fn close_unless_open(channel_id: i64, dedup_key: &str) -> laravel::Result<()> {
+    let now = utc::now();
+    let added = db::query!(
+        "INSERT INTO alert_incident_closes (notification_channel_id, dedup_key, created_at) \
+         SELECT id, {dedup_key}, {now} FROM notification_channels WHERE id = {channel_id} AND NOT EXISTS \
+         (SELECT 1 FROM alert_incidents WHERE notification_channel_id = {channel_id} AND dedup_key = {dedup_key})"
+    )
+    .insert()
     .await?;
+
+    if added.rows_affected() > 0 {
+        close_incidents::start().await;
+    }
 
     Ok(())
 }

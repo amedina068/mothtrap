@@ -115,6 +115,7 @@ pub struct WebhookHttp {
 struct Fake {
     dns: Mutex<HashMap<String, Vec<String>>>,
     answer: Mutex<FakeAnswer>,
+    host_answers: Mutex<HashMap<String, FakeAnswer>>,
     sent: Mutex<Vec<WebhookRequest>>,
 }
 
@@ -169,6 +170,12 @@ impl WebhookHttp {
         self
     }
 
+    /// Sets the answer of the fake to each request to one host.
+    pub fn answer_from(&self, host: &str, answer: FakeAnswer) -> &Self {
+        lock(&self.expect_fake().host_answers).insert(host.to_owned(), answer);
+        self
+    }
+
     /// The requests that the fake received.
     pub fn sent(&self) -> Vec<WebhookRequest> {
         lock(&self.expect_fake().sent).clone()
@@ -201,9 +208,13 @@ impl WebhookHttp {
     /// Posts the JSON body. A failure keeps the start of the answer for the sender.
     pub async fn post_with_answer(&self, request: WebhookRequest) -> Result<(), FailedPost> {
         if let Some(fake) = &self.fake {
+            let host_answer = request
+                .url
+                .host_str()
+                .and_then(|host| lock(&fake.host_answers).get(host).cloned());
+            let answer = host_answer.unwrap_or_else(|| lock(&fake.answer).clone());
             lock(&fake.sent).push(request);
 
-            let answer = lock(&fake.answer).clone();
             return match answer {
                 FakeAnswer::Status(status, _) if (200..300).contains(&status) => Ok(()),
                 FakeAnswer::Status(status, answer) => Err(FailedPost {

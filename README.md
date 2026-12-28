@@ -1069,7 +1069,9 @@ A paused channel opens no incident. It still closes the incidents that are open.
 
 The integration key is a secret. Mothtrap stores it encrypted, and the page, the logs, the REST API and the MCP tools never show it. To change the key, edit the channel and enter the new key. An empty field keeps the stored key.
 
-If PagerDuty refuses the key (HTTP 400), the channel shows the cause and Mothtrap does not try again. If PagerDuty has a problem or limits the rate, Mothtrap tries again. It tries the close of an incident for about 3 hours.
+If PagerDuty refuses the key (HTTP 400), the channel shows the cause and Mothtrap does not try again. If PagerDuty has a problem or limits the rate, Mothtrap tries again.
+
+Mothtrap closes an incident some seconds after the change of the issue. If you take care of many issues at once, it closes about 30 incidents each minute, so new alerts have room. If a close fails, Mothtrap tries it again each minute for 24 hours, and the channel shows the cause. After that time, or if PagerDuty refuses the close, the channel tells you to close the incident in PagerDuty.
 
 ## Connect GitHub
 

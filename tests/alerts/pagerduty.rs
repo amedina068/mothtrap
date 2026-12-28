@@ -13,7 +13,7 @@ use app::alerts::dispatcher;
 use app::alerts::message::{AlertMessage, EventPart, HeldAlerts, IssuePart, ProjectPart, RulePart};
 use app::alerts::senders::{pagerduty, webhook};
 use app::alerts::webhook_http::{FakeAnswer, WebhookHttp};
-use app::jobs::ResolveIncident;
+use app::jobs::CloseIncidents;
 use app::jobs::send_alert_notification::SendAlertNotification;
 use app::models::{
     AlertRule, Issue, IssueId, IssueStatus, Level, NotificationChannel, Organization, Project, ProjectId, Role,
@@ -31,15 +31,15 @@ const NEW_KEY: &str = "0123456789abcdef0123456789abcdef";
 
 const WRONG_KEY: &str = "PagerDuty refused the event (HTTP 400). Copy the integration key from the Events API v2 integration of your service again, and check the service region.";
 
-struct Setup {
-    user: User,
-    organization: Organization,
-    project: Project,
-    channel: NotificationChannel,
-    issue: Issue,
+pub struct Setup {
+    pub user: User,
+    pub organization: Organization,
+    pub project: Project,
+    pub channel: NotificationChannel,
+    pub issue: Issue,
 }
 
-async fn pagerduty_channel(organization: &Organization, name: &str) -> laravel::Result<NotificationChannel> {
+pub async fn pagerduty_channel(organization: &Organization, name: &str) -> laravel::Result<NotificationChannel> {
     channel(
         organization,
         "pagerduty",
@@ -49,7 +49,7 @@ async fn pagerduty_channel(organization: &Organization, name: &str) -> laravel::
     .await
 }
 
-async fn setup() -> laravel::Result<Setup> {
+pub async fn setup() -> laravel::Result<Setup> {
     let (user, project, organization) = workspace(Role::Owner).await?;
     // Remove the default rule, so each test sets its own rules.
     AlertRule::query()
@@ -70,31 +70,24 @@ async fn setup() -> laravel::Result<Setup> {
 
 impl Setup {
     /// The job of an alert of the first issue.
-    fn alert(&self, kind: &str) -> SendAlertNotification {
+    pub fn alert(&self, kind: &str) -> SendAlertNotification {
         self.alert_of(&self.issue, kind)
     }
 
-    fn alert_of(&self, issue: &Issue, kind: &str) -> SendAlertNotification {
+    pub fn alert_of(&self, issue: &Issue, kind: &str) -> SendAlertNotification {
         SendAlertNotification {
             channel_id: self.channel.id,
             message: message_of(&self.project, issue, kind),
         }
     }
 
-    fn close(&self, dedup_key: &str) -> ResolveIncident {
-        ResolveIncident {
-            channel_id: self.channel.id,
-            dedup_key: dedup_key.to_owned(),
-        }
-    }
-
-    async fn set_status(&self, issue: &Issue, status: IssueStatus) -> laravel::Result<()> {
+    pub async fn set_status(&self, issue: &Issue, status: IssueStatus) -> laravel::Result<()> {
         change_one(&self.project, issue.id, &self.user, &status_change(status)).await?;
 
         Ok(())
     }
 
-    async fn stored(&self) -> laravel::Result<NotificationChannel> {
+    pub async fn stored(&self) -> laravel::Result<NotificationChannel> {
         Ok(self.channel.fresh().await?.expect("the channel exists"))
     }
 }
@@ -153,7 +146,7 @@ fn bodies(http: &WebhookHttp) -> Vec<Value> {
 }
 
 /// The events that PagerDuty got: the action and the key of each.
-fn events(http: &WebhookHttp) -> Vec<(String, String)> {
+pub fn events(http: &WebhookHttp) -> Vec<(String, String)> {
     let text = |value: &Value| value.as_str().unwrap().to_owned();
 
     bodies(http)
@@ -162,11 +155,18 @@ fn events(http: &WebhookHttp) -> Vec<(String, String)> {
         .collect()
 }
 
-async fn open_incidents() -> laravel::Result<u64> {
+pub async fn open_incidents() -> laravel::Result<u64> {
     db::table("alert_incidents").count().await
 }
 
-fn status_change(status: IssueStatus) -> IssueStateChange {
+/// The keys of the closes that wait, the oldest first.
+pub async fn waiting() -> laravel::Result<Vec<String>> {
+    db::query!("SELECT dedup_key FROM alert_incident_closes ORDER BY id")
+        .select_as::<String>()
+        .await
+}
+
+pub fn status_change(status: IssueStatus) -> IssueStateChange {
     IssueStateChange {
         status: Some(status),
         in_release: None,
@@ -289,7 +289,7 @@ async fn an_update_keeps_the_values_that_the_form_leaves_empty(app: Application)
 /// PagerDuty ignores a close with another key, so the person must know about the open incidents.
 #[laravel::test]
 async fn a_new_key_tells_the_person_about_the_open_incidents(app: Application) -> laravel::Result<()> {
-    fake_http(&app);
+    let http = fake_http(&app);
     let s = setup().await?;
     let save = async |key: &str| {
         let response = app
@@ -305,6 +305,12 @@ async fn a_new_key_tells_the_person_about_the_open_incidents(app: Application) -
     app.job(s.alert("issue.new")).await.assert_succeeded();
     assert_eq!(save(NEW_KEY).await, "success");
     assert_eq!(save(KEY).await, "warning");
+
+    // PagerDuty did not take the close, so the incident is still open there.
+    http.answer(FakeAnswer::Status(503, String::new()));
+    s.set_status(&s.issue, IssueStatus::Resolved).await?;
+    assert_eq!(open_incidents().await?, 0);
+    assert_eq!(save(NEW_KEY).await, "warning");
 
     Ok(())
 }
@@ -449,7 +455,7 @@ async fn each_error_says_what_to_do(app: Application) -> laravel::Result<()> {
         ),
         (
             FakeAnswer::ConnectionError,
-            "PagerDuty did not answer in 10 seconds, or Mothtrap could not connect to it. Check the network of this server, then try again.",
+            "PagerDuty did not answer in time, or Mothtrap could not connect to it. Check the network of this server, then try again.",
         ),
     ] {
         http.answer(answer);
@@ -478,44 +484,23 @@ async fn a_wrong_key_fails_with_no_retry_and_a_server_error_retries(app: Applica
     for (status, retry) in [(400, "retry: false"), (500, "retry: true"), (503, "retry: true")] {
         http.answer(FakeAnswer::Status(status, String::new()));
 
-        for result in [app.job(s.alert("issue.new")).await, app.job(s.close("k")).await] {
-            result.assert_failed();
-            assert!(format!("{result:?}").contains(retry), "{status}: {result:?}");
-            assert!(!format!("{result:?}").contains(KEY), "{result:?}");
-        }
+        let result = app.job(s.alert("issue.new")).await;
+        result.assert_failed();
+        assert!(format!("{result:?}").contains(retry), "{status}: {result:?}");
+        assert!(!format!("{result:?}").contains(KEY), "{result:?}");
     }
 
     Ok(())
 }
 
 #[laravel::test]
-async fn a_rate_limit_releases_each_job_for_a_minute(app: Application) -> laravel::Result<()> {
+async fn a_rate_limit_releases_the_alert_for_a_minute(app: Application) -> laravel::Result<()> {
     fake_http(&app).answer(FakeAnswer::Status(429, String::new()));
     let s = setup().await?;
 
     app.job(s.alert("issue.new"))
         .await
         .assert_released_after(Duration::from_secs(60));
-    app.job(s.close("k"))
-        .await
-        .assert_released_after(Duration::from_secs(60));
-
-    Ok(())
-}
-
-#[laravel::test]
-async fn a_failed_close_says_that_an_incident_can_stay_open(app: Application) -> laravel::Result<()> {
-    fake_http(&app).answer(FakeAnswer::Status(400, String::new()));
-    let s = setup().await?;
-
-    app.job(s.close("k")).await.assert_failed();
-
-    assert_eq!(
-        s.stored().await?.last_error,
-        Some(format!(
-            "An incident can stay open in PagerDuty, because the close failed. {WRONG_KEY}"
-        ))
-    );
 
     Ok(())
 }
@@ -552,7 +537,7 @@ async fn a_test_opens_an_incident_and_closes_it(app: Application) -> laravel::Re
 
 /// PagerDuty can have the event when only its answer is lost.
 #[laravel::test]
-async fn a_test_with_no_answer_queues_the_close(app: Application) -> laravel::Result<()> {
+async fn a_test_with_no_answer_adds_a_close(app: Application) -> laravel::Result<()> {
     let queue = queue::fake();
     let http = fake_http(&app);
     http.answer(FakeAnswer::ConnectionError);
@@ -562,9 +547,8 @@ async fn a_test_with_no_answer_queues_the_close(app: Application) -> laravel::Re
         .acting_as(&s.user)
         .await;
 
-    let key = events(&http)[0].1.clone();
-    queue.assert_pushed_times::<ResolveIncident>(1);
-    queue.assert_pushed_where::<ResolveIncident>(move |job| job.dedup_key == key);
+    assert_eq!(waiting().await?, [events(&http)[0].1.clone()]);
+    queue.assert_pushed_times::<CloseIncidents>(1);
 
     Ok(())
 }
@@ -731,7 +715,7 @@ async fn the_end_of_a_mute_opens_an_incident_through_the_rules(app: Application)
 }
 
 #[laravel::test]
-async fn a_bulk_change_does_one_statement_for_all_the_incidents(_app: Application) -> laravel::Result<()> {
+async fn a_bulk_change_does_the_same_statements_for_each_count_of_incidents(_app: Application) -> laravel::Result<()> {
     let queue = queue::fake();
     let s = setup().await?;
     let mut ids = Vec::new();
@@ -749,20 +733,22 @@ async fn a_bulk_change_does_one_statement_for_all_the_incidents(_app: Applicatio
     let statements = || {
         let queries = std::mem::take(&mut *log.lock().unwrap());
 
-        queries.iter().filter(|sql| sql.contains("alert_incidents")).count()
+        queries.iter().filter(|sql| sql.contains("alert_incident")).count()
     };
 
     let resolve = status_change(IssueStatus::Resolved);
     change_many(&s.project, &ids[..1], &s.user, &resolve).await?;
-    assert_eq!(statements(), 1);
+    assert_eq!(statements(), 2);
     change_many(&s.project, &ids[1..], &s.user, &resolve).await?;
-    assert_eq!(statements(), 1);
-    queue.assert_pushed_times::<ResolveIncident>(51);
+    assert_eq!(statements(), 2);
+    // One run sends all the closes, so the second change adds no job.
+    queue.assert_pushed_times::<CloseIncidents>(1);
 
     // With no open incident, the cost is one statement and no job.
     change_many(&s.project, &ids, &s.user, &status_change(IssueStatus::Muted)).await?;
     assert_eq!(statements(), 1);
-    queue.assert_pushed_times::<ResolveIncident>(51);
+    queue.assert_pushed_times::<CloseIncidents>(1);
+    assert_eq!(waiting().await?.len(), 51);
 
     Ok(())
 }
@@ -791,6 +777,8 @@ async fn a_deleted_channel_leaves_its_incidents(app: Application) -> laravel::Re
     let http = fake_http(&app);
     let s = setup().await?;
     app.job(s.alert("issue.new")).await.assert_succeeded();
+    alert_incidents::close_unless_open(s.channel.id, "k").await?;
+    assert_eq!(events(&http).len(), 2);
 
     app.delete(format!("/channels/{}", s.channel.id))
         .acting_as(&s.user)
@@ -798,8 +786,10 @@ async fn a_deleted_channel_leaves_its_incidents(app: Application) -> laravel::Re
         .assert_redirect();
 
     assert_eq!(open_incidents().await?, 0);
-    app.job(s.close("k")).await.assert_succeeded();
-    assert_eq!(events(&http).len(), 1);
+    alert_incidents::close_unless_open(s.channel.id, "k").await?;
+    app.job(CloseIncidents {}).await.assert_succeeded();
+    assert_eq!(waiting().await?.len(), 0);
+    assert_eq!(events(&http).len(), 2);
 
     Ok(())
 }
@@ -819,7 +809,7 @@ async fn a_late_alert_of_a_closed_issue_opens_no_incident(app: Application) -> l
         let error = s.stored().await?.last_error;
         assert!(error.is_some());
 
-        let queue = queue::fake();
+        let _queue = queue::fake();
         match case {
             "resolved" => s.set_status(&issue, IssueStatus::Resolved).await?,
             "muted" => s.set_status(&issue, IssueStatus::Muted).await?,
@@ -831,7 +821,8 @@ async fn a_late_alert_of_a_closed_issue_opens_no_incident(app: Application) -> l
             }
         }
         // PagerDuty can have the event of the failed send, so the close goes out.
-        queue.assert_pushed_times::<ResolveIncident>(1);
+        assert_eq!(waiting().await?, [events(&http).last().unwrap().1.clone()]);
+        db::table("alert_incident_closes").delete().await?;
 
         http.answer(FakeAnswer::Status(202, String::new()));
         let before = http.sent().len();
@@ -848,7 +839,7 @@ async fn a_late_alert_of_a_closed_issue_opens_no_incident(app: Application) -> l
 /// The close reaches PagerDuty while the alert is on its way. The alert closes the incident again.
 #[laravel::test]
 async fn a_close_during_the_send_closes_again_after_the_send(app: Application) -> laravel::Result<()> {
-    let queue = queue::fake();
+    let _queue = queue::fake();
     let http = fake_http(&app);
     let s = setup().await?;
     let answer = Arc::new(Notify::new());
@@ -859,7 +850,7 @@ async fn a_close_during_the_send_closes_again_after_the_send(app: Application) -
             tokio::task::yield_now().await;
         }
         s.set_status(&s.issue, IssueStatus::Resolved).await?;
-        queue.assert_pushed_times::<ResolveIncident>(1);
+        assert_eq!(waiting().await?.len(), 1);
         answer.notify_one();
 
         laravel::Result::<()>::Ok(())
@@ -870,8 +861,7 @@ async fn a_close_during_the_send_closes_again_after_the_send(app: Application) -
     resolved?;
 
     let key = events(&http)[0].1.clone();
-    queue.assert_pushed_times::<ResolveIncident>(2);
-    assert!(queue.pushed::<ResolveIncident>().iter().all(|job| job.dedup_key == key));
+    assert_eq!(waiting().await?, [key.clone(), key]);
     assert_eq!(open_incidents().await?, 0);
 
     Ok(())

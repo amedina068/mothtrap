@@ -2146,8 +2146,8 @@ async fn resolve_issue_in_a_release_closes_the_pagerduty_incident(app: Applicati
     )
     .await;
 
-    queue.assert_pushed_times::<app::jobs::ResolveIncident>(1);
-    queue.assert_pushed_where::<app::jobs::ResolveIncident>(move |job| job.dedup_key == key);
+    queue.assert_pushed_times::<app::jobs::CloseIncidents>(1);
+    assert_eq!(waiting_closes().await?, [key]);
 
     Ok(())
 }

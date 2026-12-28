@@ -49,6 +49,7 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **AlertRule** | A rule of a project: the trigger, the threshold, the environment and the cooldown. |
 | **NotificationChannel** | An email, Slack, Discord, Telegram, PagerDuty or webhook target of an organization. |
 | **alert_incidents** | The open incidents in PagerDuty: at most one for each channel and issue. |
+| **alert_incident_closes** | The closes that wait until PagerDuty takes them. |
 | **IssueComment**, **IssueActivity** | The comments and the history of an issue. |
 | **IssueTicket** | A ticket of an issue in an outside tracker: a GitHub issue or a Linear issue that Mothtrap created, or the URL of a ticket that a member linked. |
 | **OrganizationIntegration** | A tracker that an organization connected with a key: Linear in v0.6. The key is encrypted with `APP_KEY`. |
@@ -202,6 +203,9 @@ alert_rule_issues             (primary key: alert_rule_id, issue_id)
 
 alert_incidents               (primary key: notification_channel_id, issue_id)
 └── notification_channel_id (FK), issue_id (FK), dedup_key, opened_at
+
+alert_incident_closes
+└── notification_channel_id (FK), dedup_key, created_at
 
 alert_rule_windows            (primary key: alert_rule_id, browser)
 └── alert_rule_id (FK), browser (bool), started_at, sent, held, issues (JSON list)
@@ -406,9 +410,11 @@ The Telegram sender (`alerts::senders::telegram`) posts to `https://api.telegram
 The PagerDuty sender (`alerts::senders::pagerduty`) posts to `https://events.pagerduty.com/v2/enqueue`, or to `events.eu.pagerduty.com` for the region `eu`. The event text has no markup and each value is cut, so an event stays far below the 512 KB of the API. `actions::alert_incidents` owns the incidents:
 
 - **Open.** The send locks the issue, reads its status and adds the row of `alert_incidents` in one transaction. If the issue is resolved, muted or deleted, the send stops with no request. So a retry that waited cannot open an incident for a closed issue. The row holds a random `dedup_key`, so two servers with one key, or two incidents of one issue, never mix. The key does not use `APP_URL`.
-- **Close.** `actions::issues` changes the state of an issue in two files: `change_state.rs` and `delete.rs`. Each one calls `alert_incidents::close` in its transaction. One statement deletes the rows of all the changed issues and returns their keys. Then one `ResolveIncident` job for each row goes to the queue after the commit. With no open incident, the cost is this one statement. `delete_project` does the same for all the issues of the project.
-- **Order.** The worker can run a close while the alert is on its way. PagerDuty ignores a close with no open incident. So the send looks for its row again after the request, and queues one more close if the row is gone.
-- **Retry.** `ResolveIncident` has 8 tries in about 3 hours. It also runs for a paused channel. A deleted channel has no key, so its incidents stay open.
+- **Close.** `actions::issues` changes the state of an issue in two files: `change_state.rs` and `delete.rs`. Each one calls `alert_incidents::close` in its transaction, which moves the rows of all the changed issues to `alert_incident_closes`. That table has no issue key, so the purge of an issue keeps the close of its incident. With no open incident, the cost is one statement. `delete_project` does the same for all the issues of the project.
+- **Send of the closes.** The job `CloseIncidents` (`actions::close_incidents`) sends the waiting closes, the oldest first. The channels take turns. A run starts no request after 3 s, and a request has 5 s. Then the next run goes behind the waiting alerts. The queue has at most one run, so a slow PagerDuty holds an alert for one run. An integration key gets at most 30 closes at once and 30 closes for each minute, so the alerts have room below the limit of PagerDuty.
+- **Start.** The commit of the change starts a run. A failure of this start only goes to the log. The schedule starts a run each minute when a close waits. With no waiting close, the schedule does one small read.
+- **Order.** A close can go out while the alert is on its way. PagerDuty ignores a close with no open incident. So the send looks for its row again after the request, and adds one more close if the row is gone. The check and the insert are one statement. If it fails, the send adds no close, because the incident can belong to an issue that is still open. The job then tries the alert again.
+- **Failure of a close.** A row goes away only after PagerDuty takes the close. A 429, another status or no answer stops the closes of that integration key until the next minute. A 400 removes the row. After 24 hours of failures, the row goes away too. Both write the cause to `last_error`. A paused channel still closes its incidents. A deleted channel has no key, so its incidents stay open.
 - **Held alerts.** The message with the count has no issue and no row. Its `dedup_key` is an HMAC of the rule id with `APP_KEY`, so each rule has at most one such incident.
 
 The webhook client (`alerts::webhook_http`) is the only network path of the URL channels, of Telegram and of PagerDuty. The Telegram URL holds the bot token, so it gets the same check and the same pin, and no log line shows it. A PagerDuty body holds the integration key, so the debug text of a request has only the length of the body. It uses no proxy and follows no redirect. It connects only to the addresses that passed the SSRF check (`alerts::webhook_url`), so a changed DNS answer has no effect. The HTTP request stops after 10 s, and it reads at most 64 KiB of an answer. The DNS check before the request has its own limit of 10 s, so a send can take up to 20 s. `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS=true` opens the private networks. Loopback, link-local and metadata addresses stay blocked.
@@ -417,7 +423,7 @@ The webhook client (`alerts::webhook_http`) is the only network path of the URL 
 
 The emails use the `ses` and `resend` mailers of the framework, behind one guard (`mail::services`). The guard ends a send after 25 s and replaces the reply of the service with a fixed text (`mail::failure`). The framework stores the text of an error in `failed_jobs` and in the log, and a reply can hold an address or the AWS account. A refusal because of the domain, the key or the permission gets no other try. All other errors do. `services::mail_health` finds a mailer that cannot send: `log`, or a mailer with a variable that is not set. The old name `smtp` is a mailer that refuses each email, so an instance that still has it starts.
 
-The schedule is in `src/console/mod.rs`: `events:prune` each day at 03:15, `integrations:prune` at 03:30, `source-maps:prune` at 03:45, the statistics of the SQLite query planner (`optimize_database`) at 04:00, `issues:unmute` each minute, the queue of `ExpandReleaseCommit` every 5 minutes, the queue of the deploy scans (`ScanReleaseCommits`) each minute, and the two heartbeats each minute. The framework prunes the database cache, so the app has no cache prune task.
+The schedule is in `src/console/mod.rs`: `events:prune` each day at 03:15, `integrations:prune` at 03:30, `source-maps:prune` at 03:45, the statistics of the SQLite query planner (`optimize_database`) at 04:00, `issues:unmute` each minute, the queue of `ExpandReleaseCommit` every 5 minutes, the queue of the deploy scans (`ScanReleaseCommits`) each minute, the queue of `CloseIncidents` each minute when a PagerDuty close waits, and the two heartbeats each minute. The framework prunes the database cache, so the app has no cache prune task.
 
 ### Grouping
 

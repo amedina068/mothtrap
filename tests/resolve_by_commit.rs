@@ -9,7 +9,7 @@ mod ingest_support;
 mod support;
 
 use app::integrations::github::http::{FakeAnswer, GithubHttp};
-use app::jobs::ResolveIncident;
+use app::jobs::CloseIncidents;
 use app::jobs::scan_release_commits::{self, ScanReleaseCommits};
 use app::models::{
     Deploy, IssueId, IssueStatus, Organization, OrganizationId, Project, ProjectId, Release, Role, User,
@@ -24,7 +24,7 @@ use laravel::str::Uuid;
 use laravel::testing::prelude::*;
 use laravel::time::SignedDuration;
 use serde_json::Value;
-use support::{NewIssue, activity_types, create_issue, open_incident, status_of, workspace};
+use support::{NewIssue, activity_types, create_issue, open_incident, status_of, waiting_closes, workspace};
 
 /// The commit of the previous deploy P.
 const P_SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -698,8 +698,8 @@ async fn a_fix_reference_closes_the_pagerduty_incident(app: Application) -> lara
     app.job(scan(&deploy)).await.assert_succeeded();
 
     assert_eq!(status_of(issue).await?, "resolved");
-    queue.assert_pushed_times::<ResolveIncident>(1);
-    queue.assert_pushed_where::<ResolveIncident>(move |job| job.dedup_key == key);
+    queue.assert_pushed_times::<CloseIncidents>(1);
+    assert_eq!(waiting_closes().await?, [key]);
 
     Ok(())
 }

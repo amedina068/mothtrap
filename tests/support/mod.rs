@@ -477,3 +477,10 @@ pub async fn open_incident(organization: &Organization, issue: IssueId) -> larav
         .await?
         .expect("the issue is unresolved"))
 }
+
+/// The keys of the PagerDuty closes that wait, the oldest first.
+pub async fn waiting_closes() -> laravel::Result<Vec<String>> {
+    laravel::db::query!("SELECT dedup_key FROM alert_incident_closes ORDER BY id")
+        .select_as::<String>()
+        .await
+}

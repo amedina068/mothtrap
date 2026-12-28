@@ -11,6 +11,7 @@ mod dispatcher;
 mod golden;
 mod http_client;
 mod http_proxy;
+mod incident_closes;
 mod injection;
 mod mailers;
 mod pagerduty;

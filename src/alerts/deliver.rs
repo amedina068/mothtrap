@@ -8,13 +8,19 @@
 use laravel::db::{self, Values, col};
 
 use crate::alerts::message::AlertMessage;
-use crate::alerts::senders::{ChannelType, Delivery, SendError, pagerduty};
+use crate::alerts::senders::{ChannelType, Delivery, SendError};
 use crate::alerts::webhook_http::HttpFailure;
 use crate::models::NotificationChannel;
 use crate::support::utc;
 
 /// The most characters of `last_error`.
 const MAX_ERROR_CHARS: usize = 1000;
+
+/// The start of the text of a close that Mothtrap tries again.
+const CLOSE_WAITS: &str = "Mothtrap could not close an incident yet. It tries again each minute for 24 hours.";
+
+/// The start of the text of a close that Mothtrap does not try again.
+const CLOSE_LOST: &str = "Mothtrap could not close an incident. If the incident is open, close it in PagerDuty.";
 
 /// A failed send, with the safe text.
 #[derive(Debug, Clone, thiserror::Error)]
@@ -42,33 +48,44 @@ pub async fn deliver(
         None => Err(SendError::Other("InvalidArgumentException".to_owned())),
     };
 
-    save_result(channel, result, "").await
+    save_result(channel, result).await
 }
 
-/// Closes an incident of a PagerDuty channel and keeps the result on the channel.
-///
-/// # Errors
-///
-/// Fails as [`deliver`] does.
-pub async fn resolve(
-    channel: &mut NotificationChannel,
-    dedup_key: &str,
-) -> laravel::Result<Result<(), ChannelSendFailed>> {
-    let result = pagerduty::resolve(channel, dedup_key).await.map(|()| Delivery::Sent);
-
-    save_result(
-        channel,
-        result,
-        "An incident can stay open in PagerDuty, because the close failed. ",
-    )
-    .await
+/// The result of the close of an incident.
+#[derive(Debug, Clone, Copy)]
+pub enum CloseResult<'a> {
+    /// PagerDuty took the close.
+    Sent,
+    /// The close failed. Mothtrap tries it again.
+    Waits(&'a SendError),
+    /// Mothtrap does not try the close again.
+    Lost(&'a SendError),
 }
 
-/// Writes the result of a send to the channel. `context` goes before the safe text of a failure.
+/// Keeps the result of a close on the channel. A lost close always shows. A close that waits never
+/// replaces another failure, and a sent close clears only the text of a close that waited. So a later
+/// close does not hide that an incident can stay open.
+pub async fn save_close(channel: &mut NotificationChannel, result: CloseResult<'_>) -> laravel::Result<()> {
+    let waits = channel
+        .last_error
+        .as_deref()
+        .is_some_and(|error| error.starts_with(CLOSE_WAITS));
+
+    let (context, error) = match result {
+        CloseResult::Sent if waits => return save_error(channel, None).await,
+        CloseResult::Waits(error) if waits || channel.last_error.is_none() => (CLOSE_WAITS, error),
+        CloseResult::Lost(error) => (CLOSE_LOST, error),
+        CloseResult::Sent | CloseResult::Waits(_) => return Ok(()),
+    };
+    let message = format!("{context} {}", safe_message(error, &channel.channel_type));
+
+    save_error(channel, Some(message.chars().take(MAX_ERROR_CHARS).collect())).await
+}
+
+/// Writes the result of a send to the channel.
 async fn save_result(
     channel: &mut NotificationChannel,
     result: Result<Delivery, SendError>,
-    context: &str,
 ) -> laravel::Result<Result<(), ChannelSendFailed>> {
     match result {
         // The channel sent nothing, so an old failure stays.
@@ -81,7 +98,7 @@ async fn save_result(
             Ok(Ok(()))
         }
         Err(error) => {
-            let message = format!("{context}{}", safe_message(&error, &channel.channel_type));
+            let message = safe_message(&error, &channel.channel_type);
             let stored: String = message.chars().take(MAX_ERROR_CHARS).collect();
             let permanent = error.is_permanent();
             let retry_after = error.retry_after();

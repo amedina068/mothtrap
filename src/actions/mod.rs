@@ -3,6 +3,7 @@
 
 pub mod alert_incidents;
 pub mod alert_rules;
+pub mod close_incidents;
 pub mod create_instance_owner;
 pub mod create_project;
 pub mod delete_project;
