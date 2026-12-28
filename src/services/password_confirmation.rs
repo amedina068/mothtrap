@@ -11,6 +11,10 @@ use crate::config::account::Account;
 
 pub const CONFIRMED_AT: &str = "auth.password_confirmed_at";
 
+/// The time after a confirmation in which the user can delete the account or change the email
+/// with no password.
+const FRESH_SECONDS: u64 = 5 * 60;
+
 /// The session key that `Redirect::intended` reads.
 pub const INTENDED: &str = "url.intended";
 
@@ -37,13 +41,23 @@ pub fn forget(session: &Session) {
 /// Whether the last confirmation is recent enough. A time in the future does not count, so a
 /// clock that moves back cannot extend a confirmation.
 pub fn is_recent(session: &Session) -> bool {
+    let timeout = laravel::config().section::<Account>().password_timeout.as_secs();
+
+    is_newer_than(session, timeout)
+}
+
+/// Whether the last confirmation can replace the password in a form that asks for it each time.
+pub fn is_fresh(session: &Session) -> bool {
+    is_newer_than(session, FRESH_SECONDS)
+}
+
+fn is_newer_than(session: &Session, seconds: u64) -> bool {
     let Some(confirmed_at) = session.get::<i64>(CONFIRMED_AT) else {
         return false;
     };
     let age = laravel::now().timestamp().as_second() - confirmed_at;
-    let timeout = laravel::config().section::<Account>().password_timeout.as_secs();
 
-    u64::try_from(age).is_ok_and(|age| age < timeout)
+    u64::try_from(age).is_ok_and(|age| age < seconds)
 }
 
 /// Keeps the intended URL: the path and the query of a `GET`, or the page that sent a form, as

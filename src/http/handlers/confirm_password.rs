@@ -9,7 +9,7 @@ use laravel::validation::{ValidRequest, invalid};
 use serde_json::json;
 
 use crate::models::User;
-use crate::services::password_confirmation;
+use crate::services::{password_confirmation, sso};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -17,20 +17,30 @@ pub struct ConfirmPassword {
     pub password: Option<Password>,
 }
 
-/// `GET /user/confirm-password`. `interrupted` tells that the person must click a button again.
-pub async fn show(session: Session) -> Page {
+/// `GET /user/confirm-password`. `interrupted` tells that the person must click a button again. With
+/// single sign-on, the identity provider confirms the user, and an instance owner can also use the
+/// password.
+pub async fn show(Authenticated(user): Authenticated<User>, session: Session) -> Page {
     inertia::render(
         "auth/ConfirmPassword",
-        props! { interrupted => password_confirmation::interrupted_an_action(&session) },
+        props! {
+            interrupted => password_confirmation::interrupted_an_action(&session),
+            canUsePassword => sso::can_use_password(&user),
+            canUseSso => sso::is_on(),
+        },
     )
 }
 
 /// `POST /user/confirm-password`. A wrong password is an error on `password`. A JSON client gets
 /// `201`. A browser goes to the intended page, or to the dashboard.
-pub async fn store(auth: Auth<User>, form: ValidRequest<ConfirmPassword>) -> laravel::Result<Response> {
+pub async fn store(
+    auth: Auth<User>,
+    Authenticated(user): Authenticated<User>,
+    form: ValidRequest<ConfirmPassword>,
+) -> laravel::Result<Response> {
     let confirmed = match &form.password {
-        Some(password) => auth.check_password(password).await?,
-        None => false,
+        Some(password) if sso::can_use_password(&user) => auth.check_password(password).await?,
+        _ => false,
     };
 
     if !confirmed {

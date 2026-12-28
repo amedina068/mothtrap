@@ -5,13 +5,13 @@ use laravel::hash::Password;
 use laravel::inertia::{self, Page, props};
 use laravel::mail;
 use laravel::prelude::*;
-use laravel::validation::invalid;
+use laravel::validation::{ValidRequest, invalid};
 use serde_json::json;
 
 use crate::actions::{last_owner, profile};
 use crate::mail::email_changed_mail::EmailChangedMail;
 use crate::models::User;
-use crate::services::password_checks;
+use crate::services::{password_checks, password_confirmation, sso};
 
 pub const PASSWORD_REQUIRED: &str = "Enter your current password to change the email address.";
 
@@ -43,6 +43,7 @@ pub async fn edit(Authenticated(user): Authenticated<User>, session: Session) ->
         props! {
             mustVerifyEmail => !user.has_verified_email(),
             status => session.get::<String>("status"),
+            confirmsOnPage => sso::is_on(),
         },
     )
 }
@@ -53,28 +54,48 @@ pub async fn edit(Authenticated(user): Authenticated<User>, session: Session) ->
 pub async fn update(
     auth: Auth<User>,
     Authenticated(mut user): Authenticated<User>,
-    Valid(form): Valid<UpdateProfile>,
+    form: ValidRequest<UpdateProfile>,
 ) -> laravel::Result<Redirect> {
     if form.email == user.email {
-        profile::change_name(&mut user, form.name).await?;
+        profile::change_name(&mut user, form.name.clone()).await?;
     } else {
-        let password = form.password.as_ref().filter(|password| !password.as_str().is_empty());
-        let Some(password) = password else {
-            invalid!(password => PASSWORD_REQUIRED);
-        };
-        password_checks::count(&user, "password").await?;
-        if !auth.check_password(password).await? {
-            invalid!(password => "The password is incorrect.");
+        if sso::is_on() {
+            if let Some(redirect) = ask_for_confirmation(form.request())? {
+                return Ok(redirect);
+            }
+        } else {
+            let password = form.password.as_ref().filter(|password| !password.as_str().is_empty());
+            let Some(password) = password else {
+                invalid!(password => PASSWORD_REQUIRED);
+            };
+            password_checks::count(&user, "password").await?;
+            if !auth.check_password(password).await? {
+                invalid!(password => "The password is incorrect.");
+            }
         }
 
         let old_email = user.email.clone();
-        profile::change_name_and_email(&mut user, form.name, form.email).await?;
+        profile::change_name_and_email(&mut user, form.name.clone(), form.email.clone()).await?;
         notify_old_address(old_email, user.email.clone()).await;
     }
 
     inertia::flash("toast", json!({ "type": "success", "message": "Profile updated." }))?;
 
     Ok(Redirect::to("/settings/profile"))
+}
+
+/// With single sign-on, a new confirmation replaces the password of a form. When the last
+/// confirmation is not new, the user goes to the confirmation page and then sends the form again.
+fn ask_for_confirmation(request: &Request) -> laravel::Result<Option<Redirect>> {
+    let session = request.session()?;
+
+    if password_confirmation::is_fresh(session) {
+        return Ok(None);
+    }
+
+    password_confirmation::remember_intended(session, request);
+
+    Ok(Some(Redirect::to("/user/confirm-password")))
 }
 
 /// Queues the notice to the old address. A mail fault does not undo the change: the log keeps it.
@@ -91,12 +112,18 @@ async fn notify_old_address(old_email: String, new_email: String) {
 
 /// `DELETE /settings/profile`. The last owner of an organization or of the instance cannot delete
 /// the account: the error is on `password`. After the delete, the session ends and gets a new
-/// CSRF token.
+/// CSRF token. With single sign-on, a new confirmation replaces the password.
 pub async fn destroy(
     auth: Auth<User>,
     Authenticated(user): Authenticated<User>,
-    Valid(_form): Valid<DeleteAccount>,
+    request: Request,
 ) -> laravel::Result<Redirect> {
+    if !sso::is_on() {
+        let _: DeleteAccount = request.validate().await?;
+    } else if let Some(redirect) = ask_for_confirmation(&request)? {
+        return Ok(redirect);
+    }
+
     last_owner::delete_account(&user).await?;
     auth.logout().await?;
 
