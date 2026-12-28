@@ -528,12 +528,12 @@ fn mark_frames_of_scripts(event: &mut Event) {
     let frames = chains
         .chain(event.stacktrace.as_mut())
         .flat_map(|stacktrace| stacktrace.frames.iter_mut());
-    for frame in frames.filter(|frame| frame.module.is_none()) {
-        let Some(url) = frame.abs_path.as_deref().or(frame.filename.as_deref()) else {
-            continue;
-        };
-        frame.notes.inline_script = is_inline_script(page, url, None);
-        frame.module = javascript_module(url);
+    for frame in frames {
+        let (abs_path, file) = (frame.abs_path.as_deref(), frame.filename.as_deref());
+        frame.notes.inline_script = is_inline_script(page, abs_path, file, frame.module.as_deref());
+        if frame.module.is_none() {
+            frame.module = abs_path.or(file).and_then(javascript_module);
+        }
     }
 }
 
@@ -546,8 +546,13 @@ const SCRIPT_FILES: [&str; 12] = [
 const VITE_FOLDERS: [&str; 4] = ["@vite", "@react-refresh", "@id", "@fs"];
 
 /// True for a frame of an inline `<script>` or of an attribute such as `onclick`. A browser gives such
-/// a frame the URL of the page. `page` is the URL of the page of the event, `url` is the URL of the
-/// frame, and `module` is the module of the frame.
+/// a frame the URL of the page. `page` is the URL of the page of the event. The other values are the
+/// strings of the frame.
+///
+/// An inline script takes the issue that has its hash of version 2, and a visitor can write each string
+/// of a frame. So the rule examines each string that this hash reads. If one of them is not from the
+/// same URL, the frame is not of an inline script. Else a visitor can send the page in one string and a
+/// file in the other one, and take the issue of the file.
 ///
 /// A router can change the URL of the page with no load, and the frame keeps the first URL. So the rule
 /// compares the origins and not the URLs. A URL of the origin of the page is a page when it has no
@@ -556,15 +561,26 @@ const VITE_FOLDERS: [&str; 4] = ["@vite", "@react-refresh", "@id", "@fs"];
 ///
 /// The rule cannot see a script with no extension on the origin of the page. The grouping thus always
 /// reads the message of an inline script.
-pub fn is_inline_script(page: Option<&str>, url: &str, module: Option<&str>) -> bool {
+pub fn is_inline_script(page: Option<&str>, abs_path: Option<&str>, file: Option<&str>, module: Option<&str>) -> bool {
+    let Some(url) = abs_path.or(file) else {
+        return false;
+    };
+    if file.is_some_and(|file| file != url) {
+        return false;
+    }
     let Some((origin, path)) = web_origin(url) else {
         return false;
     };
     if page.and_then(web_origin).is_none_or(|(page, _)| page != origin) {
         return false;
     }
-    // The SDK knows the module.
-    if module.is_some_and(|module| javascript_module(url).as_deref() != Some(module)) {
+    let of_the_url = javascript_module(url);
+    // The SDK or a source map knows the module.
+    if module.is_some_and(|module| of_the_url.as_deref() != Some(module)) {
+        return false;
+    }
+    // A long module has no end, so it can be the module of a script file.
+    if of_the_url.is_some_and(|module| module.chars().count() >= MAX_SYMBOL_CHARS) {
         return false;
     }
     let path = path.split(['?', '#']).next().unwrap_or(path);

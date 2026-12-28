@@ -607,11 +607,15 @@ async fn a_frame_of_an_inline_script_says_so(app: Application) -> laravel::Resul
     payload["platform"] = json!("javascript");
     payload["request"] = json!({ "url": "https://shop.example.com/cart/12" });
     let frame = |file: &str, module: &str| json!({ "abs_path": file, "filename": file, "module": module, "lineno": 4, "in_app": true });
+    // The ingest does not trust a frame with two different places.
+    let mut two_places = frame("https://shop.example.com/js/cart.js", "orders/981");
+    two_places["abs_path"] = json!("https://shop.example.com/orders/981");
     payload["exception"] = json!({ "values": [{
         "type": "TypeError",
         "value": "cart is undefined",
         "stacktrace": { "frames": [
             frame("https://shop.example.com/js/cart.js", "js/cart.js"),
+            two_places,
             frame("https://shop.example.com/orders/981", "orders/981"),
         ] },
     }] });
@@ -622,7 +626,8 @@ async fn a_frame_of_an_inline_script_says_so(app: Application) -> laravel::Resul
         .await
         .assert_inertia()
         .equals("detail.exceptions.0.frames.0.inline_script", true)
-        .missing("detail.exceptions.0.frames.1.inline_script");
+        .missing("detail.exceptions.0.frames.1.inline_script")
+        .missing("detail.exceptions.0.frames.2.inline_script");
 
     Ok(())
 }

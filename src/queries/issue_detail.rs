@@ -526,8 +526,7 @@ fn frames(frames: Option<&Value>, links: Option<&CodeLinks>, page: Option<&str>)
                 fields["source_map_skipped"] = true.into();
             }
             let text = |key: &str| frame.get(key).and_then(Value::as_str);
-            let url = text("abs_path").or_else(|| text("filename"));
-            if url.is_some_and(|url| is_inline_script(page, url, text("module"))) {
+            if is_inline_script(page, text("abs_path"), text("filename"), text("module")) {
                 fields["inline_script"] = true.into();
             }
 

@@ -23,9 +23,13 @@
 //! It makes no new issue, because a visitor can also copy the exact hash, and then the next server event
 //! goes to the new issue.
 //!
-//! An old issue of a browser is open to a visitor in the same way as before the upgrade: the visitor can
-//! send an event with its old hash, and the issue then takes the hash of that event. The title and the
-//! culprit stay, because a visitor can write a text there that the owner reads and trusts.
+//! A visitor can take some old issues of a browser: the visitor sends an event with the old hash, and the
+//! issue then takes the hash of that event. This applies to each issue of version 1. It also applies to
+//! an issue of version 2 when the place of its frame has no extension of a script, for example `gtag/js`.
+//! The visitor also writes the URL of the page, so an inline frame can have the same place. The next event
+//! of the real error then makes a new issue, and a visitor can take this one too. A discard holds, because
+//! a group of version 2 keeps its hashes. The title and the culprit stay, because a visitor can write a
+//! text there that the owner reads and trusts.
 //!
 //! The issue knows the platform and not the key. An issue that a server key made with the platform
 //! `javascript` stays open to this. The SDKs send `javascript` only from a browser: a Node server sends

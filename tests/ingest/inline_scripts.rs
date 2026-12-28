@@ -300,12 +300,21 @@ fn in_file(inline: Option<bool>) -> Value {
 /// A visitor copies a real event and changes its inline frame. The next real event still finds the issue
 /// or the group of the file.
 async fn the_file_keeps_its_error(laravel: &Application, version: Version) -> laravel::Result<()> {
+    // The two strings of the frame are different: one is the page and the other one is the file.
+    let root = "https://shop.example.com/";
+    let mut root_page = in_file(None);
+    root_page["request"]["url"] = json!(root);
+    root_page["exceptions"][0]["frames"][0]["abs_path"] = json!(root);
     // The last value is true when the event of the visitor also counts on the issue of the file.
-    let cases = [
+    let mut cases = vec![
         (in_file(None), in_file(Some(false)), true),
         (in_file(None), in_file(Some(true)), false),
         (in_file(Some(false)), in_file(Some(true)), true),
     ];
+    // Version 1 gives this event another hash. It then makes a new issue, as in the versions before.
+    if version == Version::Two {
+        cases.push((in_file(None), root_page, true));
+    }
     let mut app = app_with_browser_key(laravel).await;
     let (user, project) = owner().await?;
     for (real, fake, joins) in cases {

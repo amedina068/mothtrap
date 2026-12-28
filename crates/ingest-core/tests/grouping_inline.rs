@@ -6,13 +6,16 @@
 
 mod support;
 
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use ingest_core::finish::finish;
 use ingest_core::grouping::{Grouping, Version};
+use ingest_core::limits::MAX_SYMBOL_CHARS;
 use ingest_core::normalize::mothtrap::is_inline_script;
 use ingest_core::scrub::Scrubber;
 use ingest_core::signature::sign;
+use ingest_core::symbolicate::frame_url;
 use serde_json::{Value, json};
 use support::{batch, event, received};
 
@@ -155,6 +158,101 @@ fn an_inline_frame_that_does_not_count_keeps_version_2() {
     assert_eq!(with(false, false), Version::Three);
 }
 
+/// The issue page runs the rule on the stored frame, which has the module of the ingest. No source map can
+/// change the frame of an inline script.
+#[track_caller]
+fn assert_the_issue_page_agrees(data: &Value, what: &str) {
+    let mut event = event(data, &json!({ "name": "test" }), None).expect("the event has a valid form");
+    let page = event.request.as_ref().and_then(|request| request.url.clone());
+    for frame in event.frames_mut() {
+        let (abs_path, file) = (frame.abs_path.as_deref(), frame.filename.as_deref());
+        let inline = is_inline_script(page.as_deref(), abs_path, file, frame.module.as_deref());
+        assert_eq!(inline, frame.notes.inline_script, "{what}");
+        assert!(!inline || frame_url(frame).is_none(), "{what}");
+    }
+}
+
+/// A visitor can send each string of a frame. When the event gets version 3, the issue with its hash of
+/// version 2 takes a new hash. So this hash must not be the hash of an error of a file.
+#[test]
+fn no_frame_of_a_file_becomes_an_inline_script() {
+    let long = format!("{SHOP}/{}", "a/".repeat(140));
+    let long_file = format!("{long}cart.js");
+    // The ingest cuts a long module, so these two pages have the module of `long_file`.
+    let long_page = format!("{long}orders");
+    let kept: String = long_file.chars().take(SHOP.len() + 1 + MAX_SYMBOL_CHARS - 3).collect();
+    let cut = format!("{kept}...");
+    let file = format!("{SHOP}/js/cart.js");
+    let one_frame = |abs_path: Option<&str>, file: Option<&str>, module: Option<&str>| {
+        let mut event = error("/", FIREFOX, &[("/", json!("openCart"), 3)]);
+        let frame = &mut event["exceptions"][0]["frames"][0];
+        frame["abs_path"] = json!(abs_path);
+        frame["file"] = json!(file);
+        frame["module"] = json!(module);
+        event
+    };
+    let files: HashSet<String> = [
+        one_frame(Some(&file), Some(&file), None),
+        one_frame(Some(&long_file), Some(&long_file), None),
+        one_frame(None, Some("js/cart.js"), None),
+        one_frame(None, Some("/js/cart.js"), None),
+        one_frame(Some(&file), Some("src/cart.ts"), Some("src/cart.ts")),
+        one_frame(None, None, Some("js/cart.js")),
+    ]
+    .iter()
+    .map(|event| grouping(event).fingerprint)
+    .collect();
+    assert!(files.len() > 3, "{files:?}");
+
+    let (root, page) = (format!("{SHOP}/"), format!("{SHOP}/cart/12"));
+    let (folder, query, upper) = (
+        format!("{file}/"),
+        format!("{SHOP}/?/js/cart.js"),
+        format!("{SHOP}/js/cart.JS"),
+    );
+    let paths = [
+        "",
+        SHOP,
+        &root,
+        &page,
+        &file,
+        &folder,
+        &query,
+        &upper,
+        &long,
+        &long_file,
+        &long_page,
+        &cut,
+        "js/cart.js",
+        "/js/cart.js",
+        "src/cart.ts",
+    ];
+    let paths: Vec<Option<&str>> = paths.into_iter().map(Some).chain([None]).collect();
+    let modules = [None, Some(""), Some("js/cart.js"), Some("src/cart.ts"), Some("cart/12")];
+    let (mut inline, mut same) = (0, 0);
+    for (abs_path, file, module) in paths
+        .iter()
+        .flat_map(|abs_path| paths.iter().map(move |file| (*abs_path, *file)))
+        .flat_map(|(abs_path, file)| modules.map(|module| (abs_path, file, module)))
+    {
+        let data = one_frame(abs_path, file, module);
+        let what = format!("{abs_path:?} {file:?} {module:?}");
+        assert_the_issue_page_agrees(&data, &what);
+        let grouping = grouping(&data);
+        if let Some((version_2, _)) = &grouping.version_2 {
+            inline += 1;
+            assert!(!files.contains(version_2), "{what}");
+        } else {
+            same += usize::from(files.contains(&grouping.fingerprint));
+        }
+    }
+    // The table has both types of event.
+    assert!(
+        inline > 5 && same > 20,
+        "{inline} inline, {same} with the hash of a file"
+    );
+}
+
 /// The inline script only starts the function of the file, so the file and the function decide.
 #[test]
 fn an_inline_script_that_calls_a_file_does_not_split_the_issue() {
@@ -176,7 +274,7 @@ fn an_inline_script_that_calls_a_file_does_not_split_the_issue() {
 #[test]
 fn a_script_file_is_not_an_inline_script() {
     let page = Some("https://shop.example.com/cart/12?step=2");
-    let inline = |url| is_inline_script(page, url, None);
+    let inline = |url| is_inline_script(page, Some(url), Some(url), None);
     for url in [
         "https://shop.example.com/cart/12?step=2",
         "https://shop.example.com/orders/981",
@@ -212,12 +310,23 @@ fn a_script_file_is_not_an_inline_script() {
     let url = "https://shop.example.com/cart/12";
     // With no origin of the page, nothing tells that the frame is a page.
     for page in [None, Some(""), Some("/cart/12"), Some("file:///C:/shop/index.html")] {
-        assert!(!is_inline_script(page, url, None), "{page:?}");
+        assert!(!is_inline_script(page, Some(url), None, None), "{page:?}");
     }
-    assert!(!is_inline_script(Some("file:///C:/a.html"), "file:///C:/a.html", None));
+    let local = Some("file:///C:/a.html");
+    assert!(!is_inline_script(local, local, local, None));
     // The module of the ingest is the path. Another module comes from the SDK.
-    assert!(is_inline_script(page, url, Some("cart/12")));
-    assert!(!is_inline_script(page, url, Some("cart/page")));
+    assert!(is_inline_script(page, Some(url), Some(url), Some("cart/12")));
+    assert!(!is_inline_script(page, Some(url), Some(url), Some("cart/page")));
+    // One string is sufficient, and two strings must be the same.
+    assert!(is_inline_script(page, None, Some(url), None));
+    assert!(is_inline_script(page, Some(url), None, None));
+    assert!(!is_inline_script(
+        page,
+        Some(url),
+        Some("https://shop.example.com/"),
+        None
+    ));
+    assert!(!is_inline_script(page, None, None, Some("cart/12")));
 }
 
 /// Only an event with an inline frame has the hashes of version 2 too, so only such an event looks for

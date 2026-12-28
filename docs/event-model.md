@@ -384,10 +384,12 @@ The code of a bundler (see "Source maps") is not in-app, and the next build can 
 
 An inline script is a `<script>` in the HTML of a page, or an attribute such as `onclick`. A browser gives its frame the URL of the page. A frame of a `javascript` event is of an inline script when it obeys all these conditions:
 
-- The frame has no `module` from the SDK.
-- The URL of the frame (`abs_path`, else `filename`) has the scheme, the host and the port of `request.url`. The paths can be different, because a router can change the URL of the page with no load.
+- The frame has no `module` from the SDK, or its `module` is the path of the URL.
+- If the frame has `abs_path` and `file`, they are equal.
+- The URL of the frame (`abs_path`, else `file`) has the scheme, the host and the port of `request.url`. The paths can be different, because a router can change the URL of the page with no load.
 - The file name in the URL has no extension of a script: `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, `.tsx`, `.vue`, `.svelte`, `.astro` or `.wasm`.
 - The URL is not a path of the Vite dev server: `/@vite`, `/@react-refresh`, `/@id` or `/@fs`.
+- The path of the URL has fewer than 256 characters.
 
 The place of such a frame is the same for each page, so one error of a layout is one issue. If the newest in-app frame is of an inline script, the normalized message is always in the hash. The name of the function is not sufficient, because each page can have its own `init`. The column of each inline frame is in the hash too, because many scripts give the same message. The line is not, because it changes with the HTML before the script. A script with no extension from another origin keeps its module, for example `https://www.googletagmanager.com/gtag/js`.
 
@@ -422,6 +424,9 @@ Known limits:
 
 - A script with no extension on the origin of the page counts as an inline script, for example `/scripts/loader`. Two errors with a different type, message or column are still two issues.
 - When a minifier puts the HTML and the script on one line, the column of an inline script can change with the page. Then each such page has its own issue. A change of the text before the script on its line does the same.
+- A browser key is public, so a visitor can take some browser issues from before the upgrade to version 3. The visitor sends an inline frame with the same path or the same URL, and a `request.url` that agrees. The issue then takes the hash of this event. The next event of the real error makes a new issue with an alert. The visitor can do this again after each new mute. If you discard the error, its events stay discarded.
+  - It applies when the path or the `module` of the frame has no extension of a script and the frame was not of an inline script. This is usually a script of another origin: `https://www.googletagmanager.com/gtag/js`, `https://js.stripe.com/v3/` or a `.php` loader. It is also a source of a source map with no such extension, and an event with no `request.url`.
+  - It does not apply to the error of a script file, for example `cart.js`, or to an issue of the server.
 - When an event has no `request.url`, its inline scripts keep the path of their page, so each page has its own issue.
 - The browsers have different messages for one fault, for example Firefox and Chrome. So one error of an inline script can have one issue for each browser engine.
 - With no source map, each build of a minified bundle can give a new name to a function. Then the error makes a new issue. A server bundle with a hash in its file name, for example `cart-BSAFX8RB.js`, also makes a new issue for each build. Upload the source maps to prevent this.
