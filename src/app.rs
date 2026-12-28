@@ -127,8 +127,8 @@ pub fn configure() -> ApplicationBuilder {
             // never flashes the password fields. These fields are secrets too: the password
             // reset token, the setup token, the two-factor codes, the user code of a device
             // login, the Linear API key, the Telegram bot token, the PagerDuty integration key and the
-            // webhook URL of a Slack, Discord or webhook channel. A name matches a top-level field
-            // only. A nested field needs dot notation.
+            // URL of a chat or webhook channel. A name matches a top-level field only. A nested
+            // field needs dot notation.
             errors.dont_flash([
                 "token",
                 "code",

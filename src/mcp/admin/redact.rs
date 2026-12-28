@@ -1,19 +1,21 @@
 //! Removes secrets from text that an instance-admin tool returns, as `RedactsSecrets` in the PHP
 //! app: bearer tokens, Sanctum token values, `base64:` keys, AWS access key ids, Telegram bot
-//! tokens, Sentry DSN keys, the values of `password`, `token`, `secret`, `signature` and `key`
+//! tokens, Sentry DSN keys, the values of `password`, `token`, `secret`, `signature`, `sig` and `key`
 //! parameters, private keys, and the values of the secret settings (`APP_KEY` and the passwords of
 //! the database and mail).
 
 const REDACTED: &str = "[redacted]";
 
 /// The parameter names whose values are secret. The match ignores the case.
-const SECRET_NAMES: [&str; 9] = [
+const SECRET_NAMES: [&str; 10] = [
     "password",
     "passwd",
     "pwd",
     "token",
     "secret",
     "signature",
+    // The signature in the URL of a Teams workflow. It comes after the longer name.
+    "sig",
     "api_key",
     "apikey",
     "key",

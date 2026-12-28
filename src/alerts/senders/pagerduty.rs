@@ -17,12 +17,12 @@ use hmac::{Hmac, KeyInit, Mac};
 use serde_json::{Map, Value, json};
 use sha2::Sha256;
 
-use super::telegram::cut;
 use super::{ChannelType, ConfigInput, Delivery, SendError, config_text, field, url};
 use crate::actions::alert_incidents;
+use crate::alerts::json;
 use crate::alerts::message::{AlertMessage, KIND_HELD};
+use crate::alerts::text::card_line;
 use crate::alerts::webhook_http::{FailedPost, HttpFailure};
-use crate::alerts::{json, text};
 use crate::models::NotificationChannel;
 use crate::services::app_url;
 
@@ -158,12 +158,12 @@ pub fn trigger(message: &AlertMessage, routing_key: &str, dedup_key: &str) -> Va
     let project = message
         .project
         .as_ref()
-        .map(|project| clean(&project.name, NAME_LENGTH))
+        .map(|project| card_line(&project.name, NAME_LENGTH))
         .filter(|name| !name.is_empty());
     let environment = message.event.as_ref().and_then(|event| event.environment.as_deref());
     let source = match (&project, environment) {
         (Some(project), Some(environment)) if !environment.is_empty() => {
-            clean(&format!("{project} ({environment})"), NAME_LENGTH)
+            card_line(&format!("{project} ({environment})"), NAME_LENGTH)
         }
         (Some(project), _) => project.clone(),
         (None, _) => "Mothtrap".to_owned(),
@@ -209,7 +209,7 @@ pub fn close(routing_key: &str, dedup_key: &str) -> Value {
 
 /// The title of the incident.
 fn summary(message: &AlertMessage) -> String {
-    let headline = clean(&message.headline(), HEADLINE_LENGTH);
+    let headline = card_line(&message.headline(), HEADLINE_LENGTH);
 
     if message.is_test() {
         return format!("{headline}. Mothtrap closes this incident now.");
@@ -218,7 +218,7 @@ fn summary(message: &AlertMessage) -> String {
         return format!("{headline}. Mothtrap cannot close this incident. Close it in PagerDuty.");
     }
 
-    clean(&format!("{headline}: {}", message.summary()), MAX_SUMMARY_LENGTH)
+    card_line(&format!("{headline}: {}", message.summary()), MAX_SUMMARY_LENGTH)
 }
 
 /// The severity of the issue. The held alerts have the severity of their worst issue.
@@ -237,10 +237,13 @@ fn details(message: &AlertMessage) -> Value {
     let mut details = Map::new();
 
     if message.issue.is_none() {
-        details.insert("Message".to_owned(), json!(clean(&message.summary(), DETAIL_LENGTH)));
+        details.insert(
+            "Message".to_owned(),
+            json!(card_line(&message.summary(), DETAIL_LENGTH)),
+        );
     }
     for (label, value) in message.facts() {
-        details.insert(label.to_owned(), json!(clean(&value, DETAIL_LENGTH)));
+        details.insert(label.to_owned(), json!(card_line(&value, DETAIL_LENGTH)));
     }
 
     Value::Object(details)
@@ -258,18 +261,8 @@ fn links(message: &AlertMessage) -> Vec<Value> {
     page.into_iter()
         .chain(held)
         .filter(|(url, _)| url.len() <= URL_LENGTH)
-        .map(|(url, text)| json!({ "href": url, "text": clean(&text, DETAIL_LENGTH) }))
+        .map(|(url, text)| json!({ "href": url, "text": card_line(&text, DETAIL_LENGTH) }))
         .collect()
-}
-
-/// The text in one line, with no control character and at most `max` UTF-16 units.
-fn clean(value: &str, max: usize) -> String {
-    let visible: String = text::one_line(value)
-        .chars()
-        .filter(|character| !character.is_control())
-        .collect();
-
-    cut(&visible, max)
 }
 
 /// The `dedup_key` of the held alerts of a rule. The alerts have no issue, so a person closes the

@@ -310,7 +310,7 @@ QA steps:
 4. Open each tab of "What is your app?". Expected: each snippet uses the real URL and the real key of this project. No snippet has `mts_...` or an example release. The title "Optional" is above the steps that are not necessary. A back end starts with "Install the SDK." and two lines for `.env`. The last necessary step sends a test error, and "Mothtrap waits for the error." is below it. After one minute, a list says what to check. Reload the page. Expected: the server snippets show `mts_...` with "Make a new server key". Click it. Expected: "Server key 2 is ready. The other keys did not change." and the new key in the snippets.
 5. Copy the command of "Send a test error with curl" in the tab "Other". Run it in a terminal at once, with no change. Expected: within about 5 seconds, the page shows "First event received", the title "Mothtrap test event" and "Open the issue". You do not reload the page.
 6. Click "Open the issue". Expected: the issue page of the test event. The menu does not have "Setup guide" now, and the keys page has a link to it.
-7. Read "Where do alerts go?". Expected: the channels of the project, each with "Send a test". In an organization with no channel, one field for a Slack, Discord or other webhook URL or a PagerDuty integration key, and one line with the variables that turn email on.
+7. Read "Where do alerts go?". Expected: the channels of the project, each with "Send a test". In an organization with no channel, one field for a Slack, Teams, Google Chat, Discord or other webhook URL or a PagerDuty integration key, and one line with the variables that turn email on.
 8. In an organization with no channel, enter a webhook URL and click "Add the channel". Expected: "Channel added. It gets the alerts of <project>." and the channel with "Send a test". The name of the channel ends with the project, for example "Slack (<project>)". Open the alert rules of another project with no channel. Expected: "No one gets the alerts of <other project>." and "Use <channel>".
 
 ### F-15 Members and roles
@@ -658,11 +658,11 @@ QA steps:
 
 - Role: every user can see them. Owner and admin manage them.
 - Location: `<url>/channels`.
-- Must do: keep the places where alerts go: email, Slack, Discord, Telegram, PagerDuty and a signed webhook. Test each channel and report what really happened.
+- Must do: keep the places where alerts go: email, Slack, Microsoft Teams, Google Chat, Discord, Telegram, PagerDuty and a signed webhook. Test each channel and report what really happened.
 
 QA steps:
 
-1. Open "Channels". Expected: "Channels" with "Add a channel", the 3 demo channels, and the warning "Email is not set up, so email alerts are not sent." with the link "Set up email". The card of a webhook, Slack or Discord channel shows only the host of its URL, for example `https://hooks.slack.com/…`, because the path is a secret.
+1. Open "Channels". Expected: "Channels" with "Add a channel", the 3 demo channels, and the warning "Email is not set up, so email alerts are not sent." with the link "Set up email". The card of a webhook or chat channel with a URL shows only the host of its URL, for example `https://hooks.slack.com/…`, because the path is a secret.
 2. Click "Add a channel". Expected: the type is "Slack", because this server does not send email. Select "Email". Enter `alerts@example.com`. Click "Add the channel". Expected: a warning that the channel gets no alerts, because this server does not send email. The card has "Add to all alert rules".
 3. Click "Send a test" on the email channel. Expected: "Test email logged, not sent. Set MAIL_MAILER to a mailer that sends email." The email is in the container log.
 4. Click "+ Slack". Enter `https://example.com/hook`. Expected: "The URL must start with https://hooks.slack.com/."
@@ -675,9 +675,12 @@ QA steps:
 11. Click "Delete". Expected: a dialog that says that the rules stay. Confirm. Expected: "Channel deleted."
 12. Click "Send a test" 11 times in one minute. Expected: a clear message about the limit.
 13. Add a Telegram channel. Enter the bot token `abc` and the chat ID `channel`. Expected: an error under each field. Enter a real bot token and chat ID, then click "Send a test". Expected: "Test notification delivered to <name>." and a message in the chat. Edit the channel. Expected: the bot token field is empty with "Set".
-14. Add a PagerDuty channel. Expected: the service region is "US". Enter the integration key `abc`. Expected: an error that the key must have 32 characters. Enter `0123456789abcdef0123456789abcdef`. Expected: the card shows only `events.pagerduty.com`. Click "Send a test". Expected: a question that says that PagerDuty can notify the person on call. Click "Cancel". Expected: no test goes out.
-15. With a real PagerDuty key, click "Send a test", then "Send the test". Expected: one incident in PagerDuty that is resolved. Send an event with a new error to a project whose rule uses the channel. Expected: one open incident with a link to the issue. Resolve the issue in Mothtrap. Expected: the incident is resolved in less than 1 minute.
-16. Click "Delete" on the PagerDuty channel. Expected: the dialog says that its open incidents stay open in PagerDuty.
+14. Click "+ Microsoft Teams". Enter `https://contoso.webhook.office.com/webhookb2/a/b`. Expected: an error that Microsoft retired this type of webhook, with the steps to make a workflow. Enter `https://evil-logic.azure.com.example.com/x`. Expected: an error that the URL must be the webhook URL of a Teams workflow.
+15. Enter the URL of a real workflow, then click "Send a test". Expected: a message that Microsoft Teams accepted the test, and that you must look for the message in Teams.
+16. Click "+ Google Chat". Enter `https://chat.google.com/room/AAAA`. Expected: "The URL must start with https://chat.googleapis.com/v1/spaces/." Enter the link of a real webhook, then click "Send a test". Expected: "Test notification delivered to <name>." and a card in the space.
+17. Add a PagerDuty channel. Expected: the service region is "US". Enter the integration key `abc`. Expected: an error that the key must have 32 characters. Enter `0123456789abcdef0123456789abcdef`. Expected: the card shows only `events.pagerduty.com`. Click "Send a test". Expected: a question that says that PagerDuty can notify the person on call. Click "Cancel". Expected: no test goes out.
+18. With a real PagerDuty key, click "Send a test", then "Send the test". Expected: one incident in PagerDuty that is resolved. Send an event with a new error to a project whose rule uses the channel. Expected: one open incident with a link to the issue. Resolve the issue in Mothtrap. Expected: the incident is resolved in less than 1 minute.
+19. Click "Delete" on the PagerDuty channel. Expected: the dialog says that its open incidents stay open in PagerDuty.
 
 ### F-34 Alert delivery
 

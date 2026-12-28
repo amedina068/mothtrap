@@ -111,6 +111,34 @@ test.describe('notification channels page', () => {
         await expect(dialog).toHaveCount(0);
     });
 
+    test('the form explains the setup of Teams and of Google Chat', async ({
+        page,
+    }) => {
+        await logInOnce(page, fixtures().users.owner);
+        await openChannels(page);
+
+        await page.getByRole('button', { name: 'Add a channel' }).click();
+        const dialog = page.getByRole('dialog', { name: 'Add a channel' });
+        await dialog.getByLabel('Type').selectOption('google_chat');
+        await expect(dialog.getByText(/then Add webhooks/)).toBeVisible();
+
+        // The server refuses a connector that Microsoft retired, and says how
+        // to make a workflow.
+        await dialog.getByLabel('Type').selectOption('teams');
+        await expect(
+            dialog.getByText(/^In Teams, open the menu/),
+        ).toBeVisible();
+        await dialog.getByLabel('Name').fill('Teams example');
+        const url = dialog.getByLabel('Webhook URL');
+        await url.fill('https://contoso.webhook.office.com/webhookb2/a/b');
+        await dialog.getByRole('button', { name: 'Add the channel' }).click();
+        await expect(url).toHaveAttribute('aria-invalid', 'true');
+        await expect(url).toHaveAccessibleDescription(
+            /Microsoft retired this type of webhook.*click Workflows/,
+        );
+        await expectNoAxeViolations(page);
+    });
+
     test('adds, pauses and deletes a channel', async ({ page }) => {
         test.slow();
         created.add(NEW_CHANNEL);

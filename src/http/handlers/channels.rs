@@ -304,7 +304,7 @@ pub async fn destroy(ManagedChannel { channel, .. }: ManagedChannel) -> laravel:
 }
 
 /// `POST /channels/{channel}/test`: sends a test notification now, with no queue, and shows the
-/// result: delivered, queued or logged. A failure shows the safe text of the send.
+/// result: delivered, accepted, queued or logged. A failure shows the safe text of the send.
 pub async fn test(ManagedChannel { channel, .. }: ManagedChannel) -> laravel::Result<Redirect> {
     send_test(channel).await
 }
@@ -344,6 +344,16 @@ async fn send_test(mut channel: NotificationChannel) -> laravel::Result<Redirect
             "success",
             &format!(
                 "PagerDuty accepted the test of {} and closes the test incident.",
+                channel.name
+            ),
+        )?,
+        // A workflow answers before it posts the card, so a success does not prove that the message is
+        // in the chat.
+        (Some(ChannelType::Teams), _) => toast(
+            "info",
+            &format!(
+                "Microsoft Teams accepted the test for {}, but it does not tell if it posted the message. Look for \
+                 the message in Teams. If it is not there, open the run history of the workflow.",
                 channel.name
             ),
         )?,

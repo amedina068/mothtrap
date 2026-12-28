@@ -11,6 +11,16 @@ The upgrade adds one migration. It adds the empty tables `alert_incidents` and `
 ### Added
 
 - **PagerDuty.** A new alert channel opens an incident in PagerDuty for each issue that alerts. The next alerts of the issue go to the same incident. When a person resolves, mutes or deletes the issue, or a commit fixes it, Mothtrap closes the incident. Paste the integration key of a PagerDuty service on the page Channels, or in the setup step "Where do alerts go?". Read [Send alerts to PagerDuty](README.md#send-alerts-to-pagerduty).
+- Alerts to Microsoft Teams. Make a workflow with the template "Send webhook alerts to a channel" and paste its URL. If you paste the URL of an old connector, the form says that Microsoft retired it and how to make a workflow. The README has the [steps](README.md#send-alerts-to-microsoft-teams).
+- Alerts to Google Chat. Paste the link of an incoming webhook of a space. The README has the [steps](README.md#send-alerts-to-google-chat).
+
+### Changed
+
+- "Where do alerts go?" finds the type of a Teams or Google Chat URL. A pasted URL of a Power Automate or Azure Logic Apps workflow now makes a Teams channel. To send the signed JSON to your own logic app, add a **Webhook** channel on the Channels page.
+
+### Security
+
+- The ingest removes the secret of a Teams workflow URL (`sig`) and of a Google Chat webhook URL (`key` and `token`) also when the URL is percent-encoded one or two times, for example in the query of another URL. It also removes `sig` when `&` is `\u0026` in JSON text. Before, the secret stayed in these texts.
 
 ## [0.12.0] - 2026-12-27
 

@@ -1,5 +1,5 @@
-//! The shared parts of the types that post JSON to the URL of the channel: Slack, Discord and the
-//! generic webhook. The URL holds a token, so it is a secret: the edit form never gets it back.
+//! The shared parts of the types that post JSON to the URL of the channel: Slack, Teams, Google
+//! Chat, Discord and the generic webhook. The URL holds a token, so it is a secret: the edit form never gets it back.
 //! Telegram builds its URL from the bot token, and PagerDuty has a fixed URL. Both also post through
 //! [`post_checked`].
 
@@ -49,7 +49,7 @@ pub fn target(config: &Value) -> String {
 
 /// The URL for a debug text of the server: the scheme, the host and the path, with `…` for the last
 /// path segment. The token of a Slack or Discord URL is the last segment, so no part of it shows.
-/// The query is never shown.
+/// The query is never shown, because it holds the secret of a Teams or Google Chat URL.
 ///
 /// The token of a Telegram Bot API URL is the first segment (`/bot<token>/sendMessage`), so the
 /// mask of that host is `https://api.telegram.org/bot…`.

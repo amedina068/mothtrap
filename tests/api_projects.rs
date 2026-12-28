@@ -43,6 +43,14 @@ async fn channels_with_secrets(organization: &Organization) -> laravel::Result<V
             json!({ "url": format!("https://hooks.slack.com/services/{MARKER}1/{MARKER}2/{MARKER}3") }),
         ),
         (
+            "teams",
+            json!({ "url": format!("https://prod-1.westus.logic.azure.com/workflows/{MARKER}?sig={MARKER}") }),
+        ),
+        (
+            "google_chat",
+            json!({ "url": format!("https://chat.googleapis.com/v1/spaces/{MARKER}/messages?key={MARKER}&token={MARKER}") }),
+        ),
+        (
             "discord",
             json!({ "url": format!("https://discord.com/api/webhooks/{MARKER}1/{MARKER}2") }),
         ),
@@ -281,7 +289,7 @@ async fn the_channels_never_show_a_secret(app: Application) -> laravel::Result<(
         .get(path(&project, "/channels"))
         .token(&token(&user, &["projects:read"]).await)
         .await;
-    answer.assert_ok().assert_json_count_at("data", 6);
+    answer.assert_ok().assert_json_count_at("data", 8);
     assert!(!answer.text().contains(MARKER), "{}", answer.text());
     assert!(!answer.text().contains("config"), "{}", answer.text());
 
@@ -302,15 +310,17 @@ async fn the_channels_never_show_a_secret(app: Application) -> laravel::Result<(
         [
             ("discord", "https://discord.com/…"),
             ("email", "alerts@example.com"),
+            ("google_chat", "https://chat.googleapis.com/…"),
             ("pagerduty", "events.eu.pagerduty.com"),
             ("slack", "https://hooks.slack.com/…"),
+            ("teams", "https://prod-1.westus.logic.azure.com/…"),
             ("telegram", "-100123"),
             ("webhook", "https://hooks.example.com/…"),
         ]
     );
-    assert_eq!(rows[3]["is_active"], false);
-    assert_eq!(rows[3]["last_error"], "Slack returned HTTP 404. Check the webhook URL.");
-    assert!(rows[3]["last_error_at"].is_string());
+    assert_eq!(rows[4]["is_active"], false);
+    assert_eq!(rows[4]["last_error"], "Slack returned HTTP 404. Check the webhook URL.");
+    assert!(rows[4]["last_error_at"].is_string());
     assert_eq!(rows[0]["last_error"], Value::Null);
 
     Ok(())

@@ -83,6 +83,22 @@ describe('AlertsStep', () => {
             },
         ],
         [
+            'https://chat.googleapis.com/v1/spaces/A/messages?key=k&token=t',
+            {
+                type: 'google_chat',
+                name: 'Google Chat (Shop)',
+                url: 'https://chat.googleapis.com/v1/spaces/A/messages?key=k&token=t',
+            },
+        ],
+        [
+            'https://prod-1.westus.logic.azure.com:443/workflows/1?sig=x',
+            {
+                type: 'teams',
+                name: 'Microsoft Teams (Shop)',
+                url: 'https://prod-1.westus.logic.azure.com:443/workflows/1?sig=x',
+            },
+        ],
+        [
             'https://user:pass@ops.example.com/hook?token=x',
             {
                 type: 'webhook',
@@ -112,7 +128,9 @@ describe('AlertsStep', () => {
         renderStep();
 
         expect(
-            screen.getByLabelText('Slack, Discord or other webhook URL'),
+            screen.getByLabelText(
+                'Slack, Teams, Google Chat, Discord or other webhook URL',
+            ),
         ).toBeVisible();
         expect(screen.getByText('MAIL_MAILER')).toBeVisible();
 
@@ -219,7 +237,7 @@ describe('AlertsStep', () => {
         // A new channel is possible too.
         expect(
             screen.getByLabelText(
-                'Email address, or Slack, Discord or other webhook URL',
+                'Email address, or Slack, Teams, Google Chat, Discord or other webhook URL',
             ),
         ).toBeVisible();
     });

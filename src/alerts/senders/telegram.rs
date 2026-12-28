@@ -13,9 +13,10 @@
 use serde_json::{Map, Value, json};
 
 use super::{ChannelType, ConfigInput, SendError, config_text, field, url};
+use crate::alerts::json;
 use crate::alerts::message::AlertMessage;
+use crate::alerts::text::cut;
 use crate::alerts::webhook_http::{FailedPost, HttpFailure};
-use crate::alerts::{json, text};
 use crate::models::NotificationChannel;
 
 /// The host of the Bot API.
@@ -197,31 +198,6 @@ pub fn text(message: &AlertMessage) -> String {
 /// The three characters that the HTML parse mode reads as markup.
 pub fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
-}
-
-/// The text with at most `max` UTF-16 units. A longer text loses its end, the white space at the
-/// new end, and gets `...`. The cut is between two characters.
-pub fn cut(value: &str, max: usize) -> String {
-    if value.encode_utf16().count() <= max {
-        return value.to_owned();
-    }
-
-    let room = max.saturating_sub(3);
-    let mut used = 0;
-    let mut kept = String::new();
-
-    for character in value.chars() {
-        let next = used + character.len_utf16();
-
-        if next > room {
-            break;
-        }
-
-        used = next;
-        kept.push(character);
-    }
-
-    format!("{}...", text::rtrim(&kept))
 }
 
 pub async fn send(channel: &NotificationChannel, message: &AlertMessage) -> Result<(), SendError> {

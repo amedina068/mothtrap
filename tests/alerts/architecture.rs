@@ -63,6 +63,8 @@ fn the_url_send_checks_the_url_before_it_connects() {
 
     for file in [
         "slack.rs",
+        "teams.rs",
+        "google_chat.rs",
         "discord.rs",
         "telegram.rs",
         "pagerduty.rs",
@@ -93,6 +95,15 @@ fn each_type_with_a_url_field_sends_through_the_checked_path() {
 
     assert_eq!(
         senders::types(),
-        ["email", "slack", "discord", "telegram", "pagerduty", "webhook"]
+        [
+            "email",
+            "slack",
+            "teams",
+            "google_chat",
+            "discord",
+            "telegram",
+            "pagerduty",
+            "webhook"
+        ]
     );
 }

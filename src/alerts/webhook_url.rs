@@ -1,7 +1,9 @@
-//! The SSRF guard of the Slack, Discord and generic webhook channels.
+//! The SSRF guard of the channels that post to a URL.
 //!
 //! A Slack URL starts with `https://hooks.slack.com/`. A Discord URL starts with
-//! `https://discord.com/api/webhooks/` (or the `discordapp`, `ptb` and `canary` hosts). A generic
+//! `https://discord.com/api/webhooks/` (or the `discordapp`, `ptb` and `canary` hosts). A Google
+//! Chat URL starts with `https://chat.googleapis.com/v1/spaces/`. The host of a Teams workflow has a
+//! variable part, so the check compares the end of the parsed host (see [`TEAMS_HOSTS`]). A generic
 //! webhook can use any `http` or `https` URL. Mothtrap makes the Telegram URL from the bot token,
 //! and the URL starts with `https://api.telegram.org/bot`. A PagerDuty URL is one of two fixed URLs.
 //! The send checks these URLs the same way.
@@ -38,6 +40,29 @@ const DISCORD_PREFIXES: &[&str] = &[
     "https://ptb.discord.com/api/webhooks/",
     "https://canary.discord.com/api/webhooks/",
 ];
+
+const GOOGLE_CHAT_PREFIXES: &[&str] = &["https://chat.googleapis.com/v1/spaces/"];
+
+/// The ends of the hosts of a Power Automate workflow, from the firewall list of Microsoft for the
+/// trigger of a request:
+/// <https://learn.microsoft.com/en-us/power-automate/ip-address-configuration>. Each one starts with
+/// a dot, so `evil-logic.azure.com` and `logic.azure.com.example.com` do not match.
+const TEAMS_HOSTS: &[&str] = &[
+    ".api.powerplatform.com",
+    ".logic.azure.com",
+    // The clouds of the United States government: GCC, GCC High and DoD.
+    ".api.gov.powerplatform.microsoft.us",
+    ".api.high.powerplatform.microsoft.us",
+    ".api.appsplatform.us",
+    ".logic.azure.us",
+    // The cloud of 21Vianet in China.
+    ".api.powerplatform.partner.microsoftonline.cn",
+    ".logic.azure.cn",
+];
+
+/// The steps to get the URL of a Teams workflow.
+const TEAMS_STEPS: &str = "In Teams, open the menu (...) of the channel and click Workflows. Select \"Send webhook \
+                           alerts to a channel\", save the workflow, and copy its webhook URL.";
 
 /// Mothtrap builds the Telegram URL from the bot token. The check keeps the fixed host.
 const TELEGRAM_PREFIXES: &[&str] = &["https://api.telegram.org/bot"];
@@ -173,6 +198,7 @@ pub async fn error(channel_type: ChannelType, url: &str) -> laravel::Result<Opti
 pub async fn inspect(channel_type: ChannelType, url: &str) -> laravel::Result<Result<CheckedUrl, Refused>> {
     let prefixes = match channel_type {
         ChannelType::Slack => SLACK_PREFIXES,
+        ChannelType::GoogleChat => GOOGLE_CHAT_PREFIXES,
         ChannelType::Discord => DISCORD_PREFIXES,
         ChannelType::Telegram => TELEGRAM_PREFIXES,
         ChannelType::PagerDuty => PAGERDUTY_PREFIXES,
@@ -181,6 +207,12 @@ pub async fn inspect(channel_type: ChannelType, url: &str) -> laravel::Result<Re
 
     if !prefixes.is_empty() && !prefixes.iter().any(|prefix| url.starts_with(prefix)) {
         return Ok(Err(Refused::new(format!("The URL must start with {}.", prefixes[0]))));
+    }
+
+    if channel_type == ChannelType::Teams
+        && let Some(refused) = teams_refusal(url)
+    {
+        return Ok(Err(refused));
     }
 
     let scheme_error = || Err(Refused::new("The URL must start with http:// or https://."));
@@ -230,6 +262,31 @@ pub async fn inspect(channel_type: ChannelType, url: &str) -> laravel::Result<Re
         url: parsed,
         pin: Some(Pin { host, port, addresses }),
     }))
+}
+
+/// Why the URL is not the URL of a Teams workflow. It reads the host that the HTTP client reads.
+fn teams_refusal(url: &str) -> Option<Refused> {
+    let parsed = Url::parse(url).ok().filter(|parsed| parsed.scheme() == "https");
+    let host = parsed.as_ref().and_then(Url::host_str).unwrap_or_default();
+
+    if TEAMS_HOSTS
+        .iter()
+        .any(|end| host.strip_suffix(end).is_some_and(|start| !start.is_empty()))
+    {
+        return None;
+    }
+
+    // The URLs of the Office 365 connectors.
+    if host.ends_with(".webhook.office.com") || matches!(host, "outlook.office.com" | "outlook.office365.com") {
+        return Some(Refused::new(format!(
+            "Microsoft retired this type of webhook in May 2026, so Teams does not show its messages. Make a \
+             workflow. {TEAMS_STEPS}"
+        )));
+    }
+
+    Some(Refused::new(format!(
+        "The URL must be the https:// webhook URL of a Teams workflow. {TEAMS_STEPS}"
+    )))
 }
 
 fn literal(url: Url, address: IpAddr, allow_private: bool) -> Result<CheckedUrl, Refused> {

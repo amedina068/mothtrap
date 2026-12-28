@@ -916,3 +916,55 @@ fn the_tokens_of_an_allowed_object_are_filtered() {
         json!({"access": FILTERED, "refresh": "daily", "count": 2})
     );
 }
+
+/// The URL of a Teams workflow has its secret in `sig`, and the URL of Google Chat has it in `token`.
+/// A log line or an error text can hold the URL in more than one form.
+#[test]
+fn the_secret_of_a_teams_or_google_chat_webhook_never_stays() {
+    let sig = ["AbC-dEf", "_123ghiJKL456mnoPQR789stuVWX0yzABC"].concat();
+    let token = ["tOkEnAbC", "dEf_123-ghiJKL456mnoPQR789stu"].concat();
+    let encode = |text: &str| {
+        text.bytes()
+            .map(|byte| match byte {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => char::from(byte).to_string(),
+                _ => format!("%{byte:02X}"),
+            })
+            .collect::<String>()
+    };
+    let workflow = "triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0";
+    let urls = [
+        format!("https://default0a1b.c2.environment.api.powerplatform.com:443/workflows/0a1b/{workflow}&sig={sig}"),
+        format!("https://prod-12.westus.logic.azure.com:443/workflows/0a1b/{workflow}&sig={sig}"),
+        format!("https://chat.googleapis.com/v1/spaces/AAAAbCdEfGh/messages?key={sig}&token={token}%3D"),
+    ];
+
+    for url in urls {
+        for form in [
+            url.clone(),
+            url.replace('&', "\\u0026"),
+            url.replace('&', "&amp;"),
+            url.replace('/', "\\/"),
+            encode(&url),
+            encode(&encode(&url)),
+        ] {
+            for text in [
+                format!("POST {form} failed (400), stop"),
+                format!("{{\"url\":\"{form}\"}}"),
+                format!("Get \"{form}\": dial tcp"),
+                format!("https://proxy.test/?u={form}"),
+            ] {
+                let scrubbed = message(&text);
+                assert!(!scrubbed.contains(&sig) && !scrubbed.contains(&token), "{scrubbed}");
+            }
+        }
+
+        let data = json!({"url": url, "method": "POST"});
+        let scrubbed = scrub(json!({
+            "request": {"url": url, "method": "POST"},
+            "breadcrumbs": [{"timestamp": "2026-12-24T10:39:59.000000Z", "level": "info", "type": "http", "data": data}],
+            "extra": {"hook": url},
+        }))
+        .to_string();
+        assert!(!scrubbed.contains(&sig) && !scrubbed.contains(&token), "{scrubbed}");
+    }
+}

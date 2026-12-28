@@ -13,6 +13,9 @@ use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
 const SLACK_URL: &str = "https://hooks.slack.com/services/T01ABCDEFGH/B01ABCDEFGH/slack-token-123";
+const TEAMS_URL: &str = "https://default0a1b.c2.environment.api.powerplatform.com:443/workflows/0a/triggers/manual/paths/invoke?api-version=1&sv=1.0&sig=teams-token-321";
+const GOOGLE_CHAT_URL: &str =
+    "https://chat.googleapis.com/v1/spaces/AAAA/messages?key=chat-key-654&token=chat-token-654";
 const DISCORD_URL: &str = "https://discord.com/api/webhooks/1/discord-token-456";
 const WEBHOOK_URL: &str = "https://hooks.example.com/mothtrap?token=hook-token-789";
 const SIGNING_SECRET: &str = "whsec_signing-secret-000";
@@ -87,7 +90,16 @@ async fn an_admin_adds_each_channel_type(app: Application) -> laravel::Result<()
         .equals("channels.1.editable.secret", json!({ "value": null, "set": true }))
         .equals(
             "types",
-            json!(["email", "slack", "discord", "telegram", "pagerduty", "webhook"]),
+            json!([
+                "email",
+                "slack",
+                "teams",
+                "google_chat",
+                "discord",
+                "telegram",
+                "pagerduty",
+                "webhook"
+            ]),
         )
         .equals("can.manage", true);
 
@@ -409,6 +421,8 @@ async fn an_invalid_form_does_not_flash_a_secret_field(app: Application) -> lara
         checked,
         [
             "slack.url",
+            "teams.url",
+            "google_chat.url",
             "discord.url",
             "telegram.bot_token",
             "pagerduty.routing_key",
@@ -444,6 +458,8 @@ async fn an_invalid_update_does_not_flash_the_new_url(app: Application) -> larav
 fn secret_value(kind: &str, field: &str) -> &'static str {
     match (kind, field) {
         ("slack", "url") => SLACK_URL,
+        ("teams", "url") => TEAMS_URL,
+        ("google_chat", "url") => GOOGLE_CHAT_URL,
         ("discord", "url") => DISCORD_URL,
         ("webhook", "url") => WEBHOOK_URL,
         ("telegram", "bot_token") => "123456789:telegram-secret-token-ABCDEFGHIJKLMNOP",

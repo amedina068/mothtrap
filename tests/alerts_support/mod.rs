@@ -155,6 +155,8 @@ pub fn fake_http(app: &Application) -> std::sync::Arc<WebhookHttp> {
     let http = app.swap(WebhookHttp::fake());
     http.dns("hooks.example.com", &["93.184.215.14"])
         .dns("hooks.slack.com", &["54.230.1.1"])
+        .dns("default0a1b.c2.environment.api.powerplatform.com", &["20.42.0.1"])
+        .dns("chat.googleapis.com", &["142.250.72.10"])
         .dns("discord.com", &["162.159.128.233"])
         .dns("api.telegram.org", &["149.154.167.220"])
         .dns("events.pagerduty.com", &["44.237.196.34"])

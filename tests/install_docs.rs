@@ -200,7 +200,14 @@ fn the_readme_links_the_guides_and_plans_no_shipped_feature() {
         .and_then(|rest| rest.split("\n## ").next())
         .expect("the Planned section exists");
 
-    for shipped in ["GitHub", "Linear", "deploy", "allowed origins", "Telegram"] {
+    for shipped in [
+        "GitHub",
+        "Linear",
+        "deploy",
+        "allowed origins",
+        "Telegram",
+        "Microsoft Teams",
+    ] {
         assert!(!planned.contains(shipped), "{shipped}");
     }
 }

@@ -3,7 +3,7 @@
 //! `tests/Feature/Alerts/AlertMessageInjectionTest.php` and `AlertMailTextTest.php`.
 
 use app::alerts::message::{AlertMessage, EventPart, IssuePart, ProjectPart, RulePart};
-use app::alerts::senders::{discord, pagerduty, slack, telegram};
+use app::alerts::senders::{discord, google_chat, pagerduty, slack, teams, telegram};
 use app::mail::alert_mail::AlertMail;
 use app::models::{IssueId, ProjectId};
 use laravel::mail;
@@ -177,6 +177,79 @@ fn pagerduty_keeps_a_hostile_title_in_the_text_fields() {
     }
 }
 
+/// Each text of a JSON value, with the names of the keys that lead to it.
+fn texts(value: &Value, path: &str) -> Vec<(String, String)> {
+    match value {
+        Value::String(text) => vec![(path.to_owned(), text.clone())],
+        Value::Array(items) => items.iter().flat_map(|item| texts(item, path)).collect(),
+        Value::Object(map) => map
+            .iter()
+            .flat_map(|(key, value)| texts(value, &format!("{path}.{key}")))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// A `TextRun` does not read markdown, so the hostile text can be in it as it is. No other element has
+/// a text, and no `msteams` object makes a mention.
+#[laravel::test]
+fn teams_shows_a_hostile_title_as_plain_text() {
+    let mut alert = hostile();
+    alert.event.as_mut().unwrap().environment =
+        Some("<at>all</at>\n{{DATE(2026-12-11T10:00:00Z)}} {{ name }}".to_owned());
+    let payload = teams::payload(&alert);
+    let card = &payload["attachments"][0]["content"];
+
+    assert!(card.get("msteams").is_none());
+    for element in card["body"].as_array().unwrap() {
+        assert_eq!(element["type"], "RichTextBlock");
+        for inline in element["inlines"].as_array().unwrap() {
+            assert_eq!(inline["type"], "TextRun");
+            assert!(inline.get("selectAction").is_none());
+        }
+    }
+    let body = texts(&card["body"], "");
+    assert!(body.iter().any(|(_, text)| text == HOSTILE));
+    assert!(
+        body.iter()
+            .any(|(_, text)| text == "<at>all</at> { {DATE(2026-12-11T10:00:00Z)}} {{ name }}")
+    );
+    assert_eq!(
+        card["actions"],
+        json!([{ "type": "Action.OpenUrl", "title": "Open the issue", "url": "http://localhost:8080/projects/1/issues/7" }])
+    );
+}
+
+/// The text of a card is HTML, and the message has no `text`, which reads the markup of Chat.
+#[laravel::test]
+fn google_chat_shows_a_hostile_title_as_plain_text() {
+    let mut alert = hostile();
+    alert.issue.as_mut().unwrap().title = format!("<users/all> {HOSTILE}");
+    let payload = google_chat::payload(&alert);
+
+    assert!(payload.get("text").is_none());
+    let fallback = payload["fallbackText"].as_str().unwrap();
+    assert!(
+        fallback.starts_with("New issue in Checkout: ‹users/all› "),
+        "{fallback}"
+    );
+    assert!(!fallback.contains(['<', '>']), "{fallback}");
+
+    let texts = texts(&payload["cardsV2"], "");
+    let widgets: Vec<&String> = texts
+        .iter()
+        .filter(|(path, _)| path.rsplit('.').next() == Some("text"))
+        .map(|(_, text)| text)
+        .collect();
+    assert!(widgets[0].starts_with("<b>New issue in Checkout</b><br>&lt;users/all&gt; &lt;!channel&gt;"));
+    assert!(widgets[0].contains("&amp; `x` *bold* &lt;b&gt;html&lt;/b&gt;"));
+    for text in widgets {
+        let rest = text.replace("<b>", "").replace("</b>", "").replace("<br>", "");
+        assert!(!rest.contains(['<', '>']), "{text}");
+    }
+    assert!(texts.iter().any(|(_, text)| text == "1.0`&lt;@U1&gt;`"));
+}
+
 #[laravel::test]
 fn the_email_shows_a_hostile_title_as_plain_text() {
     let text = AlertMail::new(hostile()).text();
@@ -282,6 +355,41 @@ fn each_channel_shows_the_count_of_the_held_alerts_with_a_link() {
             { "href": url, "text": "Open the issue list" },
             { "href": issue_url, "text": "fatal: Bad](https://evil.example.com) <b> Open the issue" },
         ])
+    );
+
+    let teams = teams::payload(&alert);
+    let card = &teams["attachments"][0]["content"];
+    assert_eq!(card["body"][0]["inlines"][0]["text"], headline);
+    assert_eq!(
+        card["body"][3]["inlines"],
+        json!([
+            { "type": "TextRun", "text": "fatal: " },
+            {
+                "type": "TextRun",
+                "text": "Bad](https://evil.example.com) <b> Open the issue",
+                "selectAction": { "type": "Action.OpenUrl", "url": issue_url },
+            },
+        ])
+    );
+    assert_eq!(card["actions"][0]["title"], "Open the issue list");
+    assert_eq!(card["actions"][0]["url"], url);
+
+    let google_chat = google_chat::payload(&alert);
+    let widgets = &google_chat["cardsV2"][0]["card"]["sections"][0]["widgets"];
+    assert!(
+        google_chat["fallbackText"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("{headline}: "))
+    );
+    assert_eq!(widgets[1]["decoratedText"]["topLabel"], "Rule");
+    assert_eq!(
+        widgets[2]["textParagraph"]["text"],
+        format!("fatal: <a href=\"{issue_url}\">Bad](https://evil.example.com) &lt;b&gt; Open the issue</a>")
+    );
+    assert_eq!(
+        widgets[3]["buttonList"]["buttons"],
+        json!([{ "text": "Open the issue list", "onClick": { "openLink": { "url": url } } }])
     );
 
     let mail = AlertMail::new(alert.clone()).text();

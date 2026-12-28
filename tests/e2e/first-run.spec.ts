@@ -163,7 +163,9 @@ test('a new instance goes from setup to the first event and an alert channel', a
     await expect(menu.getByRole('link', { name: 'Setup guide' })).toBeVisible();
 
     // The server sends no email, so the guide asks for a webhook.
-    const target = page.getByLabel('Slack, Discord or other webhook URL');
+    const target = page.getByLabel(
+        'Slack, Teams, Google Chat, Discord or other webhook URL',
+    );
     await target.fill('oncall@example.com');
     await target.press('Enter');
     await expect(target).toHaveAccessibleDescription(
@@ -363,7 +365,9 @@ test('a webhook gets the new errors with no other step', async ({ page }) => {
         // 4. The setup guide adds a new channel, and shows it with its test.
         await removeChannels(page, second.id);
         await page.goto(`/projects/${second.id}/first-event`);
-        const target = page.getByLabel('Slack, Discord or other webhook URL');
+        const target = page.getByLabel(
+            'Slack, Teams, Google Chat, Discord or other webhook URL',
+        );
         await target.fill(hook.url);
         await target.press('Enter');
         const channels = page.getByRole('list', {

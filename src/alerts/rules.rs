@@ -8,7 +8,7 @@ use crate::alerts::senders::url::{MAX_URL_LENGTH, stored_url};
 use crate::alerts::senders::{ChannelType, pagerduty, telegram};
 use crate::alerts::webhook_url;
 
-/// The SSRF check of a Slack, Discord or webhook URL.
+/// The check of a webhook URL: the host of the service, and the SSRF guard.
 pub struct WebhookUrlRule(pub ChannelType);
 
 impl ValidationRule for WebhookUrlRule {

@@ -1,14 +1,16 @@
-//! The six channel types. Each type owns its validation, its stored config, its form fields and
+//! The channel types. Each type owns its validation, its stored config, its form fields and
 //! its send. To add a type, add a variant to [`ChannelType`] and a module here.
 //!
-//! The Slack, Discord, Telegram, PagerDuty and generic webhook types post JSON to a URL. They send
-//! only through [`url::post_checked`], which checks the URL again and pins the connection (see
+//! The chat types, PagerDuty and the generic webhook type post JSON to a URL. They send only
+//! through [`url::post_checked`], which checks the URL again and pins the connection (see
 //! `alerts::webhook_url`). A test in `tests/alerts/architecture.rs` keeps it that way.
 
 pub mod discord;
 pub mod email;
+pub mod google_chat;
 pub mod pagerduty;
 pub mod slack;
+pub mod teams;
 pub mod telegram;
 pub mod url;
 pub mod webhook;
@@ -32,6 +34,8 @@ pub const EMAIL_FIX: &str = crate::services::mail_health::FIX;
 pub enum ChannelType {
     Email,
     Slack,
+    Teams,
+    GoogleChat,
     Discord,
     Telegram,
     #[serde(rename = "pagerduty")]
@@ -41,9 +45,11 @@ pub enum ChannelType {
 
 impl ChannelType {
     /// The types in the order of the buttons of the form.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Email,
         Self::Slack,
+        Self::Teams,
+        Self::GoogleChat,
         Self::Discord,
         Self::Telegram,
         Self::PagerDuty,
@@ -58,6 +64,8 @@ impl ChannelType {
         match self {
             Self::Email => "email",
             Self::Slack => "slack",
+            Self::Teams => "teams",
+            Self::GoogleChat => "google_chat",
             Self::Discord => "discord",
             Self::Telegram => "telegram",
             Self::PagerDuty => "pagerduty",
@@ -68,17 +76,30 @@ impl ChannelType {
     /// Whether the form of the type has a URL field. Telegram and PagerDuty have a fixed
     /// host, so their forms have no URL.
     pub fn uses_url(self) -> bool {
-        matches!(self, Self::Slack | Self::Discord | Self::Webhook)
+        matches!(
+            self,
+            Self::Slack | Self::Teams | Self::GoogleChat | Self::Discord | Self::Webhook
+        )
     }
 
     /// The name of the destination in an error text.
     pub fn destination(self) -> &'static str {
         match self {
             Self::Slack => "Slack",
+            Self::Teams => "Microsoft Teams",
+            Self::GoogleChat => "Google Chat",
             Self::Discord => "Discord",
             Self::Telegram => "Telegram",
             Self::PagerDuty => "PagerDuty",
             _ => "The webhook",
+        }
+    }
+
+    /// What a person can do after the destination refused a message with this 4xx status.
+    pub fn refusal_fix(self, status: u16) -> &'static str {
+        match self {
+            Self::Teams => teams::refusal_fix(status),
+            _ => "Check the webhook URL.",
         }
     }
 
@@ -139,6 +160,8 @@ impl ChannelType {
         let sent = match self {
             Self::Email => email::send(channel, message).await,
             Self::Slack => url::send_json(self, channel, &slack::payload(message), Vec::new()).await,
+            Self::Teams => url::send_json(self, channel, &teams::payload(message), Vec::new()).await,
+            Self::GoogleChat => url::send_json(self, channel, &google_chat::payload(message), Vec::new()).await,
             Self::Discord => url::send_json(self, channel, &discord::payload(message), Vec::new()).await,
             Self::Telegram => telegram::send(channel, message).await,
             Self::PagerDuty => return pagerduty::send(channel, message).await,
