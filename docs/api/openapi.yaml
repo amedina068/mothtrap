@@ -2226,6 +2226,9 @@ paths:
                                   source_map_skipped:
                                     type: boolean
                                     description: 'True when the ingest did not read the source map of the frame, because the maps of the event are over 50 MB. The other frames do not have this field.'
+                                  inline_script:
+                                    type: boolean
+                                    description: 'True for a frame of an inline script. Its file is the URL of the page that has the script. The other frames do not have this field.'
                                 required:
                                   - filename
                                   - abs_path
@@ -3640,6 +3643,9 @@ paths:
                                   source_map_skipped:
                                     type: boolean
                                     description: 'True when the ingest did not read the source map of the frame, because the maps of the event are over 50 MB. The other frames do not have this field.'
+                                  inline_script:
+                                    type: boolean
+                                    description: 'True for a frame of an inline script. Its file is the URL of the page that has the script. The other frames do not have this field.'
                                 required:
                                   - filename
                                   - abs_path

@@ -345,6 +345,11 @@ pub fn error_event(id: &str, ty: &str, function: &str, line: u64) -> Value {
 
 /// The two hashes of v0.9.2 for the event.
 pub fn old_hashes(event: &Value) -> (String, Option<String>) {
+    hashes_of(event, Version::One)
+}
+
+/// The two hashes of the event in a version of the rules.
+fn hashes_of(event: &Value, version: Version) -> (String, Option<String>) {
     let received = Received {
         event_id: new_id(),
         received_at: time(T0),
@@ -357,15 +362,21 @@ pub fn old_hashes(event: &Value) -> (String, Option<String>) {
         sent_at: None,
     };
     let normalized = mothtrap::normalize(event, &batch, &received).expect("a valid event");
-    grouping::hashes(&normalized, Version::One)
+    grouping::hashes(&normalized, version)
 }
 
 /// The SQL that gives an issue the hashes of v0.9.2 for the event.
 pub fn old_hashes_sql(event: &Value, issue: i64) -> String {
-    let (fingerprint, secondary) = old_hashes(event);
+    hashes_sql(event, issue, Version::One)
+}
+
+/// Gives the issue the hashes that a version of the rules makes from the event.
+pub fn hashes_sql(event: &Value, issue: i64, version: Version) -> String {
+    let (fingerprint, secondary) = hashes_of(event, version);
     let secondary = secondary.map_or_else(|| "NULL".to_owned(), |hash| format!("'{hash}'"));
     format!(
-        "UPDATE issues SET fingerprint = '{fingerprint}', secondary_hash = {secondary}, grouping_version = 1 WHERE id = {issue}"
+        "UPDATE issues SET fingerprint = '{fingerprint}', secondary_hash = {secondary}, grouping_version = {} WHERE id = {issue}",
+        version.number()
     )
 }
 

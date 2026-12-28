@@ -330,6 +330,10 @@ pub struct Frame {
 
 /// What the ingest knows about a frame until the event has its issue.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each fact comes from its own step of the ingest"
+)]
 pub struct FrameNotes {
     /// The server, and not the SDK, says that the frame is not code of the app: it is the entry
     /// script of a framework, native code with no file, or code of the bundler. Version 1 of the
@@ -338,6 +342,9 @@ pub struct FrameNotes {
     /// The bundler wrote the code of the frame, for example the code of Vite around `import()`. The
     /// next build can put it into another file, so its file does not decide the issue.
     pub bundler: bool,
+    /// The code is in the HTML of a page (`is_inline_script`), so the URL of the frame is the URL of
+    /// that page.
+    pub inline_script: bool,
     /// A source map gave the place of the frame but no name, and `function` is a name of the build.
     pub build_name: bool,
     /// The functions and the classes around the line in the original source of the map.

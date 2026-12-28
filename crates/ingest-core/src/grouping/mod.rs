@@ -13,6 +13,11 @@
 //!    in-app flags changed.
 //! 3. The exception type plus the normalized message.
 //!
+//! Version 3 is version 2 for an inline script: its page does not count, and its column does. Only an event
+//! whose default hash of version 2 reads such a frame has it. Each other event stays in version 2, so it
+//! keeps its hash and never looks for an issue of version 2 with another hash. An event of version 3 also
+//! has its hashes of version 2 (`Grouping::version_2`), which find the issue from before.
+//!
 //! The hashes are SHA-256 as 64 lowercase hex characters. The input of each default hash starts with
 //! the version, so a hash of version 2 is never a hash of version 1.
 //!
@@ -43,17 +48,28 @@ pub enum Version {
     One,
     /// One cause is one issue.
     Two,
+    /// Version 2 for an event of an inline script: the page does not count, and the column does.
+    Three,
 }
 
 impl Version {
-    /// The version of each new event.
+    /// The version of each new event with no frame of an inline script.
     pub const CURRENT: Self = Self::Two;
+
+    /// The version of an event, from its hashes of version 2 (`Grouping::version_2`).
+    pub const fn of(version_2: Option<&Hashes>) -> Self {
+        match version_2 {
+            Some(_) => Self::Three,
+            None => Self::CURRENT,
+        }
+    }
 
     /// The value of `issues.grouping_version`.
     pub const fn number(self) -> i16 {
         match self {
             Self::One => 1,
             Self::Two => 2,
+            Self::Three => 3,
         }
     }
 }
@@ -72,6 +88,8 @@ pub struct Grouping {
     /// The hash of all the frames. `None` for an event with a fingerprint
     /// from the SDK, or with no frames.
     pub secondary_hash: Option<String>,
+    /// The two hashes of version 2, when the event has other hashes in version 3.
+    pub version_2: Option<Hashes>,
     /// `issues.title`: `Type: value` of the last exception, or the message.
     pub title: String,
     /// `issues.culprit`: the newest in-app frame, or the transaction.
@@ -79,6 +97,19 @@ pub struct Grouping {
     /// The level of the event.
     pub level: Level,
 }
+
+impl Grouping {
+    /// The version of the hashes.
+    pub const fn version(&self) -> Version {
+        Version::of(self.version_2.as_ref())
+    }
+}
+
+/// The fingerprint and the secondary hash.
+pub type Hashes = (String, Option<String>);
+
+/// The culprit of an inline script with no name of a function. Its module is the path of one page.
+pub const INLINE_SCRIPT: &str = "Inline script";
 
 /// The start of a PHP 8.4 closure name.
 const CLOSURE_PREFIX: &str = "{closure:";
@@ -88,10 +119,19 @@ const CLOSURE: &str = "{closure}";
 
 /// Computes the hashes, the title and the culprit of an event.
 pub fn group(event: &Event) -> Grouping {
-    let (fingerprint, secondary_hash) = hashes(event, Version::CURRENT);
+    let version_2 = hashes(event, Version::Two);
+    let version_3 = version_2::reads_a_page(event)
+        .then(|| hashes(event, Version::Three))
+        // A fingerprint of the app has the same hash in each version.
+        .filter(|version_3| *version_3 != version_2);
+    let ((fingerprint, secondary_hash), version_2) = match version_3 {
+        Some(version_3) => (version_3, Some(version_2)),
+        None => (version_2, None),
+    };
     Grouping {
         fingerprint,
         secondary_hash,
+        version_2,
         title: title(event),
         culprit: culprit(event),
         level: event.level,
@@ -134,17 +174,17 @@ impl Old {
     }
 
     /// The fingerprint and the secondary hash of version 1.
-    pub fn hashes(&self) -> (String, Option<String>) {
+    pub fn hashes(&self) -> Hashes {
         hashes(&self.0, Version::One)
     }
 }
 
-/// The fingerprint and the secondary hash. A fingerprint of the app has the same hash in the two
-/// versions, because the version changes only the default hash.
-pub fn hashes(event: &Event, version: Version) -> (String, Option<String>) {
+/// The fingerprint and the secondary hash. A fingerprint of the app has the same hash in each
+/// version, because the version changes only the default hash.
+pub fn hashes(event: &Event, version: Version) -> Hashes {
     let (default_hash, frames_hash) = match version {
         Version::One => default_hashes(event),
-        Version::Two => version_2::hashes(event),
+        Version::Two | Version::Three => version_2::hashes(event, version),
     };
     match &event.fingerprint {
         Some(parts) if !parts.is_empty() => {
@@ -373,6 +413,7 @@ fn title(event: &Event) -> String {
 }
 
 /// The function, else the module, else the file of the newest in-app frame. Else the transaction.
+/// An inline script with no name of a function gives `INLINE_SCRIPT`.
 /// A function name of a build, for example `d5`, does not show. The name from the original source
 /// does, for example `CartStore.load`.
 pub fn culprit(event: &Event) -> Option<String> {
@@ -391,6 +432,11 @@ pub fn culprit(event: &Event) -> Option<String> {
         .and_then(|frame| {
             if let Some(name) = frame.notes.scope.as_ref().and_then(Scope::name) {
                 return Some(name);
+            }
+            let function = frame.function.as_deref().unwrap_or_default();
+            // `openCart/<` of Firefox has no name of its own, but it tells the function around it.
+            if frame.notes.inline_script && has_no_name(function) && !function.ends_with("/<") {
+                return Some(INLINE_SCRIPT.to_owned());
             }
             frame
                 .function

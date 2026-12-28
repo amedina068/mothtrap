@@ -138,7 +138,7 @@ On a regression, Rust sets `level` to the level of the event that opened the iss
 | `project_id` | `integer` | `bigint` | no | Rust | |
 | `fingerprint` | `varchar` | `character varying(64)` | no | Rust | The SHA-256 of the grouping input, as 64 lowercase hex characters. Unique in a project. |
 | `secondary_hash` | `varchar` | `character varying(64)` | yes | Rust | The SHA-256 of all the frames. An event that matches the fingerprint or the secondary hash joins the issue. |
-| `grouping_version` | `integer` | `smallint` | no | Rust | The version of the grouping rules that made `fingerprint` and `secondary_hash`: `1` until v0.9.2, then `2`. The next event of an issue with an older version gives the issue the new hashes (`ARCHITECTURE.md`, "Grouping"). |
+| `grouping_version` | `integer` | `smallint` | no | Rust | The version of the grouping rules that made `fingerprint` and `secondary_hash`: `1` until v0.9.2, then `2`. An error of an inline script has `3`. The next event of an issue with an older version gives the issue the new hashes (`ARCHITECTURE.md`, "Grouping"). |
 | `title` | `varchar` | `character varying(1024)` | no | Rust | Set at insert. For an exception: `Type: message`. |
 | `culprit` | `varchar` | `character varying(1024)` | yes | Rust | Set at insert. The function or the route of the top in-app frame. |
 | `level` | `varchar` | `character varying(16)` | no | Rust | The level of the most severe event since the insert or since the last regression (see "The level of an issue"). `fatal`, `critical`, `error`, `warning`, `info`, or `debug`. The severity of `critical` is between `error` and `fatal`. |
@@ -270,7 +270,7 @@ If Rust refuses a request before it reads the body, the request counts as 1 even
 
 ### `discarded_groups`
 
-The errors that a user deleted with "Delete and discard". Laravel inserts the row in the transaction of the delete. When an event matches no issue, Rust looks for its group here, by the fingerprint and then by the secondary hash. When a group matches, Rust adds the event to `events` and stores nothing else. A delete of the row stops the discard. The row keeps the title and the culprit until then. An event of an existing issue never reads this table.
+The errors that a user deleted with "Delete and discard". Laravel inserts the row in the transaction of the delete. When an event matches no issue, Rust looks for its group here, by the fingerprint and then by the secondary hash. When a group matches, Rust adds the event to `events` and stores nothing else. A delete of the row stops the discard. The row keeps the title and the culprit until then. An event of an existing issue does not read this table, unless it is an event of an inline script (`ARCHITECTURE.md`, "Grouping").
 
 | Column | SQLite | Postgres | Null | Writer | Notes |
 |---|---|---|---|---|---|
@@ -278,7 +278,7 @@ The errors that a user deleted with "Delete and discard". Laravel inserts the ro
 | `project_id` | `integer` | `bigint` | no | Laravel | Foreign key to `projects`, cascade on delete. Unique with `fingerprint`. |
 | `fingerprint` | `varchar` | `character varying(64)` | no | Laravel, Rust | The fingerprint of the deleted issue. |
 | `secondary_hash` | `varchar` | `character varying(64)` | yes | Laravel, Rust | The secondary hash of the deleted issue. Index with `project_id`. |
-| `grouping_version` | `integer` | `smallint` | no | Laravel, Rust | The version of the rules that made the two hashes. The next event of a group with an older version gives it the new hashes, as for an issue. |
+| `grouping_version` | `integer` | `smallint` | no | Laravel, Rust | The version of the rules that made the two hashes. The next event of a group with version 1 gives it the hashes of version 2. A group with version 2 keeps its hashes, also when the event is of an inline script. |
 | `title` | `varchar` | `character varying(1024)` | no | Laravel | A copy of the column of the deleted issue. |
 | `culprit` | `varchar` | `character varying(1024)` | yes | Laravel | A copy of the column of the deleted issue. |
 | `level` | `varchar` | `character varying(16)` | no | Laravel | A copy of the column of the deleted issue. |

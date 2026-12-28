@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ingest_core::finish::finish;
+use ingest_core::grouping::Hashes;
 use ingest_core::model::{Endpoint, Level};
 use ingest_core::normalize::Received;
 use ingest_core::normalize::mothtrap::{self, Batch};
@@ -62,7 +63,7 @@ fn signature(data: &Value) -> Option<Signature> {
 }
 
 /// The hashes that select the issue, and the level, the release and the environment that count.
-type Issue = (String, Option<String>, Level, Option<String>, Option<String>);
+type Issue = (Hashes, Option<Hashes>, Level, Option<String>, Option<String>);
 
 /// The result of the worker with the maps. `None` when the worker drops the event.
 fn issue(data: &Value, maps: Option<&Arc<SourceMap>>) -> Option<Issue> {
@@ -77,8 +78,8 @@ fn issue(data: &Value, maps: Option<&Arc<SourceMap>>) -> Option<Issue> {
     };
     let (event, grouping) = finish(event, &scrubber()).ok()?;
     Some((
-        grouping.fingerprint,
-        grouping.secondary_hash,
+        (grouping.fingerprint, grouping.secondary_hash),
+        grouping.version_2,
         event.level,
         event.release,
         event.environment,
@@ -221,7 +222,19 @@ fn events() -> Vec<Value> {
     );
     marked["fingerprint"] = json!(["{{ default }}", "pay"]);
 
+    // An inline script that calls a file. The variants also change the page and the frame.
+    let page = "https://shop.example.com/cart/12";
+    let mut inline = alone(
+        "javascript",
+        json!([
+            { "file": page, "abs_path": page, "function": "", "line": 262, "column": 31 },
+            { "file": BUNDLE, "abs_path": BUNDLE, "function": "e", "line": 1, "column": 48 },
+        ]),
+    );
+    inline["request"] = json!({ "url": page });
+
     vec![
+        inline,
         error(
             "php",
             &json!([{ "file": "app/Pay.php", "abs_path": "/srv/app/Pay.php", "module": "App\\Pay", "function": "pay", "line": 9, "in_app": true }]),
@@ -271,7 +284,7 @@ fn one_signature_is_always_one_issue() {
             unsigned += 1;
             continue;
         };
-        fingerprints.extend(result.iter().flatten().map(|issue| issue.0.clone()));
+        fingerprints.extend(result.iter().flatten().map(|issue| issue.0.0.clone()));
         if let Some((first, expected)) = issues.get(&signature) {
             shared += 1;
             assert_eq!(expected, &result, "one signature and two issues:\n{first}\n{data}");

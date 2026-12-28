@@ -80,6 +80,11 @@ export type Frame = {
      * the maps of the event are over the limit of one event.
      */
     source_map_skipped?: boolean;
+    /**
+     * True for a frame of an inline script. Its file is the URL of the page
+     * that has the script.
+     */
+    inline_script?: boolean;
 };
 
 export type ExceptionValue = {

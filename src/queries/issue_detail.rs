@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
 
 use ingest_core::limits::MAX_TAGS;
+use ingest_core::normalize::mothtrap::is_inline_script;
 use laravel::db::{self, Driver, col};
 use laravel::prelude::*;
 use laravel::str::Uuid;
@@ -437,6 +438,7 @@ fn exceptions(payload: &Map<String, Value>, links: Option<&CodeLinks>) -> Vec<Va
         .map(|values| values.iter().rev().filter(|value| value.is_object()).cloned().collect())
         .unwrap_or_default();
     let stacktrace = payload.get("stacktrace");
+    let page = page_of_scripts(payload);
     let has_frames = stacktrace
         .and_then(|stacktrace| stacktrace.get("frames"))
         .and_then(Value::as_array)
@@ -459,29 +461,38 @@ fn exceptions(payload: &Map<String, Value>, links: Option<&CodeLinks>) -> Vec<Va
                 "value": field("value"),
                 "module": field("module"),
                 "mechanism": object(value.get("mechanism")),
-                "frames": frames(value.get("stacktrace").and_then(|stacktrace| stacktrace.get("frames")), links),
-                "raw_frames": raw_frames(value.get("raw_stacktrace")),
+                "frames": frames(value.get("stacktrace").and_then(|stacktrace| stacktrace.get("frames")), links, page),
+                "raw_frames": raw_frames(value.get("raw_stacktrace"), page),
             })
         })
         .collect()
 }
 
+/// The URL of the page, for an event whose frames can be of an inline script.
+fn page_of_scripts(payload: &Map<String, Value>) -> Option<&str> {
+    let of_a_browser = payload.get("platform").and_then(Value::as_str) == Some("javascript");
+    let request = payload.get("request").filter(|_| of_a_browser)?;
+    request.get("url")?.as_str()
+}
+
 /// The minified frames of a stack trace that the worker applied a source map to, the most recent
 /// call first, in the shape of `frames`. Null when the stack trace has no minified frames. A
 /// minified frame has no code link.
-fn raw_frames(raw_stacktrace: Option<&Value>) -> Value {
+fn raw_frames(raw_stacktrace: Option<&Value>, page: Option<&str>) -> Value {
     let frames = raw_stacktrace.and_then(|stacktrace| stacktrace.get("frames"));
     if frames.and_then(Value::as_array).is_none_or(Vec::is_empty) {
         return Value::Null;
     }
 
-    Value::Array(self::frames(frames, None))
+    Value::Array(self::frames(frames, None, page))
 }
 
 /// The frames with the most recent call first. The payload has the oldest frame first.
 /// `source_url` and `source_ref` are null when the frame has no code link. `source_map_skipped` is only on
 /// a frame whose source map the worker did not read, because the event was over its limit.
-fn frames(frames: Option<&Value>, links: Option<&CodeLinks>) -> Vec<Value> {
+/// `inline_script` is only on a frame of an inline script of the page. The rule runs at each read, so an
+/// old event has it too.
+fn frames(frames: Option<&Value>, links: Option<&CodeLinks>, page: Option<&str>) -> Vec<Value> {
     let Some(frames) = frames.and_then(Value::as_array) else {
         return Vec::new();
     };
@@ -513,6 +524,10 @@ fn frames(frames: Option<&Value>, links: Option<&CodeLinks>) -> Vec<Value> {
             });
             if truthy(frame.get("source_map_skipped")) {
                 fields["source_map_skipped"] = true.into();
+            }
+            let text = |key: &str| frame.get(key).and_then(Value::as_str);
+            if is_inline_script(page, text("abs_path"), text("filename"), text("module")) {
+                fields["inline_script"] = true.into();
             }
 
             fields

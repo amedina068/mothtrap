@@ -108,6 +108,22 @@ describe('frameLocation', () => {
         );
     });
 
+    it('says that the file of an inline script is a page', () => {
+        const inline = frame({
+            filename: 'https://shop.example.com/cart/12',
+            lineno: 262,
+            colno: 31,
+            inline_script: true,
+        });
+
+        expect(frameLocation(inline)).toBe(
+            'inline script in https://shop.example.com/cart/12:262:31',
+        );
+        expect(sourceLabel(inline)).toBe(
+            'Source of the inline script, line 262',
+        );
+    });
+
     it('falls back to the module, then to <unknown>', () => {
         expect(
             frameLocation(

@@ -384,7 +384,7 @@ The command `issues:unmute` ends a mute with a time (`actions::unmute_issues`). 
 
 The first delete also sets `projects.issues_deleted_at`. A project with no issue left then does not look like a new project, and the setup guide does not come back.
 
-**Discard.** "Delete and discard" also adds the hashes, the title and the culprit to `discarded_groups`, in the same transaction. They stay there until a person stops the discard. The ingest looks there only for an event that matches no issue, so a known error costs nothing more. It counts the event on the group and stores nothing. The event still uses the limits, because only the worker knows its group. The issue list says how many errors are discarded and how many events they had. Its link opens the page "Discarded errors", which has the list and one button to stop each discard.
+**Discard.** "Delete and discard" also adds the hashes, the title and the culprit to `discarded_groups`, in the same transaction. They stay there until a person stops the discard. The ingest looks there only for an event that matches no issue, so a known error costs nothing more. An event of an inline script is the exception (see "Grouping"). It counts the event on the group and stores nothing. The event still uses the limits, because only the worker knows its group. The issue list says how many errors are discarded and how many events they had. Its link opens the page "Discarded errors", which has the list and one button to stop each discard.
 
 ### Alert delivery
 
@@ -439,7 +439,7 @@ The ingest finds the issue of an event in this order:
 
 1. The fingerprint. The SDK `fingerprint` wins, and `{{ default }}` in it expands to the default hash.
 2. The secondary hash: the hash of all the frames. An event joins its issue when only the in-app flags changed.
-3. The hashes of the old rules, when the project has an issue from before the rules of today (`issues.grouping_version` is less than the version of the server).
+3. The hashes of the old rules. An event of an inline script has its hashes of version 2. When the project has an issue of version 1, each event also has its hashes of version 1.
 4. If no issue matches, the event makes a new issue.
 
 An issue of a Sentry or Rollbar SDK keeps its own fingerprint, so the same error from a Mothtrap SDK makes a new issue. The next event of an issue that still has a fingerprint of v0.3.3 also makes a new issue.
@@ -450,7 +450,15 @@ An issue of a Sentry or Rollbar SDK keeps its own fingerprint, so the same error
 - When an event has a new hash, the ingest computes its old hash and looks for the old issue (`ingest/store/old_issues.rs`). The old issue takes the new hash and the new version. It keeps its id, so it keeps its status, mute, comments, assignee, counts and links. It takes the title and the culprit of the event, because an issue with two causes can have the title of the other one. An event of a browser key can take only an old issue with the platform `javascript`, because each visitor can read the key. It does not change the title and the culprit. On another old issue, the event changes no hash and no title. It counts, and it can open a resolved issue again, as before the upgrade.
 - One old issue can have two causes. The first event takes the issue. The event of the other cause then finds no old issue, and it makes a new one.
 - The condition `grouping_version < ?` in the `UPDATE` lets only one writer take the issue. When two writers give one hash to two old issues on Postgres, the unique index refuses the second one. That event then goes to the first issue.
-- The worker asks the database one time for each project if it has old issues, and keeps the answer in memory. A project with no old issue never runs the old rules. An event of a known issue never runs them.
+- The worker asks the database one time for each project if it has issues of version 1, and keeps the answer in memory. A project with no such issue never runs the rules of version 1. An event of a known issue never runs them.
+
+**Version 3 is only for inline scripts.** In version 3, the page of an inline script does not count, and the column does. An event has version 3 only when the text of its default hash of version 2 has the page of an inline script. The code that makes this text also makes the decision (`version_2::Input`), so a frame that the hash skips has no effect. A part that can also be the part of a script file has no effect. So an event of version 3 cannot have the hash of an issue that has only script files, and a visitor cannot take such an issue. Each other event stays in version 2 and keeps its hash. So a new error of such an event looks for no old issue, and its cost does not change.
+
+- An event of version 3 also has its hashes of version 2 (`Grouping::version_2`). Each read below is a read of an index. When the event has an issue by the new hash, the ingest does at most two reads for a discarded page. When it has none, the ingest does at most four reads for an old issue and an old group. The first event of an old issue needs at most six. A project with issues of version 1 also needs the reads for these hashes. This cost has no end date, because the database cannot tell which issues of version 2 are of an inline script.
+- Before, each page had its own issue. The first event takes the issue of its page. The other old issues stay as they are, and get no events while this issue exists. After a delete with no discard, the old issues can get events again. If the page of the next event has an old issue, the event goes to that issue, which keeps its mute. Else it makes a new issue.
+- An event of version 3 takes an old issue only by an old default hash. The second hash has the frames that are not of the app, so it can find the issue of a file. Such an event counts on the issue, and the issue keeps its hashes. Without this rule, a visitor can change `in_app` in a copy of an event and take the issue.
+- A discarded group from an issue of one page keeps version 2, so it is only for this page. Its events stay discarded also when an issue has the new hash. A discarded group from an issue of version 3 is for all the pages. Then an event of a page with an old issue counts on the group, and the old issue does not come back.
+- The signature of the door has the hashes of version 2 too, because two pages can have two old issues.
 
 `projects.grouping_version` has no reader now. The column stays, because v0.9.2 reads it after a downgrade.
 
