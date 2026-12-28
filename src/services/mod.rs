@@ -34,6 +34,7 @@ pub mod sdk_snippets;
 pub mod server_key_in_browser;
 pub mod short_ids;
 pub mod source_maps;
+pub mod sso;
 pub mod suspect_commits;
 pub mod token_mask;
 pub mod two_factor;

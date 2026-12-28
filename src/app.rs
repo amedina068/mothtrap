@@ -15,6 +15,7 @@ use crate::services::heartbeats;
 use crate::services::local_rate_limit::LocalRateLimits;
 use crate::services::password_rules;
 use crate::services::proxy_trust::ProxyTrust;
+use crate::services::sso;
 use crate::{routes, view};
 
 laravel::db::migrations!(fn migrations = "database/migrations");
@@ -28,6 +29,7 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_config(|config, _| {
             crate::mail::services::configure(&mut config.mail);
+            sso::configure(&config.app.url, &mut config.social);
         })
         .with_services(|app| {
             crate::mail::services::register(app);
@@ -35,6 +37,13 @@ pub fn configure() -> ApplicationBuilder {
             app.instance(LocalRateLimits::default());
             app.instance(ProxyTrust::default());
             app.singleton(async |app| Ingest::from_config(app.config()).await);
+
+            let discovery = sso::Discovery::default();
+            app.social().extend(sso::PROVIDER, {
+                let discovery = discovery.clone();
+                move |config| sso::Oidc::new(discovery, config)
+            });
+            app.instance(discovery);
         })
         .with_ticks(|ticks, _| {
             // The ingest worker writes the spooled events to the database. Each run writes until
@@ -85,6 +94,11 @@ pub fn configure() -> ApplicationBuilder {
             ticks
                 .every(1.hours(), async || warn_old_env_names())
                 .name("old-env-names")
+                .immediately();
+            ticks
+                .every(1.hours(), async || warn_sso_setup())
+                .name("sso-setup")
+                .when(laravel::foundation::Host::is_server)
                 .immediately();
         })
         .with_views(|views, _| {
@@ -164,6 +178,18 @@ fn warn_old_env_names() {
 
     WARNED.call_once(|| {
         if let Some(message) = env_names::warning(&laravel::config().section::<Mothtrap>().old_env_names) {
+            tracing::warn!("{message}");
+        }
+    });
+}
+
+/// Logs one warning at start when the variables of single sign-on have a fault. The server starts,
+/// and the password login works.
+fn warn_sso_setup() {
+    static WARNED: std::sync::Once = std::sync::Once::new();
+
+    WARNED.call_once(|| {
+        if let Some(message) = sso::warning(&sso::setup()) {
             tracing::warn!("{message}");
         }
     });
