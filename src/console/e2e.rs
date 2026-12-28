@@ -192,8 +192,13 @@ fn migrate_fresh() -> laravel::Result<()> {
     Ok(())
 }
 
+/// The folder of the state files. The server of the single sign-on tests has its own seed, so it
+/// sets `MOTHTRAP_E2E_STATE_DIR`.
 fn state_dir() -> laravel::Result<PathBuf> {
-    let state = laravel::config().app.base_path.join("tests/e2e/.state");
+    let state = std::env::var_os("MOTHTRAP_E2E_STATE_DIR").map_or_else(
+        || laravel::config().app.base_path.join("tests/e2e/.state"),
+        PathBuf::from,
+    );
     std::fs::create_dir_all(&state)?;
 
     Ok(state)

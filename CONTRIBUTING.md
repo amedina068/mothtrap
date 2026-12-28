@@ -193,7 +193,7 @@ npx playwright install chromium   # one time
 npm run smoke
 ```
 
-`npm run smoke` builds the frontend. Then `playwright.config.ts` starts the app binary two times, on SQLite files in `tests/e2e/.state`. Before each start, a hidden command prepares the database: `mothtrap e2e:seed` seeds the demo data and the e2e records, and `mothtrap e2e:first-run fresh` makes an empty database for the first-run journey. The commands refuse to run without `MOTHTRAP_E2E=1` or on a database whose name does not contain `e2e`.
+`npm run smoke` builds the frontend. Then `playwright.config.ts` starts the app binary three times, on SQLite files in `tests/e2e/.state`. The third server has single sign-on with the test provider of `tests/e2e/oidc-provider.mjs`. Before each start, a hidden command prepares the database: `mothtrap e2e:seed` seeds the demo data and the e2e records, and `mothtrap e2e:first-run fresh` makes an empty database for the first-run journey. The commands refuse to run without `MOTHTRAP_E2E=1` or on a database whose name does not contain `e2e`.
 
 - `E2E_BINARY` is the binary to test. The default is `target/debug/mothtrap`.
 - `E2E_PORT` is the port of the main server (default 8765). The first-run server uses the next port.
