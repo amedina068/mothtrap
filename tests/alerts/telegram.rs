@@ -123,7 +123,7 @@ async fn an_admin_adds_a_telegram_channel(app: Application) -> laravel::Result<(
     let response = app.get("/channels").acting_as(&user).await;
     response
         .assert_inertia()
-        .equals("types", json!(["email", "slack", "teams", "google_chat", "discord", "telegram", "webhook"]))
+        .equals("types", json!(["email", "slack", "teams", "google_chat", "discord", "telegram", "pagerduty", "webhook"]))
         .equals("channels.0.target", "@mothtrap_alerts")
         .equals(
             "channels.0.editable",

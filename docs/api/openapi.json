@@ -6966,7 +6966,7 @@
                     },
                     "target": {
                         "type": "string",
-                        "description": "Where the alerts go, with no secret: the email address, the Telegram chat id, or the host of the URL."
+                        "description": "Where the alerts go, with no secret: the email address, the Telegram chat id, the PagerDuty host, or the host of the URL."
                     },
                     "is_active": {
                         "type": "boolean",

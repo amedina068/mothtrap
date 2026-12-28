@@ -23,6 +23,9 @@ use crate::services::current_organization::{self, Membership};
 use crate::services::{mail_health, project_access};
 use crate::support::utc;
 
+/// PagerDuty ignores a close with another integration key than the key of the incident.
+const OLD_KEY_INCIDENTS: &str = "Channel saved. Mothtrap cannot close the incidents of the old integration key. If they are open, close them in PagerDuty.";
+
 /// The most rules that a message names.
 const NAMED_RULES: usize = 3;
 
@@ -101,6 +104,8 @@ pub struct StoreChannel {
     rotate_secret: Option<bool>,
     bot_token: Option<String>,
     chat_id: Option<String>,
+    routing_key: Option<String>,
+    region: Option<String>,
 }
 
 impl ValidatesRequest for StoreChannel {
@@ -132,6 +137,8 @@ pub struct UpdateChannel {
     rotate_secret: Option<bool>,
     bot_token: Option<String>,
     chat_id: Option<String>,
+    routing_key: Option<String>,
+    region: Option<String>,
 }
 
 impl ValidatesRequest for UpdateChannel {
@@ -198,6 +205,8 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
         rotate_secret: form.rotate_secret.unwrap_or_default(),
         bot_token: form.bot_token,
         chat_id: form.chat_id,
+        routing_key: form.routing_key,
+        region: form.region,
     };
 
     let created = create_channel(
@@ -230,11 +239,17 @@ pub async fn update(ManagedChannel { channel, .. }: ManagedChannel, request: Req
         rotate_secret: form.rotate_secret.unwrap_or_default(),
         bot_token: form.bot_token,
         chat_id: form.chat_id,
+        routing_key: form.routing_key,
+        region: form.region,
     };
 
     let saved = update_channel(channel, &form.name, form.is_active, &input).await?;
     flash_new_secret(&saved)?;
-    toast("success", "Channel saved.")?;
+    if saved.leaves_incidents {
+        toast("warning", OLD_KEY_INCIDENTS)?;
+    } else {
+        toast("success", "Channel saved.")?;
+    }
 
     Ok(Redirect::back())
 }
@@ -325,6 +340,13 @@ async fn send_test(mut channel: NotificationChannel) -> laravel::Result<Redirect
                 &format!("Test email queued. The mail server accepted it for {}.", channel.name),
             )?;
         }
+        (Some(ChannelType::PagerDuty), _) => toast(
+            "success",
+            &format!(
+                "PagerDuty accepted the test of {} and closes the test incident.",
+                channel.name
+            ),
+        )?,
         // A workflow answers before it posts the card, so a success does not prove that the message is
         // in the chat.
         (Some(ChannelType::Teams), _) => toast(

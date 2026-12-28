@@ -7,6 +7,9 @@ type DeleteChannelDialogProps = ConfirmRemovalDialogProps & {
     channel: Channel | null;
 };
 
+const PAGERDUTY =
+    ' Its open incidents stay open in PagerDuty, so close them there.';
+
 function result(rules: number): string {
     if (rules === 0) {
         return 'No alert rule sends here. You cannot undo the delete.';
@@ -26,7 +29,10 @@ export function DeleteChannelDialog({
         <ConfirmDialog
             {...dialog}
             title={`Delete ${channel?.name ?? 'the channel'}?`}
-            description={result(channel?.rules_count ?? 0)}
+            description={
+                result(channel?.rules_count ?? 0) +
+                (channel?.type === 'pagerduty' ? PAGERDUTY : '')
+            }
             confirmLabel="Delete the channel"
         />
     );

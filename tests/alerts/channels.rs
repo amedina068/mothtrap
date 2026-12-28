@@ -97,6 +97,7 @@ async fn an_admin_adds_each_channel_type(app: Application) -> laravel::Result<()
                 "google_chat",
                 "discord",
                 "telegram",
+                "pagerduty",
                 "webhook"
             ]),
         )
@@ -424,6 +425,7 @@ async fn an_invalid_form_does_not_flash_a_secret_field(app: Application) -> lara
             "google_chat.url",
             "discord.url",
             "telegram.bot_token",
+            "pagerduty.routing_key",
             "webhook.url"
         ]
     );

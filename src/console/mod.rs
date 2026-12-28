@@ -80,6 +80,14 @@ fn schedule(schedule: &mut Schedule) {
         .without_overlapping()
         .on_one_runner();
 
+    // Does nothing when no close of a PagerDuty incident waits.
+    schedule
+        .call(start_waiting_closes)
+        .name("mothtrap:incident-closes")
+        .every_minute()
+        .without_overlapping()
+        .on_one_runner();
+
     // The heartbeats of status and doctor. The scheduler writes its own beat,
     // and a queue worker writes the queue beat.
     schedule
@@ -115,6 +123,11 @@ pub async fn queue_release_commits() -> laravel::Result<()> {
 /// Queues the deploy scans of resolve by commit for the new deploys with a commit.
 pub async fn queue_deploy_scans() -> laravel::Result<()> {
     crate::jobs::scan_release_commits::queue_new().await.map(|_| ())
+}
+
+/// Queues the job that closes the PagerDuty incidents, when a close waits.
+pub async fn start_waiting_closes() -> laravel::Result<()> {
+    crate::actions::close_incidents::start_waiting().await
 }
 
 /// Writes the beat of the scheduler.

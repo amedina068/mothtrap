@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { Mail, MessageSquare, Send, Webhook } from 'lucide-react';
+import { Mail, MessageSquare, Send, Siren, Webhook } from 'lucide-react';
 
 /** The label, the icon and the form hint of each channel type. */
 export const CHANNEL_TYPES: Record<
@@ -36,6 +36,11 @@ export const CHANNEL_TYPES: Record<
         icon: Send,
         hint: 'Make a bot with @BotFather. Copy its token. Add the bot to the group or the channel. A group chat ID starts with a minus sign.',
     },
+    pagerduty: {
+        label: 'PagerDuty',
+        icon: Siren,
+        hint: 'In PagerDuty, open the service, then Integrations. Add Events API V2 and copy its integration key. An alert opens an incident. When you resolve, mute or delete the issue, Mothtrap closes the incident.',
+    },
     webhook: {
         label: 'Webhook',
         icon: Webhook,
@@ -53,6 +58,9 @@ export const CHANNEL_BUTTON_CLASS = 'pointer-coarse:h-11';
 const DISCORD_URL =
     /^https:\/\/((ptb|canary)\.)?discord(app)?\.com\/api\/webhooks\//i;
 
+/** The integration key of a PagerDuty service. */
+const PAGERDUTY_KEY = /^[\w+-]{32}$/;
+
 /**
  * The hosts of a Teams workflow, as `TEAMS_HOSTS` of the server has them, and
  * the hosts of the connectors that Microsoft retired. The server refuses an
@@ -63,7 +71,7 @@ const TEAMS_HOST =
 
 /** A new channel from one text, as `POST /channels` takes it. */
 export type DetectedChannel = { type: string; name: string } & (
-    { address: string } | { url: string }
+    { address: string } | { url: string } | { routing_key: string }
 );
 
 /** The most characters of a name, as the server accepts. */
@@ -85,9 +93,9 @@ export function projectChannelName(name: string, project: string): string {
 }
 
 /**
- * Finds the channel type of an email address or a webhook URL, or null for
- * another text. The name never has a secret part of the URL. The server
- * checks the value.
+ * Finds the channel type of an email address, a webhook URL or a PagerDuty
+ * integration key, or null for another text. The name never has a secret part
+ * of the value. The server checks the value.
  */
 export function detectChannel(text: string): DetectedChannel | null {
     const value = text.trim();
@@ -114,6 +122,10 @@ export function detectChannel(text: string): DetectedChannel | null {
         return protocol === 'https:' && TEAMS_HOST.test(hostname)
             ? { type: 'teams', name: 'Microsoft Teams', url: value }
             : { type: 'webhook', name: host, url: value };
+    }
+
+    if (PAGERDUTY_KEY.test(value)) {
+        return { type: 'pagerduty', name: 'PagerDuty', routing_key: value };
     }
 
     return /^[^\s@/]+@[^\s@/]+$/.test(value)

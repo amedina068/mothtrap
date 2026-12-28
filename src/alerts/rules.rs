@@ -1,10 +1,11 @@
 //! The validation rules of the channel forms that need code: the URL check of `WebhookUrl`, the
-//! format of a Telegram bot token and chat ID, and the rules of each channel type.
+//! format of a Telegram bot token and chat ID, the format of a PagerDuty integration key, and the
+//! rules of each channel type.
 
 use laravel::validation::{Field, Rule, RuleError, Rules, ValidationRule};
 
 use crate::alerts::senders::url::{MAX_URL_LENGTH, stored_url};
-use crate::alerts::senders::{ChannelType, telegram};
+use crate::alerts::senders::{ChannelType, pagerduty, telegram};
 use crate::alerts::webhook_url;
 
 /// The check of a webhook URL: the host of the service, and the SSRF guard.
@@ -59,6 +60,25 @@ impl ValidationRule for TelegramChatRule {
     }
 }
 
+/// The form of a PagerDuty integration key. The host of the Events API is fixed, so the URL check does
+/// not apply.
+pub struct RoutingKeyRule;
+
+impl ValidationRule for RoutingKeyRule {
+    #[expect(
+        clippy::unused_async_trait_impl,
+        reason = "the trait declares the method as an async fn"
+    )]
+    async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
+        match field.value.and_then(|value| value.as_str()).map(str::trim) {
+            Some(key) if !key.is_empty() && !pagerduty::is_routing_key(key) => Err(field.reject(
+                "The integration key must have 32 characters. Copy it from the Events API v2 integration of your PagerDuty service.",
+            )),
+            _ => Ok(()),
+        }
+    }
+}
+
 /// Adds the rules of the fields of a channel type. On an update, `stored` is the stored config.
 pub fn for_type(rules: Rules, channel_type: ChannelType, stored: Option<&serde_json::Value>) -> Rules {
     match channel_type {
@@ -87,6 +107,19 @@ pub fn for_type(rules: Rules, channel_type: ChannelType, stored: Option<&serde_j
                     Rule::custom(TelegramChatRule),
                 ],
             )
+        }
+        ChannelType::PagerDuty => {
+            let mut key = Vec::new();
+
+            if stored.is_none_or(|config| pagerduty::stored_key(config).is_empty()) {
+                key.push(Rule::required());
+            }
+
+            key.extend([Rule::bail(), Rule::string(), Rule::custom(RoutingKeyRule)]);
+
+            rules
+                .field("routing_key", key)
+                .field("region", [Rule::string(), Rule::one_of(pagerduty::Region::NAMES)])
         }
         _ => {
             let mut url = Vec::new();

@@ -39,7 +39,7 @@ This section describes how Mothtrap keeps the secrets of the integrations. [docs
 |---|---|---|
 | The private key, the client secret and the webhook secret of the GitHub App | `github_apps.credentials` | GitHub, in the manifest flow of the instance owner |
 | The Linear API key | `organization_integrations.config` | An owner or an admin of the organization |
-| The Telegram bot token, the webhook URLs of the chat channels, and the signing secret of a webhook | `notification_channels.config` | An owner or an admin of the organization, or Mothtrap for the signing secret |
+| The Telegram bot token, the PagerDuty integration key, the webhook URLs of the chat channels, and the signing secret of a webhook | `notification_channels.config` | An owner or an admin of the organization, or Mothtrap for the signing secret |
 | The two-factor secret and the recovery codes of a user | `users.two_factor_secret`, `users.two_factor_recovery_codes` | Mothtrap, when the user turns on two-factor login |
 
 - Each value is encrypted with `APP_KEY`: AES-256-CBC with a random IV and an HMAC-SHA256. A read tries `APP_KEY`, then each key in `APP_PREVIOUS_KEYS`.
@@ -81,8 +81,8 @@ These problems are in scope:
 - The ingest: an event that Mothtrap accepts for a project without a valid key, an inactive key that Mothtrap accepts, or a Sentry key or Rollbar token that opens a route.
 - PII scrubbing: a password, a token, a cookie, an `Authorization` header, the path of a webhook or a card number that Mothtrap stores after the default rules.
 - Script injection through event data: a message, a stack frame, a tag, a breadcrumb or a user field that runs script in the dashboard.
-- Server-side request forgery through webhook alerts, chat channels, or through the GitHub and Linear calls.
-- Leaks of a Telegram bot token, the webhook URL of a chat channel, or a webhook signing secret.
+- Server-side request forgery through webhook alerts, chat or PagerDuty channels, or through the GitHub and Linear calls.
+- Leaks of a Telegram bot token, a PagerDuty integration key, the webhook URL of a chat channel, or a webhook signing secret.
 - Leaks of the GitHub App credentials, a GitHub installation token or the Linear API key.
 - A GitHub webhook delivery that Mothtrap accepts without a valid signature, or a commit that changes an issue of a project that links to another repository.
 - A route that serves the content of an uploaded source map, or a source map that Mothtrap downloads from the internet.

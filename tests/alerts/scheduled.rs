@@ -384,6 +384,7 @@ async fn the_scheduler_runs_the_jobs(app: Application) {
     for task in [
         "events:prune",
         "issues:unmute",
+        "mothtrap:incident-closes",
         "mothtrap:scheduler-heartbeat",
         "mothtrap:queue-heartbeat",
     ] {

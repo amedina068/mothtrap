@@ -30,6 +30,8 @@ async fn the_migrations_create_the_tables_of_the_ingest(_app: Application) -> la
         "issue_signals",
         "alert_rules",
         "alert_rule_channel",
+        "alert_incidents",
+        "alert_incident_closes",
         "alert_rule_issues",
         "notification_channels",
         "issue_environments",

@@ -6,8 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+The upgrade adds one migration. It adds the empty tables `alert_incidents` and `alert_incident_closes`, and changes no old row.
+
 ### Added
 
+- **PagerDuty.** A new alert channel opens an incident in PagerDuty for each issue that alerts. The next alerts of the issue go to the same incident. When a person resolves, mutes or deletes the issue, or a commit fixes it, Mothtrap closes the incident. Paste the integration key of a PagerDuty service on the page Channels, or in the setup step "Where do alerts go?". Read [Send alerts to PagerDuty](README.md#send-alerts-to-pagerduty).
 - Alerts to Microsoft Teams. Make a workflow with the template "Send webhook alerts to a channel" and paste its URL. If you paste the URL of an old connector, the form says that Microsoft retired it and how to make a workflow. The README has the [steps](README.md#send-alerts-to-microsoft-teams).
 - Alerts to Google Chat. Paste the link of an incoming webhook of a space. The README has the [steps](README.md#send-alerts-to-google-chat).
 

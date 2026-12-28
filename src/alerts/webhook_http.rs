@@ -1,4 +1,4 @@
-//! The only network path of the chat senders and the generic webhook sender.
+//! The only network path of the chat senders, the PagerDuty sender and the generic webhook sender.
 //!
 //! Each send builds its own client with these rules:
 //!
@@ -26,6 +26,7 @@ use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 use reqwest::redirect::Policy;
+use tokio::sync::Notify;
 
 use crate::alerts::senders::url::mask;
 use crate::alerts::webhook_url::Pin;
@@ -37,7 +38,7 @@ pub const TIMEOUT: Duration = Duration::from_secs(10);
 pub const MAX_ANSWER_BYTES: usize = 64 * 1024;
 
 /// One outgoing webhook request. `Debug` masks the URL, because a Slack or Discord URL holds a
-/// token.
+/// token. It shows only the length of the body, because a PagerDuty body holds the integration key.
 #[derive(Clone)]
 pub struct WebhookRequest {
     pub url: Url,
@@ -52,7 +53,7 @@ impl fmt::Debug for WebhookRequest {
             .field("url", &mask(self.url.as_str()))
             .field("pin", &self.pin)
             .field("headers", &self.headers)
-            .field("body", &self.body)
+            .field("body_bytes", &self.body.len())
             .finish()
     }
 }
@@ -114,6 +115,7 @@ pub struct WebhookHttp {
 struct Fake {
     dns: Mutex<HashMap<String, Vec<String>>>,
     answer: Mutex<FakeAnswer>,
+    host_answers: Mutex<HashMap<String, FakeAnswer>>,
     sent: Mutex<Vec<WebhookRequest>>,
 }
 
@@ -122,6 +124,8 @@ struct Fake {
 pub enum FakeAnswer {
     Status(u16, String),
     ConnectionError,
+    /// `202` after the test calls `notify_one`, for a change while a request is on its way.
+    AcceptedAfter(Arc<Notify>),
 }
 
 impl Default for FakeAnswer {
@@ -166,6 +170,12 @@ impl WebhookHttp {
         self
     }
 
+    /// Sets the answer of the fake to each request to one host.
+    pub fn answer_from(&self, host: &str, answer: FakeAnswer) -> &Self {
+        lock(&self.expect_fake().host_answers).insert(host.to_owned(), answer);
+        self
+    }
+
     /// The requests that the fake received.
     pub fn sent(&self) -> Vec<WebhookRequest> {
         lock(&self.expect_fake().sent).clone()
@@ -198,9 +208,13 @@ impl WebhookHttp {
     /// Posts the JSON body. A failure keeps the start of the answer for the sender.
     pub async fn post_with_answer(&self, request: WebhookRequest) -> Result<(), FailedPost> {
         if let Some(fake) = &self.fake {
+            let host_answer = request
+                .url
+                .host_str()
+                .and_then(|host| lock(&fake.host_answers).get(host).cloned());
+            let answer = host_answer.unwrap_or_else(|| lock(&fake.answer).clone());
             lock(&fake.sent).push(request);
 
-            let answer = lock(&fake.answer).clone();
             return match answer {
                 FakeAnswer::Status(status, _) if (200..300).contains(&status) => Ok(()),
                 FakeAnswer::Status(status, answer) => Err(FailedPost {
@@ -208,6 +222,11 @@ impl WebhookHttp {
                     answer,
                 }),
                 FakeAnswer::ConnectionError => Err(FailedPost::connection()),
+                FakeAnswer::AcceptedAfter(notify) => {
+                    notify.notified().await;
+
+                    Ok(())
+                }
             };
         }
 

@@ -2130,3 +2130,24 @@ async fn get_issue_says_how_many_tag_keys_it_does_not_have(app: Application) -> 
 
     Ok(())
 }
+
+#[laravel::test]
+async fn resolve_issue_in_a_release_closes_the_pagerduty_incident(app: Application) -> laravel::Result<()> {
+    let queue = laravel::queue::fake();
+    let shop = shop().await?;
+    let key = open_incident(&shop.organization, shop.issue).await?;
+    let token = token(&shop.owner, &["issues:write"]).await?;
+
+    data(
+        &app,
+        &token,
+        "resolve-issue",
+        json!({ "issue_id": shop.issue, "in_release": "2026.12.2" }),
+    )
+    .await;
+
+    queue.assert_pushed_times::<app::jobs::CloseIncidents>(1);
+    assert_eq!(waiting_closes().await?, [key]);
+
+    Ok(())
+}

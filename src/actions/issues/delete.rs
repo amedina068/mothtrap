@@ -11,7 +11,7 @@
 use laravel::db::{self, Values, col, values};
 use laravel::time::civil;
 
-use crate::actions::purge_issues;
+use crate::actions::{alert_incidents, purge_issues};
 use crate::models::{Issue, IssueId, Level, Project, ProjectId, User};
 use crate::services::project_access;
 use crate::support::{transaction, utc};
@@ -71,12 +71,15 @@ pub async fn delete(project: &Project, ids: &[IssueId], actor: &User, discard: b
             hide(group.id, now).await?;
         }
 
-        if !groups.is_empty() {
+        let deleted: Vec<IssueId> = groups.into_iter().map(|group| group.id).collect();
+
+        if !deleted.is_empty() {
             remember_the_first_delete(project_id, now).await?;
             change_state::forget_totals_after_commit(project_id).await?;
+            alert_incidents::close(&deleted).await?;
         }
 
-        Ok(groups.into_iter().map(|group| group.id).collect::<Vec<IssueId>>())
+        Ok(deleted)
     })
     .await?;
 

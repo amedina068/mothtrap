@@ -1,5 +1,5 @@
-//! The content of one alert. The senders turn it into an email, a chat message or a signed webhook
-//! body. A queued job carries it, so it holds only plain values.
+//! The content of one alert. The senders turn it into an email, a chat message, a PagerDuty incident or
+//! a signed webhook body. A queued job carries it, so it holds only plain values.
 //!
 //! The field order is the key order of the PHP array, because the generic webhook posts this
 //! struct as its JSON body, and the body must stay byte-identical to the PHP app.
@@ -18,6 +18,10 @@ pub const KIND_TEST: &str = "test";
 
 /// The `type` of the message with the count of the alerts that a rule held.
 pub const KIND_HELD: &str = "alert.held";
+
+/// The key in `data` of the held alerts with the id of the rule. The PagerDuty channel uses it for the
+/// key of the incident. The webhook body does not have it.
+pub const RULE_ID: &str = "rule_id";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AlertMessage {
@@ -199,6 +203,7 @@ impl AlertMessage {
                 "window_minutes": held.window_minutes,
                 "url": crate::services::app_url::to(&list),
                 "issues": issues,
+                RULE_ID: rule.id,
             }),
         }
     }
@@ -321,6 +326,14 @@ impl AlertMessage {
             .filter(|_| self.kind == KIND_HELD)
             .and_then(|issues| Vec::deserialize(issues).ok())
             .unwrap_or_default()
+    }
+
+    /// The id of the rule that held the alerts. A message of an old version has none.
+    pub fn held_rule_id(&self) -> Option<i64> {
+        self.data
+            .get(RULE_ID)
+            .filter(|_| self.kind == KIND_HELD)
+            .and_then(Value::as_i64)
     }
 
     /// The page that the alert opens: the event, else the issue. The message of the held alerts opens

@@ -9,6 +9,7 @@ mod ingest_support;
 mod support;
 
 use app::integrations::github::http::{FakeAnswer, GithubHttp};
+use app::jobs::CloseIncidents;
 use app::jobs::scan_release_commits::{self, ScanReleaseCommits};
 use app::models::{
     Deploy, IssueId, IssueStatus, Organization, OrganizationId, Project, ProjectId, Release, Role, User,
@@ -23,7 +24,7 @@ use laravel::str::Uuid;
 use laravel::testing::prelude::*;
 use laravel::time::SignedDuration;
 use serde_json::Value;
-use support::{NewIssue, activity_types, create_issue, status_of, workspace};
+use support::{NewIssue, activity_types, create_issue, open_incident, status_of, waiting_closes, workspace};
 
 /// The commit of the previous deploy P.
 const P_SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -677,6 +678,28 @@ async fn the_schedule_queues_one_scan_for_each_new_deploy_with_a_commit(_app: Ap
     queue.assert_pushed_where::<ScanReleaseCommits>(|job| job.deploy_id == with_commit.id);
     assert_eq!(scan_status(&with_commit).await?.as_deref(), Some("queued"));
     assert_eq!(scan_status(&old).await?.as_deref(), Some("skipped"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_fix_reference_closes_the_pagerduty_incident(app: Application) -> laravel::Result<()> {
+    let setup = linked(&app).await?;
+    let issue = create_issue(setup.project.id, NewIssue::default()).await?;
+    let key = open_incident(&setup.organization, issue).await?;
+    let deploy = two_deploys(setup.project.id).await?;
+    setup.http.on(
+        "GET",
+        &compare_path(),
+        compare_answer("ahead", &[compare_commit(FIX_SHA, &fixes(issue))]),
+    );
+    let queue = queue::fake();
+
+    app.job(scan(&deploy)).await.assert_succeeded();
+
+    assert_eq!(status_of(issue).await?, "resolved");
+    queue.assert_pushed_times::<CloseIncidents>(1);
+    assert_eq!(waiting_closes().await?, [key]);
 
     Ok(())
 }

@@ -160,6 +160,7 @@ async fn no_channel_type_shows_a_secret(app: Application) -> laravel::Result<()>
             "telegram",
             json!({ "bot_token": format!("123456789:{MARKER}ABCDEFGHIJKLMNOPQRSTUVWXYZ"), "chat_id": "-100123" }),
         ),
+        ("pagerduty", json!({ "routing_key": MARKER, "region": "us" })),
         (
             "webhook",
             json!({
@@ -173,7 +174,7 @@ async fn no_channel_type_shows_a_secret(app: Application) -> laravel::Result<()>
     let token = token(&shop.owner, &["projects:write"]).await?;
 
     let answer = call(&app, &token, "get-project", json!({ "project": "shop" })).await;
-    assert_eq!(answer.data()["channels"].as_array().map(Vec::len), Some(6));
+    assert_eq!(answer.data()["channels"].as_array().map(Vec::len), Some(7));
     assert!(!answer.text.contains(MARKER), "{}", answer.text);
 
     let rule = call(

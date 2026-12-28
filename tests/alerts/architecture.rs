@@ -67,6 +67,7 @@ fn the_url_send_checks_the_url_before_it_connects() {
         "google_chat.rs",
         "discord.rs",
         "telegram.rs",
+        "pagerduty.rs",
         "webhook.rs",
         "email.rs",
     ] {
@@ -76,8 +77,11 @@ fn the_url_send_checks_the_url_before_it_connects() {
         assert!(!text.contains("reqwest"), "{file} must not make its own HTTP client");
     }
 
-    // The Bot API host is fixed, but the send still checks it and pins the connection.
-    assert!(source("src/alerts/senders/telegram.rs").contains("url::post_checked("));
+    // The hosts of Telegram and PagerDuty are fixed, but the send still checks them and pins the
+    // connection.
+    for file in ["telegram.rs", "pagerduty.rs"] {
+        assert!(source(&format!("src/alerts/senders/{file}")).contains("url::post_checked("));
+    }
 }
 
 #[laravel::test]
@@ -98,6 +102,7 @@ fn each_type_with_a_url_field_sends_through_the_checked_path() {
             "google_chat",
             "discord",
             "telegram",
+            "pagerduty",
             "webhook"
         ]
     );

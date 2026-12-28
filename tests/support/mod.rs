@@ -461,3 +461,26 @@ pub fn is_server_key_hint(hint: &Value) -> bool {
         .and_then(|hint| hint.strip_prefix(&format!("mts_{}", "•".repeat(28))))
         .is_some_and(|last| last.len() == 4 && last.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
 }
+
+/// Opens an incident of the issue in a new PagerDuty channel. The answer is the `dedup_key`.
+pub async fn open_incident(organization: &Organization, issue: IssueId) -> laravel::Result<String> {
+    let channel = create!(app::models::NotificationChannel {
+        organization_id: organization.id,
+        channel_type: "pagerduty",
+        name: "On call",
+        config: serde_json::json!({ "routing_key": "e93facc04764012d7bfb002500d5d1a6", "region": "us" }),
+        is_active: true,
+    })
+    .await?;
+
+    Ok(app::actions::alert_incidents::open(channel.id, issue)
+        .await?
+        .expect("the issue is unresolved"))
+}
+
+/// The keys of the PagerDuty closes that wait, the oldest first.
+pub async fn waiting_closes() -> laravel::Result<Vec<String>> {
+    laravel::db::query!("SELECT dedup_key FROM alert_incident_closes ORDER BY id")
+        .select_as::<String>()
+        .await
+}

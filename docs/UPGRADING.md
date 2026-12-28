@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, from v0.10 to v0.11, and from v0.11 to v0.12. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, from v0.10 to v0.11, from v0.11 to v0.12, and from v0.12 to the next version. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -280,3 +280,10 @@ The OpenAPI document had some wrong types. If you generated a client from it, ge
 - **Passwords.** A new password needs 12 characters or more. The app refuses a common password, for example `password1234`, and the email of the account. The passwords that you have continue to work.
 - **`doctor`.** The `mail` check is `ok` when the server has no mailer and no active email channel. If a script expects `warn` there, change the script. A `trusted_proxies` warning that v0.11 recorded goes away with the upgrade.
 - **The nginx config.** The new config of the installer also sends `X-Real-IP`. With an http `APP_URL`, `doctor` finds nginx only by this header. A config that you have continues to work. To add the header, put `proxy_set_header X-Real-IP $remote_addr;` in the `location` block.
+
+## From v0.12 to the next version
+
+The next version has no breaking change. It adds no app variable, and the spool format does not change. Back up the `/data` volume first, as for each upgrade. A downgrade is not tested.
+
+- **One new migration.** `create_alert_incidents_table` creates the new tables `alert_incidents` and `alert_incident_closes` for the PagerDuty channel and changes no existing table. The new tables are empty, so the size of your database does not matter. The ingest does not read the tables, so `EXPECTED_MIGRATION` does not change and the ingest does not wait for this migration.
+- **PagerDuty channels before a downgrade.** v0.12 does not know the type `pagerduty`. Before a downgrade, delete each PagerDuty channel.

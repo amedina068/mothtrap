@@ -6,8 +6,8 @@ use std::collections::HashSet;
 use laravel::model::{create, update};
 use serde_json::Value;
 
-use crate::actions::{alert_rules, last_owner};
-use crate::alerts::senders::{ChannelType, ConfigInput};
+use crate::actions::{alert_incidents, alert_rules, last_owner};
+use crate::alerts::senders::{ChannelType, ConfigInput, pagerduty};
 use crate::models::{NotificationChannel, OrganizationId, ProjectId};
 use crate::queries;
 use crate::queries::alert_rules::OrganizationRule;
@@ -17,10 +17,12 @@ use crate::support::transaction;
 const NAME_LIMIT: usize = 255;
 
 /// The result of a save. `new_secret` holds a webhook signing secret that the save made, so the
-/// page can show it one time.
+/// page can show it one time. `leaves_incidents` is true when the save changed the integration key of a
+/// PagerDuty channel with open incidents, because the new key cannot close them.
 pub struct SavedChannel {
     pub channel: NotificationChannel,
     pub new_secret: Option<String>,
+    pub leaves_incidents: bool,
 }
 
 /// A new channel, and the rules of its organization.
@@ -80,7 +82,11 @@ pub async fn create_channel(
         let rules = join_rules(&channel, project, |rule| rule.delivered == 0).await?;
 
         Ok(NewChannel {
-            saved: SavedChannel { channel, new_secret },
+            saved: SavedChannel {
+                channel,
+                new_secret,
+                leaves_incidents: false,
+            },
             rules,
         })
     })
@@ -164,7 +170,14 @@ pub async fn update_channel(
     })
     .await?;
 
-    Ok(SavedChannel { channel, new_secret })
+    let new_key = pagerduty::stored_key(&previous) != pagerduty::stored_key(&channel.config);
+    let leaves_incidents = new_key && alert_incidents::any_open(channel.id).await?;
+
+    Ok(SavedChannel {
+        channel,
+        new_secret,
+        leaves_incidents,
+    })
 }
 
 /// The signing secret of the config when it differs from the stored one.
@@ -177,7 +190,9 @@ fn new_secret(config: &serde_json::Map<String, Value>, previous: Option<&Value>)
     (Some(secret) != old).then(|| secret.to_owned())
 }
 
-/// Deletes a channel. Its rule links go with it (the foreign key cascades).
+/// Deletes a channel. Its rule links go with it (the foreign key cascades). The open incidents of a
+/// PagerDuty channel stay open in PagerDuty: their errors are not corrected, and the delete removes the
+/// key that can close them.
 pub async fn delete_channel(channel: NotificationChannel) -> laravel::Result<()> {
     channel.delete().await?;
 

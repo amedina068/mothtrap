@@ -37,6 +37,14 @@ type ChannelFormProps = {
 const SET_HINT =
     'A value is set. It stays hidden. Leave the field empty to keep it.';
 
+/** The value of an input. A select has its first choice until a person changes it. */
+function valueOf(
+    values: Record<string, string>,
+    { name, options }: ChannelField,
+): string {
+    return values[name] ?? options?.[0]?.value ?? '';
+}
+
 /**
  * The form of a new or a changed channel. The inputs come from `fields()`
  * of the type. A stored secret never comes back from the server, so its
@@ -78,9 +86,9 @@ export function ChannelForm({
         form.transform(({ values, type, ...data }) => ({
             ...data,
             ...Object.fromEntries(
-                (fields[type] ?? []).map(({ name }) => [
-                    name,
-                    values[name] ?? '',
+                (fields[type] ?? []).map((field) => [
+                    field.name,
+                    valueOf(values, field),
                 ]),
             ),
             ...(channel ? {} : { type }),
@@ -177,13 +185,39 @@ export function ChannelForm({
                     />
                     {(fields[form.data.type] ?? []).map((field) => {
                         const stored = field.secret && isSet(field.name);
+                        const shared = {
+                            name: field.name,
+                            id: `channel-${field.name}`,
+                            label: field.label,
+                            error: errors[field.name],
+                            value: valueOf(form.data.values, field),
+                            onChange: (event: { target: { value: string } }) =>
+                                form.setData('values', {
+                                    ...form.data.values,
+                                    [field.name]: event.target.value,
+                                }),
+                        };
+                        const key = `${form.data.type}-${field.name}`;
+
+                        if (field.options) {
+                            return (
+                                <SelectField key={key} {...shared}>
+                                    {field.options.map(({ value, label }) => (
+                                        <NativeSelectOption
+                                            key={value}
+                                            value={value}
+                                        >
+                                            {label}
+                                        </NativeSelectOption>
+                                    ))}
+                                </SelectField>
+                            );
+                        }
 
                         return (
                             <Field
-                                key={`${form.data.type}-${field.name}`}
-                                name={field.name}
-                                id={`channel-${field.name}`}
-                                label={field.label}
+                                key={key}
+                                {...shared}
                                 type={field.input}
                                 required={!stored}
                                 autoComplete="off"
@@ -196,14 +230,6 @@ export function ChannelForm({
                                     )
                                 }
                                 hint={stored ? SET_HINT : undefined}
-                                error={errors[field.name]}
-                                value={form.data.values[field.name] ?? ''}
-                                onChange={(event) =>
-                                    form.setData('values', {
-                                        ...form.data.values,
-                                        [field.name]: event.target.value,
-                                    })
-                                }
                             />
                         );
                     })}

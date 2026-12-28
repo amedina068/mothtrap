@@ -5,7 +5,8 @@
 //! Chat URL starts with `https://chat.googleapis.com/v1/spaces/`. The host of a Teams workflow has a
 //! variable part, so the check compares the end of the parsed host (see [`TEAMS_HOSTS`]). A generic
 //! webhook can use any `http` or `https` URL. Mothtrap makes the Telegram URL from the bot token,
-//! and the URL starts with `https://api.telegram.org/bot`. The send checks it the same way.
+//! and the URL starts with `https://api.telegram.org/bot`. A PagerDuty URL is one of two fixed URLs.
+//! The send checks these URLs the same way.
 //!
 //! Each URL must resolve only to public addresses. The check reads the A and AAAA records, and one
 //! blocked record blocks the host. Loopback, link-local, multicast, "this network" and the cloud
@@ -65,6 +66,12 @@ const TEAMS_STEPS: &str = "In Teams, open the menu (...) of the channel and clic
 
 /// Mothtrap builds the Telegram URL from the bot token. The check keeps the fixed host.
 const TELEGRAM_PREFIXES: &[&str] = &["https://api.telegram.org/bot"];
+
+/// The Events API of the two service regions of PagerDuty.
+const PAGERDUTY_PREFIXES: &[&str] = &[
+    "https://events.pagerduty.com/v2/enqueue",
+    "https://events.eu.pagerduty.com/v2/enqueue",
+];
 
 /// Blocked also with the private opt-in.
 const ALWAYS_BLOCKED: &[(&str, u8)] = &[
@@ -194,6 +201,7 @@ pub async fn inspect(channel_type: ChannelType, url: &str) -> laravel::Result<Re
         ChannelType::GoogleChat => GOOGLE_CHAT_PREFIXES,
         ChannelType::Discord => DISCORD_PREFIXES,
         ChannelType::Telegram => TELEGRAM_PREFIXES,
+        ChannelType::PagerDuty => PAGERDUTY_PREFIXES,
         _ => &[],
     };
 
