@@ -57,10 +57,6 @@ test.describe('single sign-on', () => {
         await expect(page).toHaveURL(/\/projects/);
         await expect(page.getByRole('banner')).toBeVisible();
 
-        // The page gets its counts in a second request. Each request saves the
-        // complete session at its end. If the counts end after the next page
-        // starts, they remove the page to return to from the session.
-        await page.waitForLoadState('networkidle');
         await page.goto('/settings/security');
         await expect(
             page.getByRole('heading', { name: 'Confirm that it is you' }),
@@ -74,7 +70,9 @@ test.describe('single sign-on', () => {
         await confirm.click();
         await expect(page.locator('#prompt')).toHaveText('login');
         await atProvider(page, owner.email);
-        await expect(page).toHaveURL(/\/user\/confirm-password$/);
+        await expect(page).toHaveURL(
+            /\/user\/confirm-password\?return=%2Fsettings%2Fsecurity$/,
+        );
         await expect(
             page.getByText(
                 'You used another account at the identity provider.',
@@ -129,16 +127,23 @@ test.describe('single sign-on', () => {
         ).toBeVisible();
         await checkEveryViewport(page, 'sso-no-access');
 
-        await page.getByRole('link', { name: 'Try again' }).click();
+        const other = page.getByRole('link', {
+            name: 'Log in with another account',
+        });
+        await other.click();
+        await expect(page.locator('#prompt')).toHaveText('login');
         await atProvider(page, 'unverified@allowed.example.com');
         await expect(
             page.getByRole('heading', { name: 'Your email is not verified' }),
         ).toBeVisible();
 
-        await page.getByRole('link', { name: 'Try again' }).click();
+        await other.click();
         await page.getByRole('button', { name: 'Cancel' }).click();
         await expect(
             page.getByRole('heading', { name: 'You did not log in' }),
+        ).toBeVisible();
+        await expect(
+            page.getByRole('link', { name: 'Try again' }),
         ).toBeVisible();
     });
 
@@ -169,6 +174,18 @@ test.describe('single sign-on', () => {
         await guest
             .getByRole('button', { name: 'Log in with single sign-on' })
             .click();
+
+        // The wrong account first. The next try keeps the invitation.
+        await atProvider(guest, `not-${email}`);
+        await expect(
+            guest.getByRole('heading', {
+                name: 'This invitation is for another email address',
+            }),
+        ).toBeVisible();
+        await checkEveryViewport(guest, 'sso-other-invitation');
+        await guest
+            .getByRole('link', { name: 'Log in with another account' })
+            .click();
         await atProvider(guest, email);
         await expect(guest).toHaveURL(/\/projects$/);
         await expect(guest.getByText('You joined Example Inc.')).toBeVisible();
@@ -185,6 +202,11 @@ test.describe('single sign-on', () => {
         await expect(page.getByRole('banner')).toBeVisible();
 
         await page.goto('/settings/profile');
+        await expect(page.getByLabel('Email address')).toHaveCount(0);
+        await expect(
+            page.getByText('you cannot change the email address here'),
+        ).toBeVisible();
+        await checkEveryViewport(page, 'sso-profile');
         const open = page.getByRole('button', { name: 'Delete my account' });
         await open.click();
         const dialog = page.getByRole('alertdialog');
@@ -196,6 +218,9 @@ test.describe('single sign-on', () => {
         await atProvider(page, email);
 
         await expect(page).toHaveURL(/\/settings\/profile$/);
+        await expect(
+            page.getByText('Nothing changed yet. Do the action again.'),
+        ).toBeVisible();
         await open.click();
         await dialog.getByRole('button', { name: 'Delete my account' }).click();
         await expect(

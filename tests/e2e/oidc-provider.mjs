@@ -72,17 +72,27 @@ function authorize(form) {
     return back(form, { code, state });
 }
 
-function token(form) {
+/** The client of the token request. A request with the secret in two places is wrong (RFC 6749). */
+function isClient(form, authorization) {
+    const expected = Buffer.from(
+        `${encodeURIComponent(client.id)}:${encodeURIComponent(client.secret)}`,
+    ).toString('base64');
+
+    return (
+        authorization === `Basic ${expected}` &&
+        !form.has('client_id') &&
+        !form.has('client_secret')
+    );
+}
+
+function token(form, authorization) {
     const code = codes.get(form.get('code'));
     codes.delete(form.get('code'));
     const challenge = createHash('sha256')
         .update(form.get('code_verifier') ?? '')
         .digest('base64url');
 
-    if (
-        form.get('client_id') !== client.id ||
-        form.get('client_secret') !== client.secret
-    ) {
+    if (!isClient(form, authorization)) {
         return json({ error: 'invalid_client' }, 401);
     }
 
@@ -116,14 +126,17 @@ function json(body, status = 200) {
     };
 }
 
-function answer(method, url, form) {
+function answer(method, url, form, authorization) {
     switch (`${method} ${url.pathname}`) {
         case 'GET /.well-known/openid-configuration':
             return json({
                 issuer,
                 authorization_endpoint: `${issuer}/authorize`,
                 token_endpoint: `${issuer}/token`,
-                token_endpoint_auth_methods_supported: ['client_secret_post'],
+                token_endpoint_auth_methods_supported: [
+                    'client_secret_post',
+                    'client_secret_basic',
+                ],
             });
         case 'GET /authorize':
             return {
@@ -134,7 +147,7 @@ function answer(method, url, form) {
         case 'POST /authorize':
             return authorize(form);
         case 'POST /token':
-            return token(form);
+            return token(form, authorization);
         default:
             return { status: 404, headers: {} };
     }
@@ -151,6 +164,7 @@ createServer(async (request, response) => {
         request.method,
         new URL(request.url, issuer),
         new URLSearchParams(Buffer.concat(chunks).toString()),
+        request.headers.authorization,
     );
     response.writeHead(status, headers).end(body);
 }).listen(port, '127.0.0.1');

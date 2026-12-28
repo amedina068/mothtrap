@@ -17,7 +17,7 @@ import {
 async function goToSecurity(page: Page): Promise<void> {
     await page.goto('/settings/security');
 
-    if (page.url().endsWith('/user/confirm-password')) {
+    if (page.url().includes('/user/confirm-password')) {
         await page
             .getByLabel('Password', { exact: true })
             .fill(fixtures().password);
