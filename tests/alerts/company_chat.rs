@@ -339,3 +339,29 @@ fn an_empty_fact_makes_no_empty_widget() {
 
     assert_eq!(labels, ["Level", "Culprit", "Environment", "Events", "Rule"]);
 }
+
+/// Teams needs a text in each `TextRun`, and a workflow does not tell that Teams refused the card.
+#[laravel::test]
+fn a_blank_event_text_makes_no_empty_text_run() {
+    let blank = " \u{1} ";
+    let mut message = alert(blank);
+    let mut held = alert("Boom");
+    held.kind = "alert.held".to_owned();
+    held.issue = None;
+    held.data = json!({
+        "count": 2,
+        "window_minutes": 5,
+        "issues": [{ "id": 7, "title": blank, "level": "error", "url": "https://errors.example.com/projects/1/issues/7" }],
+    });
+    message.issue.as_mut().unwrap().level = "error".to_owned();
+
+    for message in [message, held] {
+        let payload = teams::payload(&message);
+        let body = payload["attachments"][0]["content"]["body"].as_array().unwrap().clone();
+
+        assert!(body.len() > 1);
+        for inline in body.iter().flat_map(|block| block["inlines"].as_array().unwrap()) {
+            assert_ne!(inline["text"].as_str().unwrap().trim(), "", "{payload}");
+        }
+    }
+}

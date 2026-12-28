@@ -26,22 +26,33 @@ pub fn payload(message: &AlertMessage) -> Value {
         "weight": "Bolder",
         "size": "Medium",
     });
-    let mut body = vec![
-        block(&[headline], "Default"),
-        block(&[run(&plain(&message.summary(), SUMMARY_LENGTH))], "Small"),
-    ];
+    let mut body = vec![block(&[headline], "Default")];
+    let summary = plain(&message.summary(), SUMMARY_LENGTH);
 
-    for (index, (label, value)) in message.facts().into_iter().enumerate() {
+    // A text of only spaces is empty here. A `TextRun` needs a text, and a workflow does not tell
+    // that Teams refused the card.
+    if !summary.is_empty() {
+        body.push(block(&[run(&summary)], "Small"));
+    }
+
+    let facts = message
+        .facts()
+        .into_iter()
+        .map(|(label, value)| (label, plain(&value, FACT_LENGTH)))
+        .filter(|(_, value)| !value.is_empty());
+
+    for (index, (label, value)) in facts.enumerate() {
         let label = json!({ "type": "TextRun", "text": format!("{label}: "), "isSubtle": true });
         let spacing = if index == 0 { "Medium" } else { "None" };
 
-        body.push(block(&[label, run(&plain(&value, FACT_LENGTH))], spacing));
+        body.push(block(&[label, run(&value)], spacing));
     }
 
     for (index, issue) in message.held_issues().iter().enumerate() {
+        let title = plain(&issue.short_title(), HEADLINE_LENGTH);
         let link = json!({
             "type": "TextRun",
-            "text": plain(&issue.short_title(), HEADLINE_LENGTH),
+            "text": if title.is_empty() { "(no title)" } else { &title },
             "selectAction": { "type": "Action.OpenUrl", "url": issue.url },
         });
         let spacing = if index == 0 { "Medium" } else { "None" };
