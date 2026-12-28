@@ -8,10 +8,16 @@ import { destroy } from '@/routes/profile';
 
 /**
  * The "Delete my account" button and its confirm dialog. The server needs
- * the password. The last owner of an organization or of the server cannot
- * delete the account, and the server says why on the password field.
+ * the password or a new confirmation. The last owner of an
+ * organization or of the server cannot delete the account, and the server
+ * says why.
  */
-export function DeleteAccountDialog() {
+export function DeleteAccountDialog({
+    needsPassword = true,
+}: {
+    /** False when a page confirms the user. */
+    needsPassword?: boolean;
+}) {
     const [open, setOpen] = useState(false);
     const [password, setPassword] = useState('');
     const [error, setError] = useState<string>();
@@ -28,7 +34,7 @@ export function DeleteAccountDialog() {
 
     function confirm(): void {
         run('delete', destroy(), {
-            data: { password },
+            data: needsPassword ? { password } : {},
             onError: (errors) => {
                 setPassword('');
                 setError(
@@ -56,35 +62,53 @@ export function DeleteAccountDialog() {
                 title="Delete your account?"
                 description="You lose access to each organization and project. You cannot undo this."
                 confirmLabel="Delete my account"
-                confirmDisabled={password === ''}
+                confirmDisabled={needsPassword && password === ''}
                 processing={processing('delete')}
                 onConfirm={confirm}
             >
-                <form
-                    noValidate
-                    onSubmit={(event) => {
-                        event.preventDefault();
+                {!needsPassword && (
+                    <>
+                        <p className="text-sm text-muted-foreground">
+                            Mothtrap can ask you to confirm that it is you
+                            first.
+                        </p>
+                        {error && (
+                            <p
+                                role="alert"
+                                className="text-sm text-destructive"
+                            >
+                                {error}
+                            </p>
+                        )}
+                    </>
+                )}
+                {needsPassword && (
+                    <form
+                        noValidate
+                        onSubmit={(event) => {
+                            event.preventDefault();
 
-                        if (password !== '') {
-                            confirm();
-                        }
-                    }}
-                >
-                    <Field
-                        name="password"
-                        id="delete-account-password"
-                        label="Password"
-                        hint="Type your password to confirm."
-                        type="password"
-                        autoComplete="current-password"
-                        value={password}
-                        onChange={(event) => {
-                            setPassword(event.target.value);
-                            setError(undefined);
+                            if (password !== '') {
+                                confirm();
+                            }
                         }}
-                        error={error}
-                    />
-                </form>
+                    >
+                        <Field
+                            name="password"
+                            id="delete-account-password"
+                            label="Password"
+                            hint="Type your password to confirm."
+                            type="password"
+                            autoComplete="current-password"
+                            value={password}
+                            onChange={(event) => {
+                                setPassword(event.target.value);
+                                setError(undefined);
+                            }}
+                            error={error}
+                        />
+                    </form>
+                )}
             </ConfirmDialog>
         </>
     );

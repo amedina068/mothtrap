@@ -19,9 +19,9 @@ type AcceptInvitationProps = {
     /**
      * new: make an account. login: an account with the email exists, so log
      * in first. join: the signed-in user is the invited person. other:
-     * another user is signed in.
+     * another user is signed in. sso: a guest must use single sign-on.
      */
-    mode?: 'new' | 'login' | 'join' | 'other';
+    mode?: 'new' | 'login' | 'join' | 'other' | 'sso';
     /** The rule of a new password for a password manager. */
     passwordRules?: string;
     /** The same rule in words. Null when each password is good. */
@@ -122,6 +122,31 @@ export default function AcceptInvitation({
                                         {mode === 'new'
                                             ? 'Make the account and join'
                                             : `Join ${invitation.organization}`}
+                                    </Button>
+                                </>
+                            )}
+                        </AuthForm>
+                    )}
+
+                    {mode === 'sso' && (
+                        <AuthForm action={url} method="post">
+                            {({ errors, processing }) => (
+                                <>
+                                    {errors.token && (
+                                        <p className="text-sm text-destructive">
+                                            {errors.token}
+                                        </p>
+                                    )}
+                                    <p className="text-center text-muted-foreground sm:text-sm">
+                                        At the identity provider, use the
+                                        account with this email address.
+                                    </p>
+                                    <Button
+                                        type="submit"
+                                        className="w-full"
+                                        loading={processing}
+                                    >
+                                        Log in with single sign-on
                                     </Button>
                                 </>
                             )}

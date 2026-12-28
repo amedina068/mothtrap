@@ -12,20 +12,29 @@ type ForgotPasswordProps = {
     status?: string;
     /** The command that makes a reset link, when the server sends no email. */
     command?: string | null;
+    /** True when single sign-on is on. The answer is the same for each email. */
+    ownerOnly?: boolean;
 };
+
+function description(command: boolean, ownerOnly: boolean): string {
+    const text = command
+        ? 'This server cannot send email. Run this command on the server to get a reset link.'
+        : 'Enter your email address. Mothtrap sends you a link to reset your password.';
+
+    return ownerOnly
+        ? `Only the instance owner can use a password. ${text}`
+        : text;
+}
 
 export default function ForgotPassword({
     status,
     command,
+    ownerOnly = false,
 }: ForgotPasswordProps) {
     return (
         <AuthLayout
             title="Forgot password"
-            description={
-                command
-                    ? 'This server cannot send email. Run this command on the server to get a reset link.'
-                    : 'Enter your email address. Mothtrap sends you a link to reset your password.'
-            }
+            description={description(Boolean(command), ownerOnly)}
             status={status}
         >
             <Head title="Forgot password" />

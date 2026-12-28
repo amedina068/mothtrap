@@ -15,6 +15,8 @@ type ProfileProps = {
     /** The email address is not verified. */
     mustVerifyEmail: boolean;
     status?: string | null;
+    /** True when a page confirms the user, in place of the password fields here. */
+    confirmsOnPage?: boolean;
 };
 
 /** The status that the server flashes after it sends a verification link. */
@@ -22,7 +24,11 @@ const LINK_SENT = 'verification-link-sent';
 
 type SharedUser = { name: string; email: string };
 
-export default function Profile({ mustVerifyEmail, status }: ProfileProps) {
+export default function Profile({
+    mustVerifyEmail,
+    status,
+    confirmsOnPage = false,
+}: ProfileProps) {
     const user = (usePage().props.auth as { user: SharedUser }).user;
     const [email, setEmail] = useState(user.email);
 
@@ -63,18 +69,25 @@ export default function Profile({ mustVerifyEmail, status }: ProfileProps) {
                                     }
                                     autoComplete="username"
                                     required
+                                    hint={
+                                        confirmsOnPage && email !== user.email
+                                            ? 'Mothtrap can ask you to confirm that it is you.'
+                                            : undefined
+                                    }
                                     error={errors.email}
                                 />
-                                {(email !== user.email || errors.password) && (
-                                    <Field
-                                        name="password"
-                                        label="Current password"
-                                        type="password"
-                                        autoComplete="current-password"
-                                        hint="A new email address needs your password."
-                                        error={errors.password}
-                                    />
-                                )}
+                                {!confirmsOnPage &&
+                                    (email !== user.email ||
+                                        errors.password) && (
+                                        <Field
+                                            name="password"
+                                            label="Current password"
+                                            type="password"
+                                            autoComplete="current-password"
+                                            hint="A new email address needs your password."
+                                            error={errors.password}
+                                        />
+                                    )}
                                 <div>
                                     <Button type="submit" loading={processing}>
                                         Save the profile
@@ -112,7 +125,7 @@ export default function Profile({ mustVerifyEmail, status }: ProfileProps) {
                     title="Delete account"
                     description="Delete your account and leave each organization."
                 >
-                    <DeleteAccountDialog />
+                    <DeleteAccountDialog needsPassword={!confirmsOnPage} />
                 </Section>
             </div>
         </SettingsLayout>
