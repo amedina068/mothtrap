@@ -57,6 +57,10 @@ test.describe('single sign-on', () => {
         await expect(page).toHaveURL(/\/projects/);
         await expect(page.getByRole('banner')).toBeVisible();
 
+        // The page gets its counts in a second request. Each request saves the
+        // complete session at its end. If the counts end after the next page
+        // starts, they remove the page to return to from the session.
+        await page.waitForLoadState('networkidle');
         await page.goto('/settings/security');
         await expect(
             page.getByRole('heading', { name: 'Confirm that it is you' }),
