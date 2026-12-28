@@ -179,7 +179,7 @@ impl Failure {
                 "Ask the person who installed Mothtrap to read the log and to run mothtrap doctor.".to_owned()
             }
             Self::Unverified => {
-                "Mothtrap needs an email that the identity provider verified. Verify your email there, then try again."
+                "The identity provider sent no verified email for this account. Verify your email there and log in again, or use another account. If you cannot, ask the person who installed Mothtrap."
                     .to_owned()
             }
             Self::NotLinked => {
@@ -270,13 +270,29 @@ fn new_login(issuer: &str) -> Vec<(&'static str, &'static str)> {
     }
 }
 
-/// The parameter that lets the person use another account. Only Google and Microsoft document the
-/// choice of the account.
+/// Only Google and Microsoft document the choice of the account.
+fn has_account_list(issuer: &str) -> bool {
+    issuer == GOOGLE || microsoft_tenant(issuer).is_some()
+}
+
+/// The parameter that lets the person use another account.
 fn other_account(issuer: &str) -> Vec<(&'static str, &'static str)> {
-    if issuer == GOOGLE || microsoft_tenant(issuer).is_some() {
+    if has_account_list(issuer) {
         vec![("prompt", "select_account")]
     } else {
         vec![("prompt", "login")]
+    }
+}
+
+/// The help for the button "Log in with another account". Google and Microsoft show a list of the
+/// accounts. Another provider can show the last person again: Keycloak has a small button next to the
+/// name that starts the login again.
+pub fn other_account_hint() -> Option<&'static str> {
+    match setup() {
+        Setup::On { issuer, .. } if !has_account_list(&issuer) => Some(
+            "If the identity provider shows the last account again, restart the login there, or log out there first.",
+        ),
+        _ => None,
     }
 }
 
@@ -368,7 +384,7 @@ fn now() -> i64 {
 }
 
 /// How a change of the variables comes into the container. `docker restart` keeps the old values.
-pub const APPLY_VARIABLES: &str = "Then make the container again, because a restart keeps the old values. For the installer, run curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh | bash -s -- --env-file=<file>, and add the other options that you used before. For Docker Compose, run docker compose up -d.";
+pub const APPLY_VARIABLES: &str = "Then make the container again, because a restart keeps the old values. For the installer, run curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh | bash -s -- --env-file=<file>, and add the other options that you used before. For Docker Compose with the published image, run docker compose -f docker-compose.image.yml up -d. For Docker Compose with your own build, run docker compose up -d.";
 
 /// The names of the three variables, for the texts of `doctor`.
 pub const VARIABLES: [&str; 3] = [config::ISSUER, config::CLIENT_ID, config::CLIENT_SECRET];

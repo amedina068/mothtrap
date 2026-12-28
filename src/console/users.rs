@@ -3,7 +3,7 @@
 //! a password.
 
 use laravel::console::{Console, command};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::actions::{sso_login, two_factor};
 use crate::config::sso::Setup;
@@ -41,17 +41,6 @@ pub async fn user_list(
     let rows: Vec<[String; 7]> = list
         .iter()
         .map(|user| {
-            let organizations = user["organizations"]
-                .as_array()
-                .map(|items| {
-                    items
-                        .iter()
-                        .map(|item| format!("{} ({})", text(&item["name"]), text(&item["role"])))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                })
-                .unwrap_or_default();
-
             let yes_or_no = |name: &str| if user[name] == true { "yes" } else { "no" }.to_owned();
 
             [
@@ -60,7 +49,7 @@ pub async fn user_list(
                 text(&user["email"]),
                 yes_or_no("email_verified"),
                 yes_or_no("is_owner"),
-                organizations,
+                organizations_of(user),
                 text(&user["created_at"]).chars().take(10).collect(),
             ]
         })
@@ -156,6 +145,17 @@ pub async fn user_password(
     }))
 }
 
+/// The organizations of a described user with the roles, on one line.
+fn organizations_of(user: &Value) -> String {
+    user["organizations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|item| format!("{} ({})", text(&item["name"]), text(&item["role"])))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Let a user link to the identity provider again at the next login.
 #[command("user:sso")]
 pub async fn user_sso(
@@ -205,8 +205,18 @@ pub async fn user_sso(
             EXIT_CONFLICT,
             "email_in_use",
             "Another user has this email.",
-            "Run mothtrap user:list to find the user.",
+            &format!(
+                "If that user is a second, empty account of the same person, run mothtrap user:sso {} --email=<an address that nobody uses>. Then run this command again, and remove the second account on the Members page. Read \"A person with two accounts\" in docs/sso.md.",
+                new_email.as_deref().unwrap_or("<email>")
+            ),
         );
+    };
+
+    let described = users::describe(std::slice::from_ref(&changed.user)).await?.remove(0);
+    let (tokens_ended, tokens_kept) = if changed.access_ended {
+        (changed.tokens, 0)
+    } else {
+        (0, changed.tokens)
     };
 
     if !output.wants_json() {
@@ -214,19 +224,44 @@ pub async fn user_sso(
             "The next login of {} at {issuer} links to this account.",
             changed.user.email
         ));
+        output.line(format!("  Name:          {}", changed.user.name));
+        output.line(format!("  Organizations: {}", organizations_of(&described)));
+        output.line(format!(
+            "  Created:       {}",
+            text(&described["created_at"]).chars().take(10).collect::<String>()
+        ));
         output.line(if changed.identity_removed {
             "  Mothtrap removed the old identity of the user."
         } else {
             "  The user had no identity of this provider."
         });
-        output.line("  The email counts as verified. Make sure that it is the email of this person at the provider.");
-        output.line("  The open sessions and the API tokens of the user stay.");
+        let tokens = match changed.tokens {
+            1 => "1 API token".to_owned(),
+            count => format!("{count} API tokens"),
+        };
+        output.line(if changed.access_ended {
+            format!("  Mothtrap did not verify the email before. The sessions, the device logins and {tokens} ended.")
+        } else {
+            format!("  The sessions and {tokens} of the user stay.")
+        });
+        output.line(
+            "  The email counts as verified now. Make sure that this account belongs to the person with this email.",
+        );
     }
 
     output.ok(&json!({
-        "user": { "id": changed.user.id, "email": changed.user.email },
+        "user": {
+            "id": changed.user.id,
+            "name": changed.user.name,
+            "email": changed.user.email,
+            "organizations": described["organizations"],
+            "created_at": described["created_at"],
+        },
         "issuer": issuer,
         "identity_removed": changed.identity_removed,
         "email_changed": changed.email_changed,
+        "sessions_ended": changed.access_ended,
+        "tokens_ended": tokens_ended,
+        "tokens_kept": tokens_kept,
     }))
 }

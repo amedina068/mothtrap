@@ -703,6 +703,25 @@ async fn the_delete_of_a_user_deletes_the_identity(_app: Application) -> laravel
     Ok(())
 }
 
+/// The page has the button "Log in with another account", so the text names both ways.
+#[laravel::test(app = on)]
+async fn the_text_of_an_email_with_no_proof_agrees_with_its_button(app: Application) -> laravel::Result<()> {
+    let provider = Provider::start();
+
+    let refused = provider.log_in(&app, &json!({ "email_verified": false })).await;
+    let message = failure(&app, &refused).await;
+
+    for part in [
+        "Verify your email there",
+        "another account",
+        "person who installed Mothtrap",
+    ] {
+        assert!(message.contains(part), "{message}");
+    }
+
+    Ok(())
+}
+
 /// The provider has an open session, so it gives the same person again with no question.
 #[laravel::test(app = on)]
 async fn a_refused_person_can_use_another_account(app: Application) -> laravel::Result<()> {
@@ -718,6 +737,9 @@ async fn a_refused_person_can_use_another_account(app: Application) -> laravel::
         let page = app.get("/auth/oidc/failed").with_cookies_from(&refused).await;
         let inertia = page.assert_inertia();
         inertia.equals("needsOtherAccount", other);
+        // Keycloak shows the last person again, with a small button to start again.
+        let hint = inertia.prop("accountHint").and_then(Value::as_str);
+        assert_eq!(hint.is_some_and(|hint| hint.contains("log out there")), other);
         let url = inertia.prop("loginUrl").and_then(Value::as_str).unwrap().to_owned();
 
         let again = app
@@ -732,10 +754,19 @@ async fn a_refused_person_can_use_another_account(app: Application) -> laravel::
 
 #[laravel::test(app = microsoft)]
 async fn microsoft_shows_the_choice_of_the_account(app: Application) -> laravel::Result<()> {
-    let _provider = Provider::with_issuer(&format!("https://login.microsoftonline.com/{TENANT}/v2.0"));
+    let issuer = format!("https://login.microsoftonline.com/{TENANT}/v2.0");
+    let provider = Provider::with_issuer(&issuer);
 
     let start = app.get("/auth/oidc/redirect?account=other").await;
     assert_eq!(find(&authorize_query(&start), "prompt"), "select_account");
+
+    let refused = provider.log_in(&app, &json!({ "iss": issuer })).await;
+    app.get("/auth/oidc/failed")
+        .with_cookies_from(&refused)
+        .await
+        .assert_inertia()
+        .equals("needsOtherAccount", true)
+        .equals("accountHint", Value::Null);
 
     Ok(())
 }

@@ -21,7 +21,12 @@ fn shared_microsoft() -> Application {
 
 /// `docker restart` keeps the old variables, so each text gives the two commands that work.
 fn assert_new_container(found: &Check) {
-    for part in ["install.sh", "--env-file", "docker compose up -d"] {
+    for part in [
+        "install.sh",
+        "--env-file",
+        "docker compose -f docker-compose.image.yml up -d",
+        "docker compose up -d",
+    ] {
         assert!(found.fix.contains(part), "{}", found.fix);
     }
     assert!(!found.fix.contains("restart Mothtrap"), "{}", found.fix);
@@ -140,6 +145,13 @@ async fn members_with_no_verified_email_have_a_number(_app: Application) -> lara
     assert_eq!(found.status, "warn");
     assert!(found.message.contains("2 members"), "{}", found.message);
     assert!(found.fix.contains("mothtrap user:sso"), "{}", found.fix);
+    assert!(
+        found
+            .fix
+            .starts_with("First make sure that each account belongs to the person with its email"),
+        "{}",
+        found.fix
+    );
     assert!(found.fix.contains("mothtrap user:list"), "{}", found.fix);
 
     Ok(())

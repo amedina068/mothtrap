@@ -6,3 +6,5 @@ mod doctor;
 mod login;
 mod passwords;
 mod provider;
+#[path = "../support/mod.rs"]
+mod support;

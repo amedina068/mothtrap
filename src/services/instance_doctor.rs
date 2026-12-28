@@ -728,7 +728,7 @@ async fn sso_members(issuer: &str, callback: &str) -> Check {
             Check::warn(
                 "sso",
                 format!("{message} {members}"),
-                "Find them with mothtrap user:list. If the email is the email of the person at the provider, run mothtrap user:sso <email>. If it is another one, add --email=<address at the provider>.",
+                "First make sure that each account belongs to the person with its email. The name and the date in mothtrap user:list help you. Then run mothtrap user:sso <email>. If the email at the provider is another one, add --email=<address at the provider>.",
             )
         }
     }

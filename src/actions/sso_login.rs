@@ -12,16 +12,18 @@
 //!    A person who came from the page of an invitation for another email gets no account.
 //! 5. Else nobody logs in. With a public client, each account of the provider can come here.
 
+use laravel::auth::RememberToken;
 use laravel::db;
 use laravel::hash::{self, Password, PasswordHash};
 use laravel::model::{create, update};
 
+use crate::actions::device_authorizations;
 use crate::actions::invitations::{self, HashedJoiner};
 use crate::config::sso::Sso;
 use crate::models::{Organization, OrganizationInvitation, OrganizationUser, Role, User, UserId, UserIdentity};
 use crate::services::sso::{Failure, claims};
 use crate::services::two_factor::random_alphanumeric;
-use crate::services::users;
+use crate::services::{api_tokens, users};
 use crate::support::{names, transaction};
 
 /// The person at the provider, after the checks of the ID token.
@@ -71,11 +73,20 @@ pub enum Entry {
 /// Finds, links or makes the user of a login. `invitation` is the invitation whose page the person
 /// came from. It comes first when the person has more than one.
 pub async fn enter(person: &Person, invitation: Option<i64>) -> laravel::Result<Entry> {
-    match enter_once(person, invitation).await {
+    let entry = match enter_once(person, invitation).await {
         // Another request made the same user or the same identity. Now this request finds it.
-        Err(error) if db::is_unique_violation(&error) => enter_once(person, invitation).await,
-        result => result,
+        Err(error) if db::is_unique_violation(&error) => enter_once(person, invitation).await?,
+        result => result?,
+    };
+
+    // A second tab waits for the lock of the invitation, and then the first tab used it.
+    if matches!(entry, Entry::Refused(_))
+        && let Some(user) = known(person).await?
+    {
+        return Ok(Entry::User(Box::new(user)));
     }
+
+    Ok(entry)
 }
 
 async fn enter_once(person: &Person, invitation: Option<i64>) -> laravel::Result<Entry> {
@@ -191,11 +202,18 @@ pub struct Relinked {
     pub user: User,
     pub identity_removed: bool,
     pub email_changed: bool,
+    /// The email was not verified before, so the sessions, the tokens and the device logins ended.
+    pub access_ended: bool,
+    /// The API tokens that ended, or that stay when `access_ended` is false.
+    pub tokens: u64,
 }
 
 /// Lets the next login of the person link to `user_id` again: the user loses the identity of the
 /// issuer, and the email counts as verified. The operator knows the person, so no mail is
 /// necessary. `None` when another user has the new email.
+///
+/// When Mothtrap did not verify the email before, another person can have the account: with single
+/// sign-on off, a member can save the email of another person. So each way into the account ends.
 pub async fn let_link_again(
     user_id: UserId,
     issuer: &str,
@@ -203,6 +221,8 @@ pub async fn let_link_again(
 ) -> laravel::Result<Option<Relinked>> {
     let issuer = issuer.to_owned();
     let new_email = new_email.map(str::to_lowercase);
+    // bcrypt runs before the transaction.
+    let unknown = unknown_password().await?;
 
     transaction::write(async move |_| {
         let mut user = User::query()
@@ -216,6 +236,7 @@ pub async fn let_link_again(
             _ => user.email.clone(),
         };
         let email_changed = email != user.email;
+        let access_ended = user.email_verified_at.is_none();
         let verified_at = user
             .email_verified_at
             .filter(|_| !email_changed)
@@ -230,14 +251,52 @@ pub async fn let_link_again(
             .filter(UserIdentity::user_id.eq(user_id) & UserIdentity::issuer.eq(&issuer))
             .delete()
             .await?;
+        let tokens = if access_ended {
+            end_access(&mut user, &unknown).await?
+        } else {
+            api_tokens::of_user(user_id).await?.len() as u64
+        };
 
         Ok(Some(Relinked {
             user,
             identity_removed: removed > 0,
             email_changed,
+            access_ended,
+            tokens,
         }))
     })
     .await
+}
+
+/// Ends each session, remember cookie, API token and device login of the user. Returns the number of
+/// API tokens. A session stops when the stored hash of the password changes, with each session
+/// driver. An instance owner keeps the password for an emergency, so only the text of the hash
+/// changes: `$2y$` and `$2b$` name the same bcrypt.
+async fn end_access(user: &mut User, unknown: &PasswordHash) -> laravel::Result<u64> {
+    let password = if user.is_owner {
+        same_password(&user.password)
+    } else {
+        unknown.clone()
+    };
+
+    update!(user {
+        password: password,
+        remember_token: None::<RememberToken>,
+    })
+    .await?;
+    device_authorizations::deny_all_of_user(user.id).await?;
+
+    api_tokens::revoke_all_of_user(user.id).await
+}
+
+/// Another text of the same bcrypt hash.
+fn same_password(hash: &PasswordHash) -> PasswordHash {
+    let text = hash.as_str();
+
+    PasswordHash::from(match text.strip_prefix("$2y$") {
+        Some(rest) => format!("$2b${rest}"),
+        None => text.replacen("$2b$", "$2y$", 1).replacen("$2a$", "$2y$", 1),
+    })
 }
 
 /// Makes the user from an invitation, or as a member when the domain is allowed.
