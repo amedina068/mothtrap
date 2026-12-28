@@ -154,6 +154,7 @@ pub async fn failed(session: Session) -> laravel::Result<Response> {
             message => failure.message(organization.as_deref()),
             loginUrl => sso::login_url().map(|url| format!("{url}{query}")),
             needsOtherAccount => needs_other_account,
+            accountHint => sso::other_account_hint().filter(|_| needs_other_account),
         },
     )
     .into_response())

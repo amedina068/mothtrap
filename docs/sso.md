@@ -29,8 +29,8 @@ A member with an account keeps it: the first login with single sign-on links the
 1. Show the users: `docker exec mothtrap mothtrap user:list`.
 2. **Review the members.** Remove each person who must not have access. Make sure that each account belongs to the person of its email.
 3. **Review the API tokens.** Run `docker exec mothtrap mothtrap token:list` and revoke each token that you do not know. The first login ends no session and revokes no token of the account. If another person made the account first, the sessions and the tokens of that person continue to work.
-4. Compare each email with the email of the person at the provider. If they are different, change the email in Mothtrap while the member can still do it. After the setup, only the command [`user:sso`](#repair-the-login-of-one-person) can change it.
-5. Look at the column **Verified**. If it shows `no`, the first login of the person does not work. The person must open the link of the verification email, or you run `user:sso` after the setup.
+4. Compare each email with the email of the person at the provider. Write down each difference, and correct it in step 7 of [Set up](#set-up). Do not change the emails now: Mothtrap must verify a new email first, and until then the member cannot open the dashboard.
+5. Look at the column **Verified**. If it shows `no`, the first login of the person does not work. First make sure that the account belongs to the person with this email: a member can save the email of another person. Look at the name and the date in `user:list`. Then the person opens the link of the verification email, or you run `user:sso` after the setup.
 6. Make sure that the password of the instance owner works. It is the way in when the provider is down.
 
 ## Set up
@@ -38,10 +38,12 @@ A member with an account keeps it: the first login with single sign-on links the
 1. If the instance is new, open the setup page and make the instance owner first. Single sign-on cannot make the first owner.
 2. Run `docker exec mothtrap mothtrap doctor`. The check `sso` shows the callback URL.
 3. Make a client at your identity provider. The sections below have the steps.
-4. Set the variables of this table. Put them in the file of the installer option `--env-file`, or in `.env` of the Compose stack.
+4. Set the variables of this table. Put them in the file of the installer option `--env-file`, or in `.env` of the Compose stack. If you wrote down a different email, do not set `OIDC_ALLOWED_DOMAINS` yet. With a different email, it makes a second, empty account at the first login of the person.
 5. Make the container again. [Change the variables](#change-the-variables) has the commands. A restart does not read the new values.
 6. Run `docker exec mothtrap mothtrap doctor` again. The check `sso` reads the provider. It does not test the client ID or the client secret.
-7. Open the login page in a private window and log in. This tests the client ID and the secret.
+7. For each email that you wrote down, run `docker exec mothtrap mothtrap user:sso old@example.com --email=new@example.com`. The new email is the email at the provider.
+8. Open the login page in a private window and log in. This tests the client ID and the secret.
+9. If you want `OIDC_ALLOWED_DOMAINS` and did not set it, set it now. Then make the container again.
 
 | Variable | Use |
 |---|---|
@@ -71,11 +73,13 @@ curl -fsSL https://raw.githubusercontent.com/amedina068/mothtrap/main/install.sh
 
 The installer also gets the newest image, unless `MOTHTRAP_VERSION` names a version.
 
-If you use Docker Compose, change `.env` in the folder of the stack and run:
+If you use Docker Compose with the published image, change `.env` in the folder of the stack and run:
 
 ```bash
-docker compose up -d
+docker compose -f docker-compose.image.yml up -d
 ```
+
+If you built the image from the source code, the command is `docker compose up -d`.
 
 ## Google Workspace
 
@@ -122,6 +126,16 @@ Microsoft does not say if an email is verified. Mothtrap accepts the email only 
 
 By default, each user of the tenant can log in at Microsoft. To limit it, open **Enterprise apps**, then the app, then **Properties**. Set **Assignment required?** to **Yes**, and add the people in **Users and groups**.
 
+CAUTION: With **Assignment required?** on, a user cannot give consent to the app, so each member gets "Need admin approval". An administrator must give the consent for the tenant:
+
+1. Open **App registrations**, then the app, then **API permissions**.
+2. Click **Add a permission**, then **Microsoft Graph**, then **Delegated permissions**.
+3. Select `openid`, `profile` and `email`. Then click **Add permissions**.
+4. Click **Grant admin consent**.
+5. Test the login with a user who is not an administrator. A Global Administrator can log in with no assignment, so that test shows nothing.
+
+Microsoft describes the setting in [Restrict an app to a set of users](https://learn.microsoft.com/en-us/entra/identity-platform/howto-restrict-your-app-to-a-set-of-users) and the consent in [Grant tenant-wide admin consent](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/grant-admin-consent).
+
 ## Okta
 
 These steps follow the Okta documentation of December 2026: [Create OpenID Connect app integrations](https://help.okta.com/oie/en-us/content/topics/apps/apps_app_integration_wizard_oidc.htm) and [Client authentication methods](https://developer.okta.com/docs/api/openapi/okta-oauth/guides/client-auth).
@@ -165,7 +179,7 @@ At the first login, Mothtrap uses the first rule that matches:
 
 A login with an email that the provider did not verify works only for a known identity.
 
-If a login gets a refusal, the button **Log in with another account** asks the provider for another account. It keeps the invitation.
+If a login gets a refusal, the button **Log in with another account** asks the provider for another account. It keeps the invitation. Keycloak shows the name of the last person again. To use another account there, click the button **Restart login** next to the name.
 
 A member whom you remove from the organization keeps an account with no access. The person cannot delete it. If the person could, the next login makes a new member by rule 4.
 
@@ -196,13 +210,17 @@ Two-factor authentication in Mothtrap protects the login, not the confirmation.
 
 ## Repair the login of one person
 
-With single sign-on, only an instance owner can change the own email in Mothtrap. The email decides who gets the account at the first login, so a member must not choose it. The operator repairs an account with one command:
+With single sign-on, only an instance owner can change the own email in Mothtrap. The email decides who gets the account at the first login, so a member must not choose it. The operator repairs an account with one command.
+
+First make sure that the account belongs to the person with this email. Look at the name and the date in `user:list`. A member can save the email of another person before single sign-on is on. If the account belongs to another person, do not run the command for it. Read [An account with the email of another person](#an-account-with-the-email-of-another-person).
+
+If the account is correct, run the command:
 
 ```bash
 docker exec mothtrap mothtrap user:sso person@example.com
 ```
 
-The command removes the identity of the current provider from the account and sets the email as verified. The next login of the person links to the account again. Use it in these cases:
+The command removes the identity of the current provider from the account and sets the email as verified. The next login of the person links to the account again. The output shows the name, the organizations and the date of the account. Use the command in these cases:
 
 - The person got a new account at the provider, with a new subject.
 - Mothtrap did not verify the email of the account.
@@ -213,7 +231,45 @@ If the email at the provider is another one, add it. The command then also chang
 docker exec mothtrap mothtrap user:sso old@example.com --email=new@example.com
 ```
 
-CAUTION: The person with this email at the provider gets the account. Make sure that the email belongs to the correct person. The open sessions and the API tokens of the account stay.
+CAUTION: The person with this email at the provider gets the account.
+
+What occurs with the access of the account:
+
+- If Mothtrap did not verify the email before, the sessions, the API tokens, the MCP tokens and the device logins end. An account that is not an instance owner also gets a new password that nobody knows.
+- If Mothtrap verified the email before, the sessions and the tokens stay.
+
+### An account with the email of another person
+
+Give the account an address that nobody uses. The email is then free, and its owner can log in as a new person:
+
+```bash
+docker exec mothtrap mothtrap user:sso person@example.com --email=unused@example.com
+```
+
+Then remove the account on the Members page. If no allowed domain has the email of the correct person, invite that person.
+
+### A person with two accounts
+
+If the email in Mothtrap was another one, the first login can make a second, empty account. The person then has only the role of a member, and no assigned issues. `user:sso old@example.com --email=new@example.com` gives the error `email_in_use`, because the second account has the new email.
+
+1. Give the second account an address that nobody uses:
+
+   ```bash
+   docker exec mothtrap mothtrap user:sso new@example.com --email=unused@example.com
+   ```
+
+2. Give the old account the email at the provider:
+
+   ```bash
+   docker exec mothtrap mothtrap user:sso old@example.com --email=new@example.com
+   ```
+
+3. On the Members page, remove the second account. Its email is now `unused@example.com`.
+4. Tell the person to log out of Mothtrap and to log in again. The login opens the old account with its role and its issues.
+
+CAUTION: Make sure that the second account is empty. After step 3, the person cannot open it.
+
+### A lost device
 
 If a person lost the device for two-factor authentication, turn it off:
 
@@ -265,12 +321,15 @@ Run `docker exec mothtrap mothtrap doctor` first and read the check `sso`. Then 
 | A new value of a variable does nothing. | `docker restart` keeps the old values. Read [Change the variables](#change-the-variables). |
 | `doctor` says that the provider has another issuer. | Set `OIDC_ISSUER` to the exact value in the message. A `/` at the end counts. |
 | The log shows `invalid_client`. | The client ID or the secret is wrong, or the secret expired. If the client at the provider has a fixed client authentication, set it to `client_secret_basic`. |
-| "Your email is not verified" | Verify the email at the provider. For Keycloak, turn on **Email verified** for the user. |
-| "Mothtrap cannot link your account" | The message has the cause. Run `docker exec mothtrap mothtrap user:sso <email>`. Read [Repair the login of one person](#repair-the-login-of-one-person) first. If two accounts have the email, change one of them with `--email`. |
-| "This is another account" | The person confirmed with another account than the logged-in one. If the email at the provider is correct, run `user:sso` with `--email`. |
+| "Your email is not verified" | Verify the email at the provider. For Keycloak, turn on **Email verified** for the user. For Microsoft Entra ID, the field **Email** of the user is empty, or the ID token has no claim `email`. Read steps 6 and 7 of [Microsoft Entra ID](#microsoft-entra-id). |
+| "Mothtrap cannot link your account" | The message has the cause. First make sure that the account belongs to the person with this email: look at the name and the date in `user:list`. Then run `docker exec mothtrap mothtrap user:sso <email>`. Read [Repair the login of one person](#repair-the-login-of-one-person). If two accounts have the email, change one of them with `--email`. |
+| "You used another account at the identity provider" or "Your email at the identity provider is not the email of your Mothtrap account" | The person confirmed with another account than the logged-in one. If it is the correct account of the same person, run `docker exec mothtrap mothtrap user:sso <email>`. If the email changed, add `--email=<new address>`. |
+| **Log in with another account** shows the last account again. | Click **Restart login** next to the name (Keycloak), or log out at the provider first. |
+| "Need admin approval" at Microsoft | The app needs the consent of an administrator. Read [Microsoft Entra ID](#microsoft-entra-id). |
+| `user:sso` gives `email_in_use`. | Another account has the email. Read [A person with two accounts](#a-person-with-two-accounts). |
 | "This invitation is for another email address" | The person used another account at the provider. If the person has only that account, make an invitation for its email. |
 | "The identity provider did not ask you to log in again" | The provider used its open session. Log out at the provider, then confirm again. |
 | "The identity provider does not send the claim auth_time" | Add the claim to the ID token at the provider. Read [The confirmation before a sensitive page](#the-confirmation-before-a-sensitive-page). |
-| "You have no access" | Invite the person on the Members page, or add the domain to `OIDC_ALLOWED_DOMAINS`. |
+| "You have no access" | Run `docker exec mothtrap mothtrap user:list` first. If the person has an account with another email, run `user:sso old@example.com --email=new@example.com`, and do not invite the person. If the person has no account, invite the person on the Members page, or add the domain to `OIDC_ALLOWED_DOMAINS`. |
 | The log says that the ID token expired. | The clock of the server is wrong. Synchronize it with NTP. |
 | "This login is too old" | The person was at the provider for more than 30 minutes, or opened Mothtrap at another address than `APP_URL`. |

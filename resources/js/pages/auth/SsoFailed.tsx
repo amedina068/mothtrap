@@ -13,6 +13,8 @@ type SsoFailedProps = {
     loginUrl?: string | null;
     /** True when the same account at the provider gets the same answer. */
     needsOtherAccount?: boolean;
+    /** What to do when the provider shows the last account again. */
+    accountHint?: string | null;
 };
 
 /** The end of a login with the identity provider that did not work. */
@@ -21,6 +23,7 @@ export default function SsoFailed({
     message,
     loginUrl = null,
     needsOtherAccount = false,
+    accountHint = null,
 }: SsoFailedProps) {
     return (
         <AuthLayout title={title}>
@@ -36,6 +39,11 @@ export default function SsoFailed({
                             : 'Try again'}
                     </a>
                 </Button>
+            )}
+            {accountHint !== null && (
+                <p className="text-center text-sm text-muted-foreground">
+                    {accountHint}
+                </p>
             )}
             <p className="text-center text-sm text-muted-foreground">
                 Or, return to{' '}

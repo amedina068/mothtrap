@@ -109,8 +109,11 @@ describe('SsoFailed', () => {
                 message="Ask an admin of Acme for an invitation."
                 loginUrl={url}
                 needsOtherAccount
+                accountHint="Log out there first."
             />,
         );
+
+        expect(document.body).toHaveTextContent('Log out there first.');
 
         expect(
             screen.getByRole('link', { name: 'Log in with another account' }),
