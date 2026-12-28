@@ -15,12 +15,14 @@ use serde_json::Value;
 use crate::alerts::senders::ChannelType;
 use crate::config::env_names::{self as names, OldName};
 use crate::config::mothtrap::Mothtrap;
+use crate::config::sso::Setup;
 use crate::config::trust::Trust;
 use crate::ingest::dead_letter::{DEFAULT_MAX_BYTES, DeadLetter};
 use crate::ingest::store::schema::EXPECTED_MIGRATION;
 use crate::integrations::github::client::{self, GithubError};
 use crate::integrations::github::jwt;
 use crate::models::{GithubApp, GithubInstallation, NotificationChannel, User};
+use crate::services::sso::{self, Discovery, discovery};
 use crate::services::{heartbeats, ingest_health, instance_status, mail_health, proxy_trust};
 use crate::support::utc;
 use crate::support::utc::iso8601;
@@ -36,7 +38,7 @@ pub const SAFE_FIXES: [&str; 1] = ["spool"];
 pub const SIGNAL_STALE_MINUTES: i64 = 5;
 
 /// The ids of the checks, in order.
-pub const IDS: [&str; 18] = [
+pub const IDS: [&str; 19] = [
     "app_key",
     "database",
     "migrations",
@@ -55,6 +57,7 @@ pub const IDS: [&str; 18] = [
     "trusted_proxies",
     "env_names",
     "github",
+    "sso",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -169,6 +172,7 @@ async fn check(id: &'static str) -> Check {
         "trusted_proxies" => trusted_proxies().await,
         "env_names" => env_names(),
         "github" => github().await,
+        "sso" => sso_login().await,
         _ => app_debug(),
     }
 }
@@ -630,6 +634,67 @@ fn env_names() -> Check {
 /// The most seconds between the clock of this server and the clock of GitHub. The JWT of the
 /// GitHub App starts 60 seconds in the past, so a bigger skew makes GitHub refuse it.
 pub const MAX_CLOCK_SKEW_SECONDS: i64 = 30;
+
+/// Reads the discovery document of the identity provider now, and not from the memory. The check
+/// always shows the callback URL, because an operator copies it to the provider first.
+async fn sso_login() -> Check {
+    let callback = sso::callback_url();
+    let issuer = match sso::setup() {
+        Setup::Off => {
+            return Check::ok("sso", format!("Single sign-on is off. Its callback URL is {callback}."));
+        }
+        Setup::Incomplete(missing) => {
+            return Check::warn(
+                "sso",
+                format!(
+                    "Single sign-on is off, because these variables have no value: {}.",
+                    missing.join(", ")
+                ),
+                format!(
+                    "Set {}, then restart Mothtrap. To keep single sign-on off, remove all of them.",
+                    sso::VARIABLES.join(", ")
+                ),
+            );
+        }
+        Setup::Refused(reason) => {
+            return Check::fail(
+                "sso",
+                format!("Single sign-on is off. {reason}"),
+                "Correct OIDC_ISSUER, then restart Mothtrap.",
+            );
+        }
+        Setup::On { issuer, .. } => issuer,
+    };
+    let url = discovery::document_url(&issuer);
+    let Ok(service) = laravel::resolve::<Discovery>().await else {
+        return Check::warn("sso", "The single sign-on service did not start.", "Run doctor again.");
+    };
+
+    match service.fetch(&issuer).await {
+        Ok(document) if document.refuses_the_secret_in_the_form() => Check::warn(
+            "sso",
+            format!("The identity provider {issuer} does not list the client authentication client_secret_post."),
+            "Permit client_secret_post for the client of Mothtrap at the identity provider.",
+        ),
+        Ok(_) => Check::ok(
+            "sso",
+            format!("Single sign-on uses {issuer}. The callback URL is {callback}."),
+        ),
+        // The instance owner can still use the password.
+        Err(error) if error.is_temporary() => Check::warn(
+            "sso",
+            error.to_string(),
+            format!("Make sure that this server can open {url}."),
+        ),
+        Err(error) => Check::fail(
+            "sso",
+            error.to_string(),
+            format!(
+                "Open {url}. Set OIDC_ISSUER to the exact value of \"issuer\" in that document, then restart Mothtrap."
+            ),
+        ),
+    }
+}
 
 /// The GitHub Apps of the instance: `APP_KEY` reads the credentials, `ring` reads the private key,
 /// GitHub accepts the JWT, and the clock of this server is near the clock of GitHub.
