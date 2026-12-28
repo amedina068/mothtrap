@@ -10,6 +10,7 @@ pub mod delete_project;
 pub mod deploys;
 pub mod device_authorizations;
 pub mod discarded_groups;
+pub mod email_verification;
 pub mod github_apps;
 pub mod github_installations;
 pub mod invitations;

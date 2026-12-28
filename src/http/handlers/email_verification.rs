@@ -1,10 +1,11 @@
 //! The email verification notice, the link in the email and the resend button, as Fortify serves
 //! them in the PHP app. Dashboard routes need a verified email (`RequireVerifiedEmail`).
 
-use laravel::auth::{EmailVerification, MustVerifyEmail};
+use laravel::auth::{EmailVerification, InvalidVerificationLink, MustVerifyEmail};
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 
+use crate::actions::email_verification;
 use crate::models::User;
 
 /// The status that the notice page turns into a message.
@@ -24,8 +25,17 @@ pub async fn notice(Authenticated(user): Authenticated<User>, session: Session) 
 /// changed link or an expired link answers 403. The user goes to the dashboard with
 /// `?verified=1`.
 #[laravel::auth::page(verify_email)]
-pub async fn verify(verification: EmailVerification<User>) -> laravel::Result<Redirect> {
-    verification.verify().await?;
+pub async fn verify(Authenticated(user): Authenticated<User>, request: Request) -> laravel::Result<Redirect> {
+    request
+        .validate_signature(&[])
+        .map_err(|invalid| laravel::Error::new(403, invalid))?;
+
+    let is_for_user = request.route("id") == Some(user.id.to_string().as_str());
+    let hash = request.route("hash").unwrap_or_default();
+
+    if !is_for_user || !email_verification::verify(user.id, hash).await? {
+        return Err(laravel::Error::new(403, InvalidVerificationLink));
+    }
 
     Ok(Redirect::to("/dashboard?verified=1"))
 }
