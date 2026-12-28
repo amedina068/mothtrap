@@ -9,10 +9,10 @@ use laravel::validation::invalid;
 use serde_json::{Value, json};
 
 use crate::actions::invitations::{self, Joiner, NOT_VALID};
-use crate::http::handlers::{projects, session};
+use crate::http::handlers::{projects, session, sso as sso_handler};
 use crate::http::toast_success as toast;
 use crate::models::{Organization, OrganizationInvitation, User};
-use crate::services::{password_rules, users};
+use crate::services::{password_rules, sso, users};
 use crate::support::utc;
 
 pub const OTHER_EMAIL: &str = "This invitation is for another email address. Log out, then open the link again.";
@@ -44,6 +44,8 @@ pub async fn show(auth: Auth<User>, Params(token): Params<String>) -> laravel::R
     let mode = match auth.user().await? {
         Some(user) if user.email.eq_ignore_ascii_case(&invitation.email) => "join",
         Some(_) => "other",
+        // The same page for an email with an account and for a new one.
+        None if sso::is_on() => "sso",
         None if users::has_account(&invitation.email).await? => "login",
         None => "new",
     };
@@ -65,7 +67,8 @@ pub async fn show(auth: Auth<User>, Params(token): Params<String>) -> laravel::R
 }
 
 /// `POST /invitations/{token}`. A guest whose email has an account goes to the login page, and
-/// comes back to the link after the login.
+/// comes back to the link after the login. With single sign-on, each guest goes to the identity
+/// provider, and `sso_login` accepts the invitation of a new person.
 pub async fn store(auth: Auth<User>, Params(token): Params<String>, request: Request) -> laravel::Result<Redirect> {
     let Some(invitation) = pending(&token).await? else {
         invalid!(token => NOT_VALID);
@@ -74,6 +77,12 @@ pub async fn store(auth: Auth<User>, Params(token): Params<String>, request: Req
     let joiner = match auth.user().await? {
         Some(user) if user.email.eq_ignore_ascii_case(&invitation.email) => Joiner::Existing(Box::new(user)),
         Some(_) => invalid!(token => OTHER_EMAIL),
+        None if sso::is_on() => {
+            let session = request.session()?;
+            session.put(INTENDED, format!("/invitations/{token}"));
+
+            return sso_handler::start_login(session, Some(invitation.id)).await;
+        }
         None if users::has_account(&invitation.email).await? => {
             request.session()?.put(INTENDED, request.full_url());
 

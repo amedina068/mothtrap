@@ -8,7 +8,7 @@ use crate::actions::two_factor;
 use crate::console::envelope::{EXIT_BAD_INPUT, EXIT_OK, Output};
 use crate::console::projects::text;
 use crate::models::User;
-use crate::services::users;
+use crate::services::{sso, users};
 
 /// List the users of this instance.
 #[command("user:list")]
@@ -97,6 +97,18 @@ pub async fn user_password(
 
     if reset_two_factor {
         two_factor::disable(&mut user).await?;
+    }
+
+    if !sso::can_use_password(&user) {
+        return output.fail(
+            EXIT_BAD_INPUT,
+            "single_sign_on",
+            &format!(
+                "{} logs in with single sign-on. Only an instance owner can use a password.",
+                user.email
+            ),
+            "To let each user log in with a password again, remove the OIDC_* variables and restart Mothtrap.",
+        );
     }
 
     let url = users::reset_link(&user).await?;

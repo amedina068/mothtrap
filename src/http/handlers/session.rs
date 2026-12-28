@@ -9,6 +9,7 @@ use laravel::validation::{InvalidInput, ValidRequest, invalid};
 
 use crate::http::handlers::dashboard;
 use crate::models::User;
+use crate::services::sso;
 
 #[laravel::input]
 #[validate(anyone)]
@@ -33,6 +34,8 @@ pub async fn create(session: Session) -> Page {
     )
 }
 
+const WRONG: &str = "These credentials do not match our records.";
+
 /// The logins with a wrong password for one email from all addresses each hour, so that many
 /// addresses cannot try passwords for one account.
 const EMAIL_LIMIT: Limit = Limit::per_hour(20);
@@ -45,6 +48,9 @@ const EMAIL_LIMIT: Limit = Limit::per_hour(20);
 /// The login counts before the password check, in one atomic step, so parallel logins cannot pass
 /// the limit together. A refused login does not make the lock longer. The right password clears
 /// the count.
+///
+/// With single sign-on, only an instance owner can use a password. The correct password of another
+/// user gets the answer and the limits of a wrong one, so the form does not tell who has an account.
 pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
     let email_key = format!("login-email:{}", login.email);
 
@@ -55,8 +61,9 @@ pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Res
     }
 
     let checked = auth.validate(&login.email, &login.password).await;
-    let Some(user) = checked.map_err(lockout_as_invalid_input)? else {
-        invalid!(email => "These credentials do not match our records.");
+    let found = checked.map_err(lockout_as_invalid_input)?;
+    let Some(user) = found.filter(sso::can_use_password) else {
+        invalid!(email => if sso::is_on() { sso::OWNER_ONLY } else { WRONG });
     };
 
     rate_limit::clear(&email_key).await?;

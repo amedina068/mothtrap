@@ -4,11 +4,12 @@ use laravel::auth::Auth;
 use laravel::hash::Password;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use laravel::validation::invalid;
 use serde_json::json;
 
 use crate::actions::two_factor;
 use crate::models::User;
-use crate::services::password_rules;
+use crate::services::{password_rules, sso};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -32,16 +33,22 @@ pub async fn edit(Authenticated(mut user): Authenticated<User>, session: Session
             passwordHint => password_rules::for_people(),
             twoFactorEnabled => user.has_enabled_two_factor_authentication(),
             requiresConfirmation => true,
+            canUsePassword => sso::can_use_password(&user),
         },
     ))
 }
 
-/// `PUT /settings/password`. The new password logs out the other sessions of the user.
+/// `PUT /settings/password`. The new password logs out the other sessions of the user. With single
+/// sign-on, only an instance owner has a password to change.
 pub async fn update(
     auth: Auth<User>,
     Authenticated(user): Authenticated<User>,
     Valid(form): Valid<UpdatePassword>,
 ) -> laravel::Result<Redirect> {
+    if !sso::can_use_password(&user) {
+        invalid!(current_password => "You log in with single sign-on. Mothtrap accepts no password for your account.");
+    }
+
     password_rules::refuse_common(&form.password, &user.email).await?;
     auth.update_password(&form.password).await?;
     inertia::flash("toast", json!({ "type": "success", "message": "Password updated." }))?;
