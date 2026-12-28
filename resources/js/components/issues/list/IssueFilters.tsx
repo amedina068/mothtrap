@@ -1,5 +1,5 @@
 import { SlidersHorizontal } from 'lucide-react';
-import type { RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 
 import { FilterChips } from '@/components/issues/list/FilterChips';
 import { FilterControls } from '@/components/issues/list/FilterControls';
@@ -28,6 +28,8 @@ import type { Member } from '@/types/members';
 
 type IssueFiltersProps = {
     filters: Filters;
+    /** The sort, for the sheet on a phone. */
+    sort: ReactNode;
     /** The deferred `filters_options` prop. Undefined until it loads. */
     options: FilterOptions | undefined;
     /** The deferred `members` prop: the assignee choices. */
@@ -49,11 +51,13 @@ type IssueFiltersProps = {
 
 /**
  * The search, the level, environment and release filters, and the chips of
- * the active filters. Below 768 px the three filters move into a sheet. The
- * URL owns every value, so each change is a visit.
+ * the active filters. Below 768 px the filters and the sort move into a
+ * sheet, and its button is next to the search. The URL owns every value, so
+ * each change is a visit.
  */
 export function IssueFilters({
     filters,
+    sort,
     options,
     members,
     indexing,
@@ -79,7 +83,7 @@ export function IssueFilters({
         <section aria-label="Filters" className="flex flex-col gap-3">
             {/* The search has a row of its own, so the placeholder that
                 explains the culprit fits from 768 px. */}
-            <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
+            <div className="flex min-w-0 gap-2">
                 <SearchInput
                     ref={search}
                     value={filters.query}
@@ -111,9 +115,14 @@ export function IssueFilters({
                 {isMobile && (
                     <Sheet>
                         <SheetTrigger asChild>
-                            <Button variant="outline" className="self-start">
+                            <Button
+                                variant="outline"
+                                className="max-sm:px-3 pointer-coarse:h-11 pointer-coarse:min-w-11"
+                            >
                                 <SlidersHorizontal aria-hidden="true" />
-                                Filters
+                                <span className="max-sm:sr-only">
+                                    Filters and sort
+                                </span>
                                 {activeCount > 0 && (
                                     <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground tabular-nums">
                                         {activeCount}
@@ -126,13 +135,14 @@ export function IssueFilters({
                         </SheetTrigger>
                         <SheetContent side="bottom" className="gap-0">
                             <SheetHeader>
-                                <SheetTitle>Filters</SheetTitle>
+                                <SheetTitle>Filters and sort</SheetTitle>
                                 <SheetDescription>
                                     The list changes when you pick a value.
                                 </SheetDescription>
                             </SheetHeader>
                             <div className="flex flex-col gap-4 px-4">
                                 {controls}
+                                {sort}
                             </div>
                             <SheetFooter>
                                 <SheetClose asChild>

@@ -4,6 +4,7 @@ import { Fragment, type ComponentProps } from 'react';
 import { Time } from '@/components/common/Time';
 import { LevelBadge } from '@/components/issues/LevelBadge';
 import { ISSUE_LINK_ATTRIBUTE } from '@/components/issues/list/rowFocus';
+import { isRegression, Regression } from '@/components/issues/Regression';
 import { Sparkline } from '@/components/issues/Sparkline';
 import { StatusBadge } from '@/components/issues/StatusBadge';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -22,10 +23,12 @@ import { ISSUE_SORT_LABELS, ISSUE_STATUS_LABELS } from '@/lib/issue-filters';
 import {
     breakParts,
     issueMessage,
-    issueOrigin,
     issueOriginTitle,
+    ORIGIN_SEPARATOR,
+    originParts,
     shortOrigin,
 } from '@/lib/issue-title';
+import { rowLink } from '@/lib/row-link';
 import { cn } from '@/lib/utils';
 import { show as issueShow } from '@/routes/projects/issues';
 import type { IssueRow } from '@/types/issues';
@@ -56,7 +59,10 @@ function withBreakPoints(text: string) {
 }
 
 /** The characters in one row of the title column on a phone of 360 px. */
-const PHONE_COLUMNS = 22;
+const PHONE_COLUMNS = 34;
+
+/** A click on the row opens the issue of its title link. */
+const ROW_LINK = rowLink(`[${ISSUE_LINK_ATTRIBUTE}]`);
 
 function plural(count: number, word: string): string {
     return `${formatCount(count)} ${word}${count === 1 ? '' : 's'}`;
@@ -87,8 +93,9 @@ export function selectIssueId(id: number): string {
 }
 
 /**
- * A checkbox in a cell. On a touch screen the label around it is a 44 px
- * target (QA-mobile-2). A click on the label toggles the checkbox.
+ * A checkbox in a cell. The label around it fills the cell, so a click near
+ * the checkbox does not open the issue. On a touch screen it is a target of
+ * 44 px or more (QA-mobile-2).
  */
 function CheckboxCell({
     as: Cell,
@@ -99,10 +106,10 @@ function CheckboxCell({
     id: string;
 }) {
     return (
-        <Cell className="w-10 p-0 pointer-coarse:w-11">
+        <Cell className="relative w-10 p-0 pointer-coarse:h-12 pointer-coarse:w-11">
             <label
                 htmlFor={id}
-                className="flex size-10 cursor-pointer items-center justify-center pointer-coarse:size-11"
+                className="absolute inset-0 flex cursor-pointer items-center justify-center"
             >
                 <Checkbox id={id} {...props} />
             </label>
@@ -111,9 +118,50 @@ function CheckboxCell({
 }
 
 /**
+ * The class and the place of the error. On a phone they have at most two
+ * rows. On a wide screen they have one, and the class is cut first, because
+ * the place says more.
+ */
+function Origin({ issue }: { issue: IssueRow }) {
+    const [first, second] = originParts(issue);
+
+    if (first === undefined) {
+        return null;
+    }
+
+    return (
+        <p
+            data-slot="issue-origin"
+            title={issueOriginTitle(issue)}
+            className="min-w-0 basis-full font-mono text-muted-foreground sm:grow sm:basis-56"
+        >
+            <span className="line-clamp-2 break-words sm:hidden">
+                {withBreakPoints(shortOrigin(issue, PHONE_COLUMNS) ?? '')}
+            </span>
+            <span className="flex max-sm:hidden">
+                {second === undefined ? (
+                    <span className="truncate">{first}</span>
+                ) : (
+                    <>
+                        <span className="min-w-8 shrink-999 truncate">
+                            {first}
+                        </span>
+                        <span className="shrink-0 whitespace-pre">
+                            {ORIGIN_SEPARATOR}
+                        </span>
+                        <span className="truncate">{second}</span>
+                    </>
+                )}
+            </span>
+        </p>
+    );
+}
+
+/**
  * One page of issues. Line 1 is the message and links to the issue. Line 2
- * is the class and the place of the error. The last seen time is a
- * tab stop of its own, outside the link, so each row has two tab stops.
+ * is the state, the class and the place of the error. A click on the row
+ * opens the issue too. The last seen time is a tab stop of its own, outside
+ * the link, so each row has two tab stops.
  */
 export function IssueTable({
     projectId,
@@ -167,7 +215,7 @@ export function IssueTable({
                     </TableHead>
                     <TableHead
                         aria-sort={sortState(filters, 'last_seen')}
-                        className="w-24 sm:w-28"
+                        className="w-28 max-sm:hidden"
                     >
                         Last seen
                     </TableHead>
@@ -200,15 +248,14 @@ function IssueTableRow({
     showStatus: boolean;
     selection?: TableSelection;
 }) {
-    const regression = issue.status === 'unresolved' && issue.is_regression;
+    const regression = isRegression(issue);
     const selected = selection?.selected.has(issue.id) ?? false;
-    const origin = issueOrigin(issue);
-    const short = shortOrigin(issue, PHONE_COLUMNS);
 
     return (
         <TableRow
             data-state={selected ? 'selected' : undefined}
-            className="has-[a:focus-visible]:bg-muted/60"
+            className="cursor-pointer has-[a:focus-visible]:bg-muted/60"
+            {...ROW_LINK}
         >
             {selection && (
                 <CheckboxCell
@@ -221,58 +268,48 @@ function IssueTableRow({
                     }
                 />
             )}
-            <TableCell className="py-3 whitespace-normal">
-                <Link
-                    href={issueShow({ project: projectId, issue: issue.id })}
-                    title={issue.title}
-                    {...{ [ISSUE_LINK_ATTRIBUTE]: issue.id }}
-                    className="line-clamp-2 rounded-sm font-medium break-words text-foreground underline-offset-2 focus-ring hover:underline"
-                >
-                    {withBreakPoints(issueMessage(issue.title))}
-                </Link>
-                {origin && (
-                    <p
-                        title={issueOriginTitle(issue)}
-                        className="mt-1 line-clamp-2 font-mono text-xs break-words text-muted-foreground"
+            <TableCell className="py-2 whitespace-normal">
+                <div className="flex min-w-0 flex-col gap-1 text-xs">
+                    <Link
+                        href={issueShow({
+                            project: projectId,
+                            issue: issue.id,
+                        })}
+                        title={issue.title}
+                        {...{ [ISSUE_LINK_ATTRIBUTE]: issue.id }}
+                        className="line-clamp-2 self-start rounded-sm text-base font-medium break-words text-foreground underline-offset-2 focus-ring hover:underline sm:text-sm"
                     >
-                        {short === null || short === origin ? (
-                            withBreakPoints(origin)
-                        ) : (
-                            <>
-                                <span className="max-sm:hidden">
-                                    {withBreakPoints(origin)}
-                                </span>
-                                <span className="sm:hidden">
-                                    {withBreakPoints(short)}
-                                </span>
-                            </>
+                        {withBreakPoints(issueMessage(issue.title))}
+                    </Link>
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="shrink-0 font-mono text-muted-foreground">
+                            {issue.short_id}
+                        </span>
+                        {/* A regression says more than the level, so it is first. */}
+                        {regression && <Regression issue={issue} compact />}
+                        <LevelBadge level={issue.level} />
+                        {showStatus && !regression && (
+                            <StatusBadge status={issue.status} />
+                        )}
+                        <Origin issue={issue} />
+                    </div>
+                    <p className="flex flex-wrap gap-x-3 font-mono text-muted-foreground tabular-nums xl:hidden">
+                        <span>{plural(issue.times_seen, 'event')}</span>
+                        <span>
+                            {issue.times_sampled > 0 && 'at least '}
+                            {plural(issue.users_seen, 'user')}
+                        </span>
+                        <span className="sm:hidden">
+                            <span className="sr-only">Last seen </span>
+                            <Time plain value={issue.last_seen} />
+                        </span>
+                        {issue.assignee && (
+                            <span className="min-w-0 truncate font-sans">
+                                {issue.assignee.name}
+                            </span>
                         )}
                     </p>
-                )}
-                <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                        {issue.short_id}
-                    </span>
-                    <LevelBadge level={issue.level} />
-                    {(showStatus || regression) && (
-                        <StatusBadge
-                            status={issue.status}
-                            regression={issue.is_regression}
-                        />
-                    )}
                 </div>
-                <p className="mt-1.5 flex flex-wrap gap-x-3 font-mono text-xs text-muted-foreground tabular-nums xl:hidden">
-                    <span>{plural(issue.times_seen, 'event')}</span>
-                    <span>
-                        {issue.times_sampled > 0 && 'at least '}
-                        {plural(issue.users_seen, 'user')}
-                    </span>
-                    {issue.assignee && (
-                        <span className="min-w-0 truncate font-sans">
-                            {issue.assignee.name}
-                        </span>
-                    )}
-                </p>
             </TableCell>
             <TableCell className={CHART}>
                 <Sparkline values={issue.sparkline} width={104} height={24} />
@@ -290,7 +327,7 @@ function IssueTableRow({
                 )}{' '}
                 {formatCount(issue.users_seen)}
             </TableCell>
-            <TableCell>
+            <TableCell className="max-sm:hidden">
                 <Time
                     value={issue.last_seen}
                     className="text-xs text-muted-foreground"

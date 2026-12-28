@@ -224,10 +224,9 @@ test.describe('issues list', () => {
         );
         await expect(row.getByText('Level error')).toBeVisible();
         // QA-ux-6: "Last seen" is a `Time`, a tab stop outside the row link.
-        await expect(row.locator('time[datetime]')).toHaveAttribute(
-            'tabindex',
-            '0',
-        );
+        await expect(
+            row.locator('time[datetime]').filter({ visible: true }),
+        ).toHaveAttribute('tabindex', '0');
         await expect(row.locator('a time')).toHaveCount(0);
         await expect(row.getByText('Nobody')).toBeVisible();
 
@@ -261,6 +260,53 @@ test.describe('issues list', () => {
                 name: 'trace with 12 system frames',
             }),
         ).toHaveCount(0);
+    });
+
+    test('opens the issue with a click on the row, and keeps the text and a new tab', async ({
+        page,
+        context,
+    }) => {
+        await openIssues(page);
+        const list = page.url();
+        const row = page.getByRole('table').getByRole('row').nth(1);
+        const href = await row.getByRole('link').getAttribute('href');
+        const place = row.getByText('Nobody');
+
+        // The checkbox cell selects the issue. It does not open the issue.
+        await row.getByRole('checkbox').click();
+        await expect(row.getByRole('checkbox')).toBeChecked();
+        await row.getByRole('checkbox').click();
+        expect(page.url()).toBe(list);
+
+        // A drag over the title selects its text.
+        const title = await row.getByRole('link').boundingBox();
+        const line = await row
+            .getByText(/^MOTH-\d+$/)
+            .first()
+            .boundingBox();
+        await page.mouse.move(line!.x + 1, line!.y + line!.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(
+            title!.x + title!.width + 4,
+            line!.y + line!.height / 2,
+            { steps: 5 },
+        );
+        await page.mouse.up();
+        expect(
+            await page.evaluate(() => window.getSelection()?.toString()),
+        ).not.toBe('');
+        expect(page.url()).toBe(list);
+        await page.evaluate(() => window.getSelection()?.removeAllRanges());
+
+        const opened = context.waitForEvent('page');
+        await place.click({ button: 'middle' });
+        const tab = await opened;
+        await expect(tab).toHaveURL(new RegExp(`${href}$`));
+        await tab.close();
+        expect(page.url()).toBe(list);
+
+        await place.click();
+        await expect(page).toHaveURL(new RegExp(`${href}$`));
     });
 
     test('sorts by events with the sort select', async ({ page }) => {
@@ -484,7 +530,9 @@ test.describe('issues list', () => {
             ).toBeHidden();
             const row = table.getByRole('row').nth(1);
             await expect(row.getByText(/^Level /)).toBeVisible();
-            await expect(row.locator('time[datetime]')).toBeVisible();
+            await expect(
+                row.locator('time[datetime]').filter({ visible: true }),
+            ).toHaveCount(1);
             await expect(row.getByText(/\d+ events?$/)).toBeVisible();
         } finally {
             await context.close();

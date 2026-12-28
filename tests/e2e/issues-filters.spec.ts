@@ -485,14 +485,20 @@ test.describe('issue filters', () => {
             await expect(page.getByLabel('Level', { exact: true })).toHaveCount(
                 0,
             );
-            await page.getByRole('button', { name: 'Filters' }).click();
+            await page
+                .getByRole('button', { name: 'Filters and sort' })
+                .click();
 
-            const sheet = page.getByRole('dialog', { name: 'Filters' });
+            const sheet = page.getByRole('dialog', {
+                name: 'Filters and sort',
+            });
             await expect(sheet).toBeVisible();
             await sheet
                 .getByLabel('Level', { exact: true })
                 .selectOption('error');
             await expect(page).toHaveURL(/\/issues\?level=error$/);
+            await sheet.getByLabel('Sort by').selectOption('events');
+            await expect(page).toHaveURL(/\/issues\?.*sort=events/);
             await expectNoAxeViolations(page);
 
             await sheet
@@ -500,7 +506,9 @@ test.describe('issue filters', () => {
                 .click();
             await expect(sheet).toHaveCount(0);
             await expect(
-                page.getByRole('button', { name: 'Filters 1 active' }),
+                page.getByRole('button', {
+                    name: 'Filters and sort 1 active',
+                }),
             ).toBeVisible();
 
             // The chip remove button is a 40 px touch target.

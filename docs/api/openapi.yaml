@@ -1907,6 +1907,11 @@ paths:
                               - integer
                               - 'null'
                             description: 'The events after the mute, for `events`.'
+                          regressed_in_release:
+                            type:
+                              - string
+                              - 'null'
+                            description: 'The release of the event that opened the issue again. Null when that event had no release, and for an issue that is not a regression.'
                           mute_ended:
                             type:
                               - object
@@ -1988,6 +1993,7 @@ paths:
                           - mute_condition
                           - mute_count
                           - mute_progress
+                          - regressed_in_release
                           - mute_ended
                           - first_seen
                           - last_seen
@@ -3324,6 +3330,11 @@ paths:
                               - integer
                               - 'null'
                             description: 'The events after the mute, for `events`.'
+                          regressed_in_release:
+                            type:
+                              - string
+                              - 'null'
+                            description: 'The release of the event that opened the issue again. Null when that event had no release, and for an issue that is not a regression.'
                           mute_ended:
                             type:
                               - object
@@ -3405,6 +3416,7 @@ paths:
                           - mute_condition
                           - mute_count
                           - mute_progress
+                          - regressed_in_release
                           - mute_ended
                           - first_seen
                           - last_seen

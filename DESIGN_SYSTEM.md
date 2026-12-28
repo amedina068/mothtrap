@@ -116,7 +116,9 @@ Each level has a word, an icon and a color. Color is never the only signal.
 | Unresolved | `outline` | `CircleDot` | `inset-ring-input text-foreground` |
 | Resolved | `success` | `CircleCheck` | `bg-success/10 text-success` |
 | Muted | `secondary` | `BellOff` | `bg-secondary text-muted-foreground` |
-| Regression | `destructive` | `RotateCcw` | `bg-destructive/10 text-destructive`, with the word "Regression" |
+| Regression | `default` with classes | `RotateCcw` | `bg-foreground text-background`, with the word "Regression" |
+
+"Regression" is the one inverted badge. A person must see at once that an error came back, so no level and no other state has this style. The badge is before the level. After it, the text says in which release and when the error came back (`components/issues/Regression.tsx`). The release is the one of the event that opened the issue again, not the last release of the issue.
 
 ## Typography
 
@@ -146,7 +148,7 @@ The spacing scale is the Tailwind 4 px scale. Use these named gaps.
 - The `main` element of `AppLayout` is the one content container. A page adds no side padding and does not center itself, so the content starts at the same x position on every page.
 - A form or a guide has a maximum width of `max-w-2xl`. A list page uses the full width.
 - Labels are a last resort. If the first option of a filter names the filter ("All levels"), the label is `sr-only`. If each row of a list repeats the same control, the label of that control is `sr-only`.
-- A table row is 48 px (`h-12`). The table heading row is 40 px. The UI has one density.
+- A table row is 48 px (`h-12`). The table heading row is 40 px. The UI has one density. A row of the issue list has the title and one line with the short id, the state, the level and the place, so it is about 60 px on a wide screen. The row of a regression has one line more.
 - Put a table directly on the page background, not in a card.
 
 ## Shape and depth
@@ -192,7 +194,7 @@ The base components are the shadcn files in `resources/js/components/ui`. Mothtr
 | `Input`, `Textarea`, `Select`, `NativeSelect` | 40 px tall, `inset-ring-input`, an inset focus ring. `aria-invalid` makes the edge red. |
 | `Card` | `bg-card`, `shadow-sm`, `ring-1 ring-edge`, `rounded-xl`, no border. |
 | `Badge` | Variants: `default`, `secondary`, `outline`, `destructive`, `destructive-solid`, `success`, `warning`, `info`. A soft badge (`destructive`, `success`, `warning`, `info`) gets `inset-ring-0`, because the tint is the edge. A tag or a chip, for example a channel name or a key scope, uses `secondary` with `text-foreground`, not `outline`. |
-| `Table` | Muted headings, `text-body` cells, 48 px rows. Only a row with a link gets a hover background. `TableEmpty` is one full-width row for an empty table. |
+| `Table` | Muted headings, `text-body` cells, 48 px rows. Only a row with a link gets a hover background. If the row has one main link, a click on the row opens that link (`rowLink` in `lib/row-link.ts`): the text stays selectable, and the middle button opens a new tab. `TableEmpty` is one full-width row for an empty table. |
 | `Dialog`, `DropdownMenu`, `Select` list | `bg-popover`, `shadow-lg`, `ring-1 ring-edge`. Menu items grow to 40 px on touch screens. |
 | `Tabs` | Muted triggers and a strong active trigger. The `line` variant underlines the active trigger in `--primary`. |
 | `Sidebar` | The active item changes its background and color, never its weight. Items grow to 40 px on touch screens. |
@@ -279,6 +281,7 @@ A button in flight is disabled and shows a spinner. Undo exists only for issue s
 
 - A page has no horizontal scroll at 360, 768 and 1280 px. Code blocks and tables are the only exceptions.
 - Touch targets are 40 px or more.
+- On a phone, the information comes before the controls. The sort of the issue list is in the sheet of the filters. The issue page keeps Resolve and Mute, and one "More actions" menu has the other actions.
 
 ## Copy
 

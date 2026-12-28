@@ -5,6 +5,7 @@ import { CopyButton } from '@/components/common/CopyButton';
 import { Time } from '@/components/common/Time';
 import { ShowAll, useIsCut } from '@/components/issues/detail/LongText';
 import { LevelBadge } from '@/components/issues/LevelBadge';
+import { isRegression, Regression } from '@/components/issues/Regression';
 import { StatusBadge } from '@/components/issues/StatusBadge';
 import { formatNumber } from '@/lib/format';
 import { cameBackText } from '@/lib/issue-state';
@@ -95,6 +96,7 @@ export function IssueHeader({
     const origin = issueOrigin(issue, exception);
     const heading = useRef<HTMLHeadingElement>(null);
     const cut = useIsCut(heading, message, open);
+    const regression = isRegression(issue);
 
     return (
         <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-6 lg:gap-y-2">
@@ -108,13 +110,16 @@ export function IssueHeader({
                         label="Copy the short id"
                     />
                 </span>
+                {/* A regression says more than the level, so it is first. */}
+                {regression && <Regression issue={issue} />}
                 <LevelBadge level={issue.level} />
-                <StatusBadge
-                    status={issue.status}
-                    regression={issue.is_regression}
-                    resolvedInRelease={issue.resolved_in_release}
-                    resolvedInNextRelease={issue.resolved_in_next_release}
-                />
+                {!regression && (
+                    <StatusBadge
+                        status={issue.status}
+                        resolvedInRelease={issue.resolved_in_release}
+                        resolvedInNextRelease={issue.resolved_in_next_release}
+                    />
+                )}
                 {issue.status === 'muted' && <MuteEnd issue={issue} />}
                 {tickets}
             </div>

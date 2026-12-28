@@ -27,10 +27,11 @@ import { Button } from '@/components/ui/button';
 import type { Hotkey } from '@/hooks/use-hotkeys';
 import { useHotkeys } from '@/hooks/use-hotkeys';
 import { useLivePoll } from '@/hooks/use-live-poll';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { useMutation } from '@/hooks/use-mutation';
 import { useListFailure } from '@/hooks/use-request-failure';
 import AppLayout from '@/layouts/AppLayout';
-import type { IssueFilters as Filters } from '@/lib/issue-filters';
+import type { IssueFilters as Filters, IssueSort } from '@/lib/issue-filters';
 import {
     issueFiltersHref,
     parseIssueFilters,
@@ -155,6 +156,7 @@ export default function Index({
     );
     const bulkFocus = useBulkFocus(issues.data, heading);
     const { changeIssueState } = useMutation();
+    const isMobile = useIsMobile();
     const [helpOpen, setHelpOpen] = useState(false);
     const [showingFresh, setShowingFresh] = useState(false);
     const search = useRef<HTMLInputElement>(null);
@@ -295,6 +297,12 @@ export default function Index({
         show(withIssueFilters(filters, { status: 'all' }));
     }
 
+    const sort = {
+        value: filters.sort,
+        onChange: (next: IssueSort) =>
+            show(withIssueFilters(filters, { sort: next })),
+    };
+
     // The rows and the empty state show the finished visit, so they read
     // the filters of the URL.
     let list;
@@ -389,20 +397,14 @@ export default function Index({
         >
             <Head title={`Issues - ${project.name}`} />
 
-            <div className="flex flex-col gap-6">
-                <header className="flex flex-col gap-1">
-                    <h1
-                        ref={heading}
-                        tabIndex={-1}
-                        className="text-xl font-semibold text-foreground"
-                    >
-                        Issues
-                    </h1>
-                    <p className="wrap-anywhere text-muted-foreground sm:text-sm">
-                        Find the errors of {project.name} by title, user, URL or
-                        tag.
-                    </p>
-                </header>
+            <div className="flex flex-col gap-4">
+                <h1
+                    ref={heading}
+                    tabIndex={-1}
+                    className="text-xl font-semibold text-foreground"
+                >
+                    Issues
+                </h1>
 
                 {silent_alerts && (
                     <NobodyBanner
@@ -428,7 +430,7 @@ export default function Index({
                     onShow={showFresh}
                 />
 
-                <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+                <div className="flex items-start justify-between gap-3 md:flex-wrap">
                     <StatusTabs
                         filters={filters}
                         issuesPath={issuesPath}
@@ -436,12 +438,8 @@ export default function Index({
                         visit={listVisit}
                     />
                     <div className="flex items-center gap-2">
-                        <SortSelect
-                            value={filters.sort}
-                            onChange={(sort) =>
-                                show(withIssueFilters(filters, { sort }))
-                            }
-                        />
+                        {/* On a phone the sort is in the sheet of the filters. */}
+                        {!isMobile && <SortSelect {...sort} />}
                         <Button
                             variant="ghost"
                             size="icon-sm"
@@ -457,6 +455,7 @@ export default function Index({
 
                 <IssueFilters
                     filters={filters}
+                    sort={<SortSelect {...sort} stacked />}
                     options={filters_options}
                     onChange={show}
                     onOpen={openShortId}

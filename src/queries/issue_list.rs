@@ -13,9 +13,10 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::ingest::store::USER;
-use crate::models::{IssueId, MuteCondition, OrganizationId, ProjectId, UserId};
+use crate::models::{IssueId, IssueStatus, MuteCondition, OrganizationId, ProjectId, UserId};
 use crate::queries::environments;
 use crate::queries::issue_charts;
+use crate::queries::issue_detail;
 use crate::queries::issue_search::{self, IssueFilters, QueryParams, StatusFilter};
 use crate::services::{platforms, short_ids};
 use crate::support::utc;
@@ -43,6 +44,7 @@ struct IssueRow {
     level: String,
     status: String,
     is_regression: bool,
+    regressed_at: Option<Timestamp>,
     resolved_in_release: Option<String>,
     resolved_in_next_release: bool,
     muted_until: Option<Timestamp>,
@@ -82,6 +84,7 @@ pub async fn rows(project_id: ProjectId, filters: &IssueFilters, page: u64) -> l
         "issues.level",
         "issues.status",
         "issues.is_regression",
+        "issues.regressed_at",
         "issues.resolved_in_release",
         "issues.resolved_in_next_release",
         "issues.muted_until",
@@ -105,6 +108,12 @@ pub async fn rows(project_id: ProjectId, filters: &IssueFilters, page: u64) -> l
     let ids: Vec<IssueId> = rows.iter().map(|row| row.id).collect();
     let mut sparklines = issue_charts::sparklines(&ids).await?;
     let assignees = names(rows.iter().filter_map(|row| row.assigned_user_id).collect()).await?;
+    let regressions: Vec<IssueId> = rows
+        .iter()
+        .filter(|row| row.is_regression && row.status == IssueStatus::Unresolved.as_str())
+        .map(|row| row.id)
+        .collect();
+    let mut releases = issue_detail::regression_releases(&regressions).await?;
     let count = rows.len() as u64;
     let notes = notes(project_id, filters, count == 0).await?;
 
@@ -123,6 +132,8 @@ pub async fn rows(project_id: ProjectId, filters: &IssueFilters, page: u64) -> l
                 "level": row.level,
                 "status": row.status,
                 "is_regression": row.is_regression,
+                "regressed_at": utc::iso_opt(row.regressed_at),
+                "regressed_in_release": releases.remove(&row.id),
                 "resolved_in_release": row.resolved_in_release,
                 "resolved_in_next_release": row.resolved_in_next_release,
                 "muted_until": utc::iso_opt(row.muted_until),

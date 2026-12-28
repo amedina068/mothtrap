@@ -8,9 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **You see at once that an error came back.** The issue list and the issue page show the badge **Regression** before the level, then the release that brought the error back and the time. The badge has a color of its own, so it does not look like the level **error**.
+- **The issue list shows more issues.** A row has the title and one line with the short id, the level, the status and the place of the error. On a phone, the sort is in **Filters and sort**, next to the search.
+- **A click on a row of the issue list opens the issue.** You can still select the text of a row, and the middle button of the mouse opens the issue in a new tab.
+- **On a phone, the stack trace comes sooner.** The issue page keeps **Resolve** and **Mute**. The new menu **More actions** has the assignee, the tickets and the delete. The event navigation has one row, with the older and the newer event.
 - **One issue for an error of an inline script.** An error of a script in the HTML of a layout made one issue for each page. Now all the pages have one issue. The page, the query and the line do not count. The type, the message, the names of the functions and the columns do. The upgrade needs no step: the next event takes the issue of its page, and the issue keeps its status, mute, comments and counts. The events of the other pages then go to this issue. The old issues of the other pages stay, so you can resolve them. They get no more events while this issue exists. If you delete this issue with no discard, the old issues can get events again. If the page of the next event has an old issue, the event goes to that issue, which keeps its mute. Else it makes a new issue. If the first event after the upgrade is from a page with no issue, it makes a new issue, as before. An error that you discarded for one page stays discarded for this page only. If you discard the issue of all the pages, all the pages are discarded.
 - The issue page names such a frame, for example `inline script in https://shop.example.com/cart:262:31`. If the function has no name, the text below the title of the issue is **Inline script**, not the path of one page.
 - **REST API and MCP:** a frame of an inline script has the new key `inline_script` with the value `true`.
+- **REST API and MCP:** the detail of an issue has the new key `regressed_in_release`: the release of the event that opened the issue again.
 
 ## [0.13.0] - 2026-12-28
 

@@ -99,6 +99,7 @@ pub async fn for_issue(issue: &Issue, event: Option<Event>) -> laravel::Result<V
     let (tags, omitted_tags) = tags(issue.id).await?;
     let mut fields = issue_fields(issue).await?;
     fields["mute_ended"] = mute_ended(issue).await?;
+    fields["regressed_in_release"] = json!(regressed_in_release(issue).await?);
     let mut detail = json!({
         "issue": fields,
         "event": event.as_ref().map(|event| event_fields(event, &payload, omitted)),
@@ -287,6 +288,40 @@ async fn mute_ended(issue: &Issue) -> laravel::Result<Value> {
         .filter(|row| row.activity_type == ActivityKind::Unmuted.as_str())
         .and_then(|row| row.data)
         .map_or(Value::Null, |data| json!(data)))
+}
+
+/// The release that brought an open issue back. Null when the event of the regression had no release,
+/// and for an issue that is not a regression.
+async fn regressed_in_release(issue: &Issue) -> laravel::Result<Option<String>> {
+    if issue.status != IssueStatus::Unresolved || !issue.is_regression {
+        return Ok(None);
+    }
+
+    Ok(regression_releases(&[issue.id]).await?.remove(&issue.id))
+}
+
+/// The release of the newest regression of each issue, from the `regressed` activity row that the
+/// ingest wrote. `issues.last_release` is not that release: it changes with each event. An issue is
+/// not in the map when the event of the regression had no release.
+pub(crate) async fn regression_releases(ids: &[IssueId]) -> laravel::Result<HashMap<IssueId, String>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    // The index on (`issue_id`, `created_at`) finds the rows. One row is one resolve that did not hold,
+    // so an issue has few of them.
+    let rows = IssueActivity::query()
+        .filter(IssueActivity::issue_id.is_in(ids.to_vec()) & IssueActivity::activity_type.eq("regressed"))
+        .order_by(IssueActivity::id.asc())
+        .get()
+        .await?;
+    // The newest row of an issue replaces the rows before it, also when it has no release.
+    let newest: HashMap<IssueId, IssueActivity> = rows.into_iter().map(|row| (row.issue_id, row)).collect();
+
+    Ok(newest
+        .into_iter()
+        .filter_map(|(id, row)| Some((id, row.data?.get("release")?.as_str()?.to_owned())))
+        .collect())
 }
 
 /// The fields of each issue, in the order of `issues`. One query reads the assignees of all the

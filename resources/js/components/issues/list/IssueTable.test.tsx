@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { IssueTable } from '@/components/issues/list/IssueTable';
 import type { IssueFilters } from '@/lib/issue-filters';
@@ -33,6 +33,8 @@ function row(overrides: Partial<IssueRow> = {}): IssueRow {
         level: 'error',
         status: 'unresolved',
         is_regression: false,
+        regressed_at: null,
+        regressed_in_release: null,
         resolved_in_release: null,
         resolved_in_next_release: false,
         muted_until: null,
@@ -84,7 +86,9 @@ describe('IssueTable', () => {
         });
         expect(link).toHaveAttribute('title', longTitle);
         expect(
-            screen.getByText('ConnectionException · ShippingRates::quote'),
+            screen
+                .getByText('ConnectionException · ShippingRates::quote')
+                .closest('[data-slot="issue-origin"]'),
         ).toHaveAttribute(
             'title',
             'Illuminate\\Http\\Client\\ConnectionException · App\\Services\\ShippingRates::quote',
@@ -190,6 +194,51 @@ describe('IssueTable', () => {
         expect(screen.getByText('Regression')).toBeInTheDocument();
     });
 
+    it('says in which release and when a regression came back, before the level', () => {
+        render(
+            <IssueTable
+                projectId={2}
+                issues={[
+                    row({
+                        is_regression: true,
+                        regressed_at: '2026-12-10T08:00:00Z',
+                        regressed_in_release: '2026.12.1',
+                    }),
+                ]}
+                filters={filters()}
+            />,
+        );
+
+        const cells = screen.getAllByRole('row')[1];
+        expect(cells).toHaveTextContent(
+            /MOTH-7\s*Regression\s*in 2026\.12\.1\s*.+\s*Level error/,
+        );
+        expect(
+            cells.querySelector('time[datetime="2026-12-10T08:00:00.000Z"]'),
+        ).not.toBeNull();
+        // The title and the last seen time only: j and Tab stay fast.
+        expect(
+            cells.querySelectorAll('a, button, [tabindex="0"]'),
+        ).toHaveLength(2);
+    });
+
+    it('says nothing of a release when the event of the regression had none', () => {
+        render(
+            <IssueTable
+                projectId={2}
+                issues={[
+                    row({
+                        is_regression: true,
+                        regressed_at: '2026-12-10T08:00:00Z',
+                    }),
+                ]}
+                filters={filters()}
+            />,
+        );
+
+        expect(screen.getAllByRole('row')[1]).not.toHaveTextContent(/\bin /);
+    });
+
     it('shows the status of each issue on the All tab', () => {
         render(
             <IssueTable
@@ -236,5 +285,117 @@ describe('IssueTable', () => {
             screen.getByRole('checkbox', { name: `Select ${longTitle}` }),
         );
         expect(onToggle).toHaveBeenCalledWith(7, true);
+    });
+
+    describe('a click on the row', () => {
+        const opened = vi.fn();
+
+        // The row gives the click to the link. No page opens in a test.
+        function onLink(event: MouseEvent): void {
+            if ((event.target as Element).closest('a')) {
+                event.preventDefault();
+                opened({
+                    href: (event.target as Element)
+                        .closest('a')
+                        ?.getAttribute('href'),
+                    newTab: event.ctrlKey || event.metaKey,
+                });
+            }
+        }
+
+        function show() {
+            document.addEventListener('click', onLink);
+            render(
+                <IssueTable
+                    projectId={2}
+                    issues={[
+                        row(),
+                        row({ id: 8, short_id: 'MOTH-8', title: 'Second' }),
+                    ]}
+                    filters={filters()}
+                    selection={{
+                        selected: new Set(),
+                        onToggle: vi.fn(),
+                        onToggleAll: vi.fn(),
+                    }}
+                />,
+            );
+
+            return screen.getAllByRole('row')[2];
+        }
+
+        afterEach(() => {
+            document.removeEventListener('click', onLink);
+            window.getSelection()?.removeAllRanges();
+            opened.mockClear();
+        });
+
+        it('opens the issue one time from each part of the row', () => {
+            const second = show();
+            fireEvent.click(within(second).getByText('Nobody'));
+            fireEvent.click(within(second).getByText('MOTH-8'));
+            fireEvent.click(within(second).getByRole('link'));
+
+            expect(opened.mock.calls).toEqual(
+                Array.from({ length: 3 }, () => [
+                    { href: '/projects/2/issues/8', newTab: false },
+                ]),
+            );
+        });
+
+        it('opens a new tab with the middle button and with Control', () => {
+            const second = show();
+            const cell = within(second).getByText('Nobody');
+            fireEvent.click(cell, { ctrlKey: true });
+            fireEvent(
+                cell,
+                new MouseEvent('auxclick', { bubbles: true, button: 1 }),
+            );
+            // The right button opens the menu of the browser.
+            fireEvent(
+                cell,
+                new MouseEvent('auxclick', { bubbles: true, button: 2 }),
+            );
+
+            expect(opened.mock.calls).toEqual([
+                [{ href: '/projects/2/issues/8', newTab: true }],
+                [{ href: '/projects/2/issues/8', newTab: true }],
+            ]);
+        });
+
+        it('leaves the checkbox and its cell alone', () => {
+            const second = show();
+            const checkbox = within(second).getByRole('checkbox');
+            fireEvent.click(checkbox);
+            fireEvent.click(checkbox.closest('label') as HTMLElement);
+
+            expect(opened).not.toHaveBeenCalled();
+        });
+
+        it('does not open the issue while a person selects its text', () => {
+            const second = show();
+            window
+                .getSelection()
+                ?.selectAllChildren(within(second).getByRole('link'));
+            fireEvent.click(within(second).getByText('MOTH-8'));
+
+            expect(opened).not.toHaveBeenCalled();
+        });
+
+        it('only closes a menu that is open', () => {
+            const second = show();
+            const cell = within(second).getByText('Nobody');
+            const menu = document.createElement('div');
+            menu.setAttribute('role', 'menu');
+            document.body.append(menu);
+            fireEvent.pointerDown(cell);
+            menu.remove();
+            fireEvent.click(cell);
+            expect(opened).not.toHaveBeenCalled();
+
+            fireEvent.pointerDown(cell);
+            fireEvent.click(cell);
+            expect(opened).toHaveBeenCalledTimes(1);
+        });
     });
 });

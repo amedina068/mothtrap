@@ -15,6 +15,7 @@ const issue: IssueSummary = {
     status: 'unresolved',
     is_regression: false,
     regressed_at: null,
+    regressed_in_release: null,
     resolved_at: null,
     resolved_in_release: null,
     resolved_in_next_release: false,
@@ -124,6 +125,39 @@ describe('IssueHeader', () => {
             />,
         );
         expect(screen.getByText('until you unmute it')).toBeInTheDocument();
+    });
+
+    it('says in which release and when a regression came back', () => {
+        const regression = {
+            ...issue,
+            is_regression: true,
+            regressed_at: '2026-12-10T08:00:00Z',
+            regressed_in_release: '2026.12.1',
+            last_release: '2026.12.9',
+        };
+        const { container, rerender } = render(
+            <IssueHeader issue={regression} link="https://errors.example/i" />,
+        );
+
+        // Before the level, and not the last release.
+        expect(container).toHaveTextContent(
+            /MOTH-48213\s*Regression\s*in 2026\.12\.1\s*.+\s*Level error/,
+        );
+        expect(container).not.toHaveTextContent('2026.12.9');
+        expect(
+            container.querySelector(
+                'time[datetime="2026-12-10T08:00:00.000Z"]',
+            ),
+        ).not.toBeNull();
+
+        rerender(
+            <IssueHeader
+                issue={{ ...regression, status: 'resolved' }}
+                link="https://errors.example/i"
+            />,
+        );
+        expect(container).not.toHaveTextContent('Regression');
+        expect(container.querySelector('time')).toBeNull();
     });
 
     it('says why the issue came back', () => {
