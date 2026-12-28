@@ -66,6 +66,42 @@ pub fn one_line(text: &str) -> String {
     trim(&line).to_owned()
 }
 
+/// The text with at most `max` UTF-16 units. A longer text loses its end, the white space at the
+/// new end, and gets `...`. The cut is between two characters.
+pub fn cut(value: &str, max: usize) -> String {
+    if value.encode_utf16().count() <= max {
+        return value.to_owned();
+    }
+
+    let room = max.saturating_sub(3);
+    let mut used = 0;
+    let mut kept = String::new();
+
+    for character in value.chars() {
+        let next = used + character.len_utf16();
+
+        if next > room {
+            break;
+        }
+
+        used = next;
+        kept.push(character);
+    }
+
+    format!("{}...", rtrim(&kept))
+}
+
+/// An event text for a card: one line with no control character, and at most `max` UTF-16 units.
+/// Then each unit has at most 3 bytes in JSON, so a sender can keep the size limit of its service.
+pub fn card_line(value: &str, max: usize) -> String {
+    let line: String = one_line(value)
+        .chars()
+        .filter(|character| !character.is_control())
+        .collect();
+
+    cut(&line, max)
+}
+
 /// The characters that PHP `trim` and `rtrim` remove by default.
 fn is_php_trim(character: char) -> bool {
     matches!(character, ' ' | '\t' | '\n' | '\r' | '\0' | '\x0B')
@@ -192,6 +228,16 @@ mod tests {
         assert_eq!(number_format(1234), "1,234");
         assert_eq!(number_format(1_234_567), "1,234,567");
         assert_eq!(number_format(-1234), "-1,234");
+    }
+
+    #[test]
+    fn a_card_line_has_no_control_character_and_keeps_its_limit() {
+        assert_eq!(card_line(" a\nb\u{1}\u{7f}c ", 10), "a bc");
+        assert_eq!(card_line("\u{0}\u{1}", 10), "");
+        assert_eq!(card_line("abcdefgh", 6), "abc...");
+        // An emoji has two UTF-16 units, and the cut never divides it.
+        assert_eq!(card_line("😀😀😀", 6), "😀😀😀");
+        assert_eq!(card_line("😀😀😀😀", 6), "😀...");
     }
 
     #[test]

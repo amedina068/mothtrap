@@ -151,6 +151,9 @@ pub(super) fn values<'a>(text: &'a str, parent: &str, rules: Rules<'_>) -> Cow<'
     if is_new && webhooks::HINT.is_match(&text) {
         text = replace(text, webhooks::paths);
     }
+    if is_new && webhooks::QUERY_HOST.is_match(&text) {
+        text = replace(text, webhooks::queries);
+    }
     let has_address = is_new && marks.has(Marks::AT) && marks.has(Marks::COLON);
     let has_encoded_address = is_new && marks.has(Marks::PERCENT) && has_encoded_mark(&text);
     if has_address {

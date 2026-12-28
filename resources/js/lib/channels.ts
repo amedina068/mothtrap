@@ -16,6 +16,16 @@ export const CHANNEL_TYPES: Record<
         icon: MessageSquare,
         hint: 'Make an incoming webhook in Slack. The URL starts with https://hooks.slack.com/.',
     },
+    teams: {
+        label: 'Microsoft Teams',
+        icon: MessageSquare,
+        hint: 'In Teams, open the menu (...) of the channel and click Workflows. Select "Send webhook alerts to a channel", save the workflow, and copy its webhook URL.',
+    },
+    google_chat: {
+        label: 'Google Chat',
+        icon: MessageSquare,
+        hint: 'Open the space in Google Chat in a browser. Click the arrow next to its name, then Apps & integrations, then Add webhooks. Save the webhook and copy its link.',
+    },
     discord: {
         label: 'Discord',
         icon: MessageSquare,
@@ -42,6 +52,14 @@ export const CHANNEL_BUTTON_CLASS = 'pointer-coarse:h-11';
 
 const DISCORD_URL =
     /^https:\/\/((ptb|canary)\.)?discord(app)?\.com\/api\/webhooks\//i;
+
+/**
+ * The hosts of a Teams workflow, as `TEAMS_HOSTS` of the server has them, and
+ * the hosts of the connectors that Microsoft retired. The server refuses an
+ * old URL and says how to make a workflow.
+ */
+const TEAMS_HOST =
+    /(\.api\.powerplatform\.com|\.logic\.azure\.(com|us|cn)|\.api\.(gov|high)\.powerplatform\.microsoft\.us|\.api\.appsplatform\.us|\.api\.powerplatform\.partner\.microsoftonline\.cn|\.webhook\.office\.com|^outlook\.office(365)?\.com)$/;
 
 /** A new channel from one text, as `POST /channels` takes it. */
 export type DetectedChannel = { type: string; name: string } & (
@@ -83,9 +101,19 @@ export function detectChannel(text: string): DetectedChannel | null {
             return { type: 'discord', name: 'Discord', url: value };
         }
 
-        return URL.canParse(value)
-            ? { type: 'webhook', name: new URL(value).host, url: value }
-            : null;
+        if (/^https:\/\/chat\.googleapis\.com\/v1\/spaces\//i.test(value)) {
+            return { type: 'google_chat', name: 'Google Chat', url: value };
+        }
+
+        if (!URL.canParse(value)) {
+            return null;
+        }
+
+        const { protocol, hostname, host } = new URL(value);
+
+        return protocol === 'https:' && TEAMS_HOST.test(hostname)
+            ? { type: 'teams', name: 'Microsoft Teams', url: value }
+            : { type: 'webhook', name: host, url: value };
     }
 
     return /^[^\s@/]+@[^\s@/]+$/.test(value)

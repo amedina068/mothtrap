@@ -4,7 +4,7 @@ use laravel::time::Timestamp;
 
 use crate::models::OrganizationId;
 
-/// An email, Slack, Discord, Telegram or webhook channel of an organization.
+/// An email, chat or webhook channel of an organization. `alerts::senders::ChannelType` has the types.
 ///
 /// `config` holds the address, the webhook URL, the signing secret and the Telegram bot token, so
 /// it is encrypted at rest with `APP_KEY`. The format is the format of the Laravel

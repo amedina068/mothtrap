@@ -145,6 +145,14 @@ async fn no_channel_type_shows_a_secret(app: Application) -> laravel::Result<()>
     link(default_rule(&shop.project, SignalKind::NewIssue).await?.id, channel_id).await?;
     for (kind, config) in [
         (
+            "teams",
+            json!({ "url": format!("https://prod-1.westus.logic.azure.com/workflows/{MARKER}?sig={MARKER}") }),
+        ),
+        (
+            "google_chat",
+            json!({ "url": format!("https://chat.googleapis.com/v1/spaces/{MARKER}/messages?key={MARKER}&token={MARKER}") }),
+        ),
+        (
             "discord",
             json!({ "url": format!("https://discord.com/api/webhooks/{MARKER}/{MARKER}") }),
         ),
@@ -165,7 +173,7 @@ async fn no_channel_type_shows_a_secret(app: Application) -> laravel::Result<()>
     let token = token(&shop.owner, &["projects:write"]).await?;
 
     let answer = call(&app, &token, "get-project", json!({ "project": "shop" })).await;
-    assert_eq!(answer.data()["channels"].as_array().map(Vec::len), Some(4));
+    assert_eq!(answer.data()["channels"].as_array().map(Vec::len), Some(6));
     assert!(!answer.text.contains(MARKER), "{}", answer.text);
 
     let rule = call(

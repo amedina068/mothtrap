@@ -56,7 +56,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression. A muted issue is quiet. It comes back by itself, with an alert, when it becomes much more frequent.
 - **Delete and discard.** Delete an issue with its events. "Delete and discard" also stops the storage of its next events: Mothtrap only counts them. The issue list says how many errors are discarded, and one page has a button to stop each discard. The title and the culprit of the error stay on that page until then. A delete with no discard removes them too.
 - **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP tools. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
-- **Alerts.** Email, Slack, Discord, Telegram and webhook alerts for a new issue, a regression, an issue that gets worse or a threshold rule.
+- **Alerts.** Email, Slack, Microsoft Teams, Google Chat, Discord, Telegram and webhook alerts for a new issue, a regression, an issue that gets worse or a threshold rule.
 - **Releases and environments.** Mothtrap records each release and each environment that the SDKs send.
 - **Source maps.** A CI job uploads the source maps of a JavaScript build. With the plugin for Vite, no release and no second command are necessary. The stack traces of minified code then show the original files, lines and functions, with a button for the minified frames (see "Upload source maps").
 - **Deploys.** A deploy script sends the release, the environment and the commit, with an API token to the REST API or with the server key as a `deploy` item. The release page lists the deploys with a link to each commit, and the commit of the deploy gives the code links and the suspect commits (see "Send a deploy").
@@ -74,7 +74,7 @@ Mothtrap does not have these features:
 
 - Cron monitors (check-ins) and user feedback.
 - Ticket creation in Jira and GitLab.
-- Alert channels for Microsoft Teams and PagerDuty.
+- An alert channel for PagerDuty.
 - Access to projects by team. Each member of the organization sees all its projects.
 - An audit log of the dashboard, and a rule that makes two-factor login necessary for all members.
 - Notification settings for each user, and a digest email.
@@ -129,7 +129,7 @@ After the setup, the app opens the setup guide of your project. A new project op
 
 If you do not choose a platform for the project, the first event sets it. A new key works at once.
 
-The same page has the step "Where do alerts go?". Enter an email address, or a Slack, Discord or other webhook URL, then click **Send a test**. Mothtrap sends an alert when a new error starts, and when a resolved error comes back. If the server sends email at the setup, the owner already gets the alerts by email.
+The same page has the step "Where do alerts go?". Enter an email address, or a Slack, Teams, Google Chat, Discord or other webhook URL, then click **Send a test**. Mothtrap sends an alert when a new error starts, and when a resolved error comes back. If the server sends email at the setup, the owner already gets the alerts by email.
 
 <!-- sdk-snippets:start -->
 <!-- resources/data/sdk-snippets.json makes this block. If you change the file, change this block to match. `cargo test --test sdk_snippets` compares them. -->
@@ -755,7 +755,7 @@ HTTPS is automatic. Caddy gets the certificate on the first request. `APP_DOMAIN
 
 - If nginx, Apache or Caddy already uses ports 80 and 443, read [Behind nginx, Apache or Caddy](#behind-nginx-apache-or-caddy). The same section tells how to set `TRUSTED_PROXIES` for your own proxy.
 - Set `APP_DOMAIN` or `APP_URL` to the address that people open. The app answers `400` for a request to another host name. The loopback names `localhost` and `127.0.0.1` always work. To add more host names, set `TRUSTED_HOSTS` to a comma-separated list. The links in emails always use `APP_URL`.
-- The Slack, Discord, Telegram and webhook channels send only to public addresses. The Telegram channel sends only to `api.telegram.org`. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked. With this setting, the "Send a test" button of a channel shows the HTTP status of the private address. Thus an admin of an organization can find the open ports of your private network. Set it only when you trust each admin.
+- The chat channels and the webhook channels send only to public addresses. The Telegram channel sends only to `api.telegram.org`. To send a webhook to a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`), set `MOTHTRAP_ALLOW_PRIVATE_WEBHOOKS=true`. Loopback, link-local and the cloud metadata addresses stay blocked. With this setting, the "Send a test" button of a channel shows the HTTP status of the private address. Thus an admin of an organization can find the open ports of your private network. Set it only when you trust each admin.
 - To send the alert emails, read [Set up email](#set-up-email).
 - To send a webhook to a container, put both containers on one Docker network and use its container name. `docker network connect` does not last: each installer run makes a new container. Set `MOTHTRAP_NETWORK=<network>` on each installer run, and the installer attaches the new container to the network.
 - To run the queue worker in a separate container, set `MOTHTRAP_QUEUE_WORKER=false`.
@@ -1025,6 +1025,40 @@ The `invite-user` tool of the instance-admin MCP server makes the same invitatio
 - A password reset with the "Forgot password" link revokes each API token of the user.
 - A password change on the Security page does not revoke the API tokens. To revoke them, open **Account**, then **API tokens**, and click **Revoke token** for each token. On the server, you can also run `docker exec mothtrap mothtrap token:list --user=<email>`, then `docker exec mothtrap mothtrap token:revoke <id>` for each token.
 - A change of the email address needs the current password. Mothtrap sends a notice to the old address.
+
+## Send alerts to Microsoft Teams
+
+A Teams channel sends each alert to a channel or a chat with a workflow. Microsoft retired the old connectors in May 2026, so a URL with `webhook.office.com` does not work.
+
+1. In Teams, open the menu (**...**) next to the name of the channel. Click **Workflows**.
+2. Select **Send webhook alerts to a channel**. For a chat, select **Send webhook alerts to a chat**.
+3. Make sure that the team and the channel are correct. Save the workflow.
+4. Copy the webhook URL.
+5. In Mothtrap, open **Channels** as an owner or an admin. Click **Add a channel**. Select **Microsoft Teams**.
+6. Paste the URL. Click **Add the channel**, then **Send a test**.
+
+Do not select a template "from people in an org" or "from specific people". These templates ask for a Microsoft login, and Mothtrap has no login. The trigger of the workflow must accept **Anyone**.
+
+Teams accepts a message before the workflow posts it. So a successful test does not prove that the message is in the channel. If the message is not there, open the run history of the workflow.
+
+A workflow belongs to the person who made it. If that person leaves the company, the alerts can stop. Add a second owner to the workflow.
+
+The URL is a secret. A person who has it can post to the channel. Mothtrap stores it encrypted, and the page, the logs and the MCP tools show only its host.
+
+## Send alerts to Google Chat
+
+A Google Chat channel sends each alert to a space with an incoming webhook. You need a Business or Enterprise account of Google Workspace. If **Apps & integrations** or **Add webhooks** is not there, ask the administrator of the account to permit webhooks.
+
+1. Open Google Chat in a browser. The mobile app cannot add a webhook.
+2. Open the space. Click the arrow next to its name, then **Apps & integrations**.
+3. Click **Add webhooks**. Enter a name, for example `Mothtrap`. Click **Save**.
+4. Click **More** (three dots) next to the webhook, then **Copy link**.
+5. In Mothtrap, open **Channels** as an owner or an admin. Click **Add a channel**. Select **Google Chat**.
+6. Paste the link. Click **Add the channel**, then **Send a test**.
+
+Google accepts one message each second for a space, and all the webhooks of the space share this limit. If Google refuses a message with HTTP 429, Mothtrap tries again.
+
+The link is a secret. A person who has it can post to the space. Mothtrap stores it encrypted, and the page, the logs and the MCP tools show only its host.
 
 ## Send alerts to Telegram
 

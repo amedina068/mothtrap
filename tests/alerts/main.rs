@@ -5,6 +5,7 @@ mod alerts_support;
 
 mod architecture;
 mod channels;
+mod company_chat;
 mod critical_level;
 mod defaults;
 mod dispatcher;

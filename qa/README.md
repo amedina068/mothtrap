@@ -40,6 +40,6 @@ The passwords are in `instance.json`. They are test values for a local instance 
 ## Limits
 
 - Email goes to the container log (`MAIL_MAILER=log`). Read it with `docker logs <name>`.
-- Slack, Discord and webhook tests can reach only public addresses. Loopback and private addresses are blocked by design.
+- The tests of the chat and webhook channels can reach only public addresses. Loopback and private addresses are blocked by design.
 - The first setup page needs an empty instance: `QA_EMPTY=1 qa/up.sh qa-setup 18088`.
 - The features in "Planned features" of `FEATURES.md` are not in every build.

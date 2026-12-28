@@ -6,6 +6,7 @@ use std::time::Duration;
 use crate::alerts_support::{assert_secret_not_flashed, channel, fake_http, flash, workspace};
 use app::alerts::message::{AlertMessage, EventPart, IssuePart, ProjectPart, RulePart};
 use app::alerts::senders::telegram;
+use app::alerts::text;
 use app::alerts::webhook_http::FakeAnswer;
 use app::jobs::send_alert_notification::SendAlertNotification;
 use app::models::{IssueId, NotificationChannel, Organization, ProjectId, Role};
@@ -122,7 +123,7 @@ async fn an_admin_adds_a_telegram_channel(app: Application) -> laravel::Result<(
     let response = app.get("/channels").acting_as(&user).await;
     response
         .assert_inertia()
-        .equals("types", json!(["email", "slack", "discord", "telegram", "webhook"]))
+        .equals("types", json!(["email", "slack", "teams", "google_chat", "discord", "telegram", "webhook"]))
         .equals("channels.0.target", "@mothtrap_alerts")
         .equals(
             "channels.0.editable",
@@ -600,9 +601,9 @@ fn a_long_message_stays_under_the_limit_of_telegram() {
 
 #[laravel::test]
 fn the_cut_keeps_whole_characters() {
-    assert_eq!(telegram::cut("abcdef", 6), "abcdef");
-    assert_eq!(telegram::cut("abcdefg", 6), "abc...");
+    assert_eq!(text::cut("abcdef", 6), "abcdef");
+    assert_eq!(text::cut("abcdefg", 6), "abc...");
     // An emoji is two UTF-16 units, so it does not fit in the last free unit.
-    assert_eq!(telegram::cut("ab😀cdef", 6), "ab...");
-    assert_eq!(telegram::cut("ab  cdefg", 7), "ab...");
+    assert_eq!(text::cut("ab😀cdef", 6), "ab...");
+    assert_eq!(text::cut("ab  cdefg", 7), "ab...");
 }
