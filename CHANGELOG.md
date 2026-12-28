@@ -17,7 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
-- The ingest removes the secret of a Teams workflow URL (`sig`) and of a Google Chat webhook URL (`key` and `token`) in more forms: with `\u0026` in JSON text, and percent-encoded one or two times in another URL. Before, only the usual form of the URL lost its secret.
+- The ingest removes the secret of a Teams workflow URL (`sig`) and of a Google Chat webhook URL (`key` and `token`) also when the URL is percent-encoded one or two times, for example in the query of another URL. It also removes `sig` when `&` is `\u0026` in JSON text. Before, the secret stayed in these texts.
 
 ## [0.12.0] - 2026-12-27
 
