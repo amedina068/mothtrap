@@ -11,8 +11,9 @@
 //!
 //! **A failure.** A row goes away only after PagerDuty takes its close. If PagerDuty limits the rate, has
 //! a problem or does not answer, the closes of that integration key stop until the next minute. The
-//! other channels continue, because the channels take turns. A refused event (HTTP 400) and a failure
-//! after [`GIVE_UP_HOURS`] remove the row and write the cause to the channel.
+//! other channels continue, because the channels take turns. A refused event (HTTP 400) and
+//! [`GIVE_UP_HOURS`] of failures remove the row and write the cause to the channel. The time starts at
+//! the first failure, and a success starts it again. So a stop of the server removes no close.
 //!
 //! **A paused channel** also closes its incidents, because a close notifies nobody.
 //!
@@ -24,6 +25,7 @@ use std::time::{Duration, Instant};
 
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
+use laravel::time::civil;
 use laravel::{cache, db};
 
 use crate::alerts::deliver::{self, CloseResult};
@@ -44,7 +46,7 @@ pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 /// each minute has at most two times this count.
 pub const PER_MINUTE: u32 = 30;
 
-/// Mothtrap stops to try a close after this time.
+/// Mothtrap stops to try a close after this time of failures.
 pub const GIVE_UP_HOURS: i64 = 24;
 
 /// The wait after a failure. It is shorter than a minute, so the next run of the schedule tries again.
@@ -71,6 +73,7 @@ pub enum Progress {
 struct Close {
     id: i64,
     dedup_key: String,
+    failed_at: Option<civil::DateTime>,
 }
 
 /// Queues a run, if none waits in the queue. Call it after the commit that adds a close. A failure only
@@ -174,7 +177,7 @@ async fn close_next(channel: &mut NotificationChannel) -> laravel::Result<bool> 
 
     let channel_id = channel.id;
     let next = db::query!(
-        "SELECT id, dedup_key FROM alert_incident_closes WHERE notification_channel_id = {channel_id} ORDER BY id LIMIT 1"
+        "SELECT id, dedup_key, failed_at FROM alert_incident_closes WHERE notification_channel_id = {channel_id} ORDER BY id LIMIT 1"
     )
     .select_one_as::<Close>()
     .await?;
@@ -199,6 +202,10 @@ async fn close_next(channel: &mut NotificationChannel) -> laravel::Result<bool> 
         Ok(()) => {
             deliver::save_close(channel, CloseResult::Sent).await?;
             remove(close.id).await?;
+            // A failure marks all the waiting rows of the channel, so this row shows if a mark is left.
+            if close.failed_at.is_some() {
+                end_failures(channel_id).await?;
+            }
 
             Ok(true)
         }
@@ -226,12 +233,33 @@ async fn remove(id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Removes the closes of the channel that wait for more than [`GIVE_UP_HOURS`]. The younger ones stay.
+/// Clears the start of the failures of the channel, because PagerDuty works again.
+async fn end_failures(channel_id: i64) -> laravel::Result<()> {
+    db::query!(
+        "UPDATE alert_incident_closes SET failed_at = NULL \
+         WHERE notification_channel_id = {channel_id} AND failed_at IS NOT NULL"
+    )
+    .update()
+    .await?;
+
+    Ok(())
+}
+
+/// Marks the start of the failures on each waiting close of the channel, because the whole channel fails.
+/// Removes the closes whose failures started more than [`GIVE_UP_HOURS`] ago.
 async fn keep_or_give_up(channel: &mut NotificationChannel, error: &SendError) -> laravel::Result<()> {
     let channel_id = channel.id;
+    let now = utc::now();
+    db::query!(
+        "UPDATE alert_incident_closes SET failed_at = {now} \
+         WHERE notification_channel_id = {channel_id} AND failed_at IS NULL"
+    )
+    .update()
+    .await?;
+
     let before = utc::civil(laravel::now().timestamp() - GIVE_UP_HOURS.hours());
     let is_old = db::query!(
-        "SELECT 1 FROM alert_incident_closes WHERE notification_channel_id = {channel_id} AND created_at < {before} LIMIT 1"
+        "SELECT 1 FROM alert_incident_closes WHERE notification_channel_id = {channel_id} AND failed_at < {before} LIMIT 1"
     )
     .select_one()
     .await?
@@ -242,7 +270,7 @@ async fn keep_or_give_up(channel: &mut NotificationChannel, error: &SendError) -
 
     deliver::save_close(channel, CloseResult::Lost(error)).await?;
     let lost = db::query!(
-        "DELETE FROM alert_incident_closes WHERE notification_channel_id = {channel_id} AND created_at < {before}"
+        "DELETE FROM alert_incident_closes WHERE notification_channel_id = {channel_id} AND failed_at < {before}"
     )
     .delete()
     .await?;

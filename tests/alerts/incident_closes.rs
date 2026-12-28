@@ -1,7 +1,7 @@
 //! The closes of the PagerDuty incidents that wait in `alert_incident_closes`: the start, the limits, the
 //! failures and the end.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::alerts_support::{channel, fake_http, issue};
@@ -307,11 +307,12 @@ async fn a_refused_close_goes_away_with_a_text(app: Application) -> laravel::Res
 }
 
 #[laravel::test]
-async fn a_close_that_fails_for_24_hours_goes_away_with_a_text(app: Application) -> laravel::Result<()> {
+async fn a_close_with_24_hours_of_failures_goes_away_with_a_text(app: Application) -> laravel::Result<()> {
     let http = fake_http(&app);
     http.answer(status(503));
     let s = setup().await?;
     add_closes(&s.channel, "old", 2).await?;
+    app.job(CloseIncidents {}).await.assert_succeeded();
     app.travel(23.hours());
     add_closes(&s.channel, "young", 1).await?;
     app.job(CloseIncidents {}).await.assert_succeeded();
@@ -320,11 +321,89 @@ async fn a_close_that_fails_for_24_hours_goes_away_with_a_text(app: Application)
     app.travel(2.hours());
     app.job(CloseIncidents {}).await.assert_succeeded();
 
+    // One request failed, and the two old closes went away.
+    assert_eq!(closed(&http), ["old-0", "old-0", "old-0"]);
     assert_eq!(waiting().await?, ["young-0"]);
     let error = s.stored().await?.last_error.unwrap_or_default();
     assert!(
         error.starts_with(&format!("{LOST} PagerDuty returned HTTP 503.")),
         "{error}"
+    );
+
+    Ok(())
+}
+
+/// The server was off, so Mothtrap did not try these closes before.
+#[laravel::test]
+async fn an_old_close_stays_after_its_first_failure(app: Application) -> laravel::Result<()> {
+    let http = fake_http(&app);
+    http.answer(status(429));
+    let s = setup().await?;
+    add_closes(&s.channel, "old", 2).await?;
+    app.travel(72.hours());
+
+    start_waiting_closes().await?;
+    assert_eq!(waiting().await?, ["old-0", "old-1"]);
+    let error = s.stored().await?.last_error.unwrap_or_default();
+    assert!(error.starts_with(WAITS), "{error}");
+
+    http.answer(status(202));
+    app.travel(1.minutes());
+    start_waiting_closes().await?;
+    assert_eq!(closed(&http), ["old-0", "old-0", "old-1"]);
+    assert_eq!(waiting().await?.len(), 0);
+    assert_eq!(s.stored().await?.last_error, None);
+
+    Ok(())
+}
+
+/// PagerDuty took a close, so the next failure is the start of a new problem.
+#[laravel::test]
+async fn a_success_starts_the_24_hours_again(app: Application) -> laravel::Result<()> {
+    let http = fake_http(&app);
+    http.answer(status(503));
+    let s = setup().await?;
+    let more = PER_MINUTE as usize + 1;
+    add_closes(&s.channel, "k", more).await?;
+    app.job(CloseIncidents {}).await.assert_succeeded();
+
+    // The limit of a minute leaves one close.
+    app.travel(23.hours());
+    http.answer(status(202));
+    app.job(CloseIncidents {}).await.assert_succeeded();
+    let last = format!("k-{}", more - 1);
+    assert_eq!(waiting().await?, std::slice::from_ref(&last));
+
+    app.travel(2.hours());
+    http.answer(status(503));
+    app.job(CloseIncidents {}).await.assert_succeeded();
+    assert_eq!(waiting().await?, [last]);
+
+    app.travel(25.hours());
+    app.job(CloseIncidents {}).await.assert_succeeded();
+    assert_eq!(waiting().await?.len(), 0);
+
+    Ok(())
+}
+
+/// A usual close does not write the start of the failures.
+#[laravel::test]
+async fn a_close_with_no_failure_writes_no_mark(app: Application) -> laravel::Result<()> {
+    fake_http(&app);
+    let s = setup().await?;
+    add_closes(&s.channel, "k", 3).await?;
+    let log = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = Arc::clone(&log);
+    db::listen(move |query| sink.lock().unwrap().push(query.sql.to_lowercase()));
+
+    app.job(CloseIncidents {}).await.assert_succeeded();
+
+    assert_eq!(waiting().await?.len(), 0);
+    let queries = log.lock().unwrap();
+    assert!(
+        !queries
+            .iter()
+            .any(|sql| sql.starts_with("update alert_incident_closes"))
     );
 
     Ok(())

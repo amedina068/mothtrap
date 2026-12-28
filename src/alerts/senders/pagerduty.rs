@@ -316,8 +316,11 @@ pub async fn send(channel: &NotificationChannel, message: &AlertMessage) -> Resu
 
     // A person can take care of the issue while the event is on its way. The close of that change can
     // reach PagerDuty first and then does nothing, so close again. A send with no answer can have
-    // opened the incident too, so this step does not read `sent`. If this step fails, the job tries the
-    // alert again, and that try does this step again.
+    // opened the incident too, so this step does not read `sent`.
+    //
+    // If this step fails, the job tries the alert again. While the issue is open, that try does this step
+    // again. One small gap is left: if a person closed the issue during the send, that try stops at `open`.
+    // If the close of the person also reached PagerDuty before the event, the incident stays open there.
     close_unless_open(channel, &dedup_key).await?;
 
     sent.map(|()| Delivery::Sent)

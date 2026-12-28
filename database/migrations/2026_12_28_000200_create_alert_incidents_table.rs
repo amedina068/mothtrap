@@ -5,7 +5,8 @@ use laravel::db::Transaction;
 // row goes away when a person resolves, mutes or deletes the issue.
 //
 // `alert_incident_closes` has the closes that wait for PagerDuty. It has no issue key, because the purge
-// of a deleted issue must not remove the close of its incident.
+// of a deleted issue must not remove the close of its incident. `failed_at` is the start of the current
+// failures.
 //
 // The ingest does not read or write these tables, so `EXPECTED_MIGRATION` does not change.
 pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
@@ -33,6 +34,7 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
                 .cascade_on_delete();
             table.string("dedup_key");
             table.timestamp("created_at");
+            table.timestamp("failed_at").nullable();
 
             table.index(["notification_channel_id", "id"]);
         })
