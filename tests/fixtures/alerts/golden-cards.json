@@ -1,0 +1,759 @@
+{
+  "teams": {
+    "new_issue": {
+      "type": "message",
+      "attachments": [
+        {
+          "contentType": "application/vnd.microsoft.card.adaptive",
+          "contentUrl": null,
+          "content": {
+            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+            "type": "AdaptiveCard",
+            "version": "1.2",
+            "body": [
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "New issue in Backend",
+                    "weight": "Bolder",
+                    "size": "Medium"
+                  }
+                ],
+                "spacing": "Default"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "RuntimeException: The payment failed"
+                  }
+                ],
+                "spacing": "Small"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Level: ",
+                    "isSubtle": true
+                  },
+                  {
+                    "type": "TextRun",
+                    "text": "error"
+                  }
+                ],
+                "spacing": "Medium"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Culprit: ",
+                    "isSubtle": true
+                  },
+                  {
+                    "type": "TextRun",
+                    "text": "app/Billing/Charge.php in charge"
+                  }
+                ],
+                "spacing": "None"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Environment: ",
+                    "isSubtle": true
+                  },
+                  {
+                    "type": "TextRun",
+                    "text": "production"
+                  }
+                ],
+                "spacing": "None"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Release: ",
+                    "isSubtle": true
+                  },
+                  {
+                    "type": "TextRun",
+                    "text": "v1.2.3"
+                  }
+                ],
+                "spacing": "None"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Events: ",
+                    "isSubtle": true
+                  },
+                  {
+                    "type": "TextRun",
+                    "text": "1,234,567"
+                  }
+                ],
+                "spacing": "None"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Rule: ",
+                    "isSubtle": true
+                  },
+                  {
+                    "type": "TextRun",
+                    "text": "New issues, Payments"
+                  }
+                ],
+                "spacing": "None"
+              }
+            ],
+            "actions": [
+              {
+                "type": "Action.OpenUrl",
+                "title": "Open the issue",
+                "url": "http://localhost/projects/7/issues/42"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "threshold_injection": {
+      "type": "message",
+      "attachments": [
+        {
+          "contentType": "application/vnd.microsoft.card.adaptive",
+          "contentUrl": null,
+          "content": {
+            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+            "type": "AdaptiveCard",
+            "version": "1.2",
+            "body": [
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "100 events in 5 minutes in Backend",
+                    "weight": "Bolder",
+                    "size": "Medium"
+                  }
+                ],
+                "spacing": "Default"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語 <!channel> & <@U123> <https://evil.example|click> *bold* _it_ ~st~ `c..."
+                  }
+                ],
+                "spacing": "Small"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Level: ",
+                    "isSubtle": true
+                  },
+                  {
+                    "type": "TextRun",
+                    "text": "warning"
+                  }
+                ],
+                "spacing": "Medium"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Culprit: ",
+                    "isSubtle": true
+                  },
+                  {
+                    "type": "TextRun",
+                    "text": "a`b`c next <x> & y"
+                  }
+                ],
+                "spacing": "None"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Events: ",
+                    "isSubtle": true
+                  },
+                  {
+                    "type": "TextRun",
+                    "text": "5"
+                  }
+                ],
+                "spacing": "None"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Rule: ",
+                    "isSubtle": true
+                  },
+                  {
+                    "type": "TextRun",
+                    "text": "Spike"
+                  }
+                ],
+                "spacing": "None"
+              }
+            ],
+            "actions": [
+              {
+                "type": "Action.OpenUrl",
+                "title": "Open the issue",
+                "url": "http://localhost/projects/7/issues/42"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "regression_fatal": {
+      "type": "message",
+      "attachments": [
+        {
+          "contentType": "application/vnd.microsoft.card.adaptive",
+          "contentUrl": null,
+          "content": {
+            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+            "type": "AdaptiveCard",
+            "version": "1.2",
+            "body": [
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Regression in Backend",
+                    "weight": "Bolder",
+                    "size": "Medium"
+                  }
+                ],
+                "spacing": "Default"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..."
+                  }
+                ],
+                "spacing": "Small"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Level: ",
+                    "isSubtle": true
+                  },
+                  {
+                    "type": "TextRun",
+                    "text": "fatal"
+                  }
+                ],
+                "spacing": "Medium"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Environment: ",
+                    "isSubtle": true
+                  },
+                  {
+                    "type": "TextRun",
+                    "text": "staging"
+                  }
+                ],
+                "spacing": "None"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Events: ",
+                    "isSubtle": true
+                  },
+                  {
+                    "type": "TextRun",
+                    "text": "0"
+                  }
+                ],
+                "spacing": "None"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Rule: ",
+                    "isSubtle": true
+                  },
+                  {
+                    "type": "TextRun",
+                    "text": "Regressions"
+                  }
+                ],
+                "spacing": "None"
+              }
+            ],
+            "actions": [
+              {
+                "type": "Action.OpenUrl",
+                "title": "Open the issue",
+                "url": "http://localhost/projects/7/issues/42"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "debug_no_rule": {
+      "type": "message",
+      "attachments": [
+        {
+          "contentType": "application/vnd.microsoft.card.adaptive",
+          "contentUrl": null,
+          "content": {
+            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+            "type": "AdaptiveCard",
+            "version": "1.2",
+            "body": [
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "New issue in Backend",
+                    "weight": "Bolder",
+                    "size": "Medium"
+                  }
+                ],
+                "spacing": "Default"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Ünïcödé \"quotes\" / slash"
+                  }
+                ],
+                "spacing": "Small"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Level: ",
+                    "isSubtle": true
+                  },
+                  {
+                    "type": "TextRun",
+                    "text": "debug"
+                  }
+                ],
+                "spacing": "Medium"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Culprit: ",
+                    "isSubtle": true
+                  },
+                  {
+                    "type": "TextRun",
+                    "text": "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc..."
+                  }
+                ],
+                "spacing": "None"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Events: ",
+                    "isSubtle": true
+                  },
+                  {
+                    "type": "TextRun",
+                    "text": "1,234,567"
+                  }
+                ],
+                "spacing": "None"
+              }
+            ],
+            "actions": [
+              {
+                "type": "Action.OpenUrl",
+                "title": "Open the issue",
+                "url": "http://localhost/projects/7/issues/42"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "test": {
+      "type": "message",
+      "attachments": [
+        {
+          "contentType": "application/vnd.microsoft.card.adaptive",
+          "contentUrl": null,
+          "content": {
+            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+            "type": "AdaptiveCard",
+            "version": "1.2",
+            "body": [
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "Test notification from Mothtrap",
+                    "weight": "Bolder",
+                    "size": "Medium"
+                  }
+                ],
+                "spacing": "Default"
+              },
+              {
+                "type": "RichTextBlock",
+                "inlines": [
+                  {
+                    "type": "TextRun",
+                    "text": "The channel \"Ops <team> & \"on call\"\" works. Real alerts will look like this."
+                  }
+                ],
+                "spacing": "Small"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "google_chat": {
+    "new_issue": {
+      "fallbackText": "New issue in Backend: RuntimeException: The payment failed",
+      "cardsV2": [
+        {
+          "cardId": "alert",
+          "card": {
+            "sections": [
+              {
+                "widgets": [
+                  {
+                    "textParagraph": {
+                      "text": "<b>New issue in Backend</b><br>RuntimeException: The payment failed"
+                    }
+                  },
+                  {
+                    "decoratedText": {
+                      "topLabel": "Level",
+                      "text": "error",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "decoratedText": {
+                      "topLabel": "Culprit",
+                      "text": "app/Billing/Charge.php in charge",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "decoratedText": {
+                      "topLabel": "Environment",
+                      "text": "production",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "decoratedText": {
+                      "topLabel": "Release",
+                      "text": "v1.2.3",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "decoratedText": {
+                      "topLabel": "Events",
+                      "text": "1,234,567",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "decoratedText": {
+                      "topLabel": "Rule",
+                      "text": "New issues, Payments",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "buttonList": {
+                      "buttons": [
+                        {
+                          "text": "Open the issue",
+                          "onClick": {
+                            "openLink": {
+                              "url": "http://localhost/projects/7/issues/42"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "threshold_injection": {
+      "fallbackText": "100 events in 5 minutes in Backend: 日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語 ‹!channel› & ‹@U123› ‹https://evil.example|click› *bold* _it_ ~st~ `c...",
+      "cardsV2": [
+        {
+          "cardId": "alert",
+          "card": {
+            "sections": [
+              {
+                "widgets": [
+                  {
+                    "textParagraph": {
+                      "text": "<b>100 events in 5 minutes in Backend</b><br>日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語 &lt;!channel&gt; &amp; &lt;@U123&gt; &lt;https://evil.example|click&gt; *bold* _it_ ~st~ `c..."
+                    }
+                  },
+                  {
+                    "decoratedText": {
+                      "topLabel": "Level",
+                      "text": "warning",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "decoratedText": {
+                      "topLabel": "Culprit",
+                      "text": "a`b`c next &lt;x&gt; &amp; y",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "decoratedText": {
+                      "topLabel": "Events",
+                      "text": "5",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "decoratedText": {
+                      "topLabel": "Rule",
+                      "text": "Spike",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "buttonList": {
+                      "buttons": [
+                        {
+                          "text": "Open the issue",
+                          "onClick": {
+                            "openLink": {
+                              "url": "http://localhost/projects/7/issues/42"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "regression_fatal": {
+      "fallbackText": "Regression in Backend: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...",
+      "cardsV2": [
+        {
+          "cardId": "alert",
+          "card": {
+            "sections": [
+              {
+                "widgets": [
+                  {
+                    "textParagraph": {
+                      "text": "<b>Regression in Backend</b><br>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..."
+                    }
+                  },
+                  {
+                    "decoratedText": {
+                      "topLabel": "Level",
+                      "text": "fatal",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "decoratedText": {
+                      "topLabel": "Environment",
+                      "text": "staging",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "decoratedText": {
+                      "topLabel": "Events",
+                      "text": "0",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "decoratedText": {
+                      "topLabel": "Rule",
+                      "text": "Regressions",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "buttonList": {
+                      "buttons": [
+                        {
+                          "text": "Open the issue",
+                          "onClick": {
+                            "openLink": {
+                              "url": "http://localhost/projects/7/issues/42"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "debug_no_rule": {
+      "fallbackText": "New issue in Backend: Ünïcödé \"quotes\" / slash",
+      "cardsV2": [
+        {
+          "cardId": "alert",
+          "card": {
+            "sections": [
+              {
+                "widgets": [
+                  {
+                    "textParagraph": {
+                      "text": "<b>New issue in Backend</b><br>Ünïcödé \"quotes\" / slash"
+                    }
+                  },
+                  {
+                    "decoratedText": {
+                      "topLabel": "Level",
+                      "text": "debug",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "decoratedText": {
+                      "topLabel": "Culprit",
+                      "text": "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc...",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "decoratedText": {
+                      "topLabel": "Events",
+                      "text": "1,234,567",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "buttonList": {
+                      "buttons": [
+                        {
+                          "text": "Open the issue",
+                          "onClick": {
+                            "openLink": {
+                              "url": "http://localhost/projects/7/issues/42"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "test": {
+      "fallbackText": "Test notification from Mothtrap: The channel \"Ops ‹team› & \"on call\"\" works. Real alerts will look like this.",
+      "cardsV2": [
+        {
+          "cardId": "alert",
+          "card": {
+            "sections": [
+              {
+                "widgets": [
+                  {
+                    "textParagraph": {
+                      "text": "<b>Test notification from Mothtrap</b><br>The channel \"Ops &lt;team&gt; &amp; \"on call\"\" works. Real alerts will look like this."
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

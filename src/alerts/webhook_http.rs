@@ -1,4 +1,4 @@
-//! The only network path of the Slack, Discord, Telegram and generic webhook senders.
+//! The only network path of the chat senders and the generic webhook sender.
 //!
 //! Each send builds its own client with these rules:
 //!

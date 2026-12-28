@@ -1,5 +1,6 @@
-//! The path of a webhook. A person who knows the URL can send messages, so
-//! the path is a secret. The host stays.
+//! The secret part of a webhook URL. A person who knows the URL can send
+//! messages. For most services the path is the secret, and the host stays.
+//! For a Teams workflow and for Google Chat, a parameter is the secret.
 
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -39,6 +40,48 @@ static START: LazyLock<Regex> = LazyLock::new(|| {
 
 /// The group of `START` for Telegram. The method after the token stays.
 const TELEGRAM: usize = 7;
+
+/// The host of a webhook with its secret in the query: a workflow of Power Automate, which
+/// Microsoft Teams uses, and Google Chat. The hosts are the hosts of `alerts::webhook_url`.
+pub(super) static QUERY_HOST: LazyLock<Regex> = LazyLock::new(|| {
+    compile(concat!(
+        r"(?i)\.logic\.azure\.(?:com|us|cn)\b",
+        r"|\.api\.(?:(?:gov|high)\.)?powerplatform\.(?:com|microsoft\.us|partner\.microsoftonline\.cn)\b",
+        r"|\.api\.appsplatform\.us\b",
+        r"|(?:\b|%(?:25)*2F)chat\.googleapis\.com\b",
+    ))
+});
+
+/// A secret parameter of such a webhook and its value. The rules for a key with a value know the
+/// usual form. This rule also knows `&` and `=` as `\u0026` and `\u003d` in JSON text, and each
+/// character as `%26` or `%2526` in the query of another URL.
+static QUERY_SECRET: LazyLock<Regex> = LazyLock::new(|| {
+    compile(concat!(
+        r"(?i)((?:[?&;]|\\u0026|%(?:25)*(?:26|3F))(?:sig|key|token)(?:=|\\u003d|%(?:25)*3D))",
+        r"(?:[A-Z0-9_.~+/=*\-]|\\u003d|\\/|%(?:25)*(?:2B|2D|2E|2F|3D|5F|7E))+",
+    ))
+});
+
+/// Filters the secret parameters of each webhook that has its secret in the query.
+pub(super) fn queries(text: &str) -> Cow<'_, str> {
+    let mut edits = Edits::new(text);
+    let mut index = 0;
+    while let Some(host) = QUERY_HOST.find_at(text, index) {
+        let start = host.end();
+        let rest = text.get(start..).unwrap_or_default();
+        let length = rest
+            .find(|character: char| character.is_whitespace() || matches!(character, '"' | '\'' | '`' | '<' | '>'))
+            .unwrap_or(rest.len());
+        for secret in QUERY_SECRET.captures_iter(rest.get(..length).unwrap_or_default()) {
+            if let (Some(whole), Some(name)) = (secret.get(0), secret.get(1)) {
+                edits.replace(start + name.end(), start + whole.end(), FILTERED);
+            }
+        }
+        // The search goes on after the URL, so it reads each character one time.
+        index = start + length;
+    }
+    edits.finish()
+}
 
 /// Filters the path of each webhook.
 pub(super) fn paths(text: &str) -> Cow<'_, str> {
@@ -89,7 +132,7 @@ fn path_end(text: &str, start: usize, one_part: bool) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{HINT, paths};
+    use super::{HINT, QUERY_HOST, paths, queries};
 
     #[test]
     fn the_host_of_a_webhook_stays() {
@@ -114,6 +157,37 @@ mod tests {
             assert!(!text.contains("[Filtered]") || text == expected);
             assert_eq!(paths(text), expected, "{text}");
             assert!(HINT.is_match(text), "{text}");
+        }
+    }
+    #[test]
+    fn the_secret_parameter_goes_away_in_each_form() {
+        let teams = "https://a.b.environment.api.powerplatform.com:443/workflows/1/triggers/manual/paths/invoke?api-version=1&sp=%2Frun&sig=";
+        for (text, expected) in [
+            (format!("{teams}aB-c_1 failed"), format!("{teams}[Filtered] failed")),
+            (
+                r"https://prod-1.westus.logic.azure.com/x?sv=1.0\u0026sig=aB-c_1".to_owned(),
+                r"https://prod-1.westus.logic.azure.com/x?sv=1.0\u0026sig=[Filtered]".to_owned(),
+            ),
+            (
+                r#"{"u":"https:\/\/chat.googleapis.com\/v1\/spaces\/A\/messages?key\u003dK1\u0026token\u003dT1\u003d","b":1}"#.to_owned(),
+                r#"{"u":"https:\/\/chat.googleapis.com\/v1\/spaces\/A\/messages?key\u003d[Filtered]\u0026token\u003d[Filtered]","b":1}"#.to_owned(),
+            ),
+            (
+                "u=https%3A%2F%2Fchat.googleapis.com%2Fv1%3Fkey%3DK1%26token%3DT-1%253D&b=1".to_owned(),
+                "u=https%3A%2F%2Fchat.googleapis.com%2Fv1%3Fkey%3D[Filtered]%26token%3D[Filtered]&b=1".to_owned(),
+            ),
+            (
+                "u=x.logic.azure.us%252Fw%253Fsv%253D1%2526sig%253DaB%25252Bc%2526b%253D1".to_owned(),
+                "u=x.logic.azure.us%252Fw%253Fsv%253D1%2526sig%253D[Filtered]%2526b%253D1".to_owned(),
+            ),
+            (
+                "https://chat.googleapis.com/v1/spaces/A/messages is down. See https://a.test/?key=name".to_owned(),
+                "https://chat.googleapis.com/v1/spaces/A/messages is down. See https://a.test/?key=name".to_owned(),
+            ),
+        ] {
+            assert!(QUERY_HOST.is_match(&text), "{text}");
+            assert_eq!(queries(&text), expected, "{text}");
+            assert_eq!(queries(&expected), expected, "a second pass");
         }
     }
 }

@@ -61,7 +61,15 @@ fn the_url_send_checks_the_url_before_it_connects() {
     assert!(check < post);
     assert_eq!(url_sender.matches("http.post").count(), 1, "url.rs posts in one place");
 
-    for file in ["slack.rs", "discord.rs", "telegram.rs", "webhook.rs", "email.rs"] {
+    for file in [
+        "slack.rs",
+        "teams.rs",
+        "google_chat.rs",
+        "discord.rs",
+        "telegram.rs",
+        "webhook.rs",
+        "email.rs",
+    ] {
         let text = source(&format!("src/alerts/senders/{file}"));
 
         assert!(!text.contains("WebhookHttp"), "{file} must send through senders::url");
@@ -81,5 +89,16 @@ fn each_type_with_a_url_field_sends_through_the_checked_path() {
         assert_eq!(has_url, kind.uses_url(), "{}", kind.as_str());
     }
 
-    assert_eq!(senders::types(), ["email", "slack", "discord", "telegram", "webhook"]);
+    assert_eq!(
+        senders::types(),
+        [
+            "email",
+            "slack",
+            "teams",
+            "google_chat",
+            "discord",
+            "telegram",
+            "webhook"
+        ]
+    );
 }

@@ -214,8 +214,8 @@ export function ChooseChannel({
                             id="alerts-target"
                             label={
                                 mailWorks
-                                    ? 'Email address, or Slack, Discord or other webhook URL'
-                                    : 'Slack, Discord or other webhook URL'
+                                    ? 'Email address, or Slack, Teams, Google Chat, Discord or other webhook URL'
+                                    : 'Slack, Teams, Google Chat, Discord or other webhook URL'
                             }
                             required
                             autoComplete="off"

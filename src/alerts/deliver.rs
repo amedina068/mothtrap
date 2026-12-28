@@ -90,7 +90,8 @@ async fn save_error(channel: &mut NotificationChannel, error: Option<String>) ->
 
 /// The one safe text of a failure.
 pub fn safe_message(error: &SendError, channel_type: &str) -> String {
-    let destination = ChannelType::parse(channel_type).map_or("The webhook", ChannelType::destination);
+    let channel_type = ChannelType::parse(channel_type).unwrap_or(ChannelType::Webhook);
+    let destination = channel_type.destination();
 
     match error {
         SendError::Http(HttpFailure::Status(429)) => {
@@ -100,7 +101,10 @@ pub fn safe_message(error: &SendError, channel_type: &str) -> String {
             format!("{destination} returned HTTP {status}. The destination has a problem. Try again later.")
         }
         SendError::Http(HttpFailure::Status(status)) => {
-            format!("{destination} returned HTTP {status}. Check the webhook URL.")
+            format!(
+                "{destination} returned HTTP {status}. {}",
+                channel_type.refusal_fix(*status)
+            )
         }
         SendError::Http(HttpFailure::Connection) => format!(
             "{destination} did not answer in 10 seconds, or Mothtrap could not connect to it. Check the URL, then try again."

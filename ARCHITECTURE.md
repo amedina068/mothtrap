@@ -47,7 +47,7 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **IssueSuspectCommit** | One of up to 3 commits that can be the cause of a new issue. `FindSuspectCommits` writes them from the GitHub API. `issue_suspect_lookups` keeps the state of the last lookup of each issue. |
 | **IssueCommitReference** | A commit whose message names an issue in a fix reference, for example `Fixes MOTH-42`. The deploy scan writes it, and resolves the issue in the release of the deploy. `deploy_commit_scans` keeps the scan state of each deploy with a commit. |
 | **AlertRule** | A rule of a project: the trigger, the threshold, the environment and the cooldown. |
-| **NotificationChannel** | An email, Slack, Discord, Telegram or webhook target of an organization. |
+| **NotificationChannel** | An email, chat or webhook target of an organization. `ChannelType` in `src/alerts/senders/mod.rs` has the types. |
 | **IssueComment**, **IssueActivity** | The comments and the history of an issue. |
 | **IssueTicket** | A ticket of an issue in an outside tracker: a GitHub issue or a Linear issue that Mothtrap created, or the URL of a ticket that a member linked. |
 | **OrganizationIntegration** | A tracker that an organization connected with a key: Linear in v0.6. The key is encrypted with `APP_KEY`. |
@@ -395,7 +395,13 @@ The code is in `src/alerts/`, `src/jobs/` and `src/mail/`.
 
 A channel can deliver when it is active, and when it is not an email channel on a server that sends no email. `queries::channels` has the one definition (`can_deliver`). The rules that a new channel joins, the channels of a new project, the messages after a save and the notices on the pages use it. A new channel of the channels page joins the rules of all the projects that reach no one. A new channel of the setup guide or of the alert rules joins only the rules of its project. The dispatcher sends to each active channel, so the log mailer still writes the emails to the log.
 
-The Slack, Discord and webhook bodies are byte-identical to v0.2.0. `tests/alerts/golden.rs` compares them with bodies that v0.2.0 recorded. v0.2.0 had no Telegram channel, so `tests/fixtures/alerts/golden-telegram.json` records the first Rust body.
+The Slack, Discord and webhook bodies are byte-identical to v0.2.0. `tests/alerts/golden.rs` compares them with bodies that v0.2.0 recorded. v0.2.0 had no Telegram channel, so `tests/fixtures/alerts/golden-telegram.json` records the first Rust body. `golden-cards.json` records the first cards of Teams and Google Chat.
+
+The Teams sender (`alerts::senders::teams`) posts a message with one Adaptive Card of version 1.2 to a workflow. The event text is only in `TextRun` elements, because `TextBlock` and `FactSet` read markdown. The host of a workflow has a variable part, so `webhook_url` compares the end of the parsed host with a list from Microsoft. A workflow answers before it posts the card, so "Send a test" says only that Teams accepted the message.
+
+The Google Chat sender (`alerts::senders::google_chat`) posts one card (`cardsV2`) and `fallbackText`, the plain text for the notification of a phone. The text of a card is HTML, so each event value escapes `&`, `<` and `>`. The message has no `text`, because `text` reads the markup of Chat, for example a mention, and the documentation has no escape for it. The message has no thread, because Chat notifies only the people who follow a thread.
+
+Both senders cut each value, so the message stays under the limit of the service: 28 KB for Teams and 32,000 bytes for Google Chat.
 
 The Telegram sender (`alerts::senders::telegram`) posts to `https://api.telegram.org/bot<token>/sendMessage` with the HTML parse mode and no link preview. The text escapes `&`, `<` and `>` in each event value. Each value is cut before the escape, so the text stays under 4096 characters and no cut breaks an entity. The sender reads only `description` and `parameters` of an error answer, and maps them to a fixed safe text.
 
