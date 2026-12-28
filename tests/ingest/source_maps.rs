@@ -59,7 +59,7 @@ async fn upload(app: &TestApp, release: &str, source_file: &str, debug_id: Optio
         .await
 }
 
-fn fixture_map() -> Vec<u8> {
+pub fn fixture_map() -> Vec<u8> {
     fixture("source-maps/dist/app-3f9c2a1b.js.map")
 }
 
@@ -426,7 +426,7 @@ const DEBUG_ID: &str = "4243120c-7acc-5cbc-86b7-c8a07c9c045b";
 const SOURCE_FILE: &str = "~/build/assets/app-3f9c2a1b.js";
 
 /// Stores a map with a debug id and no release, as the upload of a build does.
-async fn upload_with_no_release(app: &TestApp, project: i64, content: &[u8], uploaded: &str) -> String {
+pub async fn upload_with_no_release(app: &TestApp, project: i64, content: &[u8], uploaded: &str) -> String {
     let sha256 = app::services::source_maps::sha256(content);
     let folder = app.source_map_dir().join(project.to_string());
     std::fs::create_dir_all(&folder).unwrap();
@@ -442,7 +442,7 @@ async fn upload_with_no_release(app: &TestApp, project: i64, content: &[u8], upl
 }
 
 /// A browser event with the debug id of its file. `None` is an event with no release.
-fn event_with_debug_id(id: &str, release: Option<&str>) -> Value {
+pub fn event_with_debug_id(id: &str, release: Option<&str>) -> Value {
     let mut event = browser_event(id, "any", URL);
     let data = event["data"].as_object_mut().unwrap();
     match release {

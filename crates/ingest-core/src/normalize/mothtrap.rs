@@ -549,10 +549,8 @@ const VITE_FOLDERS: [&str; 4] = ["@vite", "@react-refresh", "@id", "@fs"];
 /// a frame the URL of the page. `page` is the URL of the page of the event. The other values are the
 /// strings of the frame.
 ///
-/// An inline script takes the issue that has its hash of version 2, and a visitor can write each string
-/// of a frame. So the rule examines each string that this hash reads. If one of them is not from the
-/// same URL, the frame is not of an inline script. Else a visitor can send the page in one string and a
-/// file in the other one, and take the issue of the file.
+/// If two strings of the frame are not from the same URL, the frame is not of an inline script. This rule
+/// only marks a frame. `grouping::version_2` examines the text of the hash before the mark has an effect.
 ///
 /// A router can change the URL of the page with no load, and the frame keeps the first URL. So the rule
 /// compares the origins and not the URLs. A URL of the origin of the page is a page when it has no
@@ -579,18 +577,22 @@ pub fn is_inline_script(page: Option<&str>, abs_path: Option<&str>, file: Option
     if module.is_some_and(|module| of_the_url.as_deref() != Some(module)) {
         return false;
     }
-    // A long module has no end, so it can be the module of a script file.
-    if of_the_url.is_some_and(|module| module.chars().count() >= MAX_SYMBOL_CHARS) {
-        return false;
-    }
     let path = path.split(['?', '#']).next().unwrap_or(path);
     let first = path.trim_start_matches('/').split('/').next().unwrap_or_default();
+    // The source map step reads the extension from the whole URL, so `https://app.js` is a script here too.
+    let whole = url.split(['?', '#']).next().unwrap_or(url);
+    !VITE_FOLDERS.contains(&first) && !names_a_script(whole) && of_the_url.is_none_or(|module| !names_a_script(&module))
+}
+
+/// True when the last part of a path or of a URL has the extension of a script. A path that the ingest cut
+/// has no end, so it can be the path of a script too.
+pub(crate) fn names_a_script(path: &str) -> bool {
     let file = path.rsplit('/').next().unwrap_or(path);
     // Firefox writes `cart.js line 3 > eval` for the code of an `eval`.
     let extension = file
         .rsplit_once('.')
         .and_then(|(_, end)| end.split(|c: char| !c.is_ascii_alphanumeric()).next());
-    !VITE_FOLDERS.contains(&first) && !extension.is_some_and(|extension| SCRIPT_FILES.contains(&extension))
+    path.ends_with(super::CUT_MARK) || extension.is_some_and(|extension| SCRIPT_FILES.contains(&extension))
 }
 
 /// The origin of a URL, for example `https://shop.example.com`, and the text after it. `None` for a URL

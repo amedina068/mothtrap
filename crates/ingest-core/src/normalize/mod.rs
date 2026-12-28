@@ -46,7 +46,7 @@ pub enum NormalizeError {
 }
 
 /// The end of a string that was too long.
-const CUT_MARK: &str = "...";
+pub(crate) const CUT_MARK: &str = "...";
 /// A free-form value that is deeper than `MAX_DEPTH`.
 pub const TRUNCATED: &str = "[Truncated]";
 /// The message of an event with no message and no exception.

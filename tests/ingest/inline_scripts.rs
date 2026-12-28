@@ -6,6 +6,7 @@
 use crate::discards::owner;
 use crate::ingest_support::*;
 use crate::old_issues::{add_browser_key, visitor_sends};
+use crate::source_maps::{event_with_debug_id, fixture_map, upload_with_no_release};
 use app::actions::issues;
 use app::ingest::store;
 use app::models::IssueId;
@@ -356,6 +357,68 @@ async fn a_visitor_cannot_take_the_error_of_a_file_with_an_inline_frame(laravel:
 #[laravel::test]
 async fn a_visitor_cannot_take_an_error_of_version_1_with_an_inline_frame(laravel: Application) -> laravel::Result<()> {
     Box::pin(the_file_keeps_its_error(&laravel, Version::One)).await
+}
+
+/// A visitor sends a copy of the event, and then the real error occurs again. The muted issue or the
+/// discarded group of the file gets the two events, and nobody gets an alert.
+async fn the_copy_takes_nothing(app: &mut TestApp, real: &Value, copy: &Value) -> laravel::Result<()> {
+    let (user, project) = owner().await?;
+    visitor_sends(app, real).await;
+    let id = app.count("SELECT MAX(id) FROM issues").await;
+    app.exec("UPDATE issues SET status = 'muted'").await;
+    let hash = app.text("SELECT fingerprint FROM issues").await;
+    app.exec("DELETE FROM issue_signals").await;
+
+    visitor_sends(app, copy).await;
+    visitor_sends(app, real).await;
+    assert_eq!(app.text("SELECT fingerprint FROM issues").await, hash);
+    let muted = "SELECT COUNT(*) FROM issues WHERE status = 'muted' AND times_seen = 3 AND grouping_version = 2";
+    assert_eq!(app.count(muted).await, 1);
+    assert_eq!(app.count("SELECT COUNT(*) FROM issues").await, 1);
+
+    issues::delete(&project, &[IssueId::new(id)], &user, true).await?;
+    visitor_sends(app, copy).await;
+    visitor_sends(app, real).await;
+    assert_eq!(app.count(DISCARDED).await, 2);
+    assert_eq!(app.count(OPEN_ISSUES).await, 0);
+    assert_eq!(app.count("SELECT COUNT(*) FROM issue_signals").await, 0);
+    Ok(())
+}
+
+/// The visitor adds a frame whose host has the name of a bundler file. The hash does not read this frame.
+#[laravel::test]
+async fn a_frame_of_a_bundler_does_not_take_the_error_of_a_file(laravel: Application) -> laravel::Result<()> {
+    let mut app = app_with_browser_key(&laravel).await;
+    let file = "https://shop.example.com/vendor/livewire/livewire.js";
+    let mut real = on_page("/cart/12");
+    real["exceptions"][0]["frames"] =
+        json!([{ "abs_path": file, "file": file, "function": "load", "line": 3, "column": 8, "in_app": false }]);
+    let mut copy = real.clone();
+    let host = "https://preload-helper-Cz78mqem.js";
+    copy["request"]["url"] = json!(format!("{host}/"));
+    let added = json!({ "abs_path": host, "file": host, "line": 1, "column": 1 });
+    copy["exceptions"][0]["frames"].as_array_mut().unwrap().push(added);
+    the_copy_takes_nothing(&mut app, &real, &copy).await
+}
+
+/// The visitor sends the debug id of the build with another URL. The source map gives the real places.
+#[laravel::test]
+async fn a_debug_id_does_not_take_the_error_of_a_file(laravel: Application) -> laravel::Result<()> {
+    let mut app = app_with_browser_key(&laravel).await;
+    upload_with_no_release(&app, 1, &fixture_map(), "2026-12-11 09:00:00").await;
+    let mut real = event_with_debug_id(&new_id(), None)["data"].clone();
+    real["request"] = json!({ "url": "https://shop.example.com/cart/12" });
+    let mut copy = real.clone();
+    let host = "https://app.js";
+    copy["request"]["url"] = json!(format!("{host}/"));
+    copy["debug_meta"]["images"][0]["code_file"] = json!(host);
+    for frame in copy["exceptions"][0]["frames"].as_array_mut().unwrap() {
+        if frame.get("file").is_some() {
+            frame["file"] = json!(host);
+            frame["abs_path"] = json!(host);
+        }
+    }
+    the_copy_takes_nothing(&mut app, &real, &copy).await
 }
 
 /// The shape of an error in production: Firefox, four pages, and three frames of one inline script. The

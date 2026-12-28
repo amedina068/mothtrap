@@ -387,9 +387,10 @@ An inline script is a `<script>` in the HTML of a page, or an attribute such as 
 - The frame has no `module` from the SDK, or its `module` is the path of the URL.
 - If the frame has `abs_path` and `file`, they are equal.
 - The URL of the frame (`abs_path`, else `file`) has the scheme, the host and the port of `request.url`. The paths can be different, because a router can change the URL of the page with no load.
-- The file name in the URL has no extension of a script: `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, `.tsx`, `.vue`, `.svelte`, `.astro` or `.wasm`.
+- The last part of the URL has no extension of a script: `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, `.tsx`, `.vue`, `.svelte`, `.astro` or `.wasm`.
 - The URL is not a path of the Vite dev server: `/@vite`, `/@react-refresh`, `/@id` or `/@fs`.
-- The path of the URL has fewer than 256 characters.
+- The path of the URL has at most 256 characters.
+- A source map did not change the frame.
 
 The place of such a frame is the same for each page, so one error of a layout is one issue. If the newest in-app frame is of an inline script, the normalized message is always in the hash. The name of the function is not sufficient, because each page can have its own `init`. The column of each inline frame is in the hash too, because many scripts give the same message. The line is not, because it changes with the HTML before the script. A script with no extension from another origin keeps its module, for example `https://www.googletagmanager.com/gtag/js`.
 

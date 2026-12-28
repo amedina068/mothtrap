@@ -295,6 +295,7 @@ fn symbolicate_stack(
     for (frame, lookup) in stack.frames.iter_mut().zip(&lookups) {
         if matches!(lookup, Lookup::Bundler) {
             frame.notes.bundler = true;
+            frame.notes.inline_script = false;
             frame.notes.outside_app |= frame.in_app;
             frame.in_app = false;
         }
@@ -414,6 +415,7 @@ fn context(view: &sourcemap::SourceView, line: u32) -> Option<Context> {
 }
 
 fn apply(frame: &mut Frame, original: Original, caller_name: Option<String>) {
+    frame.notes.inline_script = false;
     frame.lineno = Some(u64::from(original.line));
     frame.colno = Some(u64::from(original.column));
     if let Some(path) = original.path.filter(|path| !path.is_empty()) {
