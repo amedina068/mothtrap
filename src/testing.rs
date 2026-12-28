@@ -94,10 +94,8 @@ fn source_map_dir() -> String {
 /// The database of the test app. An unset or empty `TEST_DATABASE_URL` gives in-memory SQLite.
 ///
 /// An empty value must not reach `DATABASE_URL`. The app then falls back to the SQLite file of
-/// `DB_DATABASE`, and `refresh_database` lends numbered copies of that file to the tests. Laravel
-/// for Rust 0.3.0 gives a copy to the next test before the SQLite connection of the last test
-/// rolls back. The next test then fails at boot with "database is locked". In-memory SQLite gives
-/// each test a database of its own, so no test waits for the connection of another test.
+/// `DB_DATABASE`, and `refresh_database` lends numbered copies of that file to the tests.
+/// In-memory SQLite gives each test a database of its own, and it writes no file.
 fn database_url(value: Option<String>) -> String {
     value
         .filter(|url| !url.trim().is_empty())

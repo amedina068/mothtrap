@@ -34,7 +34,7 @@ const DELETE_THEN_START_AGAIN: &str = "If GitHub already created the app, delete
 #[laravel::input]
 #[validate(authenticated)]
 pub struct NewGithubApp {
-    #[validate(required, one_of("user", "organization"))]
+    #[validate(required, one_of(["user", "organization"]))]
     pub account_type: String,
     #[validate(
         max_length(39),

@@ -182,3 +182,63 @@ async fn twenty_wrong_passwords_from_many_addresses_lock_the_email(app: Applicat
 
     Ok(())
 }
+
+/// A JSON client gets the lockout as each other refused login: 422 with the message on the email.
+#[laravel::test]
+async fn the_lockout_of_a_json_client_is_422(app: Application) -> laravel::Result<()> {
+    taylor().await?;
+    let login = |password: &'static str| {
+        app.post("/login")
+            .json(serde_json::json!({ "email": "taylor@example.com", "password": password }))
+    };
+
+    for _ in 0..5 {
+        login("wrong").await.assert_unprocessable();
+    }
+
+    let locked = login("secret-password").await;
+    locked.assert_unprocessable();
+    let error = locked.json()["errors"]["email"][0]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(
+        error.starts_with("Too many login attempts. Please try again in ") && error.ends_with('.'),
+        "{error}"
+    );
+
+    // The lockout ends after one minute, and the right password then works.
+    app.travel(61.seconds());
+    app.post("/login")
+        .form([("email", "taylor@example.com"), ("password", "secret-password")])
+        .await
+        .assert_redirect_to("/dashboard");
+
+    Ok(())
+}
+
+/// One host can use each address of its IPv6 /64 network.
+#[laravel::test]
+async fn the_addresses_of_one_ipv6_network_share_the_login_limit(app: Application) -> laravel::Result<()> {
+    taylor().await?;
+    let login = |address: String, password: &'static str| {
+        app.post("/login")
+            .with_ip(address.parse::<std::net::IpAddr>().expect("an address"))
+            .from("/login")
+            .form([("email", "taylor@example.com"), ("password", password)])
+    };
+
+    for host in 1..=5 {
+        login(format!("2001:db8:1:2::{host}"), "wrong").await;
+    }
+
+    login("2001:db8:1:2::99".to_owned(), "secret-password")
+        .await
+        .assert_invalid_messages(&[("email", "Too many login attempts. Please try again in")])
+        .assert_guest();
+    login("2001:db8:1:3::1".to_owned(), "secret-password")
+        .await
+        .assert_redirect_to("/dashboard");
+
+    Ok(())
+}

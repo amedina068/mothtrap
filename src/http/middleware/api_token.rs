@@ -74,7 +74,7 @@ async fn bearer(limits: &LocalRateLimits, request: &Request) -> laravel::Result<
     let Some(value) = request.bearer_token() else {
         return Ok(None);
     };
-    let key = format!("api-token-failures:{}", request.ip());
+    let key = format!("api-token-failures:{}", request.ip_network());
 
     limits.check(&key, TOKEN_FAILURES)?;
 
@@ -129,7 +129,7 @@ pub async fn throttle_token(
 ) -> laravel::Result<Response> {
     let client = match request.extension::<ApiToken>() {
         Some(token) => format!("user:{}", token.user.id),
-        None => format!("ip:{}", request.ip()),
+        None => format!("ip:{}", request.ip_network()),
     };
     let quota = limits.attempt(&format!("{bucket}|{client}"), LocalLimit::per_minute(per_minute))?;
 

@@ -57,7 +57,7 @@ pub async fn create_first_owner(owner: NewOwner) -> laravel::Result<Option<First
                         return Ok(None);
                     }
 
-                    create_owner(&owner, &password).await.map(Some)
+                    Box::pin(create_owner(&owner, &password)).await.map(Some)
                 })
                 .await
             }),

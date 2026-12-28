@@ -66,7 +66,7 @@ pub const COOLDOWN_MINUTES: i32 = 60;
 pub struct RuleInput {
     #[validate(required, max_length(255))]
     pub name: String,
-    #[validate(required, one_of("new_issue", "regression", "threshold"))]
+    #[validate(required, one_of(["new_issue", "regression", "threshold"]))]
     pub trigger: SignalKind,
     #[validate(required_if(trigger, "threshold"), min_value(1), max_value(10_000_000))]
     pub threshold_count: Option<i32>,

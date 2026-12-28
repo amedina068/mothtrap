@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, from v0.10 to v0.11, from v0.11 to v0.12, and from v0.12 to v0.13. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, from v0.10 to v0.11, from v0.11 to v0.12, from v0.12 to v0.13, and from v0.13 to the next version. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -287,3 +287,12 @@ v0.13.0 has no breaking change. It adds no app variable, and the spool format do
 
 - **One new migration.** `create_alert_incidents_table` creates the new tables `alert_incidents` and `alert_incident_closes` for the PagerDuty channel and changes no existing table. The new tables are empty, so the size of your database does not matter. The ingest does not read the tables, so `EXPECTED_MIGRATION` does not change and the ingest does not wait for this migration.
 - **PagerDuty channels before a downgrade.** v0.12 does not know the type `pagerduty`. Before a downgrade, delete each PagerDuty channel.
+
+## From v0.13 to the next version
+
+The next version uses Laravel for Rust 0.7.0. This move adds no migration and no app variable, and the spool format does not change. Back up the `/data` volume first, as for each upgrade.
+
+- **Remember me.** The "Remember me" cookie now has an expiry date inside it. A cookie from v0.13 has no date, so Mothtrap refuses it. The sessions of v0.13 keep working. When such a session ends, the person must sign in one time.
+- **IPv6 limits.** The limits for sign-in, and for REST API requests with no valid token, now count one IPv6 network (`/64`) as one address. A request with a valid token counts for its user, as before. The limits for IPv4 do not change.
+- **`ASSET_URL`.** Mothtrap serves its own assets and does not document this variable. Until now it had no effect. If your env file sets `ASSET_URL`, remove the line before the upgrade, or the pages load with no scripts and no styles.
+- **API tokens, two-factor codes, channels and queued jobs.** They keep working with no change.

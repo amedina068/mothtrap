@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::integrations::github::webhook::{self, MAX_BODY_BYTES, MAX_DELIVERY_ID};
 use crate::models::GithubApp;
-use crate::support::utc;
+use crate::support::{transaction, utc};
 
 pub async fn store(request: RawRequest) -> laravel::Result<Response> {
     let (parts, body) = request.into_parts();
@@ -35,15 +35,21 @@ pub async fn store(request: RawRequest) -> laravel::Result<Response> {
         return Ok(answer(StatusCode::BAD_REQUEST, "The delivery headers are missing."));
     }
 
-    let new = db::table("github_webhook_deliveries")
-        .insert_or_ignore(values! {
-            delivery_id: delivery,
-            github_app_id: app.id,
-            event: event,
-            received_at: utc::now(),
-            result: "received",
-        })
-        .await?;
+    let app_id = app.id;
+    // In a transaction, the framework does not run the insert again after a lost connection. A
+    // second insert finds the row of the first one, and a new delivery then looks like a duplicate.
+    let new = transaction::write(async move |_| {
+        db::table("github_webhook_deliveries")
+            .insert_or_ignore(values! {
+                delivery_id: delivery,
+                github_app_id: app_id,
+                event: event,
+                received_at: utc::now(),
+                result: "received",
+            })
+            .await
+    })
+    .await?;
 
     if new == 0 {
         return Ok(answer(StatusCode::OK, "duplicate"));

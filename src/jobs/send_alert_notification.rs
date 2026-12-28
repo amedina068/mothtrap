@@ -3,11 +3,17 @@
 
 use std::time::Duration;
 
+use laravel::cache;
+use laravel::prelude::*;
 use laravel::queue::{Attempt, Queueable, job};
+use uuid::Uuid;
 
 use crate::alerts::deliver::{self, ChannelSendFailed};
 use crate::alerts::message::AlertMessage;
 use crate::models::NotificationChannel;
+
+/// How long a sent alert keeps its claim. The two copies of a job are neighbors in the queue.
+const CLAIM_HOURS: i64 = 24;
 
 #[derive(Queueable)]
 pub struct SendAlertNotification {
@@ -36,7 +42,22 @@ impl SendAlertNotification {
             return Ok(());
         }
 
-        match deliver::deliver(&mut channel, &self.message).await? {
+        let claim = format!("mothtrap:alert-send:{}:{}", attempt.id(), attempt.number());
+
+        if !claim_send(&claim).await? {
+            tracing::warn!("The queue has two copies of one alert. Mothtrap sends it one time.");
+
+            return Ok(());
+        }
+
+        let sent = deliver::deliver(&mut channel, &self.message).await;
+
+        // An alert that nobody got keeps no claim, so `queue:retry` can send it.
+        if !matches!(sent, Ok(Ok(()))) {
+            cache::forget(&claim).await?;
+        }
+
+        match sent? {
             Ok(()) => Ok(()),
             // A permanent refusal, such as a mail service with a wrong key, cannot succeed on
             // another try.
@@ -58,4 +79,19 @@ impl SendAlertNotification {
             Err(failure) => Err(failure.into()),
         }
     }
+}
+
+/// Takes the right to send an alert. `false` when another copy of the job has it.
+///
+/// When Postgres loses the connection, the framework runs a write again. If the first write is
+/// already in the database, the queue then has two rows with one job id. The claim has the same
+/// risk, so it holds a value of its own: a claim that is already there with this value is ours.
+async fn claim_send(claim: &str) -> laravel::Result<bool> {
+    let owner = Uuid::new_v4().to_string();
+
+    if cache::add(claim, &owner, CLAIM_HOURS.hours()).await? {
+        return Ok(true);
+    }
+
+    Ok(cache::get::<String>(claim).await?.is_none_or(|holder| holder == owner))
 }

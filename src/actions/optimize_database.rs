@@ -17,7 +17,7 @@ use crate::support::transaction;
 /// SQLite takes the write lock at the start of the pragma only when two or more tables can need
 /// statistics. With one such table, the pragma reads first, and SQLite answers `database is locked`
 /// at once when another connection writes. That rule is inside SQLite, so the job takes the lock
-/// itself in [`transaction::write`].
+/// first, with [`transaction::write`].
 pub async fn optimize_database() -> laravel::Result<()> {
     if db::default_connection()?.driver() != Driver::Sqlite {
         return Ok(());

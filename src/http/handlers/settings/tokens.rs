@@ -34,7 +34,7 @@ pub struct StoreToken {
     pub name: String,
     #[validate(required, max_items(6))]
     pub abilities: Vec<String>,
-    #[validate(one_of("7d", "30d", "90d", "180d", "365d", "never"))]
+    #[validate(one_of(["7d", "30d", "90d", "180d", "365d", "never"]))]
     pub expiry: Option<String>,
 }
 

@@ -19,7 +19,7 @@ pub const PAGE: &str = "/settings/agents";
 #[laravel::input]
 #[validate(authenticated)]
 pub struct StoreAgentToken {
-    #[validate(required, one_of("claude", "codex", "cursor", "json"))]
+    #[validate(required, one_of(["claude", "codex", "cursor", "json"]))]
     pub client: String,
 }
 
