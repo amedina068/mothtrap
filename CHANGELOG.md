@@ -6,13 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-Read [From v0.13 to the next version](docs/UPGRADING.md#from-v013-to-the-next-version) before the upgrade.
+## [0.14.0] - 2026-12-28
 
-The upgrade adds one migration. It adds the empty table `user_identities` and changes no old row.
+Mothtrap v0.14.0 adds single sign-on with OpenID Connect. The issue list shows at once which errors came back, and the page of a release shows its errors. An error of an inline script makes one issue, not one for each page. The filter finds more private keys before it stores an event.
+
+Back up the `/data` volume first. Read [From v0.13 to v0.14](docs/UPGRADING.md#from-v013-to-v014) before the upgrade. The upgrade adds one migration. It adds the empty table `user_identities` and changes no old row.
 
 ### Added
 
-- **Single sign-on with OpenID Connect.** Set `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, and the login page gets the button **Log in with single sign-on**. `OIDC_ALLOWED_DOMAINS` gives an account to each person of your email domains. The new guide [docs/sso.md](docs/sso.md) has the steps for Google Workspace, Microsoft Entra ID, Okta and Keycloak. With no variable, nothing changes.
+- **Single sign-on with OpenID Connect.** Set `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, and the login page gets the button **Log in with single sign-on**. `OIDC_ALLOWED_DOMAINS` gives an account to each person of your email domains. The new guide [docs/sso.md](docs/sso.md) has the steps for Google Workspace, Microsoft Entra ID, Okta and Keycloak. We tested it with a real Keycloak 26 server only. With no variable, nothing changes.
 - When single sign-on is on, only an instance owner can use a password. The identity provider also confirms the user before a sensitive page, before a change of the email and before the delete of an account. A user who is not an instance owner cannot change the own email.
 - The new command `user:sso` repairs the login of one person: the next login links to the account again. `--email` also changes the email. If Mothtrap did not verify the email before, the command also ends the sessions and the API tokens of the account, and turns off two-factor authentication. An instance owner keeps the password and two-factor authentication. With single sign-on, `user:password --reset-two-factor` turns off two-factor authentication for each user, and makes a link only for an instance owner.
 - The new `doctor` check `sso` reads the discovery document of the provider and shows the callback URL. It also counts the members whose first login cannot link.
@@ -700,7 +702,7 @@ Read these upgrade notes before you upgrade:
 
 ## [0.4.0] - 2026-12-17
 
-rustybar now has its own SDKs and its own ingest protocol. The Sentry and Rollbar SDKs still work in this version, but they are deprecated. v1.0.0 removes them, not before 2027-03-17. To move an app, read [docs/migrate/from-rollbar.md](docs/migrate/from-rollbar.md) or [docs/migrate/from-sentry.md](docs/migrate/from-sentry.md).
+rustybar now has its own SDKs and its own ingest protocol. The Sentry and Rollbar SDKs still work in this version, but they are deprecated. v1.0.0 removes them, not before 2027-03-17. To move an app, read [docs/migrate/from-rollbar.md](https://github.com/amedina068/mothtrap/blob/v0.4.0/docs/migrate/from-rollbar.md) or [docs/migrate/from-sentry.md](https://github.com/amedina068/mothtrap/blob/v0.4.0/docs/migrate/from-sentry.md) of v0.4.0.
 
 The SDKs are in their own repos: `rustybar/rustybar-laravel` 0.1.0, `rustybar/rustybar-php` 0.1.2, `@rustybar/browser` 0.1.0 and `@rustybar/vue` 0.1.0. They are pre-1.0, so their options can change before 1.0. They are not on Packagist or npm yet.
 
@@ -1347,7 +1349,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/amedina068/mothtrap/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/amedina068/mothtrap/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/amedina068/mothtrap/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/amedina068/mothtrap/compare/v0.10.0...v0.11.0

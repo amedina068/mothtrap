@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, from v0.10 to v0.11, from v0.11 to v0.12, from v0.12 to v0.13, and from v0.13 to the next version. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, from v0.10 to v0.11, from v0.11 to v0.12, from v0.12 to v0.13, and from v0.13 to v0.14. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -288,14 +288,106 @@ v0.13.0 has no breaking change. It adds no app variable, and the spool format do
 - **One new migration.** `create_alert_incidents_table` creates the new tables `alert_incidents` and `alert_incident_closes` for the PagerDuty channel and changes no existing table. The new tables are empty, so the size of your database does not matter. The ingest does not read the tables, so `EXPECTED_MIGRATION` does not change and the ingest does not wait for this migration.
 - **PagerDuty channels before a downgrade.** v0.12 does not know the type `pagerduty`. Before a downgrade, delete each PagerDuty channel.
 
-## From v0.13 to the next version
+## From v0.13 to v0.14
 
-The next version uses Laravel for Rust 0.7.0. This move adds no app variable, and the spool format does not change. The upgrade adds one migration for single sign-on: the empty table `user_identities`. Back up the `/data` volume first, as for each upgrade.
+v0.14.0 has no breaking change in the ingest, the REST API or MCP. The SDKs that you have continue to work, and the spool format does not change. You can set the new `OIDC_*` variables, but no new variable is necessary.
+
+The upgrade adds one migration. It makes the empty table `user_identities` for single sign-on and changes no old row, so the size of your database does not matter.
+
+Before the upgrade:
+
+1. Back up the data. The steps for Docker Compose are below. For `docker run` and the installer, read [Backup](../README.md#backup).
+2. If your env file has a line with `ASSET_URL`, remove the line. Until now it had no effect. With v0.14, the pages then load with no scripts and no styles.
+
+### Upgrade with Docker Compose
+
+These steps are for `docker-compose.image.yml`. Run each command in the folder of the stack. While the container is stopped, the SDKs cannot send events.
+
+1. Stop the app:
+
+```bash
+docker compose -f docker-compose.image.yml stop web
+```
+
+2. Back up the `/data` volume. Compose puts the name of the folder before the name of the volume, so this command reads the volume from the container. If `MOTHTRAP_CONTAINER` has a value, use it in place of `mothtrap`.
+
+```bash
+docker run --rm --volumes-from mothtrap -v "$PWD":/backup alpine \
+  tar czf /backup/mothtrap-0.13.tar.gz -C /data .
+```
+
+3. If you use the `postgres` profile, also back up the database:
+
+```bash
+docker compose -f docker-compose.image.yml exec -T postgres \
+  sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > mothtrap-0.13.dump
+```
+
+4. If `.env` has `MOTHTRAP_VERSION`, change its value to `0.14.0`.
+5. Get the new image and start it:
+
+```bash
+docker compose -f docker-compose.image.yml pull web
+docker compose -f docker-compose.image.yml up -d
+```
+
+6. Run `docker exec mothtrap mothtrap doctor`. The check `migrations` must say that all migrations ran.
+
+If you built the image from the source code, get the code of the tag `v0.14.0`. Then run `docker compose up -d --build` in step 5, and remove `-f docker-compose.image.yml` from the other commands.
+
+### Return to v0.13.0
+
+v0.13.0 starts on a database that v0.14.0 used, on SQLite and on Postgres. Set `MOTHTRAP_VERSION=0.13.0` and start the container again. The table `user_identities` stays, and v0.13.0 does not read it. These things change:
+
+- An error of an inline script that v0.14.0 put in one issue can make a new issue for each page again.
+- v0.13.0 has no single sign-on. A person with no password must use **Forgot password**, or you run `user:password` for the person.
+- Some people must sign in again.
+
+To get the state from before the upgrade, use the backup. You then lose the events and the changes from after the backup.
+
+1. Set `MOTHTRAP_VERSION=0.13.0` in `.env`, and stop the app as in step 1 of the upgrade.
+2. Put the files of the backup in the volume. **CAUTION: This command deletes the present data of the volume first.**
+
+```bash
+docker run --rm --volumes-from mothtrap -v "$PWD":/backup:ro alpine \
+  sh -c 'tar tzf /backup/mothtrap-0.13.tar.gz > /dev/null && find /data -mindepth 1 -delete && tar xzf /backup/mothtrap-0.13.tar.gz -C /data'
+```
+
+3. If you use the `postgres` profile, also put back the database. **CAUTION: This command deletes the present database first.**
+
+```bash
+docker compose -f docker-compose.image.yml exec -T postgres \
+  sh -c 'dropdb -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB" && pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  < mothtrap-0.13.dump
+```
+
+4. Start the app: `docker compose -f docker-compose.image.yml up -d`.
+
+### Errors of inline scripts
+
+An error of a `<script>` in the HTML of a page made one issue for each page. Now all the pages have one issue. The other errors keep their issues.
+
+- **No step is necessary.** The next event takes the issue of its page. This issue keeps its number, status, mute, comments and counts. The events of the other pages then go to it.
+- **The old issues of the other pages stay.** They get no more events while the first issue exists. Resolve them, or delete them.
+- **A new issue is possible.** If the first event is from a page that had no issue, it makes a new issue. The rules for new issues then send an alert.
+- **A discard stays for its page only.** To discard the error for all the pages, discard the issue that gets the events now.
+
+### Private keys that are already stored
+
+v0.13.0 and older versions filtered a private key with its END line. They stored some keys with no END line, for example an encrypted key or a PGP key that a size limit cut. v0.14 filters these keys in the new events. It does not change the events that are already stored.
+
+1. Search the issue list for `PRIVATE KEY`. The search does not read the context of an event, so a key in the context does not show.
+2. If you find a key, replace it where you use it. Do this first, because each member of the organization can read it.
+3. Delete the issue. This deletes its events. The backups from before the delete still have the key.
+
+### Logins and limits
 
 - **Single sign-on.** It is off until you set the `OIDC_*` variables. Before you set them, read [Before you turn it on](sso.md#before-you-turn-it-on).
 - **Remember me.** The "Remember me" cookie now has an expiry date inside it. A cookie from v0.13 has no date, so Mothtrap refuses it. The sessions of v0.13 keep working. When such a session ends, the person must sign in one time.
 - **IPv6 limits.** The limits for sign-in, and for REST API requests with no valid token, now count one IPv6 network (`/64`) as one address. A request with a valid token counts for its user, as before. The limits for IPv4 do not change.
-- **`ASSET_URL`.** Mothtrap serves its own assets and does not document this variable. Until now it had no effect. If your env file sets `ASSET_URL`, remove the line before the upgrade, or the pages load with no scripts and no styles.
+
+### Settings and queues
+
 - **Queued mail.** The mail for a password reset and the notice to the old address keep their 3 tries, with waits of 10 s and 60 s.
 - **`APP_LOCALE`.** Mothtrap is only in English. If an old env file sets `APP_LOCALE`, the line has no effect.
 - **API tokens, two-factor codes, channels and queued jobs.** They keep working with no change.

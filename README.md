@@ -1204,6 +1204,8 @@ The Compose stack listens on `127.0.0.1:8080` and does not start Caddy. Put a re
 
 ## Upgrade
 
+To upgrade from v0.9.0 or later, read the sections of [docs/UPGRADING.md](docs/UPGRADING.md) from your version up to the new version. The section [From v0.13 to v0.14](docs/UPGRADING.md#from-v013-to-v014) has the steps for Docker Compose: the backup, the upgrade and the return to the old version.
+
 To upgrade from v0.8.0, read the section "From v0.8 to v0.9" of [docs/UPGRADING.md](docs/UPGRADING.md#from-v08-to-v09) first. v0.9.0 has a breaking change.
 
 To upgrade from v0.7.0, read the section "From v0.7 to v0.8" of [docs/UPGRADING.md](docs/UPGRADING.md#from-v07-to-v08) first. v0.8.0 has no breaking change. It adds one migration for the device login, and the API paths also take slugs and short ids.
@@ -1234,7 +1236,7 @@ The container runs the new migrations when it starts. On a large database, they 
 
 ## Backup
 
-The `/data` volume holds all the data: the SQLite database, the event spool, the uploaded source maps, the generated `APP_KEY` and the TLS certificates.
+The `/data` volume holds all the data: the SQLite database, the event spool, the uploaded source maps, the generated `APP_KEY` and the TLS certificates. With Docker Compose, the volume has another name, so use the steps of [Upgrade with Docker Compose](docs/UPGRADING.md#upgrade-with-docker-compose).
 
 ```bash
 docker stop mothtrap
