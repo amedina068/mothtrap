@@ -12,6 +12,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The issue page names such a frame, for example `inline script in https://shop.example.com/cart:262:31`. If the function has no name, the text below the title of the issue is **Inline script**, not the path of one page.
 - **REST API and MCP:** a frame of an inline script has the new key `inline_script` with the value `true`.
 
+### Fixed
+
+- Two windows of one person can no longer break the setup of two-factor authentication. Before, two requests at the same time could turn on a secret that no app has, or could leave a part of an old setup. A code now confirms only the secret that made it. If another window changed the setup, the form says what to do.
+- If an account has the confirmation of two-factor authentication but no secret, the person can now start the setup again.
+
 ## [0.13.0] - 2026-12-28
 
 The upgrade adds one migration. It adds the empty tables `alert_incidents` and `alert_incident_closes`, and changes no old row. Back up the `/data` volume first. Read [From v0.12 to v0.13](docs/UPGRADING.md#from-v012-to-v013) before the upgrade.

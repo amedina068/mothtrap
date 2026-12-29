@@ -643,6 +643,231 @@ async fn the_disable_removes_the_secret_and_the_codes(app: Application) -> larav
     Ok(())
 }
 
+// Two requests at the same time. `acting_as` keeps the user that the test loaded, so the handler sees
+// the row from before the other request.
+
+const OTHER_SECRET: &str = "GEZDGNBVGY3TQOJQ";
+
+async fn user_with_a_pending_setup() -> laravel::Result<User> {
+    create!(User::factory() {
+        email: "taylor@example.com",
+        two_factor_secret: two_factor::encrypt(SECRET)?,
+        two_factor_recovery_codes: two_factor::encrypt_recovery_codes(&["aaaaaaaaaa-aaaaaaaaaa".to_owned()])?,
+    })
+    .await
+}
+
+async fn confirm_in_another_window(user: &User) -> laravel::Result<()> {
+    User::query()
+        .filter(User::id.eq(user.id))
+        .update()
+        .two_factor_confirmed_at(Some(laravel::now()))
+        .await?;
+
+    Ok(())
+}
+
+async fn set_the_secret_in_another_window(user: &User, secret: Option<&str>) -> laravel::Result<()> {
+    User::query()
+        .filter(User::id.eq(user.id))
+        .update()
+        .two_factor_secret(secret.map(two_factor::encrypt).transpose()?)
+        .await?;
+
+    Ok(())
+}
+
+/// The session of a page load one minute after the setup started. That page load ends the setup.
+fn later_page_load() -> serde_json::Value {
+    let now = laravel::now().timestamp().as_second();
+
+    json!({
+        "auth.password_confirmed_at": now,
+        "two_factor_empty_at": now - 60,
+        "two_factor_confirming_at": now - 60,
+    })
+}
+
+async fn send_the_code(app: &Application, user: &User) -> TestResponse {
+    app.post("/user/confirmed-two-factor-authentication")
+        .acting_as(user)
+        .with_session(confirmed())
+        .from("/settings/security")
+        .form([("code", current_code().as_str())])
+        .await
+}
+
+fn code_error(response: &TestResponse) -> String {
+    let errors = response.session("errors").expect("the session has errors");
+
+    errors["confirmTwoFactorAuthentication"]["code"].to_string()
+}
+
+#[laravel::test]
+async fn enable_keeps_a_setup_that_another_window_confirmed(app: Application) -> laravel::Result<()> {
+    let user = user_with_a_pending_setup().await?;
+    confirm_in_another_window(&user).await?;
+
+    let response = app
+        .post("/user/two-factor-authentication")
+        .acting_as(&user)
+        .with_session(confirmed())
+        .from("/settings/security")
+        .await;
+    response.assert_redirect_to("/settings/security");
+
+    let fresh = User::find_or_fail(user.id).await?;
+    assert_eq!(fresh.two_factor_secret, user.two_factor_secret);
+    assert_eq!(fresh.two_factor_recovery_codes, user.two_factor_recovery_codes);
+    assert!(fresh.has_enabled_two_factor_authentication());
+
+    Ok(())
+}
+
+/// Before, a page load during the confirm could leave a confirmation with no secret.
+#[laravel::test]
+async fn enable_repairs_a_confirmation_with_no_secret(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    confirm_in_another_window(&user).await?;
+    let user = User::find_or_fail(user.id).await?;
+
+    app.post("/user/two-factor-authentication")
+        .acting_as(&user)
+        .with_session(confirmed())
+        .await
+        .assert_redirect();
+
+    let fresh = User::find_or_fail(user.id).await?;
+    assert!(fresh.two_factor_secret.is_some());
+    assert!(fresh.two_factor_confirmed_at.is_none());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_code_of_an_old_secret_confirms_no_new_secret(app: Application) -> laravel::Result<()> {
+    let user = user_with_a_pending_setup().await?;
+    set_the_secret_in_another_window(&user, Some(OTHER_SECRET)).await?;
+
+    let response = send_the_code(&app, &user).await;
+
+    response.assert_invalid_in("confirmTwoFactorAuthentication", &["code"]);
+    assert!(
+        code_error(&response).contains(actions::SETUP_CHANGED),
+        "{}",
+        code_error(&response)
+    );
+    let fresh = User::find_or_fail(user.id).await?;
+    assert!(fresh.two_factor_confirmed_at.is_none());
+    assert_eq!(actions::secret(&fresh)?.as_deref(), Some(OTHER_SECRET));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_code_confirms_no_setup_that_another_window_ended(app: Application) -> laravel::Result<()> {
+    let user = user_with_a_pending_setup().await?;
+    set_the_secret_in_another_window(&user, None).await?;
+
+    let response = send_the_code(&app, &user).await;
+
+    assert!(
+        code_error(&response).contains(actions::SETUP_CHANGED),
+        "{}",
+        code_error(&response)
+    );
+    assert!(User::find_or_fail(user.id).await?.two_factor_confirmed_at.is_none());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_second_confirm_says_that_it_is_already_on(app: Application) -> laravel::Result<()> {
+    let user = user_with_a_pending_setup().await?;
+    confirm_in_another_window(&user).await?;
+    let on = User::find_or_fail(user.id).await?;
+
+    for loaded in [&user, &on] {
+        let response = send_the_code(&app, loaded).await;
+        assert!(
+            code_error(&response).contains(actions::ALREADY_ON),
+            "{}",
+            code_error(&response)
+        );
+    }
+    assert_eq!(
+        User::find_or_fail(user.id).await?.two_factor_confirmed_at,
+        on.two_factor_confirmed_at
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn disable_removes_what_another_window_wrote(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    set_the_secret_in_another_window(&user, Some(SECRET)).await?;
+    confirm_in_another_window(&user).await?;
+
+    app.delete("/user/two-factor-authentication")
+        .acting_as(&user)
+        .with_session(confirmed())
+        .await
+        .assert_redirect();
+
+    let fresh = User::find_or_fail(user.id).await?;
+    assert!(fresh.two_factor_secret.is_none());
+    assert!(fresh.two_factor_confirmed_at.is_none());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_security_page_keeps_a_setup_that_another_window_confirmed(app: Application) -> laravel::Result<()> {
+    let user = user_with_a_pending_setup().await?;
+    confirm_in_another_window(&user).await?;
+
+    app.get("/settings/security")
+        .acting_as(&user)
+        .with_session(later_page_load())
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("twoFactorEnabled", true);
+
+    let fresh = User::find_or_fail(user.id).await?;
+    assert_eq!(fresh.two_factor_secret, user.two_factor_secret);
+    assert_eq!(fresh.two_factor_recovery_codes, user.two_factor_recovery_codes);
+    assert!(fresh.has_enabled_two_factor_authentication());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_security_page_ends_only_the_setup_that_it_loaded(app: Application) -> laravel::Result<()> {
+    let user = user_with_a_pending_setup().await?;
+    set_the_secret_in_another_window(&user, Some(OTHER_SECRET)).await?;
+
+    app.get("/settings/security")
+        .acting_as(&user)
+        .with_session(later_page_load())
+        .await
+        .assert_ok();
+    let fresh = User::find_or_fail(user.id).await?;
+    assert_eq!(actions::secret(&fresh)?.as_deref(), Some(OTHER_SECRET));
+
+    // The page that loads the new setup ends it.
+    app.get("/settings/security")
+        .acting_as(&fresh)
+        .with_session(later_page_load())
+        .await
+        .assert_ok();
+    let ended = User::find_or_fail(user.id).await?;
+    assert!(ended.two_factor_secret.is_none() && ended.two_factor_recovery_codes.is_none());
+
+    Ok(())
+}
+
 /// A JSON client gets `200` with an empty JSON string, as the Fortify responses
 /// (`TwoFactorEnabledResponse`, `TwoFactorConfirmedResponse`, `TwoFactorDisabledResponse` and
 /// `RecoveryCodesGeneratedResponse`) answer a request that wants JSON.
