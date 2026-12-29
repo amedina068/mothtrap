@@ -16,6 +16,7 @@ use crate::actions::create_instance_owner::{self, NewOwner};
 use crate::http::handlers::{dashboard, first_event, project_keys};
 use crate::models::{Project, User};
 use crate::queries;
+use crate::services::mcp_connect::container;
 use crate::services::{current_organization, instance_setup, password_rules};
 
 const SESSION_TOKEN: &str = "setup_token";
@@ -24,12 +25,17 @@ const SESSION_TOKEN_WRONG: &str = "setup_token_wrong";
 
 const NO_STORE: &str = "no-store, private";
 
-/// The commands that print the setup URL, one for each type of install.
-const SETUP_URL_COMMANDS: [(&str, &str); 3] = [
-    ("Docker", "docker logs mothtrap"),
-    ("Docker Compose", "docker compose logs web"),
-    ("Any install", "mothtrap setup-url"),
-];
+/// The commands that print the setup URL. `docker exec` needs no folder and no Compose file, and each
+/// documented install gives its container the same name.
+fn setup_url_commands() -> [(&'static str, String); 2] {
+    [
+        (
+            "Docker or Docker Compose",
+            format!("docker exec {} mothtrap setup-url", container()),
+        ),
+        ("Without Docker", "mothtrap setup-url".to_owned()),
+    ]
+}
 
 #[laravel::query]
 pub struct SetupQuery {
@@ -82,8 +88,8 @@ pub async fn show(session: Session, Query(query): Query<SetupQuery>) -> laravel:
     }
 
     let token = session.get::<String>(SESSION_TOKEN).unwrap_or_default();
-    let commands: Vec<_> = SETUP_URL_COMMANDS
-        .iter()
+    let commands: Vec<_> = setup_url_commands()
+        .into_iter()
         .map(|(label, command)| json!({ "label": label, "command": command }))
         .collect();
 

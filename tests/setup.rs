@@ -35,10 +35,32 @@ async fn the_page_without_a_token_shows_where_to_find_the_url(app: Application) 
         .component("auth/Setup")
         .equals("tokenIsValid", false)
         .equals("tokenWasWrong", false)
-        .has_count("setupUrlCommands", 3)
+        // `docker exec` needs no folder, so it is correct for `docker run`, `install.sh` and each Compose
+        // file. `tests/docker_files.rs` checks the name of their container.
+        .equals(
+            "setupUrlCommands",
+            json!([
+                { "label": "Docker or Docker Compose", "command": "docker exec mothtrap mothtrap setup-url" },
+                { "label": "Without Docker", "command": "mothtrap setup-url" },
+            ]),
+        )
         .missing("defaults")
         .equals("passwordHint", json!(null))
         .missing("token");
+}
+
+fn with_a_container_name() -> Application {
+    app::testing::configure()
+        .with_env("MOTHTRAP_CONTAINER", "errors")
+        .create()
+}
+
+#[laravel::test(app = with_a_container_name)]
+async fn the_command_of_the_setup_url_has_the_name_of_the_container(app: Application) {
+    app.get("/setup")
+        .await
+        .assert_inertia()
+        .equals("setupUrlCommands.0.command", "docker exec errors mothtrap setup-url");
 }
 
 #[laravel::test]

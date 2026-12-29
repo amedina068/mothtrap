@@ -39,8 +39,11 @@ vi.mock('@inertiajs/react', () => ({
 }));
 
 const commands = [
-    { label: 'Docker', command: 'docker logs mothtrap' },
-    { label: 'Any install', command: 'mothtrap setup-url' },
+    {
+        label: 'Docker or Docker Compose',
+        command: 'docker exec mothtrap mothtrap setup-url',
+    },
+    { label: 'Without Docker', command: 'mothtrap setup-url' },
 ];
 
 function renderSetup(

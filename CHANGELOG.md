@@ -48,6 +48,7 @@ The upgrade adds one migration. It adds the empty table `user_identities` and ch
 - If the repository link or the list of GitHub repositories does not load, the project settings say so and show **Try again**.
 - A person can no longer get a new email address marked as verified without opening its link. This was possible when the link of the old address was open at the same time as the change of the email. It gave no access to another account.
 - The profile page refuses the email of another user also when only the capital letters are different.
+- The page "Find the setup URL" shows a command that works for each Docker install. Before, the command for Docker Compose failed in a folder that has only `docker-compose.image.yml`.
 
 ### Security
 
