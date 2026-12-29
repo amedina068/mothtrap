@@ -128,7 +128,7 @@ async fn the_form_creates_the_owner_the_organization_and_the_project(app: Applic
         .await?
         .expect("the project exists");
     assert_eq!(project.name, "Backend");
-    // The first-run page of the first project shows the DSN and the SDK snippets.
+    // The first-run page of the first project shows the keys and the SDK snippets.
     response.assert_redirect_to(format!("/projects/{}/first-event", project.id));
     assert_eq!(project.slug, "backend");
     assert_eq!(project.rate_limit_per_minute, Some(1000));

@@ -1,6 +1,6 @@
 //! The writes that each tracker connection of an organization shares: save, remove, and the record
-//! of a key that the tracker refused. `linear_integration` and `shortcut_integration` check the key
-//! with the tracker before they save.
+//! of a key that the tracker refused. `linear_integration`, `shortcut_integration` and
+//! `jira_integration` check the key with the tracker before they save.
 
 use laravel::db::Json;
 use laravel::model::{create, update};
@@ -65,7 +65,7 @@ pub async fn remove(row: &OrganizationIntegration) -> laravel::Result<()> {
 }
 
 /// Records that the tracker refused the stored key. Members then see no item of the tracker, and
-/// admins see "Reconnect Linear" or "Reconnect Shortcut".
+/// admins see "Reconnect" with the name of the tracker.
 pub async fn mark_refused(row: &mut OrganizationIntegration, provider: TicketProvider) -> laravel::Result<()> {
     update!(row {
         last_error: Some(format!(

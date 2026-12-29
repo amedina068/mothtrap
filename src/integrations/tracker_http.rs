@@ -1,5 +1,5 @@
 //! The only network path of the calls to the ticket trackers that an organization connects with a
-//! key: Linear and Shortcut. It is a service, so tests swap it for [`TrackerHttp::fake`], which
+//! key: Linear, Shortcut and Jira. It is a service, so tests swap it for [`TrackerHttp::fake`], which
 //! answers each operation from a table. No test calls a real tracker.
 //!
 //! The live client is the client of the alert webhooks (`alerts::webhook_http::client`): no

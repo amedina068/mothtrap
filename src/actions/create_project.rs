@@ -1,4 +1,4 @@
-//! Creates a project with a Mothtrap server key (`rbs_`) and a Mothtrap browser key (`rbp_`), so a
+//! Creates a project with a Mothtrap server key (`mts_`) and a Mothtrap browser key (`mtp_`), so a
 //! Mothtrap SDK can send events at once.
 //!
 //! A new project also gets the alert rules "New issues" and "Regressions", with the channels that

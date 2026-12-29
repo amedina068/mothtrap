@@ -1,6 +1,5 @@
-//! The Linear connection of the organization (`.council/github-integration/PLAN.md`, section
-//! 8.4). An owner or an admin of the organization saves or removes the API key and picks the team
-//! of new tickets. The key never goes back to the page.
+//! The Linear connection of the organization. An owner or an admin of the organization saves or
+//! removes the API key and picks the team of new tickets. The key never goes back to the page.
 //!
 //! - `POST /integrations/linear` checks the key with Linear and saves it.
 //! - `PATCH /integrations/linear` saves the default team. An empty key keeps the stored key.

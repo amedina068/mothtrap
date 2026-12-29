@@ -1,5 +1,5 @@
-//! The GitHub installations of the organization (`.council/github-integration/PLAN.md`, section
-//! 4.4). An owner or an admin of the organization connects or removes them.
+//! The GitHub installations of the organization. An owner or an admin of the organization connects
+//! or removes them.
 //!
 //! - `GET /integrations/github/installations/create` keeps a single-use `state` and sends the
 //!   browser to the install page of the app on GitHub.

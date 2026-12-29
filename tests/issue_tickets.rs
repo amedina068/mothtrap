@@ -1,6 +1,5 @@
-//! The GitHub issue tickets of slice G7 (`.council/github-integration/PLAN.md`, sections 8 and 10):
-//! the ticket draft, create, link and unlink, the activity, the `tickets` field and the access
-//! rules. Each GitHub call goes to the fake client.
+//! The GitHub issue tickets: the ticket draft, create, link and unlink, the activity, the `tickets`
+//! field and the access rules. Each GitHub call goes to the fake client.
 
 mod github_support;
 mod support;

@@ -11,8 +11,8 @@ pub mod ratelimit;
 pub(crate) mod refusal;
 pub mod sign_budget;
 
-/// A new random event id: a lowercase UUID v4 with hyphens. The routes use it when the SDK sends
-/// no valid id. It lives in the app, so `crates/ingest-core` needs no random source.
+/// A new random event id: a lowercase UUID v4 with hyphens. The route uses it when the SDK sends
+/// no id. It lives in the app, so `crates/ingest-core` needs no random source.
 pub(crate) fn random_event_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }

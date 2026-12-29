@@ -84,13 +84,13 @@ pub async fn run_json(app: &Application, arguments: &[&str]) -> (u8, Value, Stri
     (result.exit_code(), json, raw)
 }
 
-/// A Mothtrap key: the prefix (`rbs_` or `rbp_`) and 32 lowercase hex characters.
+/// A Mothtrap key: the prefix (`mts_` or `mtp_`) and 32 lowercase hex characters.
 pub fn is_mothtrap_key(key: &str, prefix: &str) -> bool {
     key.strip_prefix(prefix)
         .is_some_and(|rest| rest.len() == 32 && rest.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
 }
 
-/// The hint of a server key: `rbs_`, 28 dots and the last 4 hex characters of the key.
+/// The hint of a server key: `mts_`, 28 dots and the last 4 hex characters of the key.
 pub fn is_server_key_hint(hint: &Value) -> bool {
     hint.as_str()
         .and_then(|hint| hint.strip_prefix(&format!("mts_{}", "•".repeat(28))))

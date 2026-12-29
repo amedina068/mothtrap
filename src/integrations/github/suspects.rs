@@ -1,5 +1,4 @@
-//! The suspect commits of a new issue. `.council/github-integration/PLAN.md`, section 6.2, gives
-//! the algorithm:
+//! The suspect commits of a new issue. The algorithm:
 //!
 //! 1. Take the in-app frames of the newest exception, newest first. Keep the first 5 frames that
 //!    have a repository path.

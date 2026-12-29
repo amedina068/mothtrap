@@ -1,7 +1,6 @@
-//! The GitHub App connection of slice G3 (`.council/github-integration/PLAN.md`, section 10):
-//! the JWT, the installation tokens, the SSRF guard, the encrypted credentials, the `doctor`
-//! check, the hosts of a repository link and `ExpandReleaseCommit`. Each GitHub call goes to the
-//! fake client.
+//! The GitHub App connection: the JWT, the installation tokens, the SSRF guard, the encrypted
+//! credentials, the `doctor` check, the hosts of a repository link and `ExpandReleaseCommit`. Each
+//! GitHub call goes to the fake client.
 
 mod github_support;
 mod support;

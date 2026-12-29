@@ -6,8 +6,8 @@
 //!   (`mcp:start mothtrap-admin`), and at `POST /mcp/admin` only when `MCP_ADMIN_ENABLED=true`.
 //!
 //! `protocol` is the JSON-RPC handler that both transports share. The tool definitions (names,
-//! descriptions, input schemas and annotations) are the committed output of the PHP servers in
-//! `resources/mcp/`, so `tools/list` stays the same.
+//! descriptions, input schemas and annotations) are the files in `resources/mcp/`. To change a tool,
+//! change its definition there too.
 
 pub mod admin;
 pub mod args;

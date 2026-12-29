@@ -1,6 +1,5 @@
-//! The GitHub App of the instance, from a manifest (`.council/github-integration/PLAN.md`,
-//! section 4.3). Only the instance owner can create or remove it, because it holds credentials
-//! for the whole instance.
+//! The GitHub App of the instance, from a manifest. Only the instance owner can create or remove
+//! it, because it holds credentials for the whole instance.
 //!
 //! - `POST /integrations/github/app` checks the form and keeps a single-use `state`.
 //! - `GET /integrations/github/app/create` shows the form that posts the manifest to GitHub.

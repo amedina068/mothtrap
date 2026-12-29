@@ -27,7 +27,7 @@ pub const NO_RELEASE: &str = "The issue has no release. Resolve it with no relea
 /// The most issues of one bulk change.
 pub const BULK_LIMIT: usize = 100;
 
-/// Who changes an issue (`.council/github-integration/PLAN.md`, section 7.5).
+/// Who changes an issue.
 #[derive(Debug, Clone, Copy)]
 pub enum Actor<'a> {
     /// A member of the organization of the project. The action checks the role.

@@ -1,6 +1,5 @@
-//! The code links of slice G1 (`.council/github-integration/PLAN.md`, section 10): the
-//! repository link of a project, and `source_url` and `source_ref` on each frame of the issue
-//! page, the REST event JSON and the MCP `get-event` tool.
+//! The code links: the repository link of a project, and `source_url` and `source_ref` on each
+//! frame of the issue page, the REST event JSON and the MCP `get-event` tool.
 
 mod support;
 

@@ -123,9 +123,9 @@ pub(crate) async fn full_unread(
     rate_limited(state, answer)
 }
 
-/// The check of the failure limit before the body is read, for a request
-/// with no key before the body. It gives the body back when the address is
-/// not over its limit. Over the limit, the handler discards the body with no
+/// The check of the failure limit of the address, for each request before the
+/// check of its key. It gives the body back when the address is not over its
+/// limit. Over the limit, the handler discards the body with no
 /// decode. A body over the limit of the route gets 413, else the answer is
 /// 429.
 pub(crate) async fn blocked_unread(

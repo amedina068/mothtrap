@@ -155,7 +155,7 @@ async fn an_admin_creates_a_project_with_keys(app: Application) -> laravel::Resu
         .first()
         .await?
         .expect("the project exists");
-    // The first-run page shows the DSN and the SDK snippets.
+    // The first-run page shows the keys and the SDK snippets.
     response.assert_redirect_to(format!("/projects/{}/first-event", project.id));
     assert_eq!(project.organization_id, organization.id);
     assert_eq!(project.platform.as_deref(), Some("laravel"));

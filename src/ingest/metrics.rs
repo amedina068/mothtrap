@@ -54,7 +54,7 @@ impl Counter {
         if count == 0 {
             return;
         }
-        // A client report can give any quantity, so the counts saturate and never wrap.
+        // The counts saturate, because an overflow panics in the release build.
         let _ = self.total.try_update(Ordering::Relaxed, Ordering::Relaxed, |total| {
             Some(total.saturating_add(count))
         });
@@ -154,11 +154,11 @@ pub struct Metrics {
     dropped_by: [Counter; Dropped::ALL.len()],
     /// The requests that got 429.
     pub rate_limited: Counter,
-    /// The envelope items that the ingest accepts and drops: attachments,
-    /// sessions, transactions and the other types that v0.1 does not use.
+    /// The batch items that the ingest did not write to the spool: the items of an unsupported
+    /// type, the refused items and the items over a rate limit.
     pub items_dropped: Counter,
-    /// The `quantity` sum of the `discarded_events` of the `client_report`
-    /// items. The SDKs dropped these events before they sent them.
+    /// Always 0. v0.9.0 removed the routes that added to it. The report of `/healthz` keeps the
+    /// field.
     pub client_discarded: Counter,
     /// The bytes that the handlers decompressed. `/healthz` does not report
     /// it. The tests use it to show that a refused request decodes nothing.

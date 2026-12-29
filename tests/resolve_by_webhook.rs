@@ -1,8 +1,8 @@
-//! Resolve by commit from webhooks, slice G6 (`.council/github-integration/PLAN.md`, section 7.3,
-//! path A): a signed `push` to the default branch, or a merged pull request into the default
-//! branch, with a fix reference resolves the issue "in the next release". A later deploy scan that
-//! holds the same commit moves the issue to the exact release. No test calls GitHub: the webhook
-//! deliveries are signed in the test, and the compare call goes to the fake client.
+//! Resolve by commit from webhooks: a signed `push` to the default branch, or a merged pull request
+//! into the default branch, with a fix reference resolves the issue "in the next release". A later
+//! deploy scan that holds the same commit moves the issue to the exact release. No test calls
+//! GitHub: the webhook deliveries are signed in the test, and the compare call goes to the fake
+//! client.
 
 mod github_support;
 mod support;

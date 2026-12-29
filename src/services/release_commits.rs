@@ -1,4 +1,4 @@
-//! The commit of a release. `.council/github-integration/PLAN.md`, section 4.6, gives the order:
+//! The commit of a release. The order of the sources:
 //!
 //! 1. `releases.commit_sha`. The deploy item writes it.
 //! 2. A SHA in the release name:
