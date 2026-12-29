@@ -70,6 +70,8 @@ port_in_use() {
 }
 
 used_ports=" "
+# Writes a free port to the variable $1. A $(...) call runs in a subshell and
+# loses the change of used_ports, so two proxies can get the same port.
 free_port() {
     local port
     while true; do
@@ -79,19 +81,19 @@ free_port() {
         port=$((20000 + RANDOM % 12768))
         if [[ "$used_ports" != *" $port "* ]] && ! port_in_use "$port"; then
             used_ports+="$port "
-            echo "$port"
+            printf -v "$1" '%s' "$port"
             return
         fi
     done
 }
 
-app_port=$(free_port)
-nginx_port=$(free_port)
-nginx_tls_port=$(free_port)
-apache_port=$(free_port)
-apache_tls_port=$(free_port)
-caddy_http_port=$(free_port)
-caddy_https_port=$(free_port)
+free_port app_port
+free_port nginx_port
+free_port nginx_tls_port
+free_port apache_port
+free_port apache_tls_port
+free_port caddy_http_port
+free_port caddy_https_port
 
 # The config text of install.sh, for one server and the app port.
 installer_config() {

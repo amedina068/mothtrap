@@ -16,13 +16,13 @@ type BoundaryProps = {
  * that section. "Try again" renders the section again.
  */
 class SectionBoundary extends Component<BoundaryProps, { failed: boolean }> {
-    state = { failed: false };
+    override state = { failed: false };
 
     static getDerivedStateFromError(): { failed: boolean } {
         return { failed: true };
     }
 
-    render() {
+    override render() {
         if (!this.state.failed) {
             return this.props.children;
         }

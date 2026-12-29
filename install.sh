@@ -1134,7 +1134,7 @@ summary() {
     lines+=("")
     if [ -n "$SETUP_URL" ]; then
         lines+=("Next: open the setup URL and create the owner account.")
-        lines+=("Then the app shows the DSN of the first project.")
+        lines+=("Then the app shows the keys of the first project.")
     else
         lines+=("An owner account exists. Log in with it.")
     fi

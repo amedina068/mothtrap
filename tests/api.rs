@@ -1118,3 +1118,27 @@ async fn the_openapi_types_are_the_types_of_the_answers(app: Application) -> lar
 
     Ok(())
 }
+
+/// An event of another project exists, but not under this project or this issue.
+#[laravel::test]
+async fn an_event_of_another_project_is_not_found(app: Application) -> laravel::Result<()> {
+    let (user, organization, project) = workspace(Role::Owner).await?;
+    let issue = create_issue(project.id, NewIssue::default()).await?;
+    let sibling = app::actions::create_project::create_project(&organization, "Sibling", None).await?;
+    let other_issue = create_issue(sibling.id, NewIssue::default()).await?;
+    let (_, other_event) = create_event(other_issue, fixture("message-only")).await?;
+    let token = token(&user, &["issues:read"]).await;
+
+    app.get(format!("/api/v1/projects/{}/events/{other_event}", sibling.id))
+        .token(&token)
+        .await
+        .assert_ok();
+    for url in [
+        format!("/api/v1/projects/{}/events/{other_event}", project.id),
+        format!("/api/v1/issues/{issue}?event={other_event}"),
+    ] {
+        app.get(url).token(&token).await.assert_status(404);
+    }
+
+    Ok(())
+}

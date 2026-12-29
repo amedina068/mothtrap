@@ -178,9 +178,12 @@ check() {
     if [ "$actual" = "$expected" ]; then
         pass "$label: $actual"
     else
-        fail "$label: expected $expected, got $actual"
-        head -c 300 "$work/answer"
-        echo
+        # stderr, so a caller that hides the "ok" lines still shows a failure.
+        {
+            fail "$label: expected $expected, got $actual"
+            head -c 300 "$work/answer"
+            echo
+        } >&2
     fi
 }
 

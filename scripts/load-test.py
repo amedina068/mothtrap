@@ -3,8 +3,8 @@
 
 Image mode: the script starts the Mothtrap image with 2 CPUs and 1 GiB of
 memory, on SQLite or on Postgres 17. Then it sends a batch of the ingest
-protocol v1 with one Laravel event from tests/fixtures through NGINX at
-increasing rates, with oha in a container. The batch goes to
+protocol v1 with one Laravel event from tests/fixtures at increasing
+rates, with oha in a container. The batch goes to
 /api/ingest/v1/batch with the server key KEY in the Authorization header.
 
 Native mode: the script sends the same batch to a server that already
@@ -181,7 +181,7 @@ def run_rate(rate, work):
                 pass
             time.sleep(1)
 
-    sampler = threading.Thread(target=sample)
+    sampler = threading.Thread(target=sample, daemon=True)
     sampler.start()
     started = time.time()
     # In native mode, oha runs on other CPUs than the server (LOAD_TEST_OHA_CPUS).
