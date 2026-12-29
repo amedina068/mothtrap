@@ -67,12 +67,11 @@ function FindSetupUrl({
                     ))}
                 </ul>
                 <p className="text-sm text-muted-foreground">
-                    If your container has another name, use that name. In a
-                    container, put{' '}
+                    If your container has another name, use that name after{' '}
                     <code className="font-mono text-[0.8125rem] text-foreground">
-                        docker exec &lt;container&gt;
-                    </code>{' '}
-                    before the Mothtrap command.
+                        docker exec
+                    </code>
+                    .
                 </p>
             </div>
 

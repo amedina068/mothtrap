@@ -293,6 +293,7 @@ fn a_script_file_is_not_an_inline_script() {
         "https://shop.example.com:8443/cart/12",
         "https://shop.example.com/js/cart.js?v=3",
         "https://shop.example.com/js/cart.mjs",
+        "https://shop.example.com/js/LIB.JS",
         "https://shop.example.com/js/cart.js line 3 > eval",
         "https://shop.example.com/src/App.tsx?t=1766900000000",
         "https://shop.example.com/src/Cart.vue?vue&type=script&lang.ts",

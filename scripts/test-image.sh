@@ -306,9 +306,12 @@ docker run -d --name "$slow" -v "$slow:/data" \
 states=""
 outputs=""
 attempt=0
-while [ "$(docker inspect --format '{{.State.Running}}' "$slow")" = "true" ] && [ "$attempt" -lt 60 ]; do
+# One inspect gives the two values. After a stop, Docker shows "unhealthy", so
+# a second inspect can read the health of a container that stopped between them.
+while state=$(docker inspect --format '{{.State.Running}} {{.State.Health.Status}}' "$slow") \
+    && [ "${state%% *}" = "true" ] && [ "$attempt" -lt 60 ]; do
     attempt=$((attempt + 1))
-    states="$states $(docker inspect --format '{{.State.Health.Status}}' "$slow")"
+    states="$states ${state#* }"
     outputs="$outputs $(docker inspect --format '{{range .State.Health.Log}}{{.Output}}{{end}}' "$slow")"
     sleep 1
 done

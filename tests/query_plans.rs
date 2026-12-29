@@ -391,7 +391,7 @@ async fn a_mute_reads_the_last_minutes_of_an_issue_by_index(_app: Application) -
 
         let plan_of_stored = plan(&stored, &[Time, Time, Time, issue, TenMinutesAgo, Int(10_000)]).await?;
         assert_uses(&plan_of_stored, by_time(postgres), postgres);
-        assert!(!plan_of_stored.contains("Sort"), "{plan_of_stored}");
+        assert_gives_the_order(&stored, &[Time, Time, Time, issue, TenMinutesAgo, Int(10_000)]).await?;
         let plan_of_counted = plan(&counted, &[Time, Time, Time, issue, TenMinutesAgo]).await?;
         assert!(reads_the_last_minutes(&plan_of_counted), "{plan_of_counted}");
     }
@@ -423,6 +423,30 @@ async fn a_mute_reads_the_last_minutes_of_an_issue_by_index(_app: Application) -
     let plan_of_counted = explain(format!("counted ('{now}', '{now}', '{now}', {id}, '{now}')")).await?;
     assert!(reads_the_last_minutes(&plan_of_counted), "{plan_of_counted}");
     database.query("DEALLOCATE ALL").statement().await?;
+
+    Ok(())
+}
+
+/// The index gives the rows in their order. For a few rows, a bitmap scan with a sort has nearly the
+/// same cost as this index scan, and Postgres can select each of the two. So the bitmap scan is off
+/// here: a sort in this plan tells that the index does not have the order.
+async fn assert_gives_the_order(sql: &str, args: &[Arg]) -> laravel::Result<()> {
+    let bitmap_scan = async |value: &str| -> laravel::Result<()> {
+        if is_postgres()? {
+            let statement = format!("SET LOCAL enable_bitmapscan = {value}");
+            db::default_connection()?
+                .query(db::AssertSqlSafe(statement))
+                .statement()
+                .await?;
+        }
+        Ok(())
+    };
+
+    bitmap_scan("off").await?;
+    let plan = plan(sql, args).await?;
+    bitmap_scan("on").await?;
+    assert!(plan.contains(by_time(is_postgres()?)), "{plan}");
+    assert!(!plan.contains("Sort") && !plan.contains("ORDER BY"), "{plan}");
 
     Ok(())
 }

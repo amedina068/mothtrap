@@ -90,8 +90,19 @@ static PEM_BEGIN: LazyLock<Regex> = LazyLock::new(|| compile(r"-----BEGIN [A-Z0-
 static PEM_LINE: LazyLock<Regex> =
     LazyLock::new(|| compile(r"-----(?:END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|BEGIN )"));
 
-/// The first characters of the body of a private key.
-static PEM_BODY: LazyLock<Regex> = LazyLock::new(|| compile(r"^(?:\s|\\+[nr])*[A-Za-z0-9+/=]{16}"));
+/// The first characters of the body of a private key with no END line. The lines of an encrypted key and
+/// of a PGP key can come before the body, for example `DEK-Info: AES-256-CBC,0A1B`. The second part is a
+/// body that a size limit cut after some characters.
+static PEM_BODY: LazyLock<Regex> = LazyLock::new(|| {
+    const HEADER: &str = "(?i:proc-type|dek-info|version|comment|hash|charset|messageid):";
+    // `InvalidKeyException:` is the start of a message.
+    let body = format!("(?:{HEADER}(?s:.*?))?[A-Za-z0-9+/=]{{16,}}(?:[^A-Za-z0-9+/=:]|$)");
+    let cut = format!(r"(?:{HEADER}(?s:.*)(?:[\n\r]|\\+[nr]))?[A-Za-z0-9+/=]+(?:\.\.\.|…)$");
+    compile(&format!(r#"^(?:[\s:;,"'`+>|*#]|\\+[nr])*(?:{body}|{cut})"#))
+});
+
+/// `PEM_BODY` of v0.10.0, for the hash of the grouping.
+static PEM_BODY_FOR_HASH: LazyLock<Regex> = LazyLock::new(|| compile(r"^(?:\s|\\+[nr])*[A-Za-z0-9+/=]{16}"));
 
 /// An email address. It runs after the rules for a key with a value.
 static EMAIL: LazyLock<Regex> =
@@ -181,7 +192,7 @@ pub(super) fn values<'a>(text: &'a str, parent: &str, rules: Rules<'_>) -> Cow<'
         text = replace(text, |text| HASH.replace_all(text, NoExpand(FILTERED)));
     }
     if marks.has(Marks::JOIN) && text.contains("PRIVATE KEY") {
-        text = replace(text, private_keys);
+        text = replace(text, if is_new { private_keys } else { private_keys_for_hash });
     }
     if marks.has(Marks::FIELD) {
         text = replace(text, |text| fields::fields(text, parent, 0, rules));
@@ -378,6 +389,30 @@ fn base64(text: &str) -> Option<Vec<u8>> {
 /// about the start line stays. The body of a key ends at the next `BEGIN`
 /// line, so the loop reads each part one time.
 pub(super) fn private_keys(text: &str) -> Cow<'_, str> {
+    keys_with_body(text, |body| PEM_BODY.is_match(body) || has_key_characters(body))
+}
+
+fn private_keys_for_hash(text: &str) -> Cow<'_, str> {
+    keys_with_body(text, |body| PEM_BODY_FOR_HASH.is_match(body))
+}
+
+/// True for a text with a part of a key in it. Each line can have other text before the key, for example
+/// the time of a log. A part of a key has 16 or more base64 characters, with an uppercase letter, a
+/// lowercase letter and a digit. A path such as `/etc/ssl/private/server` is not a part of a key.
+fn has_key_characters(text: &str) -> bool {
+    text.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '+' | '/' | '='))
+        .any(|part| {
+            part.len() >= 16
+                && !part.starts_with('/')
+                && part.bytes().any(|byte| byte.is_ascii_uppercase())
+                && part.bytes().any(|byte| byte.is_ascii_lowercase())
+                && part.bytes().any(|byte| byte.is_ascii_digit())
+        })
+}
+
+/// Filters each key from its start line to its END line. When it has no END line, `is_body` tells if the
+/// text after the start line is the body of a key.
+fn keys_with_body(text: &str, is_body: impl Fn(&str) -> bool) -> Cow<'_, str> {
     let work = Work::of(text);
     let bytes = Source::new(text, &work);
     let mut edits = Edits::new(text);
@@ -394,7 +429,7 @@ pub(super) fn private_keys(text: &str) -> Cow<'_, str> {
             line => {
                 let end = line.map_or(text.len(), |line| line.start());
                 let body = text.get(begin.end()..end).unwrap_or_default();
-                if !PEM_BODY.is_match(body) {
+                if !is_body(body) {
                     start = begin.end();
                     continue;
                 }
@@ -513,6 +548,14 @@ mod tests {
             scrub("rbs_0123456789abcdef0123456789abcde"),
             "rbs_0123456789abcdef0123456789abcde"
         );
+    }
+
+    /// An issue keeps its hash, so the text for the hash has the rule of v0.10.0.
+    #[test]
+    fn the_hash_text_of_an_encrypted_key_does_not_change() {
+        let key = "bad key -----BEGIN RSA PRIVATE\u{20}KEY-----\nDEK-Info: AES-256-CBC,00\n\nNotARealKeyNotARealKey";
+        assert_eq!(scrub(key), "bad key [Filtered]");
+        assert_eq!(Scrubber::defaults().rules(Place::Hash).text(key, ""), key);
     }
 
     #[test]

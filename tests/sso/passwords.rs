@@ -114,6 +114,35 @@ async fn the_correct_password_of_a_member_counts_as_a_wrong_one(app: Application
     Ok(())
 }
 
+/// The framework counts `josé@example.com` and `jose@example.com` as one email. The counts of the app
+/// must do the same, or the lock of the framework tells if the first password was correct.
+#[laravel::test(app = on)]
+async fn an_accent_in_the_email_does_not_tell_which_password_was_correct(app: Application) -> laravel::Result<()> {
+    member(&organization().await?, "jose@example.com", Role::Member).await?;
+    let mut answers = Vec::new();
+
+    for first in ["secret-password", "wrong-password"] {
+        let mut errors = Vec::new();
+        for (email, password) in
+            std::iter::once(("jose@example.com", first)).chain([("José@example.com", "any-password"); 5])
+        {
+            let answer = app
+                .post("/login")
+                .form([("email", email), ("password", password)])
+                .await;
+            answer.assert_guest();
+            errors.push(error(&answer, "email").unwrap().contains("Too many login attempts"));
+        }
+        answers.push(errors);
+        app.travel(2.hours());
+    }
+
+    assert_eq!(answers[0], answers[1]);
+    assert_eq!(answers[0], [false, false, false, false, false, true]);
+
+    Ok(())
+}
+
 /// The tries of one address do not stop the owner at another address, and never stop the login with
 /// the identity provider.
 #[laravel::test(app = on)]

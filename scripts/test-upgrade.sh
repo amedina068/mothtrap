@@ -36,7 +36,7 @@
 #   test-upgrade.sh --from-rust v0.6.0 mothtrap:local
 #   test-upgrade.sh --from-rust v0.7.0 mothtrap:local
 #   test-upgrade.sh --from-rust v0.8.0 mothtrap:local
-#   test-upgrade.sh --from-rust v0.12.0 mothtrap:local
+#   test-upgrade.sh --from-rust v0.13.0 mothtrap:local
 # The script needs docker, curl and python3. It removes its container and
 # its volume at the end. It never prints a key.
 set -eu

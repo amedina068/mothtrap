@@ -168,6 +168,20 @@ fn report(app: &TestApp) -> Value {
     app.state.metrics().report(&app.state.now(), app.state.spool())
 }
 
+/// The worker finished each of the `sent` events one time, and the database has each event one time.
+///
+/// The time limit can end while the database commits. The commit then ends, but the worker does not
+/// know it. The next try finds these events in the database, and the worker counts them as duplicates.
+/// So a duplicate is correct here only in place of a processed event.
+async fn assert_written_one_time(app: &TestApp, sent: &[String]) {
+    assert_eq!(stored_ids().await, sent);
+    let count = i64::try_from(sent.len()).expect("a small number");
+    assert_eq!(app.count("SELECT times_seen FROM issues").await, count);
+    let totals = &report(app)["totals"];
+    let finished = ["processed", "duplicates"].map(|name| totals[name].as_i64().expect("a number"));
+    assert_eq!(finished.iter().sum::<i64>(), count, "{totals}");
+}
+
 #[laravel::test(app = database_app)]
 async fn a_batch_that_is_too_slow_in_full_is_written_in_parts(application: Application) {
     let app = set_up(&application).await;
@@ -178,11 +192,37 @@ async fn a_batch_that_is_too_slow_in_full_is_written_in_parts(application: Appli
     let errors = process_until_done(&app).await;
 
     assert!(errors >= 1, "the full batch must reach the time limit");
-    assert_eq!(stored_ids().await, sent);
-    assert_eq!(app.count("SELECT times_seen FROM issues").await, 8);
-    let report = report(&app);
-    assert_eq!(report["totals"]["duplicates"], 0);
-    assert_eq!(report["events_dropped_total"]["db_unknown"], 0);
+    assert_written_one_time(&app, &sent).await;
+    assert_eq!(report(&app)["events_dropped_total"]["db_unknown"], 0);
+    assert_eq!(dead_letters(&app), 0);
+    remove(app).await;
+}
+
+/// A deferred trigger of Postgres runs in the commit. SQLite has no such trigger.
+#[laravel::test(app = database_app)]
+async fn a_commit_that_ends_after_the_time_limit_counts_one_time(application: Application) {
+    let app = set_up(&application).await;
+    if app.backend == Backend::Sqlite {
+        return remove(app).await;
+    }
+    app.exec(
+        "CREATE FUNCTION slow_commit() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN PERFORM pg_sleep(0.55); RETURN NULL; END $$",
+    )
+    .await;
+    app.exec(
+        "CREATE CONSTRAINT TRIGGER slow_commit AFTER INSERT ON events DEFERRABLE INITIALLY DEFERRED \
+         FOR EACH ROW EXECUTE FUNCTION slow_commit()",
+    )
+    .await;
+    // The commit of 3 events takes 1650 ms. The server ends a statement after 1875 ms.
+    let sent = send_levels(&app, &["error"; 3]).await;
+    app.ingest.set_write_time_limit(Duration::from_millis(1500)).await;
+
+    let errors = process_until_done(&app).await;
+
+    assert!(errors >= 1, "the commit must reach the time limit");
+    assert_written_one_time(&app, &sent).await;
     assert_eq!(dead_letters(&app), 0);
     remove(app).await;
 }

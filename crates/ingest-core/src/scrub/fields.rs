@@ -659,8 +659,10 @@ impl<'a, 's> Scan<'a, 's> {
             let end = self.cut_end(key, end).unwrap_or(end);
             return Some(self.filter(start, end, None));
         }
-        // The port of a host: `http://my-secret:8200/v1`.
-        let host = matches!(key.before, Some(b'/' | b'@'));
+        // The port of a host has no space before it: `http://my-secret:8200/v1`. With a space, the path is
+        // the name of a setting: `/prod/db/password: x`.
+        let has_space = self.is_new() && self.byte(at - 1).is_some_and(|byte| byte.is_ascii_whitespace());
+        let host = matches!(key.before, Some(b'/' | b'@')) && !has_space;
         if host || at < self.clear {
             return None;
         }

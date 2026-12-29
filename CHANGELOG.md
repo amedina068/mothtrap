@@ -34,7 +34,7 @@ The upgrade adds one migration. It adds the empty table `user_identities` and ch
 - Mothtrap now uses Laravel for Rust 0.7.0.
 - A person who selected "Remember me" before the upgrade must sign in one more time, when the current session ends.
 - The limits for sign-in, and for REST API requests with no valid token, count one IPv6 network (`/64`) as one address. The ingest did this before.
-- **Password limits.** A person with an open session of another person cannot try many passwords to change the email or to delete the account. All the pages that ask for your current password share one limit of 6 tries a minute, and the password field shows the wait. Many logins at one time cannot pass the limit of 20 wrong passwords an hour for one email.
+- **Password limits.** A person with an open session of another person cannot try many passwords to change the email or to delete the account. All the pages that ask for your current password share one limit of 6 tries a minute, and the password field shows the wait. Many logins at one time cannot pass the limit of 20 wrong passwords an hour for one email. An email with an accent and the same email with no accent share one limit.
 - After a confirmation that interrupted an action, a message says that nothing changed yet.
 - The page to open after a confirmation is in the URL of the confirmation page, and not in the session. A parallel request can no longer remove it.
 
@@ -48,6 +48,12 @@ The upgrade adds one migration. It adds the empty table `user_identities` and ch
 - If the repository link or the list of GitHub repositories does not load, the project settings say so and show **Try again**.
 - A person can no longer get a new email address marked as verified without opening its link. This was possible when the link of the old address was open at the same time as the change of the email. It gave no access to another account.
 - The profile page refuses the email of another user also when only the capital letters are different.
+- The page "Find the setup URL" shows a command that works for each Docker install. Before, the command for Docker Compose failed in a folder that has only `docker-compose.image.yml`.
+
+### Security
+
+- **An encrypted private key and a PGP private key with no END line are now filtered.** Such a key has lines such as `DEK-Info:` or `Version:` before the body. When the END line was missing, for example because a size limit cut the text, v0.13.0 and older versions stored the key. A key that a limit cut after its first characters is now filtered too. The same applies to a key whose lines have a log prefix, a quote or a `>`. The upgrade does not change the events that are already stored. If an event shows a private key, delete its issue and replace the key.
+- The secret after the name of a setting with a path or an `@` is now filtered in a text, for example `/prod/db/password: hunter2` and `@refreshToken: ...`. Before, the server read the name as a host. The port in `http://my-secret:8200/v1` stays.
 
 ## [0.13.0] - 2026-12-28
 

@@ -285,6 +285,11 @@ fn the_compose_files_offer_postgres_17_behind_a_profile() {
             "{name}"
         );
         assert!(compose.contains("DB_HOST: postgres"), "{name}");
+        // The setup page shows `docker exec <container> mothtrap setup-url` with this name.
+        assert!(
+            compose.contains("container_name: ${MOTHTRAP_CONTAINER:-${RUSTYBAR_CONTAINER:-mothtrap}}"),
+            "{name}"
+        );
         assert!(compose.contains("- data:/data"), "{name}");
     }
 

@@ -58,8 +58,11 @@ const EMAIL_LIMIT: Limit = Limit::per_hour(20);
 /// user gets the answer and the limits of a wrong one, so the form does not tell who has an account.
 /// `Auth::validate` has a limit too, but it clears its count for each correct password.
 pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
-    let address_key = format!("login-address:{}|{}", login.email, login.request().ip_network());
-    let email_key = format!("login-email:{}", login.email);
+    // The name of the count in `Auth::validate`. With another name, `josé@x.com` has two counts here and
+    // one count there, and the lock of the framework tells if a password is correct.
+    let name = login.email.trim().ascii().to_lowercase();
+    let address_key = format!("login-address:{name}|{}", login.request().ip_network());
+    let email_key = format!("login-email:{name}");
 
     count(&address_key, ADDRESS_LIMIT).await?;
     count(&email_key, EMAIL_LIMIT).await?;

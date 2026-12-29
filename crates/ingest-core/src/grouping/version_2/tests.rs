@@ -95,6 +95,7 @@ fn errors_of_files() -> Vec<Vec<Value>> {
         vec![frame(SCRIPT, "openCart", 8, None), livewire],
         vec![frame(&long, "openCart", 8, None)],
         vec![frame("https://shop.example.com/a:b/cart.js", "openCart", 8, None)],
+        vec![frame("https://shop.example.com/js/LIB.JS", "openCart", 8, None)],
         // With its map, this error has the sources of the build.
         positions
             .map(|(name, column)| frame(build, name, column, None))
@@ -110,6 +111,9 @@ fn urls() -> Vec<String> {
         "https://shop.example.com/",
         "https://shop.example.com/a",
         "https://shop.example.com/js/cart",
+        "https://shop.example.com/js/CART.JS",
+        "https://shop.example.com/LIB.JS",
+        "https://shop.example.com/a/Loader.Js:openCart",
         "https://shop.example.com/js/cart.js/",
         "https://shop.example.com/js/cart.js:openCart",
         "https://shop.example.com/?/js/cart.js",
@@ -138,12 +142,13 @@ fn origin(url: &str) -> &str {
     url.split_at("https://".len() + host.len()).0
 }
 
-/// True for the part of a frame with no `cart.js:` or `...:`, which end the place of a script file.
+/// True for the part of a frame with no `cart.js:`, `LIB.JS:` or `...:`, which end the place of a script file.
 fn has_no_script(part: &str) -> bool {
     let of_a_frame = part.starts_with("frame:") || part.starts_with("code:");
     let ends = [
         "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "vue", "svelte", "astro", "wasm", "..",
     ];
+    let part = part.to_lowercase();
     of_a_frame && !ends.iter().any(|end| part.contains(&format!(".{end}:")))
 }
 

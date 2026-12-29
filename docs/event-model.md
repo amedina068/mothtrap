@@ -427,7 +427,7 @@ Known limits:
 - When a minifier puts the HTML and the script on one line, the column of an inline script can change with the page. Then each such page has its own issue. A change of the text before the script on its line does the same.
 - A browser key is public, so a visitor can take some browser issues from before the upgrade to version 3. The visitor sends an inline frame with the same path or the same URL, and a `request.url` that agrees. The issue then takes the hash of this event. The next event of the real error makes a new issue with an alert. The visitor can do this again after each new mute. If you discard the error, its events stay discarded.
   - It applies when the path or the `module` of the frame has no extension of a script and the frame was not of an inline script. This is usually a script of another origin: `https://www.googletagmanager.com/gtag/js`, `https://js.stripe.com/v3/` or a `.php` loader. It is also a source of a source map with no such extension, and an event with no `request.url`.
-  - It does not apply to the error of a script file, for example `cart.js`, or to an issue of the server.
+  - It does not apply to an issue of version 2 that has only script files, for example `cart.js`, or to an issue of the server.
 - When an event has no `request.url`, its inline scripts keep the path of their page, so each page has its own issue.
 - The browsers have different messages for one fault, for example Firefox and Chrome. So one error of an inline script can have one issue for each browser engine.
 - With no source map, each build of a minified bundle can give a new name to a function. Then the error makes a new issue. A server bundle with a hash in its file name, for example `cart-BSAFX8RB.js`, also makes a new issue for each build. Upload the source maps to prevent this.
@@ -504,7 +504,7 @@ The scrubber runs after the normalization and before the worker writes the event
    - The token of a Telegram bot: 8 to 12 digits, `:AA`, and 33 characters.
    - A Mothtrap key: `mts_`, `mtp_`, `rbs_` or `rbp_` and 32 hex characters.
    - A known form of a token: `AKIA…`, `ASIA…`, `sk_live_…`, `sk_test_…`, `rk_live_…`, `rk_test_…`, `whsec_…`, `ghp_…` and the other `gh?_` forms, `github_pat_…`, `glpat-…`, `xox?-…`, `xapp-…`, `sk-…`, `AIza…`, and the `base64:…` key of a Laravel app.
-   - The body of a private key between `-----BEGIN … PRIVATE KEY-----` and `-----END`.
+   - The body of a private key between `-----BEGIN … PRIVATE KEY-----` and `-----END`. An encrypted key and a PGP key have lines such as `DEK-Info:` before the body. If there is no END line, for example because a size limit cut the text, the text from the start line to the end becomes `[Filtered]`. This also applies when each line of the key has other text before it, for example the time of a log. A text about the start line stays.
    - A JSON Web Token: `eyJ…`, a dot, `eyJ…`, a dot, and the signature.
    - A token after `Bearer` with 8 or more characters and at least one digit or symbol. `Bearer authentication` stays. The value after `Basic` when it decodes to `user:password`.
    - A bcrypt hash (`$2y$10$…`) and an Argon2 hash (`$argon2id$…`).
@@ -513,7 +513,7 @@ The scrubber runs after the normalization and before the worker writes the event
 
    The forms of a key with a value in a text are:
    - `key=value`, `key: 'value'`, `"key": "value"`, `'key' => 'value'`, `Key (key)=(value)`, `--key value`, and `<key>value</key>`. Only the value changes: `password=x` becomes `password=[Filtered]`. If the text ends before the closing quote, the scrubber filters the value up to the end of the text.
-   - `key: value` with no quotes is often prose. The scrubber filters the value only when the key ends with a word such as `password`, `secret`, `token`, or `api_key`, and the value has 6 or more characters with a letter and a digit. After `token`, the value must have 16 or more characters. So `Invalid token: expired` stays.
+   - `key: value` with no quotes is often prose. The scrubber filters the value only when the key ends with a word such as `password`, `secret`, `token`, or `api_key`, and the value has 6 or more characters with a letter and a digit. After `token`, the value must have 16 or more characters. So `Invalid token: expired` stays. The name can have a path or an `@` before it: `/prod/db/password: hunter2`. With no space after the `:`, such a name is a host, so the port in `http://my-secret:8200/v1` stays.
    - A password with an `@` after its key. The password can have the characters `: / , = & #`, so it goes to the last `@` before white space. The host stays: `passwd: a,b=c@db.test` becomes `passwd: [Filtered]@db.test`. If the text after the `@` is not a host with lowercase letters, it is a part of the password. In a query, a form, and a URL, the host is also filtered. So `password=abc,user=ana@example.com` loses the name of the user.
    - `Authorization: value`, `Cookie: value`, `Set-Cookie: value`, and `X-Api-Key: value`, when the value has a digit or 16 or more characters.
    - The value of a key that is not sensitive. So `url='https://a.test/?token=x'` becomes `url='https://a.test/?token=[Filtered]'`.
