@@ -138,13 +138,26 @@ test.describe('releases page', () => {
         await logInOnce(page, fixtures().users.owner);
         await openReleases(page, project.id);
 
-        await releaseRow(page, '2026.12.1')
-            .getByRole('link', { name: '2026.12.1', exact: true })
-            .click();
+        const row = releaseRow(page, '2026.12.1');
+        const newIssues = (
+            await row.getByRole('cell').nth(4).innerText()
+        ).trim();
+        await row.getByRole('link', { name: '2026.12.1', exact: true }).click();
 
         await expect(
             page.getByRole('heading', { level: 1, name: '2026.12.1' }),
         ).toBeVisible();
+        const facts = page.getByRole('definition');
+        await expect(facts.nth(0)).toHaveText(/^[1-9][\d,]*$/);
+        // The list and the page count the new issues with different queries.
+        expect(newIssues).toMatch(/^[1-9][\d,]*$/);
+        await expect(facts.nth(1)).toHaveText(newIssues);
+        await expect(facts.nth(2).locator('time')).toBeVisible();
+        const started = page.getByRole('region', { name: 'New issues' });
+        await expect(started.getByRole('link').first()).toHaveAttribute(
+            'href',
+            new RegExp(`/projects/${project.id}/issues/\\d+$`),
+        );
         await expect(
             page.getByRole('heading', { level: 2, name: 'Deploys' }),
         ).toBeVisible();

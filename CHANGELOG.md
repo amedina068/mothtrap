@@ -8,12 +8,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Read [From v0.13 to the next version](docs/UPGRADING.md#from-v013-to-the-next-version) before the upgrade.
 
+### Added
+
+- **The page of a release shows its errors.** It has the number of events, the number of new issues, the time of the last event, and the 5 new issues with the most events. A release with no deploys or no source maps has one line for each of them, not a large box.
+
 ### Changed
 
 - **You see at once that an error came back.** The issue list and the issue page show the badge **Regression** before the level, then the release that brought the error back and the time. The badge has a color of its own, so it does not look like the level **error**.
 - **The issue list shows more issues.** A row has the title and one line with the short id, the level, the status and the place of the error. On a phone, the sort is in **Filters and sort**, next to the search.
 - **A click on a row of the issue list opens the issue.** You can still select the text of a row, and the middle button of the mouse opens the issue in a new tab.
 - **On a phone, the stack trace comes sooner.** The issue page keeps **Resolve** and **Mute**. The new menu **More actions** has the assignee, the tickets and the delete. The event navigation has one row, with the older and the newer event.
+- **Alerts:** "Last alert" of a rule is now **Last triggered**. It is the time when an error matched the rule. The send comes later and can fail.
 - **One issue for an error of an inline script.** An error of a script in the HTML of a layout made one issue for each page. Now all the pages have one issue. The page, the query and the line do not count. The type, the message, the names of the functions and the columns do. The upgrade needs no step: the next event takes the issue of its page, and the issue keeps its status, mute, comments and counts. The events of the other pages then go to this issue. The old issues of the other pages stay, so you can resolve them. They get no more events while this issue exists. If you delete this issue with no discard, the old issues can get events again. If the page of the next event has an old issue, the event goes to that issue, which keeps its mute. Else it makes a new issue. If the first event after the upgrade is from a page with no issue, it makes a new issue, as before. An error that you discarded for one page stays discarded for this page only. If you discard the issue of all the pages, all the pages are discarded.
 - The issue page names such a frame, for example `inline script in https://shop.example.com/cart:262:31`. If the function has no name, the text below the title of the issue is **Inline script**, not the path of one page.
 - **REST API and MCP:** a frame of an inline script has the new key `inline_script` with the value `true`.
@@ -27,6 +32,13 @@ Read [From v0.13 to the next version](docs/UPGRADING.md#from-v013-to-the-next-ve
 
 - Two windows of one person can no longer break the setup of two-factor authentication. Before, two requests at the same time could turn on a secret that no app has, or could leave a part of an old setup. A code now confirms only the secret that made it. If another window changed the setup, the form says what to do.
 - If an account has the confirmation of two-factor authentication but no secret, the person can now start the setup again.
+
+### Fixed
+
+- **The page Alerts shows a channel that does not work.** The rule and the rule form mark a channel whose last send failed, and an email channel on a server that sends no email. A message above the rules has the cause and a link to the channels. After a send that works, the mark goes away.
+- **The setup guide does not copy a code that has no real key.** The code with `mts_...` has the button **Make a new server key** in place of the copy button. If no error arrives in 60 seconds, the first thing to check is the key.
+- If the network fails while a part of a page loads, the page says which part did not load and shows **Try again**. The button loads only this part. Before, the part showed as loading with no end. Equal error messages show one time.
+- If the repository link or the list of GitHub repositories does not load, the project settings say so and show **Try again**.
 
 ## [0.13.0] - 2026-12-28
 

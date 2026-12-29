@@ -20,4 +20,7 @@ export type AlertChannel = {
     name: string;
     type: string;
     is_active: boolean;
+    /** Why the last send failed. Null after a send that worked. */
+    last_error: string | null;
+    last_error_at: string | null;
 };

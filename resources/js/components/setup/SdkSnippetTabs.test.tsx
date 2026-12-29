@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentProps, ReactNode } from 'react';
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -132,6 +132,74 @@ describe('SdkSnippets', () => {
         expect(
             screen.queryByRole('button', { name: 'Make a new server key' }),
         ).not.toBeInTheDocument();
+    });
+
+    it('copies no code that has a placeholder in place of the key', () => {
+        const { unmount } = renderSnippets();
+
+        const block = screen.getByRole('group', {
+            name: 'Code of step 1',
+        }).parentElement!;
+        expect(within(block).getAllByRole('button')).toEqual([
+            within(block).getByRole('button', {
+                name: 'Make a new server key',
+            }),
+        ]);
+
+        open('Other');
+        expect(
+            screen.queryByRole('button', { name: 'Copy the test command' }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.getAllByRole('button', { name: 'Make a new server key' }),
+        ).toHaveLength(1);
+        unmount();
+
+        renderSnippets({ serverKey: KEY });
+        expect(
+            screen.getByRole('button', { name: 'Copy the code of step 1' }),
+        ).toBeInTheDocument();
+
+        open('Other');
+        expect(
+            screen.getByRole('button', { name: 'Copy the test command' }),
+        ).toBeInTheDocument();
+    });
+
+    it('has one primary button for a new key until an error arrives', () => {
+        const button = () =>
+            screen.getByRole('button', { name: 'Make a new server key' });
+        const { unmount } = renderSnippets();
+        expect(button()).toHaveAttribute('data-variant', 'default');
+        unmount();
+
+        renderSnippets({
+            firstError: { ...WAITING, status: 'received', issueUrl: '/i/1' },
+        });
+        expect(button()).toHaveAttribute('data-variant', 'outline');
+    });
+
+    it('checks the key first when the page has no real key', () => {
+        const firstError = { ...WAITING, late: true };
+        const first = () => screen.getAllByRole('listitem', { hidden: false });
+        const text = () => first().map((item) => item.textContent);
+        const missing = 'MOTHTRAP_KEY has your key, not mts_....';
+
+        const none = renderSnippets({ firstError });
+        const checks = screen
+            .getByText(/No error arrived yet/)
+            .parentElement!.querySelectorAll('li');
+        expect(checks[0]).toHaveTextContent(missing);
+
+        open('Other');
+        expect(text()[0]).toBe('The command has your key, not mts_....');
+
+        open('Browser');
+        expect(text()).not.toContain(missing);
+        none.unmount();
+
+        renderSnippets({ firstError, serverKey: KEY });
+        expect(text()).not.toContain(missing);
     });
 
     it('puts the optional steps below a title, and keeps the numbers', () => {
@@ -280,6 +348,9 @@ describe('SdkSnippets', () => {
         ).toBeInTheDocument();
         expect(
             screen.queryByRole('button', { name: 'Make a new server key' }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Copy the code of step 1' }),
         ).not.toBeInTheDocument();
     });
 });

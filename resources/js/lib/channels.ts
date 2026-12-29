@@ -52,6 +52,34 @@ export function channelTypeLabel(type: string): string {
     return CHANNEL_TYPES[type]?.label ?? type;
 }
 
+/** Why a channel does not deliver now, as the page knows it. */
+export type ChannelProblem = 'paused' | 'no-email' | 'failed';
+
+export const CHANNEL_PROBLEMS: Record<ChannelProblem, string> = {
+    paused: 'paused',
+    'no-email': 'email is not set up',
+    failed: 'last send failed',
+};
+
+/**
+ * `mailHealth` is the shared `mail_health` prop: it has a text when the
+ * server sends no email.
+ */
+export function channelProblem(
+    channel: { type: string; is_active: boolean; last_error: string | null },
+    mailHealth: string | null | undefined,
+): ChannelProblem | null {
+    if (!channel.is_active) {
+        return 'paused';
+    }
+
+    if (channel.type === 'email' && mailHealth) {
+        return 'no-email';
+    }
+
+    return channel.last_error ? 'failed' : null;
+}
+
 /** QA-mobile-2: each channel button is 44 px high on a touch screen. */
 export const CHANNEL_BUTTON_CLASS = 'pointer-coarse:h-11';
 

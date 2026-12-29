@@ -125,8 +125,10 @@ pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Re
             default_rate_limit => laravel::config().section::<IngestConfig>().page_rate_limit(),
             environments,
             omitted_environments,
-            repository => inertia::defer(async move || repository(project_id).await),
-            github => inertia::defer(async move || github_repositories(organization_id, manage).await).group("github"),
+            repository => inertia::defer(async move || repository(project_id).await).rescue(),
+            github => inertia::defer(async move || github_repositories(organization_id, manage).await)
+                .group("github")
+                .rescue(),
             can => json!({ "update": manage, "delete": manage }),
         },
     ))

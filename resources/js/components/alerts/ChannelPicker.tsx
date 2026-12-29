@@ -1,7 +1,12 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 
 import { CheckboxRow } from '@/components/common/CheckboxRow';
-import { channelTypeLabel } from '@/lib/channels';
+import {
+    CHANNEL_PROBLEMS,
+    channelProblem,
+    channelTypeLabel,
+} from '@/lib/channels';
+import { cn } from '@/lib/utils';
 import { index as channelsIndex } from '@/routes/channels';
 import type { AlertChannel } from '@/types/alerts';
 
@@ -24,6 +29,8 @@ export function ChannelPicker({
     onChange,
     error,
 }: ChannelPickerProps) {
+    const { mail_health: mailHealth } = usePage().props;
+
     function toggle(id: number, checked: boolean): void {
         onChange(
             checked
@@ -49,23 +56,39 @@ export function ChannelPicker({
                     </Link>
                 </p>
             ) : (
-                channels.map((channel) => (
-                    <CheckboxRow
-                        key={channel.id}
-                        id={`rule-channel-${channel.id}`}
-                        checked={selected.includes(channel.id)}
-                        onChange={(checked) => toggle(channel.id, checked)}
-                        label={
-                            <>
-                                {channel.name}
-                                <span className="text-muted-foreground">
-                                    {channelTypeLabel(channel.type)}
-                                    {!channel.is_active && ' (paused)'}
-                                </span>
-                            </>
-                        }
-                    />
-                ))
+                channels.map((channel) => {
+                    const problem = channelProblem(channel, mailHealth);
+
+                    return (
+                        <CheckboxRow
+                            key={channel.id}
+                            id={`rule-channel-${channel.id}`}
+                            checked={selected.includes(channel.id)}
+                            onChange={(checked) => toggle(channel.id, checked)}
+                            label={
+                                <>
+                                    {channel.name}{' '}
+                                    <span className="text-muted-foreground">
+                                        {channelTypeLabel(channel.type)}
+                                    </span>{' '}
+                                    {problem && (
+                                        <span
+                                            className={cn(
+                                                'text-muted-foreground',
+                                                problem === 'no-email' &&
+                                                    'text-warning',
+                                                problem === 'failed' &&
+                                                    'text-destructive',
+                                            )}
+                                        >
+                                            ({CHANNEL_PROBLEMS[problem]})
+                                        </span>
+                                    )}
+                                </>
+                            }
+                        />
+                    );
+                })
             )}
             {error && (
                 <p id={ERROR_ID} className="text-sm text-destructive">

@@ -535,7 +535,8 @@ async fn issue_with_event(project: &Project, title: &str, extra: Value) -> larav
     issue_with_event_on(project, title, "php", "2026.12.1", extra).await
 }
 
-/// An issue with one event of the platform and the release in the project.
+/// An issue with one event of the platform and the release in the project, and its environment and
+/// release pairs.
 pub(crate) async fn issue_with_event_on(
     project: &Project,
     title: &str,
@@ -599,14 +600,21 @@ pub(crate) async fn issue_with_event_on(
         })
         .await?;
 
+    // The pairs of the issue filters, as the ingest writes them.
+    db::table("issue_environments")
+        .insert(values! { project_id: project.id, issue_id: issue_id, environment: "production" })
+        .await?;
+    db::table("issue_releases")
+        .insert(values! { project_id: project.id, issue_id: issue_id, release: release })
+        .await?;
+
     Ok(IssueId::new(issue_id))
 }
 
-/// The first event of a project: an issue, an event, and the environment and release pairs, as
-/// the ingest writes them. The title is the title of the PHP `IssueFactory`, which
+/// The first event of a project. The title is the title of the PHP `IssueFactory`, which
 /// `first-run.spec.ts` checks.
 async fn first_event(project: &Project) -> laravel::Result<()> {
-    let issue_id = issue_with_event(
+    issue_with_event(
         project,
         "RuntimeException: Invoice 1042 has no customer email.",
         json!({
@@ -614,13 +622,6 @@ async fn first_event(project: &Project) -> laravel::Result<()> {
         }),
     )
     .await?;
-
-    db::table("issue_environments")
-        .insert_or_ignore(values! { project_id: project.id, issue_id: issue_id, environment: "production" })
-        .await?;
-    db::table("issue_releases")
-        .insert_or_ignore(values! { project_id: project.id, issue_id: issue_id, release: "2026.12.1" })
-        .await?;
 
     Ok(())
 }

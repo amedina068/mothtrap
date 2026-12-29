@@ -20,6 +20,7 @@ const inertia = vi.hoisted(() => ({
     errors: {} as Record<string, string>,
     processing: false,
     status: 302,
+    mailHealth: null as string | null,
 }));
 
 // use-back-closes.test.ts tests the history. Here it is a spy.
@@ -29,6 +30,7 @@ vi.mock('@inertiajs/react', async () => {
     const { useState } = await import('react');
 
     return {
+        usePage: () => ({ props: { mail_health: inertia.mailHealth } }),
         Link: ({ children, href }: { children: ReactNode; href: unknown }) => (
             <a href={String((href as { url: string }).url)}>{children}</a>
         ),
@@ -59,8 +61,22 @@ vi.mock('@inertiajs/react', async () => {
 });
 
 const channels: AlertChannel[] = [
-    { id: 1, name: 'On-call email', type: 'email', is_active: true },
-    { id: 2, name: 'Incident bot', type: 'webhook', is_active: false },
+    {
+        id: 1,
+        name: 'On-call email',
+        type: 'email',
+        is_active: true,
+        last_error: null,
+        last_error_at: null,
+    },
+    {
+        id: 2,
+        name: 'Incident bot',
+        type: 'webhook',
+        is_active: false,
+        last_error: null,
+        last_error_at: null,
+    },
 ];
 
 const rule: AlertRule = {
@@ -117,6 +133,7 @@ beforeEach(() => {
     inertia.errors = {};
     inertia.processing = false;
     inertia.status = 302;
+    inertia.mailHealth = null;
 });
 
 describe('RuleForm', () => {
@@ -213,6 +230,39 @@ describe('RuleForm', () => {
         expect(
             screen.getByRole('group', { name: 'Channels' }),
         ).toHaveAccessibleDescription('The selected channel is invalid.');
+    });
+
+    it('says which channel does not work next to its checkbox', () => {
+        inertia.mailHealth = 'This server sends no email.';
+        renderForm({
+            channels: [
+                ...channels,
+                {
+                    ...channels[1],
+                    id: 3,
+                    name: '#errors',
+                    type: 'slack',
+                    is_active: true,
+                    last_error: 'Slack returned HTTP 404.',
+                },
+            ],
+        });
+
+        expect(
+            screen.getByRole('checkbox', {
+                name: '#errors Slack (last send failed)',
+            }),
+        ).toBeEnabled();
+        expect(
+            screen.getByRole('checkbox', {
+                name: 'On-call email Email (email is not set up)',
+            }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('checkbox', {
+                name: 'Incident bot Webhook (paused)',
+            }),
+        ).toBeInTheDocument();
     });
 
     it('links to the channels page when the organization has no channel', () => {

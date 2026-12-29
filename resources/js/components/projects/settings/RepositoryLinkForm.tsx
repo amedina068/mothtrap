@@ -1,8 +1,10 @@
-import { Link, useForm } from '@inertiajs/react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { ExternalLink } from 'lucide-react';
+import { useState } from 'react';
 
 import { Advanced } from '@/components/common/Advanced';
 import { Banner } from '@/components/common/Banner';
+import { ErrorState } from '@/components/common/ErrorState';
 import { Field, FieldShell } from '@/components/common/Field';
 import { SelectField } from '@/components/common/SelectField';
 import { Time } from '@/components/common/Time';
@@ -33,6 +35,24 @@ type RepositoryLinkFormProps = {
     github?: GithubRepositories | null;
     canUpdate: boolean;
 };
+
+/** Tells if a deferred prop did not load, and loads only that prop again. */
+function useRetry(name: 'repository' | 'github') {
+    const { rescuedProps } = usePage();
+    const [retrying, setRetrying] = useState(false);
+
+    return {
+        failed: rescuedProps?.includes(name) ?? false,
+        retrying,
+        retry: () => {
+            setRetrying(true);
+            router.reload({
+                only: [name],
+                onFinish: () => setRetrying(false),
+            });
+        },
+    };
+}
 
 /** The value of a picker option: the installation id and the repository id. */
 function pickKey(installationId: number, repositoryId: number): string {
@@ -95,6 +115,7 @@ function LinkForm({
         source_root: link?.source_root ?? '',
         strip_prefixes: (link?.strip_prefixes ?? []).join('\n'),
     });
+    const list = useRetry('github');
     const installations = github?.installations ?? [];
     const choices = installations.flatMap((installation) =>
         installation.repositories.map((repository) => ({
@@ -173,6 +194,26 @@ function LinkForm({
                     </Link>
                     .
                 </p>
+            )}
+            {github === undefined && list.failed && canUpdate && (
+                <div
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-3"
+                >
+                    <p className="text-sm text-muted-foreground">
+                        The list of GitHub repositories did not load. Try again,
+                        or type the repository.
+                    </p>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        loading={list.retrying}
+                        onClick={list.retry}
+                    >
+                        Try again
+                    </Button>
+                </div>
             )}
             {picking && (
                 <SelectField
@@ -523,6 +564,19 @@ export function RepositoryLinkForm({
     github,
     canUpdate,
 }: RepositoryLinkFormProps) {
+    const link = useRetry('repository');
+
+    if (repository === undefined && link.failed) {
+        return (
+            <ErrorState
+                title="The repository link did not load."
+                description="The other settings work. Try again to load this section."
+                onRetry={link.retry}
+                retrying={link.retrying}
+            />
+        );
+    }
+
     if (repository === undefined) {
         return (
             <div className="flex flex-col gap-3" aria-busy="true">

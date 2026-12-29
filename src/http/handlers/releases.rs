@@ -1,6 +1,6 @@
 //! The releases of a project with the first event, the last event, the new issues and the last
-//! deploy of each release, 25 on a page, newest first. The page of one release shows its commit and
-//! its deploys.
+//! deploy of each release, 25 on a page, newest first. The page of one release shows its
+//! numbers, its new issues, its commit and its deploys.
 
 use laravel::db::{self, FromRow};
 use laravel::inertia::{self, Page, props};
@@ -36,8 +36,8 @@ pub async fn index(ProjectMember { project, .. }: ProjectMember) -> laravel::Res
     ))
 }
 
-/// `GET /projects/{project}/releases/{release}`: the commit of the release and its deploys, newest
-/// first, 25 on a page. A release of another project answers 404.
+/// `GET /projects/{project}/releases/{release}`: the numbers, the new issues and the commit of the
+/// release, and its deploys, newest first, 25 on a page. A release of another project answers 404.
 pub async fn show(
     Params(ReleaseParam { release }): Params<ReleaseParam>,
     ProjectMember { project, .. }: ProjectMember,
@@ -71,6 +71,8 @@ pub async fn show(
             })
         });
 
+    let (project_id, id, version) = (project.id, release.id, release.version.clone());
+
     Ok(inertia::render(
         "releases/Show",
         props! {
@@ -82,6 +84,10 @@ pub async fn show(
                 "released_at": utc::iso_opt(release.released_at),
                 "commit": commit,
             }),
+            // A release that started very many issues needs up to half a second, so the page does
+            // not wait for the numbers.
+            facts => inertia::defer(async move || release_summary::for_release(project_id, id, version).await)
+                .rescue(),
             deploys => page::from_offset(&paginator, rows),
             sourceMaps => source_maps(release.id).await?,
         },

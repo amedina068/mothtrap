@@ -1,8 +1,13 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RepositoryLinkForm } from '@/components/projects/settings/RepositoryLinkForm';
-import { resetInertiaMock, submitted } from '@/test/inertia-mock';
+import {
+    resetInertiaMock,
+    router,
+    setRescuedProps,
+    submitted,
+} from '@/test/inertia-mock';
 import type { GithubRepositories, RepositorySettings } from '@/types/projects';
 
 vi.mock('@inertiajs/react', () => import('@/test/inertia-mock'));
@@ -223,5 +228,62 @@ describe('the state of resolve by commit', () => {
         );
 
         expect(screen.queryByText('Resolve by commit')).toBeNull();
+    });
+});
+
+describe('a part that did not load', () => {
+    it('loads only the repository link again', () => {
+        setRescuedProps(['repository']);
+        render(
+            <RepositoryLinkForm
+                projectId={1}
+                repository={undefined}
+                github={github}
+                canUpdate
+            />,
+        );
+
+        expect(screen.getByRole('alert')).toHaveTextContent(
+            'The repository link did not load.',
+        );
+        expect(screen.queryByRole('status')).toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+        expect(router.reload).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ only: ['repository'] }),
+        );
+        expect(
+            screen.getByRole('button', { name: 'Try again' }),
+        ).toHaveAttribute('aria-busy', 'true');
+
+        act(() => router.reload.mock.lastCall?.[0].onFinish());
+
+        expect(
+            screen.getByRole('button', { name: 'Try again' }),
+        ).not.toHaveAttribute('aria-busy', 'true');
+    });
+
+    it('keeps the form and loads only the list of GitHub again', () => {
+        setRescuedProps(['github']);
+        render(
+            <RepositoryLinkForm
+                projectId={1}
+                repository={empty}
+                github={undefined}
+                canUpdate
+            />,
+        );
+
+        expect(screen.getByLabelText('GitHub repository')).toBeEnabled();
+        expect(
+            screen.getByText(/The list of GitHub repositories did not load/),
+        ).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+        expect(router.reload).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ only: ['github'] }),
+        );
     });
 });

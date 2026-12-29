@@ -76,6 +76,10 @@ test.describe('setup guide', () => {
         await expect(
             main.getByRole('button', { name: 'Make a new server key' }),
         ).toBeVisible();
+        // The placeholder is not a key, so no button copies it.
+        await expect(
+            main.getByRole('button', { name: 'Copy the code of step 2' }),
+        ).toHaveCount(0);
         await checkEveryViewport(page, 'setup-guide');
         await page.setViewportSize({ width: 1280, height: 800 });
 
@@ -227,6 +231,13 @@ test.describe('setup guide', () => {
             main.getByText('No error arrived yet. Check these things:'),
         ).toBeVisible();
         await expect(main.getByText('[mothtrap]').last()).toBeVisible();
+        // The guide has a real key now, so the list does not name the key.
+        const check = main.getByText(/has your key, not/);
+        await expect(check).toHaveCount(0);
+
+        await page.reload();
+        await page.clock.runFor(61_000);
+        await expect(check).toBeVisible();
     });
 
     test('with no platform, the page says that the new key is ready', async ({
@@ -293,6 +304,9 @@ test.describe('setup guide', () => {
             main.getByText(/Your new server key is in the code below/),
         ).toBeFocused();
         expect(posts).toBe(1);
+        await expect(
+            main.getByRole('button', { name: 'Copy the code of step 2' }),
+        ).toBeVisible();
         await expectNoAxeViolations(page);
     });
 });

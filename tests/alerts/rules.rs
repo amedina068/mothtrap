@@ -4,6 +4,7 @@
 use crate::alerts_support::{channel, flash, other_organization, workspace};
 use app::actions::create_project::create_project;
 use app::models::{AlertRule, AlertRuleChannel, Environment, Level, Role, SignalKind};
+use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::json;
@@ -36,7 +37,14 @@ async fn the_alert_rules_page_and_crud(app: Application) -> laravel::Result<()> 
         .equals("project", json!({ "id": project.id, "name": "Checkout" }))
         .equals(
             "channels",
-            json!([{ "id": ours.id, "name": "On call", "type": "email", "is_active": true }]),
+            json!([{
+                "id": ours.id,
+                "name": "On call",
+                "type": "email",
+                "is_active": true,
+                "last_error": null,
+                "last_error_at": null,
+            }]),
         )
         .equals("environments", json!(["production"]))
         .equals(
@@ -285,6 +293,39 @@ async fn a_new_project_gets_a_rule_for_new_issues_and_one_for_regressions(_app: 
         assert_eq!(rule.min_level, None);
         assert_eq!(rule_channels(rule).await?, [] as [i64; 0]);
     }
+
+    Ok(())
+}
+
+/// The page of the rules says which channel does not work, so a rule does not look healthy.
+#[laravel::test]
+async fn the_rule_page_has_the_last_error_of_each_channel(app: Application) -> laravel::Result<()> {
+    let (user, project, organization) = workspace(Role::Member).await?;
+    let channel = channel(
+        &organization,
+        "slack",
+        "#errors",
+        json!({ "url": "https://hooks.slack.com/services/T/B/secret" }),
+    )
+    .await?;
+    let id = channel.id;
+    let message = "Slack returned HTTP 404.";
+    db::query!(
+        "UPDATE notification_channels SET last_error = {message}, last_error_at = '2026-12-28 10:00:00' \
+         WHERE id = {id}"
+    )
+    .update()
+    .await?;
+
+    let page = app
+        .get(format!("/projects/{}/alerts", project.id))
+        .acting_as(&user)
+        .await;
+    page.assert_ok()
+        .assert_dont_see("secret")
+        .assert_inertia()
+        .equals("channels.0.last_error", message)
+        .equals("channels.0.last_error_at", "2026-12-28T10:00:00Z");
 
     Ok(())
 }

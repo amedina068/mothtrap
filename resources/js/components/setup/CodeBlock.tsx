@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import { CopyButton } from '@/components/common/CopyButton';
 import { cn } from '@/lib/utils';
 
@@ -11,6 +13,8 @@ type CodeBlockProps = {
      * label, the block has no copy button.
      */
     copyLabel?: string;
+    /** A button in place of the copy button, for a code that is not ready. */
+    action?: ReactNode;
     className?: string;
 };
 
@@ -23,15 +27,25 @@ export function CodeBlock({
     language = 'text',
     label,
     copyLabel,
+    action,
     className,
 }: CodeBlockProps) {
     return (
         <div className={cn('min-w-0 rounded-lg bg-muted', className)}>
-            <div className="flex min-h-9 items-center justify-between gap-2 py-0.5 pr-0.5 pl-3">
+            <div
+                className={cn(
+                    'flex min-h-9 items-center justify-between gap-2 pl-3',
+                    copyLabel ? 'py-0.5 pr-0.5' : 'py-2 pr-2',
+                )}
+            >
                 <span className="font-mono text-xs text-muted-foreground">
                     {language}
                 </span>
-                {copyLabel && <CopyButton value={code} label={copyLabel} />}
+                {copyLabel ? (
+                    <CopyButton value={code} label={copyLabel} />
+                ) : (
+                    action
+                )}
             </div>
             <pre
                 role="group"

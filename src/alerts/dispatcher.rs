@@ -436,7 +436,7 @@ async fn dispatch(
     let event = event(signal).await?;
     let levels = SignalLevels::of(signal, issue);
     // A rule with no active channel sends nothing, so it does not count as fired. Else its
-    // "Last alert" shows a time when no alert went out, for example on the default "New issues"
+    // "Last triggered" shows a time when no alert went out, for example on the default "New issues"
     // rule of a new project.
     let matched: Vec<&ActiveRule> = rules
         .iter()

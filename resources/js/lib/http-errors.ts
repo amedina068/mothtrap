@@ -36,6 +36,17 @@ export function validationErrorMessage(errors: Errors): string {
 }
 
 /**
+ * One page can send many requests that fail together. The text is the id of
+ * the toast, so an equal toast takes the place of the first one.
+ */
+function showError(
+    message: string,
+    action?: { label: string; onClick: () => void },
+): void {
+    toast.error(message, { id: message, ...(action && { action }) });
+}
+
+/**
  * The one handler for a response that is not an Inertia page (the error
  * pages of Laravel) and for a request that does not reach the server. It
  * shows a toast in place of the Inertia error dialog. A visit can return
@@ -53,14 +64,12 @@ export function registerHttpErrors(): () => void {
         }
 
         event.preventDefault();
-        toast.error(
+        showError(
             httpErrorMessage(status),
             status === 419
                 ? {
-                      action: {
-                          label: 'Reload page',
-                          onClick: () => window.location.reload(),
-                      },
+                      label: 'Reload page',
+                      onClick: () => window.location.reload(),
                   }
                 : undefined,
         );
@@ -68,7 +77,7 @@ export function registerHttpErrors(): () => void {
 
     const removeNetworkError = router.on('networkError', (event) => {
         event.preventDefault();
-        toast.error(NETWORK_ERROR_MESSAGE);
+        showError(NETWORK_ERROR_MESSAGE);
     });
 
     return () => {

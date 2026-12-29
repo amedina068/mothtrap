@@ -124,7 +124,7 @@ An app on another platform can send its errors to the ingest protocol v1 directl
 
 ## Send your first error
 
-After the setup, the app opens the setup guide of your project. A new project opens the same page. The page shows the same snippets with the real URL and keys, and a **Copy** button for each one. The server key is in the snippets one time, when it is new. After that, the server snippets show `mts_...`, and **Make a new server key** puts a new key in them. The other keys do not change. When the first event arrives, the page shows "First event received" and a link to the issue. After that, the menu does not show the guide. The **Keys** page has a link to it.
+After the setup, the app opens the setup guide of your project. A new project opens the same page. The page shows the same snippets with the real URL and keys, and a **Copy** button for each one. The server key is in the snippets one time, when it is new. After that, the server snippets show `mts_...`. The code with `mts_...` has the button **Make a new server key** in place of **Copy**. This button puts a new key in the snippets. The other keys do not change. When the first event arrives, the page shows "First event received" and a link to the issue. After that, the menu does not show the guide. The **Keys** page has a link to it.
 
 If you do not choose a platform for the project, the first event sets it. A new key works at once.
 

@@ -44,23 +44,32 @@ type SdkSnippetsProps = {
     firstError: ErrorState;
 };
 
-/** Says where the server key is, or gives a way to get one. */
+type KeyProps = Pick<
+    SdkSnippetsProps,
+    'serverKey' | 'keyNote' | 'canManageKeys' | 'makingKey' | 'onMakeKey'
+> & {
+    /** False when another button of the page is the primary one. */
+    primary: boolean;
+};
+
+/** True for a code that does not work, because it has no real key. */
+function lacksKey(code: string): boolean {
+    return code.includes(SERVER_KEY);
+}
+
+/** Says where the server key of the next code is, or how to get one. */
 function ServerKeyNote({
     serverKey,
     keyNote,
     canManageKeys,
-    makingKey,
-    onMakeKey,
-}: Pick<
-    SdkSnippetsProps,
-    'serverKey' | 'keyNote' | 'canManageKeys' | 'makingKey' | 'onMakeKey'
->) {
+    className,
+}: KeyProps & { className?: string }) {
     if (serverKey) {
         return (
             <p
                 ref={keyNote}
                 tabIndex={-1}
-                className="text-body outline-none sm:text-sm"
+                className={cn('text-body outline-none sm:text-sm', className)}
             >
                 Your new server key is in the code below. Mothtrap shows it only
                 now, so copy the code before you leave this page.
@@ -70,27 +79,43 @@ function ServerKeyNote({
 
     if (!canManageKeys) {
         return (
-            <p className="text-body sm:text-sm">
+            <p className={cn('text-body sm:text-sm', className)}>
                 Ask an owner or an admin to open this page and click{' '}
                 <strong className="font-medium text-foreground">
                     Make a new server key
                 </strong>
                 . Then put that key in place of{' '}
-                <code className="font-mono">{SERVER_KEY}</code> in the steps.
+                <code className="font-mono">{SERVER_KEY}</code>.
             </p>
         );
     }
 
     return (
-        <div className="flex flex-col items-start gap-3">
-            <p className="text-body sm:text-sm">
-                Mothtrap shows a server key only when it is new. Make a new key
-                to put it in the code below. The other keys do not change.
-            </p>
-            <Button onClick={onMakeKey} loading={makingKey}>
+        <p className={cn('text-body sm:text-sm', className)}>
+            Mothtrap shows a server key only when it is new. Make a new key to
+            put it in the code below. The other keys do not change.
+        </p>
+    );
+}
+
+/** The button in the place of the copy button of a code with no real key. */
+function MakeKeyButton({
+    canManageKeys,
+    makingKey,
+    onMakeKey,
+    primary,
+}: KeyProps) {
+    return (
+        canManageKeys && (
+            <Button
+                size="sm"
+                variant={primary ? 'default' : 'outline'}
+                onClick={onMakeKey}
+                loading={makingKey}
+            >
                 Make a new server key
             </Button>
-        </div>
+        )
     );
 }
 
@@ -107,7 +132,20 @@ function BrowserKeyNote({ projectId }: { projectId: number }) {
 }
 
 /** The steps from the number `first`. */
-function StepList({ steps, first }: { steps: SdkStep[]; first: number }) {
+function StepList({
+    steps,
+    first,
+    keyProps,
+}: {
+    steps: SdkStep[];
+    first: number;
+    keyProps: KeyProps;
+}) {
+    // One step has the note and the button of the key.
+    const keyStep = steps.findIndex((step) =>
+        step.code.includes(keyProps.serverKey ?? SERVER_KEY),
+    );
+
     return (
         <ol start={first} className="flex flex-col gap-6">
             {steps.map((step, index) => (
@@ -124,12 +162,25 @@ function StepList({ steps, first }: { steps: SdkStep[]; first: number }) {
                     <p className="self-center break-words text-body sm:text-sm">
                         <StepText text={step.title} />
                     </p>
+                    {index === keyStep && (
+                        <ServerKeyNote
+                            {...keyProps}
+                            className="col-span-2 sm:col-span-1 sm:col-start-2"
+                        />
+                    )}
                     <CodeBlock
                         className="col-span-2 sm:col-span-1 sm:col-start-2"
                         code={step.code}
                         language={step.language}
                         label={`Code of step ${first + index}`}
-                        copyLabel={`Copy the code of step ${first + index}`}
+                        copyLabel={
+                            lacksKey(step.code)
+                                ? undefined
+                                : `Copy the code of step ${first + index}`
+                        }
+                        action={
+                            index === keyStep && <MakeKeyButton {...keyProps} />
+                        }
                     />
                     {step.other && (
                         <>
@@ -165,11 +216,13 @@ function startCheck(snippet: SdkSnippet): string[] {
 function SnippetSteps({
     snippet,
     result,
+    keyProps,
     children,
 }: {
     snippet: SdkSnippet;
     /** The state of the first error, after the step that sends it. */
     result: ReactNode;
+    keyProps: KeyProps;
     children: ReactNode;
 }) {
     const necessary = snippet.steps.filter((step) => !step.optional);
@@ -178,14 +231,18 @@ function SnippetSteps({
     return (
         <div className="flex flex-col gap-6">
             {children}
-            <StepList steps={necessary} first={1} />
+            <StepList steps={necessary} first={1} keyProps={keyProps} />
             {result}
             {optional.length > 0 && (
                 <>
                     <h3 className="text-sm font-medium text-foreground">
                         Optional
                     </h3>
-                    <StepList steps={optional} first={necessary.length + 1} />
+                    <StepList
+                        steps={optional}
+                        first={necessary.length + 1}
+                        keyProps={keyProps}
+                    />
                 </>
             )}
         </div>
@@ -204,9 +261,11 @@ export function SdkSnippets({
     connection,
     platform,
     firstError,
-    ...keyProps
+    ...keys
 }: SdkSnippetsProps) {
-    const { serverKey } = keyProps;
+    const { serverKey } = keys;
+    // After the first error, "Open the issue" is the primary button.
+    const keyProps = { ...keys, primary: firstError.status !== 'received' };
     const withKey = (code: string) =>
         serverKey ? code.replaceAll(SERVER_KEY, serverKey) : code;
     const uses = (snippet: SdkSnippet, key: string) =>
@@ -278,12 +337,18 @@ export function SdkSnippets({
                                 code: withKey(step.code),
                             })),
                         }}
+                        keyProps={keyProps}
                         result={
                             <TestResult
                                 state={firstError}
                                 checks={
                                     uses(snippet, SERVER_KEY)
                                         ? [
+                                              ...(serverKey
+                                                  ? []
+                                                  : [
+                                                        `\`MOTHTRAP_KEY\` has your key, not \`${SERVER_KEY}\`.`,
+                                                    ]),
                                               'The file `.env` is in the folder where you run the commands.',
                                               ...startCheck(snippet),
                                               cause('output or the log'),
@@ -298,9 +363,6 @@ export function SdkSnippets({
                             />
                         }
                     >
-                        {uses(snippet, SERVER_KEY) && (
-                            <ServerKeyNote {...keyProps} />
-                        )}
                         {uses(snippet, BROWSER_KEY) && (
                             <BrowserKeyNote projectId={projectId} />
                         )}
@@ -312,7 +374,6 @@ export function SdkSnippets({
                 value="other"
                 className="flex min-w-0 flex-col gap-6 rounded-md focus-ring"
             >
-                <ServerKeyNote {...keyProps} />
                 <SecretField
                     label="Mothtrap URL"
                     hint="MOTHTRAP_URL"
@@ -338,15 +399,27 @@ export function SdkSnippets({
                     <p className="text-muted-foreground sm:text-sm">
                         {testEvent.description}
                     </p>
+                    <ServerKeyNote {...keyProps} />
                     <CodeBlock
                         code={withKey(testEvent.code)}
                         language={testEvent.language}
                         label="Test command"
-                        copyLabel="Copy the test command"
+                        copyLabel={
+                            serverKey ? 'Copy the test command' : undefined
+                        }
+                        action={<MakeKeyButton {...keyProps} />}
                     />
                     <TestResult
                         state={firstError}
-                        checks={['The answer has `"accepted":1`.', reach]}
+                        checks={[
+                            ...(serverKey
+                                ? []
+                                : [
+                                      `The command has your key, not \`${SERVER_KEY}\`.`,
+                                  ]),
+                            'The answer has `"accepted":1`.',
+                            reach,
+                        ]}
                     />
                 </div>
             </TabsContent>
