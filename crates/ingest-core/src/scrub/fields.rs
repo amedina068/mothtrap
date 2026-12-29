@@ -26,7 +26,9 @@ const MAX_SHORT: usize = 256;
 /// `json::keys`, which know the parent of a key. `depth` is the number of JSON
 /// strings around the text.
 pub(super) fn fields<'a>(text: &'a str, parent: &str, depth: usize, rules: Rules<'_>) -> Cow<'a, str> {
-    if !json::is_json(text) {
+    // The text for the hash of the grouping keeps its old rules.
+    let is_escaped = rules.place != Place::Hash && json::is_escaped(text);
+    if is_escaped || !json::is_json(text) {
         return Scan::new(text, &Work::of(text), rules).run(0);
     }
     replace(json::keys(text, parent, false, depth, rules), |text| {
