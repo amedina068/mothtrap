@@ -57,7 +57,14 @@ export function Regression({ issue, compact = false }: RegressionProps) {
                         )}{' '}
                     </>
                 )}
-                {release && at && <span aria-hidden="true">·</span>}{' '}
+                {release && at && (
+                    <span
+                        aria-hidden="true"
+                        className={compact ? undefined : 'mx-1'}
+                    >
+                        ·
+                    </span>
+                )}{' '}
                 {at && <Time plain={compact} value={at} />}
             </span>
         </span>
