@@ -295,4 +295,6 @@ The next version uses Laravel for Rust 0.7.0. This move adds no migration and no
 - **Remember me.** The "Remember me" cookie now has an expiry date inside it. A cookie from v0.13 has no date, so Mothtrap refuses it. The sessions of v0.13 keep working. When such a session ends, the person must sign in one time.
 - **IPv6 limits.** The limits for sign-in, and for REST API requests with no valid token, now count one IPv6 network (`/64`) as one address. A request with a valid token counts for its user, as before. The limits for IPv4 do not change.
 - **`ASSET_URL`.** Mothtrap serves its own assets and does not document this variable. Until now it had no effect. If your env file sets `ASSET_URL`, remove the line before the upgrade, or the pages load with no scripts and no styles.
+- **Queued mail.** The mail for a password reset and the notice to the old address keep their 3 tries, with waits of 10 s and 60 s.
+- **`APP_LOCALE`.** Mothtrap is only in English. If an old env file sets `APP_LOCALE`, the line has no effect.
 - **API tokens, two-factor codes, channels and queued jobs.** They keep working with no change.
