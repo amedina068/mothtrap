@@ -186,9 +186,11 @@ async fn the_confirmation_is_throttled(app: Application) -> laravel::Result<()> 
 
     app.post("/user/confirm-password")
         .acting_as(&user)
+        .from("/user/confirm-password")
         .form([("password", "password")])
         .await
-        .assert_status(429);
+        .assert_invalid_messages(&[("password", "Too many password attempts. Please try again in")])
+        .assert_redirect_to("/user/confirm-password");
 
     Ok(())
 }

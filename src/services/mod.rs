@@ -19,6 +19,7 @@ pub mod login_link;
 pub mod mail_health;
 pub mod mcp_connect;
 pub mod page;
+pub mod password_checks;
 pub mod password_confirmation;
 pub mod password_rules;
 pub mod platforms;

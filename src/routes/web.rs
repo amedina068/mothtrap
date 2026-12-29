@@ -10,7 +10,7 @@ use crate::http::handlers::{
     issue_tickets, issues, linear_integration, login_link, member_invitations, members, password_reset, project_keys,
     project_repositories, project_settings, projects, releases, session, setup, two_factor, two_factor_challenge,
 };
-use crate::http::middleware::{flash_session_end, require_password};
+use crate::http::middleware::{flash_session_end, limit_password_checks, require_password};
 
 pub fn routes(route: &mut Router) {
     route.get("/", home::show);
@@ -76,7 +76,7 @@ pub fn routes(route: &mut Router) {
             route.get("/user/confirm-password", confirm_password::show);
             route
                 .post("/user/confirm-password", confirm_password::store)
-                .middleware(Throttle::per_minute(6).bucket("confirm-password"));
+                .middleware(limit_password_checks("password"));
             route.get("/user/confirmed-password-status", confirm_password::status);
 
             route.middleware(require_password).group(|route| {
@@ -209,7 +209,7 @@ pub fn routes(route: &mut Router) {
                     .middleware(require_password);
                 route
                     .put("/settings/password", security::update)
-                    .middleware(Throttle::per_minute(6).bucket("password-update"));
+                    .middleware(limit_password_checks("current_password"));
                 // The API tokens of the user. A new token shows its value one time.
                 route.middleware(require_password).group(|route| {
                     route.get("/settings/tokens", tokens::index);
@@ -234,7 +234,9 @@ pub fn routes(route: &mut Router) {
                         .middleware(Throttle::per_minute(10).bucket("device-approve"));
                 });
                 route.get("/settings/appearance", appearance::edit);
-                route.delete("/settings/profile", profile::destroy);
+                route
+                    .delete("/settings/profile", profile::destroy)
+                    .middleware(limit_password_checks("password"));
             });
         });
     });

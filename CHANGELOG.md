@@ -21,6 +21,7 @@ Read [From v0.13 to the next version](docs/UPGRADING.md#from-v013-to-the-next-ve
 - Mothtrap now uses Laravel for Rust 0.7.0.
 - A person who selected "Remember me" before the upgrade must sign in one more time, when the current session ends.
 - The limits for sign-in, and for REST API requests with no valid token, count one IPv6 network (`/64`) as one address. The ingest did this before.
+- **Password limits.** A person with an open session of another person cannot try many passwords to change the email or to delete the account. All the pages that ask for your current password share one limit of 6 tries a minute, and the password field shows the wait. Many logins at one time cannot pass the limit of 20 wrong passwords an hour for one email.
 
 ## [0.13.0] - 2026-12-28
 
