@@ -309,6 +309,71 @@ test.describe('issues list', () => {
         await expect(page).toHaveURL(new RegExp(`${href}$`));
     });
 
+    test('opens a new page with Shift and with Control on the row, after a click somewhere else', async ({
+        page,
+        context,
+    }) => {
+        await openIssues(page);
+        const list = page.url();
+        const row = page.getByRole('table').getByRole('row').nth(2);
+        const href = await row.getByRole('link').getAttribute('href');
+
+        for (const key of ['Shift', 'Control'] as const) {
+            // The click is the start of a selection that Shift extends.
+            await page.getByRole('heading', { level: 1 }).click();
+            const opened = context.waitForEvent('page', { timeout: 5_000 });
+            await row.getByText('Nobody').click({ modifiers: [key] });
+            const next = await opened;
+            await expect(next).toHaveURL(new RegExp(`${href}$`));
+            await next.close();
+            expect(
+                await page.evaluate(() => window.getSelection()?.toString()),
+            ).toBe('');
+            expect(page.url()).toBe(list);
+        }
+    });
+
+    test('shows the full name of a long release of a regression at 1440 and 390 px', async ({
+        page,
+    }) => {
+        const release =
+            'storefront-checkout-service@2026.12.1-rc.4+build.20261228';
+        await page.route('**/issues?status=all', async (route) => {
+            const response = await route.fetch();
+            const body = await response.json();
+            // The deferred props have no rows.
+            Object.assign(body.props.issues?.data[0] ?? {}, {
+                status: 'unresolved',
+                is_regression: true,
+                regressed_at: '2026-12-10T08:00:00Z',
+                regressed_in_release: release,
+            });
+            await route.fulfill({ response, json: body });
+        });
+        await openIssues(page);
+        await statusNav(page).getByRole('link', { name: 'All' }).click();
+        const name = page.getByRole('table').getByText(release);
+
+        for (const width of [1440, 390]) {
+            await page.setViewportSize({ width, height: 844 });
+            await expect(name).toBeVisible();
+            // No part of the name is cut.
+            expect(
+                await name.evaluate((node) => {
+                    const box = node.getBoundingClientRect();
+                    const cell = node.closest('td')!.getBoundingClientRect();
+
+                    return (
+                        node.scrollWidth <= node.clientWidth + 1 &&
+                        box.right <= cell.right
+                    );
+                }),
+                `${width} px`,
+            ).toBe(true);
+            await expectNoSidewaysScroll(page, width);
+        }
+    });
+
     test('sorts by events with the sort select', async ({ page }) => {
         await openIssues(page);
 

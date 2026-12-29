@@ -37,17 +37,19 @@ export function Regression({ issue, compact = false }: RegressionProps) {
             )}
         >
             <StatusBadge status="unresolved" regression />{' '}
+            {/* The end of a release tells it from the others, so a long name
+                wraps and is not cut. */}
             <span
                 className={cn(
-                    'inline-flex max-w-full min-w-0 items-center gap-1 text-body',
+                    'max-w-full min-w-0 wrap-anywhere text-body',
                     compact ? 'font-mono text-xs' : 'text-sm',
                 )}
             >
                 {release && (
                     <>
                         in{' '}
-                        {compact ? (
-                            <span title={release} className="max-w-32 truncate">
+                        {compact || shortRelease(release) === release ? (
+                            <span title={release} className="font-mono">
                                 {shortRelease(release)}
                             </span>
                         ) : (
@@ -55,7 +57,7 @@ export function Regression({ issue, compact = false }: RegressionProps) {
                         )}{' '}
                     </>
                 )}
-                {release && at && <span aria-hidden="true">·</span>}
+                {release && at && <span aria-hidden="true">·</span>}{' '}
                 {at && <Time plain={compact} value={at} />}
             </span>
         </span>

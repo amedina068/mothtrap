@@ -19,6 +19,11 @@ function isOnRow(event: React.MouseEvent<HTMLElement>): boolean {
     );
 }
 
+/** The browser opens the link in a new tab or a new window. */
+function opensNewPage(event: React.MouseEvent): boolean {
+    return event.ctrlKey || event.metaKey || event.shiftKey;
+}
+
 function isSelectingText(row: HTMLElement): boolean {
     const selection = window.getSelection();
 
@@ -68,13 +73,22 @@ export function rowLink(selector: string) {
 
             if (closesMenu) {
                 closesMenu = false;
-            } else if (isOnRow(event) && !isSelectingText(row)) {
+            } else if (
+                isOnRow(event) &&
+                (opensNewPage(event) || !isSelectingText(row))
+            ) {
                 clickLink(row, selector, { ctrlKey, metaKey, shiftKey });
             }
         },
         onMouseDown: (event: React.MouseEvent<HTMLElement>) => {
             // The middle button starts the automatic scroll of the browser.
-            if (event.button === 1 && isOnRow(event)) {
+            // A press with Shift, or with Control in Firefox, selects text.
+            // A normal press selects text only when the person drags.
+            if (
+                isOnRow(event) &&
+                (event.button === 1 ||
+                    (event.button === 0 && opensNewPage(event)))
+            ) {
                 event.preventDefault();
             }
         },

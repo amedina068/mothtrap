@@ -160,6 +160,30 @@ describe('IssueHeader', () => {
         expect(container.querySelector('time')).toBeNull();
     });
 
+    it('shows the full name of the release, and a commit with a copy button', () => {
+        const regression = (release: string) => (
+            <IssueHeader
+                issue={{
+                    ...issue,
+                    is_regression: true,
+                    regressed_at: '2026-12-10T08:00:00Z',
+                    regressed_in_release: release,
+                }}
+                link="https://errors.example/i"
+            />
+        );
+        const { rerender } = render(regression('storefront@2026.12.1'));
+        expect(
+            screen.getByText('storefront@2026.12.1').closest('[class*=trunc]'),
+        ).toBeNull();
+
+        rerender(regression('9f2c41d7a86be03512cc7749e1f0ab6d5e8347c2'));
+        expect(screen.getByText('9f2c41d')).toBeVisible();
+        expect(
+            screen.getByRole('button', { name: 'Copy the release' }),
+        ).toBeVisible();
+    });
+
     it('says why the issue came back', () => {
         render(
             <IssueHeader

@@ -222,6 +222,33 @@ describe('IssueTable', () => {
         ).toHaveLength(2);
     });
 
+    it('shows the full name of a release, and the short form of a commit', () => {
+        const regression = (id: number, release: string) =>
+            row({
+                id,
+                is_regression: true,
+                regressed_at: '2026-12-10T08:00:00Z',
+                regressed_in_release: release,
+            });
+        render(
+            <IssueTable
+                projectId={2}
+                issues={[
+                    regression(7, 'storefront@2026.12.1'),
+                    regression(8, '9f2c41d7a86be03512cc7749e1f0ab6d5e8347c2'),
+                ]}
+                filters={filters()}
+            />,
+        );
+
+        const name = screen.getByText('storefront@2026.12.1');
+        expect(name.closest('.truncate')).toBeNull();
+        expect(screen.getByText('9f2c41d')).toHaveAttribute(
+            'title',
+            '9f2c41d7a86be03512cc7749e1f0ab6d5e8347c2',
+        );
+    });
+
     it('says nothing of a release when the event of the regression had none', () => {
         render(
             <IssueTable
@@ -380,6 +407,40 @@ describe('IssueTable', () => {
             fireEvent.click(within(second).getByText('MOTH-8'));
 
             expect(opened).not.toHaveBeenCalled();
+        });
+
+        it('selects no text with a press of Control, Meta or Shift, and opens the link', () => {
+            const second = show();
+            const cell = within(second).getByText('Nobody');
+
+            for (const keys of [
+                { ctrlKey: true },
+                { metaKey: true },
+                { shiftKey: true },
+            ]) {
+                // False: the row prevents the selection of the browser.
+                expect(fireEvent.mouseDown(cell, keys)).toBe(false);
+            }
+            // A normal press can start a selection. The right button too.
+            expect(fireEvent.mouseDown(cell)).toBe(true);
+            expect(
+                fireEvent.mouseDown(cell, { button: 2, ctrlKey: true }),
+            ).toBe(true);
+            // The link and the checkbox keep their own press.
+            expect(
+                fireEvent.mouseDown(within(second).getByRole('link'), {
+                    ctrlKey: true,
+                }),
+            ).toBe(true);
+
+            // Text that a person selected before does not stop the click.
+            window
+                .getSelection()
+                ?.selectAllChildren(within(second).getByRole('link'));
+            fireEvent.click(cell, { ctrlKey: true });
+            expect(opened.mock.calls).toEqual([
+                [{ href: '/projects/2/issues/8', newTab: true }],
+            ]);
         });
 
         it('only closes a menu that is open', () => {
