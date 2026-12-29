@@ -1535,6 +1535,34 @@ fn browser_post(address: &str, body: &Value) -> Request<Body> {
     )
 }
 
+/// A crawler renders each page with the same random numbers, so its SDK makes the same ids on each page.
+/// The server keeps each error, and a retry is still a duplicate.
+#[laravel::test]
+async fn two_errors_of_a_crawler_with_one_id_are_two_events(laravel: Application) {
+    const GOOGLEBOT: &str = "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
+    const CHROME: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36";
+    let mut app = with_keys(&laravel).await;
+    let pages = [
+        event(IDS[0], "the cart is empty"),
+        event(IDS[0], "the price is missing"),
+    ];
+
+    for (user_agent, stored) in [(GOOGLEBOT, 2), (CHROME, 3)] {
+        // Each page sends its error, and then each one sends it again.
+        for page in pages.iter().chain(&pages) {
+            let mut request = browser_post("203.0.113.9", &batch_of(std::slice::from_ref(page)));
+            request.headers_mut().insert("user-agent", user_agent.parse().unwrap());
+            let answer = app.send(request).await;
+            assert_eq!(answer.json["accepted"], 1, "{}", answer.text);
+            assert_eq!(app.process().await, 1);
+        }
+        assert_eq!(app.count("SELECT COUNT(*) FROM events").await, stored, "{user_agent}");
+        assert_eq!(app.count("SELECT SUM(times_seen) FROM issues").await, stored);
+    }
+    // The id of a person stays: the app can show it.
+    app.payload(IDS[0]).await;
+}
+
 /// The server fills the user agent of the visitor. It fills the address only when the SDK asks for it
 /// with `infer_ip`, because an SDK with no permission for the address sends no flag.
 #[laravel::test]

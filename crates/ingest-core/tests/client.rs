@@ -5,7 +5,7 @@ mod support;
 
 use std::time::{Duration, Instant};
 
-use ingest_core::client::{Client, MAX_USER_AGENT_BYTES, parse, user_agent};
+use ingest_core::client::{Client, MAX_USER_AGENT_BYTES, is_robot, parse, user_agent};
 use ingest_core::finish::finish;
 use ingest_core::grouping::Old;
 use ingest_core::model::Event;
@@ -740,5 +740,23 @@ fn the_added_user_agent_does_not_change_the_issue() {
             assert_eq!(issue(before), issue(after), "{file}: {}", sent.case);
         }
         assert!(added > 0, "no event of {file} got the user agent");
+    }
+}
+
+#[test]
+fn a_robot_is_a_bot_with_or_without_a_known_name() {
+    for robot in [
+        "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+        "Mozilla/5.0 (Windows NT 10.0; compatible; ExampleBot/1.0) Chrome/143.0.0.0 Safari/537.36",
+    ] {
+        assert!(is_robot(robot), "{robot}");
+    }
+    for other in [
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36",
+        "Mozilla/5.0 (Linux; Android 9; CUBOT) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36",
+        "curl/8.5.0",
+        "",
+    ] {
+        assert!(!is_robot(other), "{other}");
     }
 }

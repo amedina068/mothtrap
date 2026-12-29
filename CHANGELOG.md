@@ -12,6 +12,10 @@ The next upgrade adds one migration. It adds the column `projects.is_restricted`
 
 - **Access to projects by team.** An owner or an admin makes teams on the Members page. In the settings of a project, **Who can see this project** limits the project to some teams. The owners and the admins see each project. For the other members, the project does not exist in the dashboard, the REST API, the MCP server and the client CLI. By default, each member sees each project, as before. The alerts still go to the channels of the project (see [Restrict a project to some teams](README.md#restrict-a-project-to-some-teams)).
 
+### Fixed
+
+- **The errors that a crawler finds.** Googlebot renders each page with the same random numbers, so each of its errors has the same event id. Mothtrap stored the first one and dropped the others as duplicates. Now each different error is an event. A retry is still a duplicate.
+
 ### Changed
 
 - The list of possible assignees, `GET /api/v1/projects/{project}/members` and the MCP tool `get-project` give only the members who can see the project. For a project with no restriction, the list does not change.
