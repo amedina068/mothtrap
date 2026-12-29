@@ -2,7 +2,7 @@ import { Link } from '@inertiajs/react';
 
 import { Banner } from '@/components/common/Banner';
 import { Time } from '@/components/common/Time';
-import { formatNumber } from '@/lib/format';
+import { eventCount } from '@/lib/format';
 import { index as keysIndex } from '@/routes/projects/keys';
 import { edit as settingsEdit } from '@/routes/projects/settings';
 import type { EventLoss, LossReason } from '@/types/projects';
@@ -42,11 +42,6 @@ const LINKS = {
     keys: { label: 'Open the project keys', route: keysIndex },
 };
 
-/** `1 event`, `1,240 events`. */
-function events(count: number): string {
-    return `${formatNumber(count)} ${count === 1 ? 'event' : 'events'}`;
-}
-
 type LossNoticeProps = {
     projectId: number;
     losses: EventLoss[];
@@ -75,7 +70,7 @@ export function LossNotice({ projectId, losses, canManage }: LossNoticeProps) {
         <Banner
             variant="warning"
             role="status"
-            title={`Mothtrap refused at least ${events(total)} in the last 24 hours.`}
+            title={`Mothtrap refused at least ${eventCount(total)} in the last 24 hours.`}
         >
             <div className="flex flex-col gap-2">
                 <ul className="flex flex-col gap-2">
@@ -86,7 +81,7 @@ export function LossNotice({ projectId, losses, canManage }: LossNoticeProps) {
                         return (
                             <li key={reason}>
                                 <span className="font-medium tabular-nums">
-                                    {events(count)}
+                                    {eventCount(count)}
                                 </span>{' '}
                                 {count === 1 ? 'was' : 'were'} {cause}. {fix}
                                 {target && (
@@ -94,7 +89,7 @@ export function LossNotice({ projectId, losses, canManage }: LossNoticeProps) {
                                         {' '}
                                         <Link
                                             href={target.route(projectId)}
-                                            className="font-medium underline underline-offset-4"
+                                            className="rounded-sm font-medium underline underline-offset-4 focus-ring"
                                         >
                                             {target.label}
                                         </Link>

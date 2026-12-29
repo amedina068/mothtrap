@@ -27,6 +27,22 @@ function filters(changes: Partial<IssueFilters> = {}): IssueFilters {
 const counts = { unresolved: 0, resolved: 0, muted: 0 };
 
 describe('IssueListEmpty', () => {
+    it('separates the thousands of the matches in other statuses', () => {
+        render(
+            <IssueListEmpty
+                projectId={2}
+                filters={filters({ query: 'nothing' })}
+                counts={counts}
+                notes={{ elsewhere: 3120 }}
+                onClearFilters={vi.fn()}
+            />,
+        );
+
+        expect(
+            screen.getByText('3,120 issues match in other statuses.'),
+        ).toBeInTheDocument();
+    });
+
     it('offers to clear the filters when a filter is on', () => {
         const onClearFilters = vi.fn();
         render(

@@ -32,7 +32,7 @@ pub const DEFAULT_EXPIRY: &str = "90d";
 pub struct StoreToken {
     #[validate(required, max_length(255))]
     pub name: String,
-    #[validate(required, max_items(6))]
+    #[validate(required, max_items(7))]
     pub abilities: Vec<String>,
     #[validate(one_of(["7d", "30d", "90d", "180d", "365d", "never"]))]
     pub expiry: Option<String>,

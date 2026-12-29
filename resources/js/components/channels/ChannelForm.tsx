@@ -1,5 +1,5 @@
 import { useForm, usePage } from '@inertiajs/react';
-import { useRef } from 'react';
+import { type RefObject, useRef } from 'react';
 
 import { CheckboxRow } from '@/components/common/CheckboxRow';
 import { Field } from '@/components/common/Field';
@@ -32,6 +32,8 @@ type ChannelFormProps = {
     onNewSecret: (secret: string) => void;
     /** Gets the id of a new channel. */
     onCreated: (id: number) => void;
+    /** Gets the focus on close when the button that opened the form is gone. */
+    fallbackFocus?: RefObject<HTMLElement | null>;
 };
 
 const SET_HINT =
@@ -58,6 +60,7 @@ export function ChannelForm({
     fields,
     onNewSecret,
     onCreated,
+    fallbackFocus,
 }: ChannelFormProps) {
     const mailWorks = !usePage().props.mail_health;
     const works = (type: string) => type !== 'email' || mailWorks;
@@ -121,9 +124,12 @@ export function ChannelForm({
                 }}
                 onCloseAutoFocus={(event) => {
                     event.preventDefault();
+                    const opener = returnFocus.current;
 
-                    if (returnFocus.current instanceof HTMLElement) {
-                        returnFocus.current.focus();
+                    if (opener instanceof HTMLElement && opener.isConnected) {
+                        opener.focus();
+                    } else {
+                        fallbackFocus?.current?.focus();
                     }
                 }}
             >

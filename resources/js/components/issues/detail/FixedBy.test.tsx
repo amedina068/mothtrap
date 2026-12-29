@@ -45,6 +45,16 @@ describe('FixedBy', () => {
         ).toBeInTheDocument();
     });
 
+    it('shows the short form of a release that is a commit id', () => {
+        render(
+            <FixedBy
+                commits={[reference({ release: 'a1b2c3d4'.repeat(5) })]}
+            />,
+        );
+
+        expect(screen.getByText(/· Release a1b2c3d$/)).toBeInTheDocument();
+    });
+
     it('shows the message of GitHub as text', () => {
         const { container } = render(
             <FixedBy

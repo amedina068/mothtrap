@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+    act,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+    within,
+} from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -116,6 +123,32 @@ describe('channels page', () => {
         expect(visits.map(({ url, method }) => [method, url])).toEqual([
             ['post', '/channels/7/rules'],
         ]);
+    });
+
+    it('moves the focus to the heading after the first channel is added', async () => {
+        const page = (channels: Channel[]) => (
+            <Index
+                channels={channels}
+                types={['email', 'webhook']}
+                fields={fields}
+                can={{ manage: true }}
+            />
+        );
+        const { rerender } = render(page([]));
+
+        const opener = screen.getByRole('button', { name: 'Add a channel' });
+        opener.focus();
+        fireEvent.click(opener);
+        const add = screen.getByRole('button', { name: 'Add the channel' });
+        // The server answers with the new list before the dialog closes.
+        rerender(page([email]));
+        fireEvent.click(add);
+
+        await waitFor(() =>
+            expect(
+                screen.getByRole('heading', { level: 1, name: 'Channels' }),
+            ).toHaveFocus(),
+        );
     });
 
     it('shows the time and the text of the last failed send', () => {

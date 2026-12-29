@@ -12,7 +12,7 @@ import { RepositoryLinkForm } from '@/components/projects/settings/RepositoryLin
 import { Section } from '@/components/projects/settings/Section';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/AppLayout';
-import { formatNumber } from '@/lib/format';
+import { eventCount, formatNumber } from '@/lib/format';
 import { index as discardedIndex } from '@/routes/projects/discarded-groups';
 import { index as issuesIndex } from '@/routes/projects/issues';
 import { edit as settingsEdit, update } from '@/routes/projects/settings';
@@ -176,7 +176,7 @@ function advancedSummary(
         `Events stay ${formatNumber(days)} ${days === 1 ? 'day' : 'days'}.`,
         rate === null
             ? 'No rate limit.'
-            : `At most ${formatNumber(rate)} events each minute.`,
+            : `At most ${eventCount(rate)} each minute.`,
         perIssue === null
             ? 'No limit for each issue.'
             : `At most ${formatNumber(perIssue)} for each issue.`,

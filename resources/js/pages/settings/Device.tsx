@@ -50,7 +50,10 @@ function ResultBanner({ result }: { result: DeviceLoginResult }) {
             >
                 Go back to the terminal. The CLI gets its token at the next
                 poll. The token shows on the{' '}
-                <Link href={tokensIndex()} className="underline">
+                <Link
+                    href={tokensIndex()}
+                    className="rounded-sm underline focus-ring"
+                >
                     API tokens
                 </Link>{' '}
                 page, where you can revoke it.

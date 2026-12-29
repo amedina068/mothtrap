@@ -126,7 +126,7 @@ struct Sizes {
 }
 
 /// The most source maps that the release page lists.
-const SOURCE_MAP_ROWS: usize = 200;
+const SOURCE_MAP_ROWS: u64 = 200;
 
 /// The source maps of the release, by name: at most 200 rows, the count and the total size. The
 /// content of a map never leaves the server.
@@ -135,10 +135,17 @@ async fn source_maps(release_id: i64) -> laravel::Result<serde_json::Value> {
         .filter(SourceMap::release_id.eq(release_id))
         .order_by(SourceMap::name.asc())
         .order_by(SourceMap::id.asc())
+        .limit(SOURCE_MAP_ROWS)
         .get()
         .await?;
-    let total_size: i64 = maps.iter().map(|map| map.size).sum();
-    let rows: Vec<serde_json::Value> = maps.iter().take(SOURCE_MAP_ROWS).map(SourceMap::fields).collect();
+    let sizes = db::query!(
+        "SELECT COUNT(*) AS total, CAST(COALESCE(SUM(size), 0) AS BIGINT) AS total_size FROM source_maps \
+         WHERE release_id = {release_id}"
+    )
+    .select_one_as::<Sizes>()
+    .await?;
+    let (total, total_size) = sizes.map_or((0, 0), |sizes| (sizes.total, sizes.total_size));
+    let rows: Vec<serde_json::Value> = maps.iter().map(SourceMap::fields).collect();
 
-    Ok(json!({ "data": rows, "total": maps.len(), "total_size": total_size }))
+    Ok(json!({ "data": rows, "total": total, "total_size": total_size }))
 }

@@ -10,7 +10,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
-import { formatBytes } from '@/lib/format';
+import { formatBytes, formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 /** One uploaded source map. The content never leaves the server. */
@@ -52,7 +52,7 @@ export function SourceMapHeading({
             </h2>
             {sourceMaps.total > 0 && (
                 <p className="text-sm text-muted-foreground">
-                    {sourceMaps.total}{' '}
+                    {formatNumber(sourceMaps.total)}{' '}
                     {sourceMaps.total === 1 ? 'file' : 'files'},{' '}
                     {formatBytes(sourceMaps.total_size)}
                 </p>

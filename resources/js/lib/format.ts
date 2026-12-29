@@ -8,7 +8,12 @@ export function formatNumber(value: number): string {
     return numberFormat.format(value);
 }
 
-/** 1,240 becomes 1.2K. Numbers below 10,000 stay exact. */
+/** `1 event`, `1,240 events`. */
+export function eventCount(count: number): string {
+    return `${formatNumber(count)} ${count === 1 ? 'event' : 'events'}`;
+}
+
+/** 12,400 becomes 12.4K. Numbers below 10,000 stay exact. */
 export function formatCount(value: number): string {
     return value < 10000
         ? numberFormat.format(value)

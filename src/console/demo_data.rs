@@ -393,7 +393,8 @@ struct IssueTimes<'a> {
 
 /// Seeds the demo organization. An existing user with the email becomes its owner.
 pub async fn seed(email: &str, password: &str) -> laravel::Result<Seeded> {
-    let email = email.to_owned();
+    // The login form makes the email lowercase, and the database compares the exact text.
+    let email = email.to_lowercase();
     let password = password.to_owned();
 
     transaction::write(async move |_| Box::pin(seed_rows(&email, &password)).await).await

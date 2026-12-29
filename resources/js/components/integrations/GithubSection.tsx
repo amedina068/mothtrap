@@ -156,7 +156,11 @@ function InstallationList({
                                 variant="outline"
                                 onClick={() => onRemove(installation)}
                             >
-                                Remove
+                                Remove{' '}
+                                <span className="sr-only">
+                                    the installation of{' '}
+                                    {installation.account_login}
+                                </span>
                             </Button>
                         )}
                     </div>

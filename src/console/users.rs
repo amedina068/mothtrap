@@ -11,7 +11,6 @@ use crate::config::sso::Setup;
 use crate::console::envelope::{EXIT_BAD_INPUT, EXIT_CONFLICT, EXIT_OK, Output};
 use crate::console::projects::text;
 use crate::mcp::args::is_email;
-use crate::models::User;
 use crate::services::{sso, users};
 
 /// List the users of this instance.
@@ -78,7 +77,7 @@ pub async fn user_password(
     console: &mut Console,
 ) -> laravel::Result<u8> {
     let mut output = Output::new(console, "user:password", json);
-    let Some(mut user) = User::query().filter(User::email.eq(&email)).first().await? else {
+    let Some(mut user) = users::find_by_email(&email).await? else {
         return output.fail(
             EXIT_BAD_INPUT,
             "user_not_found",

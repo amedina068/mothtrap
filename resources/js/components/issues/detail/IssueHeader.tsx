@@ -48,8 +48,8 @@ function MuteEnd({ issue }: { issue: IssueSummary }) {
     if (issue.mute_condition === 'events') {
         return (
             <span className="text-sm text-muted-foreground">
-                until {count} more events (
-                {formatNumber(issue.mute_progress ?? 0)} until now)
+                until {count} more {issue.mute_count === 1 ? 'event' : 'events'}{' '}
+                ({formatNumber(issue.mute_progress ?? 0)} until now)
             </span>
         );
     }

@@ -7,6 +7,7 @@ import { Time } from '@/components/common/Time';
 import { Button } from '@/components/ui/button';
 import { useDeferredProp } from '@/hooks/use-deferred-prop';
 import { useMutation } from '@/hooks/use-mutation';
+import { shortRelease } from '@/lib/release';
 import { refresh as refreshSuspects } from '@/routes/projects/issues/suspects';
 import type {
     SuspectCommit,
@@ -29,7 +30,7 @@ export function reasonText(reason: SuspectReason): string {
 
     return reason.release === null
         ? `Changed ${reason.path} in this release`
-        : `Changed ${reason.path} in release ${reason.release}`;
+        : `Changed ${reason.path} in release ${shortRelease(reason.release)}`;
 }
 
 /** The URL when it is an `https` URL from the server, else null. */

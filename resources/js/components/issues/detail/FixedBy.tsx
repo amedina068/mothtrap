@@ -2,6 +2,7 @@ import { GitCommitHorizontal } from 'lucide-react';
 import { useId } from 'react';
 
 import { httpsUrl } from '@/components/issues/detail/SuspectCommits';
+import { shortRelease } from '@/lib/release';
 import type { CommitReference } from '@/types/issues';
 
 /** Where Mothtrap found the commit: a push, a merged pull request or a deploy scan. */
@@ -27,7 +28,7 @@ function CommitRow({ commit }: { commit: CommitReference }) {
         sourceText(commit),
         commit.author_login && `@${commit.author_login}`,
         commit.repository,
-        commit.release && `Release ${commit.release}`,
+        commit.release && `Release ${shortRelease(commit.release)}`,
     ].filter(Boolean);
 
     return (

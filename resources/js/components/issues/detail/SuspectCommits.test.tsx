@@ -158,5 +158,13 @@ describe('SuspectCommitsCard', () => {
                 release: null,
             }),
         ).toBe('Last changed line 44 of app/Cart.php');
+        expect(
+            reasonText({
+                kind: 'release_diff',
+                path: 'app/Cart.php',
+                line: null,
+                release: 'a1b2c3d4'.repeat(5),
+            }),
+        ).toBe('Changed app/Cart.php in release a1b2c3d');
     });
 });

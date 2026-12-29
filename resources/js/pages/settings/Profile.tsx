@@ -34,6 +34,8 @@ export default function Profile({
 }: ProfileProps) {
     const user = (usePage().props.auth as { user: SharedUser }).user;
     const [email, setEmail] = useState(user.email);
+    // The server stores the email in lowercase, so the case is no change.
+    const isNewEmail = email.toLowerCase() !== user.email.toLowerCase();
 
     return (
         <SettingsLayout>
@@ -76,8 +78,7 @@ export default function Profile({
                                         autoComplete="username"
                                         required
                                         hint={
-                                            confirmsOnPage &&
-                                            email !== user.email
+                                            confirmsOnPage && isNewEmail
                                                 ? 'Mothtrap can ask you to confirm that it is you.'
                                                 : undefined
                                         }
@@ -90,8 +91,7 @@ export default function Profile({
                                     />
                                 )}
                                 {!confirmsOnPage &&
-                                    (email !== user.email ||
-                                        errors.password) && (
+                                    (isNewEmail || errors.password) && (
                                         <Field
                                             name="password"
                                             label="Current password"

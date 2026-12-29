@@ -224,8 +224,14 @@ async fn fresh(
 
 /// GitHub does not know the installation any more: the owner of the account removed the app.
 async fn mark_removed(installation: &GithubInstallation) {
-    let Ok(Some(mut row)) = GithubInstallation::find(installation.id).await else {
-        return;
+    let mut row = match GithubInstallation::find(installation.id).await {
+        Ok(Some(row)) => row,
+        Ok(None) => return,
+        Err(error) => {
+            tracing::warn!(installation = installation.id, error = %error, "The removed GitHub installation was not read.");
+
+            return;
+        }
     };
 
     if row.removed_at.is_none()

@@ -48,7 +48,7 @@ pub fn from(payload: &Map<String, Value>) -> Option<Value> {
             trace_data
                 .get("messaging.message.retry.count")
                 .and_then(Value::as_i64)
-                .map(|retries| json!(retries + 1))
+                .map(|retries| json!(retries.saturating_add(1)))
         });
 
         filtered([
@@ -321,6 +321,19 @@ mod tests {
         };
 
         from(&payload).unwrap_or(Value::Null)
+    }
+
+    #[test]
+    fn the_largest_retry_count_of_a_stored_event_stays() {
+        let result = laravel(json!({
+            "sdk": { "name": "sentry.php.laravel" },
+            "contexts": { "trace": {
+                "op": "queue.process",
+                "data": { "messaging.message.retry.count": i64::MAX },
+            } },
+        }));
+
+        assert_eq!(result["queue_job"]["attempts"], i64::MAX);
     }
 
     /// A mothtrap-laravel event: the SDK, the runtime, the OS and the framework contexts, and the

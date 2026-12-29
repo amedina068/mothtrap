@@ -95,7 +95,7 @@ type ExceptionBlockProps = {
     toggle: (key: string, open: boolean) => void;
     /** The title of the page. A value that is the same text does not show. */
     heading?: string;
-    /** A note under the frame that opens first. */
+    /** A note under the newest app frame. */
     hint?: ReactNode;
 };
 
@@ -115,8 +115,10 @@ export function ExceptionBlock({
 }: ExceptionBlockProps) {
     const type = asText(exception.type);
     const value = asText(exception.value);
-    // The newest app frame of the raised exception opens first.
-    const first = position === 0 ? firstFrame(exception.frames) : -1;
+    // The newest app frame of the raised exception opens first. The hint
+    // shows under the newest app frame of its own exception.
+    const newest = firstFrame(exception.frames);
+    const first = position === 0 ? newest : -1;
     const frame = (index: number, item: Frame) => {
         const key = frameKey(position, index);
         const open = toggled[key] ?? index === first;
@@ -127,7 +129,7 @@ export function ExceptionBlock({
                 frame={item}
                 open={open}
                 onToggle={() => toggle(key, !open)}
-                note={index === first && hint}
+                note={index === newest && hint}
             />
         );
     };

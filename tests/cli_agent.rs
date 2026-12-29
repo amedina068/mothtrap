@@ -253,7 +253,7 @@ async fn user_password_returns_a_one_time_reset_link_and_no_password(app: Applic
     })
     .await?;
 
-    let (code, json, _) = run_json(&app, &["user:password", "owner@example.com", "--reset-two-factor"]).await;
+    let (code, json, _) = run_json(&app, &["user:password", "Owner@Example.com", "--reset-two-factor"]).await;
 
     assert_eq!(code, 0);
     let data = &json["data"];

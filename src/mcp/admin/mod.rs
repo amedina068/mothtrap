@@ -13,7 +13,6 @@ use std::io::Write as _;
 use serde_json::{Map, Value, json};
 
 use super::{Caller, ToolOutput, protocol};
-use crate::models::User;
 
 pub mod redact;
 pub mod tools;
@@ -89,20 +88,6 @@ pub fn preview(tool: &str, arguments: &Map<String, Value>, preview: &Value) -> O
             "Nothing changed. Show this preview to the human. If the human agrees, call `{tool}` again with the same arguments and `confirm: true`."
         ),
     })))
-}
-
-/// The user with this email, or the first owner when the email is empty.
-pub async fn user_or_owner(email: Option<&str>) -> laravel::Result<Option<User>> {
-    match email.filter(|email| !email.is_empty()) {
-        Some(email) => User::query().filter(User::email.eq(email)).first().await,
-        None => {
-            User::query()
-                .filter(User::is_owner.eq(true))
-                .order_by(User::id.asc())
-                .first()
-                .await
-        }
-    }
 }
 
 /// The error of `user_or_owner` when it finds nobody.

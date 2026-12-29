@@ -100,7 +100,7 @@ function SampledNote({
             not include them.{' '}
             <Link
                 href={`${settingsEdit(projectId).url}#issue-limit`}
-                className="font-medium text-foreground underline underline-offset-4"
+                className="rounded-sm font-medium text-foreground underline underline-offset-4 focus-ring"
             >
                 Open the project settings
             </Link>

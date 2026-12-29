@@ -120,6 +120,22 @@ describe('IssueHeader', () => {
 
         rerender(
             <IssueHeader
+                issue={{
+                    ...issue,
+                    status: 'muted',
+                    mute_condition: 'events',
+                    mute_count: 1,
+                    mute_progress: 0,
+                }}
+                link="https://errors.example/i"
+            />,
+        );
+        expect(
+            screen.getByText('until 1 more event (0 until now)'),
+        ).toBeInTheDocument();
+
+        rerender(
+            <IssueHeader
                 issue={{ ...issue, status: 'muted' }}
                 link="https://errors.example/i"
             />,

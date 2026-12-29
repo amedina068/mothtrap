@@ -59,7 +59,9 @@ export function describeActivity(item: ActivityItem): string {
             }
 
             if (data.condition === 'events') {
-                return `muted the issue until ${formatNumber(Number(data.count))} more events`;
+                const count = Number(data.count);
+
+                return `muted the issue until ${formatNumber(count)} more ${count === 1 ? 'event' : 'events'}`;
             }
 
             return data.until

@@ -10,6 +10,7 @@ import {
     channelProblem,
     type ChannelProblem,
 } from '@/lib/channels';
+import { eventCount, formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { AlertChannel, AlertRule, AlertTrigger } from '@/types/alerts';
 
@@ -19,10 +20,15 @@ export const TRIGGER_LABELS: Record<AlertTrigger, string> = {
     threshold: 'An issue gets many events',
 };
 
+/** `1 minute`, `1,440 minutes`. */
+function minuteCount(minutes: number): string {
+    return `${formatNumber(minutes)} ${minutes === 1 ? 'minute' : 'minutes'}`;
+}
+
 /** The "Send when" text of a rule. A threshold rule names its numbers. */
 export function triggerText(rule: AlertRule): string {
     if (rule.trigger === 'threshold') {
-        return `${rule.threshold_count} events in ${rule.threshold_window_minutes} minutes`;
+        return `${eventCount(rule.threshold_count ?? 0)} in ${minuteCount(rule.threshold_window_minutes ?? 0)}`;
     }
 
     return TRIGGER_LABELS[rule.trigger] ?? rule.trigger;
@@ -125,7 +131,7 @@ type RuleListProps = {
 /** The limits of a threshold rule. With a cooldown of 0, it has none. */
 function cooldownText(minutes: number): string {
     return minutes > 0
-        ? `at most one for each issue in ${minutes} minutes`
+        ? `at most one for each issue in ${minuteCount(minutes)}`
         : 'no cooldown';
 }
 

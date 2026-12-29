@@ -445,3 +445,33 @@ async fn a_second_demo_run_is_a_conflict_and_fresh_seeds_again(app: Application)
 
     Ok(())
 }
+
+/// The login form makes the email lowercase, so the stored email must be lowercase too.
+#[laravel::test]
+async fn the_owner_email_is_stored_in_lowercase(app: Application) -> laravel::Result<()> {
+    let (code, json, _) = run_json(&app, &["install", "--name=Ada", "--email=Ada@Example.com"]).await;
+
+    assert_eq!(code, 0);
+    assert_eq!(json["data"]["owner"]["email"], "ada@example.com");
+    assert_eq!(User::query().first().await?.unwrap().email, "ada@example.com");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_demo_owner_logs_in_with_an_email_with_capital_letters(app: Application) -> laravel::Result<()> {
+    let (code, _, _) = run_json(&app, &["demo", "--email=Ana@Example.com", "--password=a-demo-password"]).await;
+    assert_eq!(code, 0);
+    let owner = User::query()
+        .filter(User::email.eq("ana@example.com"))
+        .first()
+        .await?
+        .expect("the demo owner");
+
+    app.post("/login")
+        .form([("email", "Ana@Example.com"), ("password", "a-demo-password")])
+        .await
+        .assert_authenticated_as(&owner);
+
+    Ok(())
+}

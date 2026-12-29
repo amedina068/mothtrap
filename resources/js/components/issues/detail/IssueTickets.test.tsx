@@ -69,6 +69,14 @@ function openMenu() {
 }
 
 describe('TicketLinks', () => {
+    it('gives "Unlink" a touch target of 40 px', () => {
+        render(<TicketLinks {...ids} tickets={[ticket]} canUpdate />);
+
+        expect(
+            screen.getByRole('button', { name: 'Unlink acme/shop#57' }),
+        ).toHaveClass('pointer-coarse:size-10');
+    });
+
     it('shows a ticket as a link that opens in a new tab', () => {
         render(<TicketLinks {...ids} tickets={[ticket]} canUpdate />);
 

@@ -212,6 +212,27 @@ describe('StackTrace', () => {
         expect(screen.getByText(/@mothtrap\/vite/)).toBeInTheDocument();
     });
 
+    it('shows the hint in a cause when the raised exception has no frames', () => {
+        const minified: ExceptionValue = {
+            ...symbolicated(),
+            frames: [
+                frame({
+                    filename:
+                        'https://shop.example.com/build/index-CaiVHSlR.js',
+                    function: null,
+                    lineno: 1,
+                    colno: 2417,
+                    in_app: true,
+                }),
+            ],
+            raw_frames: null,
+        };
+        const raised = { ...symbolicated(), frames: [], raw_frames: null };
+        render(<StackTrace exceptions={[raised, minified]} projectId={3} />);
+
+        expect(screen.getByText(/@mothtrap\/vite/)).toBeInTheDocument();
+    });
+
     it('says that only the upload command needs a release', () => {
         const raw = symbolicated();
         const minified = { ...raw, frames: raw.raw_frames!, raw_frames: null };

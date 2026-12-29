@@ -130,9 +130,11 @@ export function initials(name: string): string {
         return '';
     }
 
-    const first = words[0][0];
+    // A spread keeps an emoji whole. An index gives one half of it.
+    const letters = words.map((word) => [...word][0]);
+    const first = letters[0];
 
     return (
-        words.length > 1 ? first + words[words.length - 1][0] : first
+        letters.length > 1 ? first + letters[letters.length - 1] : first
     ).toUpperCase();
 }

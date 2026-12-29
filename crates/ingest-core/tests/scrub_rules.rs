@@ -968,3 +968,12 @@ fn the_secret_of_a_teams_or_google_chat_webhook_never_stays() {
         assert!(!scrubbed.contains(&sig) && !scrubbed.contains(&token), "{scrubbed}");
     }
 }
+
+/// The smallest number has no positive form in 64 bits.
+#[test]
+fn the_smallest_number_under_a_password_policy_is_filtered() {
+    let scrubbed = scrub(json!({"extra": {"password_policy": {"min": i64::MIN}}}));
+    assert_eq!(scrubbed["extra"]["password_policy"], FILTERED);
+    let small = json!({"extra": {"password_policy": {"min": -8}}});
+    assert_eq!(scrub(small)["extra"]["password_policy"]["min"], -8);
+}
