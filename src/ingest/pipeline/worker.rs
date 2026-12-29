@@ -522,8 +522,9 @@ pub enum WorkerError {
 }
 
 /// Writes a batch with a time limit. None when the write does not end before `limit`: the time
-/// limit drops the write, and the database rolls its transaction back. A wait for a lock ends at
-/// `lock_limit`, with an `Unavailable` error.
+/// limit drops the write, and the database rolls its transaction back. A commit that started before
+/// the limit can still end. The next try then finds the events in the database and counts them as
+/// duplicates. A wait for a lock ends at `lock_limit`, with an `Unavailable` error.
 async fn write_in_time(
     limit: Duration,
     lock_limit: Duration,
