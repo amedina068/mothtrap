@@ -33,18 +33,22 @@ pub async fn create(session: Session) -> Page {
     )
 }
 
-/// The wrong passwords for one email from all addresses each hour, so that many addresses cannot
-/// try passwords for one account.
+/// The logins with a wrong password for one email from all addresses each hour, so that many
+/// addresses cannot try passwords for one account.
 const EMAIL_LIMIT: Limit = Limit::per_hour(20);
 
 /// Logs the user in. Five wrong passwords for one email and one address lock the form for a minute:
-/// this is the limit of `Auth::validate`, and an IPv6 address counts with its /64 network. Twenty
-/// wrong passwords for one email from any address lock it for the rest of the hour. A user with
-/// two-factor authentication goes to the challenge, and nobody is logged in yet.
+/// this is the limit of `Auth::validate`, and an IPv6 address counts with its /64 network. After
+/// twenty wrong passwords for one email from any address, the form takes one more every 3 minutes.
+/// A user with two-factor authentication goes to the challenge, and nobody is logged in yet.
+///
+/// The login counts before the password check, in one atomic step, so parallel logins cannot pass
+/// the limit together. A refused login does not make the lock longer. The right password clears
+/// the count.
 pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
     let email_key = format!("login-email:{}", login.email);
 
-    if let Err(lockout) = rate_limit::check(&email_key, EMAIL_LIMIT).await? {
+    if let Err(lockout) = rate_limit::attempt(&email_key, EMAIL_LIMIT).await? {
         let seconds = lockout.retry_after().as_secs().max(1);
 
         invalid!(email => format!("Too many login attempts. Please try again in {seconds} seconds."));
@@ -52,8 +56,6 @@ pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Res
 
     let checked = auth.validate(&login.email, &login.password).await;
     let Some(user) = checked.map_err(lockout_as_invalid_input)? else {
-        rate_limit::hit(&email_key, EMAIL_LIMIT).await?;
-
         invalid!(email => "These credentials do not match our records.");
     };
 

@@ -183,6 +183,64 @@ async fn twenty_wrong_passwords_from_many_addresses_lock_the_email(app: Applicat
     Ok(())
 }
 
+/// The cache store of the image.
+fn database_cache_app() -> Application {
+    app::testing::configure()
+        .with_envs([("CACHE_STORE", "database")])
+        .create()
+}
+
+#[laravel::test]
+async fn parallel_wrong_passwords_do_not_pass_the_limit_of_the_email(app: Application) -> laravel::Result<()> {
+    try_forty_wrong_passwords_at_one_time(app).await
+}
+
+#[laravel::test(app = database_cache_app)]
+async fn parallel_wrong_passwords_do_not_pass_the_limit_in_the_database(app: Application) -> laravel::Result<()> {
+    try_forty_wrong_passwords_at_one_time(app).await
+}
+
+/// Many requests at one time must not pass the limit for one email together.
+async fn try_forty_wrong_passwords_at_one_time(app: Application) -> laravel::Result<()> {
+    taylor().await?;
+
+    // Forty addresses, so no address is over its own limit.
+    let answers = futures_util::future::join_all((1..=40u8).map(|address| {
+        app.post("/login")
+            .with_ip(std::net::IpAddr::from([203, 0, 113, address]))
+            .json(serde_json::json!({ "email": "taylor@example.com", "password": "wrong" }))
+            .into_future()
+    }))
+    .await;
+
+    let mut checked = 0;
+    for answer in answers {
+        answer.assert_unprocessable();
+        let error = answer.json()["errors"]["email"][0]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        if error == "These credentials do not match our records." {
+            checked += 1;
+        } else {
+            assert!(
+                error.starts_with("Too many login attempts. Please try again in "),
+                "{error}"
+            );
+        }
+    }
+    assert_eq!(checked, 20);
+
+    // The refused requests do not make the lock longer: it ends in less than one hour.
+    app.travel(59.minutes());
+    app.post("/login")
+        .form([("email", "taylor@example.com"), ("password", "secret-password")])
+        .await
+        .assert_redirect_to("/dashboard");
+
+    Ok(())
+}
+
 /// A JSON client gets the lockout as each other refused login: 422 with the message on the email.
 #[laravel::test]
 async fn the_lockout_of_a_json_client_is_422(app: Application) -> laravel::Result<()> {
