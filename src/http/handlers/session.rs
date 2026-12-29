@@ -29,6 +29,7 @@ pub async fn create(session: Session) -> Page {
         "auth/Login",
         props! {
             canResetPassword => true,
+            ssoUrl => sso::login_url(),
             status => session.get::<String>("status"),
         },
     )
@@ -36,29 +37,32 @@ pub async fn create(session: Session) -> Page {
 
 const WRONG: &str = "These credentials do not match our records.";
 
-/// The logins with a wrong password for one email from all addresses each hour, so that many
-/// addresses cannot try passwords for one account.
+/// The wrong passwords for one email from one address each minute. An IPv6 address counts with its
+/// /64 network.
+const ADDRESS_LIMIT: Limit = Limit::per_minute(5);
+
+/// The wrong passwords for one email from all addresses each hour, so that many addresses cannot
+/// try passwords for one account.
 const EMAIL_LIMIT: Limit = Limit::per_hour(20);
 
-/// Logs the user in. Five wrong passwords for one email and one address lock the form for a minute:
-/// this is the limit of `Auth::validate`, and an IPv6 address counts with its /64 network. After
-/// twenty wrong passwords for one email from any address, the form takes one more every 3 minutes.
-/// A user with two-factor authentication goes to the challenge, and nobody is logged in yet.
+/// Logs the user in. Five wrong passwords for one email and one address lock the form for a minute.
+/// After twenty wrong passwords for one email from any address, the form takes one more every 3
+/// minutes. A user with two-factor authentication goes to the challenge, and nobody is logged in yet.
 ///
-/// The login counts before the password check, in one atomic step, so parallel logins cannot pass
-/// the limit together. A refused login does not make the lock longer. The right password clears
-/// the count.
+/// Each login counts before the password check, in one atomic step, so parallel logins cannot pass a
+/// limit together. The address counts first. A login that the address limit refuses does not use the
+/// count of the email, so one address cannot use all the tries of an email at once. A refused login
+/// does not make the lock longer. The correct password clears both counts.
 ///
 /// With single sign-on, only an instance owner can use a password. The correct password of another
 /// user gets the answer and the limits of a wrong one, so the form does not tell who has an account.
+/// `Auth::validate` has a limit too, but it clears its count for each correct password.
 pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
+    let address_key = format!("login-address:{}|{}", login.email, login.request().ip_network());
     let email_key = format!("login-email:{}", login.email);
 
-    if let Err(lockout) = rate_limit::attempt(&email_key, EMAIL_LIMIT).await? {
-        let seconds = lockout.retry_after().as_secs().max(1);
-
-        invalid!(email => format!("Too many login attempts. Please try again in {seconds} seconds."));
-    }
+    count(&address_key, ADDRESS_LIMIT).await?;
+    count(&email_key, EMAIL_LIMIT).await?;
 
     let checked = auth.validate(&login.email, &login.password).await;
     let found = checked.map_err(lockout_as_invalid_input)?;
@@ -66,6 +70,7 @@ pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Res
         invalid!(email => if sso::is_on() { sso::OWNER_ONLY } else { WRONG });
     };
 
+    rate_limit::clear(&address_key).await?;
     rate_limit::clear(&email_key).await?;
 
     if user.has_enabled_two_factor_authentication() {
@@ -79,6 +84,17 @@ pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Res
     auth.login(&user).remember(login.remember).await?;
 
     Ok(Redirect::intended(dashboard::show, ()))
+}
+
+/// Counts one login. Over the limit, the error is on the email.
+async fn count(key: &str, limit: Limit) -> laravel::Result<()> {
+    if let Err(lockout) = rate_limit::attempt(key, limit).await? {
+        let seconds = lockout.retry_after().as_secs().max(1);
+
+        invalid!(email => format!("Too many login attempts. Please try again in {seconds} seconds."));
+    }
+
+    Ok(())
 }
 
 /// `Auth::validate` answers a lockout with 429. Mothtrap answers each refused login with 422, the

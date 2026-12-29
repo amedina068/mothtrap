@@ -77,24 +77,69 @@ async fn only_the_instance_owner_logs_in_with_a_password(app: Application) -> la
     Ok(())
 }
 
-/// The lock of the form comes at the same try for a correct and for a wrong password.
+/// The lock of the form comes at the same try with and without a correct password between the wrong
+/// ones. A count that the correct password clears tells which guess was correct.
 #[laravel::test(app = on)]
 async fn the_correct_password_of_a_member_counts_as_a_wrong_one(app: Application) -> laravel::Result<()> {
     people().await?;
 
-    for email in [MEMBER, NOBODY] {
-        for _ in 0..5 {
+    for guesses in [
+        ["wrong-password"; 7],
+        ["secret-password"; 7],
+        [
+            "wrong-password",
+            "wrong-password",
+            "wrong-password",
+            "secret-password",
+            "wrong-password",
+            "wrong-password",
+            "secret-password",
+        ],
+    ] {
+        for email in [MEMBER, NOBODY] {
+            for (index, password) in guesses.into_iter().enumerate() {
+                let answer = app
+                    .post("/login")
+                    .form([("email", email), ("password", password)])
+                    .await;
+                answer.assert_guest();
+                let locked = error(&answer, "email").unwrap().contains("Too many login attempts");
+                assert_eq!(locked, index >= 5, "{email}: try {index} with {password}");
+            }
+        }
+        // The address and the email can start again.
+        app.travel(2.hours());
+    }
+
+    Ok(())
+}
+
+/// The tries of one address do not stop the owner at another address, and never stop the login with
+/// the identity provider.
+#[laravel::test(app = on)]
+async fn one_address_cannot_lock_the_login_of_another_person(app: Application) -> laravel::Result<()> {
+    let provider = Provider::start();
+    let (owner, member) = people().await?;
+
+    for email in [OWNER, MEMBER] {
+        for _ in 0..40 {
             app.post("/login")
-                .form([("email", email), ("password", "secret-password")])
+                .with_ip(std::net::IpAddr::from([203, 0, 113, 1]))
+                .form([("email", email), ("password", "wrong-password")])
                 .await
                 .assert_guest();
         }
-        let locked = app
-            .post("/login")
-            .form([("email", email), ("password", "secret-password")])
-            .await;
-        assert!(error(&locked, "email").unwrap().contains("Too many login attempts"));
     }
+
+    app.post("/login")
+        .with_ip(std::net::IpAddr::from([198, 51, 100, 9]))
+        .form([("email", OWNER), ("password", "secret-password")])
+        .await
+        .assert_authenticated_as(&owner);
+    provider
+        .log_in(&app, &json!({ "email": MEMBER }))
+        .await
+        .assert_authenticated_as(&member);
 
     Ok(())
 }
