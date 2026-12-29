@@ -83,3 +83,26 @@ export type LinearIntegration = {
     last_error: string | null;
     connected_at: string | null;
 };
+
+/** A team of the Shortcut workspace. */
+export type ShortcutTeam = {
+    id: string;
+    name: string;
+};
+
+/**
+ * The Shortcut connection of the organization. It holds no secret: the token
+ * shows as its last 4 characters only.
+ */
+export type ShortcutIntegration = {
+    workspace: string;
+    /** The person who made the token. Shortcut shows this person as the requester. */
+    member_name: string;
+    token_last4: string;
+    /** Null when a new story has no team. */
+    default_team_id: string | null;
+    teams: ShortcutTeam[];
+    /** Set when Shortcut refused the token, or when APP_KEY cannot read it. */
+    last_error: string | null;
+    connected_at: string | null;
+};

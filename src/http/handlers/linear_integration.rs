@@ -9,13 +9,10 @@
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::actions::linear_integration;
+use crate::actions::{linear_integration, tracker_connection};
 use crate::http::access::OrganizationManager;
-use crate::http::toast_success;
-use crate::models::{OrganizationIntegration, User};
-
-/// The most characters of a Linear API key.
-const MAX_KEY_CHARS: usize = 200;
+use crate::http::{header_secret, toast_success};
+use crate::models::{OrganizationIntegration, TicketProvider, User};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -51,7 +48,7 @@ pub async fn store(
 
 /// `PATCH /integrations/linear`.
 pub async fn update(manager: OrganizationManager, Valid(form): Valid<LinearSettingsForm>) -> laravel::Result<Redirect> {
-    let row = OrganizationIntegration::linear_for(manager.organization.id)
+    let row = OrganizationIntegration::for_provider(manager.organization.id, TicketProvider::Linear)
         .await?
         .or_abort(404)?;
     let api_key = clean_key(form.api_key.as_deref())?;
@@ -64,28 +61,19 @@ pub async fn update(manager: OrganizationManager, Valid(form): Valid<LinearSetti
 
 /// `DELETE /integrations/linear`.
 pub async fn destroy(manager: OrganizationManager) -> laravel::Result<Redirect> {
-    let row = OrganizationIntegration::linear_for(manager.organization.id)
+    let row = OrganizationIntegration::for_provider(manager.organization.id, TicketProvider::Linear)
         .await?
         .or_abort(404)?;
 
-    linear_integration::remove(&row).await?;
+    tracker_connection::remove(&row).await?;
     toast_success("Linear disconnected. The tickets stay in Linear.")?;
 
     Ok(Redirect::back())
 }
 
-/// The trimmed key, or `None` for an empty text. A key must be one line of printable ASCII,
-/// because it goes into an HTTP header.
 fn clean_key(text: Option<&str>) -> laravel::Result<Option<String>> {
-    let key = text.map(str::trim).unwrap_or_default();
-
-    if key.is_empty() {
-        return Ok(None);
+    match header_secret(text) {
+        Ok(key) => Ok(key),
+        Err(_) => invalid!(api_key => "The Linear API key can have letters, numbers and symbols only, with no space."),
     }
-
-    if key.len() > MAX_KEY_CHARS || !key.bytes().all(|byte| byte.is_ascii_graphic()) {
-        invalid!(api_key => "The Linear API key can have letters, numbers and symbols only, with no space.");
-    }
-
-    Ok(Some(key.to_owned()))
 }

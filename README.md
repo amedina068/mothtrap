@@ -53,6 +53,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Suspect commits.** A new issue of a project with a GitHub repository gets up to 3 commits that can be its cause, with the reason for each one (see [GitHub](docs/integrations/github.md#suspect-commits)).
 - **Resolve by commit.** A commit message or a merged pull request with `Fixes MOTH-123` resolves the issue. The GitHub webhook resolves it in the next release, and the next deploy that holds the commit sets the exact release (see [GitHub](docs/integrations/github.md#resolve-by-commit)).
 - **Linear tickets.** Connect Linear with one API key, then create a Linear issue from an issue, or link the URL of a Linear issue (see [Linear](docs/integrations/linear.md)).
+- **Shortcut stories.** Connect Shortcut with one API token, then create a Shortcut story from an issue, or link the URL of a story (see [Shortcut](docs/integrations/shortcut.md)).
 - **Issue states.** Resolve, resolve in the next release, mute and assign. An event for a resolved issue makes a regression. A muted issue is quiet. It comes back by itself, with an alert, when it becomes much more frequent.
 - **Delete and discard.** Delete an issue with its events. "Delete and discard" also stops the storage of its next events: Mothtrap only counts them. The issue list says how many errors are discarded, and one page has a button to stop each discard. The title and the culprit of the error stay on that page until then. A delete with no discard removes them too.
 - **Short issue ids.** Each issue has a short id, for example `MOTH-48213`, with a copy button on the issue page. Search for it in the issue list, or give it to the MCP tools. `MOTHTRAP_ISSUE_PREFIX` changes the prefix.
@@ -1147,6 +1148,12 @@ The webhook needs a public `APP_URL` (see [INSTALL.md](INSTALL.md#a-public-url-f
 
 An owner or an admin pastes one Linear API key on the **Integrations** page and picks the team of new tickets. Then a member creates a Linear issue from an issue, or links the URL of a Linear issue. Linear shows the person who made the key as the author of each ticket. If Linear refuses the key later, admins see **Reconnect Linear**.
 
+## Connect Shortcut
+
+[docs/integrations/shortcut.md](docs/integrations/shortcut.md) is the full guide.
+
+An owner or an admin pastes one Shortcut API token on the **Integrations** page and picks the team of new stories. Then a member creates a Shortcut story from an issue, or links the URL of a story. Shortcut shows the person who made the token as the requester of each story.
+
 ## Install with an AI agent
 
 Paste this prompt into Claude Code, Codex or another agent that has a shell on the server:
@@ -1265,7 +1272,7 @@ docker start mothtrap
 While the container is stopped, the SDKs cannot send events.
 
 > [!CAUTION]
-> Do not lose the `/data` volume. It holds `APP_KEY`. Mothtrap encrypts these values with `APP_KEY`: the sessions, the alert channels, the two-factor secrets of the users, the GitHub App credentials and the Linear API key. Without the key, nobody can read these values again. Then all sessions and setup links stop working, and users with two-factor login cannot log in. You must also set up the channels, GitHub and Linear again.
+> Do not lose the `/data` volume. It holds `APP_KEY`. Mothtrap encrypts these values with `APP_KEY`: the sessions, the alert channels, the two-factor secrets of the users, the GitHub App credentials, the Linear API key and the Shortcut API token. Without the key, nobody can read these values again. Then all sessions and setup links stop working, and users with two-factor login cannot log in. You must also set up the channels, GitHub, Linear and Shortcut again.
 
 With Postgres, also back up the database with `pg_dump`.
 

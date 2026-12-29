@@ -4,9 +4,8 @@
 //!   `https://linear.app/<workspace>/issue/<KEY-n>`, with an optional slug after it.
 //! - [`error_text`] gives the text of a failed call. It holds the provider and the status only.
 
-use reqwest::Url;
-
 use crate::integrations::linear::client::LinearError;
+use crate::integrations::ticket_url;
 
 /// The web host of Linear.
 pub const HOST: &str = "linear.app";
@@ -47,50 +46,30 @@ impl IssueRef {
 
 /// The issue of a Linear URL, or `None`. The query and the fragment do not count.
 pub fn parse_url(text: &str) -> Option<IssueRef> {
-    let url = Url::parse(text.trim()).ok()?;
+    let segments = ticket_url::segments(text, HOST)?;
+    let segments: Vec<&str> = segments.iter().map(String::as_str).collect();
 
-    if url.scheme() != "https"
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.port().is_some()
-        || !url.host_str()?.eq_ignore_ascii_case(HOST)
-    {
-        return None;
+    match segments.as_slice() {
+        [workspace, "issue", identifier] | [workspace, "issue", identifier, _] => {
+            IssueRef::from_identifier(workspace, identifier)
+        }
+        _ => None,
     }
-
-    let mut segments: Vec<&str> = url.path_segments()?.collect();
-
-    if segments.last() == Some(&"") {
-        segments.pop();
-    }
-
-    let (workspace, identifier) = match segments.as_slice() {
-        [workspace, "issue", identifier] | [workspace, "issue", identifier, _] => (*workspace, *identifier),
-        _ => return None,
-    };
-
-    IssueRef::from_identifier(workspace, identifier)
 }
 
 fn build(workspace: &str, team: &str, number: &str) -> Option<IssueRef> {
-    let workspace_ok = (1..=64).contains(&workspace.len())
-        && workspace
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
     let team_ok = (1..=16).contains(&team.len())
         && team.bytes().next().is_some_and(|byte| byte.is_ascii_alphabetic())
         && team.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
 
-    if !workspace_ok || !team_ok || number.len() > 12 || !number.bytes().all(|byte| byte.is_ascii_digit()) {
+    if !team_ok {
         return None;
     }
 
-    let number: u64 = number.parse().ok().filter(|number| *number > 0)?;
-
     Some(IssueRef {
-        workspace: workspace.to_ascii_lowercase(),
+        workspace: ticket_url::workspace(workspace)?,
         team: team.to_ascii_uppercase(),
-        number,
+        number: ticket_url::number(number)?,
     })
 }
 

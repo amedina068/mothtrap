@@ -37,5 +37,6 @@ pub mod source_maps;
 pub mod sso;
 pub mod suspect_commits;
 pub mod token_mask;
+pub mod tracker_targets;
 pub mod two_factor;
 pub mod users;

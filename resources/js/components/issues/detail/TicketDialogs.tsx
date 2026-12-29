@@ -237,8 +237,8 @@ function LinkTicketForm({
             <DialogHeader>
                 <DialogTitle>Link a ticket</DialogTitle>
                 <DialogDescription>
-                    Paste the URL of a GitHub issue or a Linear issue. Mothtrap
-                    saves the link only. It does not change the ticket.
+                    Paste the URL of a ticket in GitHub, Linear or Shortcut.
+                    Mothtrap saves the link only. It does not change the ticket.
                 </DialogDescription>
             </DialogHeader>
             <Field

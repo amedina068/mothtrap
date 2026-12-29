@@ -1,15 +1,19 @@
 //! `GET /integrations`: the GitHub App of the instance, the GitHub installations of the
-//! organization, the count of the projects with a picked repository, and the Linear connection of
-//! the organization. Each member reads the page. The instance owner creates or removes the app. An
-//! owner or an admin of the organization connects or removes an installation and the Linear key. No
-//! prop holds a secret: the Linear key shows as its last 4 characters only.
+//! organization, the count of the projects with a picked repository, and the Linear and the Shortcut
+//! connection of the organization. Each member reads the page. The instance owner creates or removes
+//! the app. An owner or an admin of the organization connects or removes an installation, the Linear
+//! key and the Shortcut token. No prop holds a secret: a key shows as its last 4 characters only.
 
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::integrations::github::app;
-use crate::models::{GithubApp, GithubInstallation, OrganizationIntegration, Role, User};
+use crate::models::{
+    GithubApp, GithubInstallation, LinearConfig, LinearSettings, OrganizationIntegration, Role, ShortcutConfig,
+    ShortcutSettings, TicketProvider, User,
+};
 use crate::queries::repository_links;
 use crate::services::app_url;
 use crate::services::current_organization::Membership;
@@ -34,7 +38,8 @@ pub async fn index(Authenticated(user): Authenticated<User>, membership: Members
             installation_row(installation, web_url)
         })
         .collect();
-    let linear = OrganizationIntegration::linear_for(membership.organization.id).await?;
+    let linear = OrganizationIntegration::for_provider(membership.organization.id, TicketProvider::Linear).await?;
+    let shortcut = OrganizationIntegration::for_provider(membership.organization.id, TicketProvider::Shortcut).await?;
 
     Ok(inertia::render(
         "integrations/Index",
@@ -48,6 +53,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, membership: Members
                 "projects": repository_links::progress(membership.organization.id, user.id, &installations, &apps).await?,
             }),
             linear => linear.as_ref().map(linear_row),
+            shortcut => shortcut.as_ref().map(shortcut_row),
             can => json!({
                 "create_app": user.is_owner,
                 "connect": membership.has_role(Role::Admin),
@@ -73,11 +79,7 @@ fn app_row(github: &GithubApp) -> Value {
 }
 
 fn linear_row(row: &OrganizationIntegration) -> Value {
-    let settings = row.linear_settings();
-    let last_error = match row.read_linear_config() {
-        Ok(_) => row.last_error.clone(),
-        Err(_) => Some("Mothtrap cannot read the stored key. Paste the key again.".to_owned()),
-    };
+    let settings: LinearSettings = row.read_settings();
 
     json!({
         "workspace": row.display_name,
@@ -86,9 +88,41 @@ fn linear_row(row: &OrganizationIntegration) -> Value {
         "key_last4": settings.key_last4,
         "default_team_id": settings.default_team_id,
         "teams": settings.teams,
-        "last_error": last_error,
+        "last_error": last_error::<LinearConfig>(row, TicketProvider::Linear),
         "connected_at": utc::iso_opt(row.created_at),
     })
+}
+
+fn shortcut_row(row: &OrganizationIntegration) -> Value {
+    let settings: ShortcutSettings = row.read_settings();
+    let teams: Vec<Value> = settings
+        .teams
+        .iter()
+        .map(|team| json!({ "id": team.id, "name": team.name }))
+        .collect();
+
+    json!({
+        "workspace": row.display_name,
+        "member_name": settings.member_name,
+        "token_last4": settings.token_last4,
+        "default_team_id": settings.default_team_id,
+        "teams": teams,
+        "last_error": last_error::<ShortcutConfig>(row, TicketProvider::Shortcut),
+        "connected_at": utc::iso_opt(row.created_at),
+    })
+}
+
+/// Why Mothtrap cannot use the key, or `None`. `C` is the config of the provider.
+fn last_error<C: DeserializeOwned>(row: &OrganizationIntegration, provider: TicketProvider) -> Option<String> {
+    if row.read_config::<C>().is_err() {
+        let noun = provider.secret_noun();
+
+        return Some(format!(
+            "Mothtrap cannot read the stored {noun}. Paste the {noun} again."
+        ));
+    }
+
+    row.last_error.clone()
 }
 
 fn installation_row(installation: &GithubInstallation, web_url: &str) -> Value {

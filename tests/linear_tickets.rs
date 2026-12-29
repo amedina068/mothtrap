@@ -6,8 +6,10 @@ mod support;
 
 use std::sync::Arc;
 
-use app::integrations::linear::http::{FakeAnswer, LinearHttp};
-use app::models::{IssueId, IssueTicket, LinearConfig, OrganizationIntegration, Project, Role, User};
+use app::integrations::tracker_http::{FakeAnswer, TrackerHttp};
+use app::models::{
+    IssueId, IssueTicket, LinearConfig, LinearSettings, OrganizationIntegration, Project, Role, TicketProvider, User,
+};
 use laravel::db::{self, Json, col};
 use laravel::http::Method;
 use laravel::model::create;
@@ -24,8 +26,8 @@ fn public_app() -> Application {
         .create()
 }
 
-fn fake_linear(app: &Application) -> Arc<LinearHttp> {
-    app.swap(LinearHttp::fake())
+fn fake_linear(app: &Application) -> Arc<TrackerHttp> {
+    app.swap(TrackerHttp::fake())
 }
 
 fn issue_url(project: &Project, issue: IssueId) -> String {
@@ -84,7 +86,7 @@ async fn connected(organization: &app::models::Organization) -> laravel::Result<
     create!(OrganizationIntegration {
         organization_id: organization.id,
         provider: "linear",
-        config: OrganizationIntegration::encrypt_linear_config(&LinearConfig {
+        config: OrganizationIntegration::encrypt_config(&LinearConfig {
             api_key: KEY.to_owned()
         })?,
         display_name: "Acme Inc",
@@ -141,13 +143,13 @@ async fn an_admin_saves_a_key_that_linear_accepts(app: Application) -> laravel::
     assert_eq!(sent[0].url.as_str(), "https://api.linear.app/graphql");
     assert_eq!(sent[0].header("authorization"), Some(KEY));
 
-    let row = OrganizationIntegration::linear_for(organization.id)
+    let row = OrganizationIntegration::for_provider(organization.id, TicketProvider::Linear)
         .await?
         .expect("the connection is saved");
     assert_eq!(row.display_name, "Acme Inc");
     assert_eq!(row.created_by_user_id, Some(admin.id));
-    assert_eq!(row.read_linear_config().expect("a readable key").api_key, KEY);
-    let settings = row.linear_settings();
+    assert_eq!(row.read_config::<LinearConfig>().expect("a readable key").api_key, KEY);
+    let settings = row.read_settings::<LinearSettings>();
     assert_eq!(settings.default_team_id.as_deref(), Some("team-eng"));
     assert_eq!(settings.url_key, "acme");
     assert_eq!(settings.teams.len(), 2);
@@ -216,7 +218,11 @@ async fn a_key_that_linear_refuses_saves_nothing(app: Application) -> laravel::R
         .assert_invalid(&["default_team_id"])
         .assert_session_missing_input("api_key");
 
-    assert!(OrganizationIntegration::linear_for(organization.id).await?.is_none());
+    assert!(
+        OrganizationIntegration::for_provider(organization.id, TicketProvider::Linear)
+            .await?
+            .is_none()
+    );
     app.get("/integrations")
         .acting_as(&admin)
         .await
@@ -249,10 +255,13 @@ async fn a_member_gets_403_on_the_linear_routes(app: Application) -> laravel::Re
     }
 
     assert!(http.sent().is_empty());
-    let row = OrganizationIntegration::linear_for(organization.id)
+    let row = OrganizationIntegration::for_provider(organization.id, TicketProvider::Linear)
         .await?
         .expect("the row stays");
-    assert_eq!(row.linear_settings().default_team_id.as_deref(), Some("team-eng"));
+    assert_eq!(
+        row.read_settings::<LinearSettings>().default_team_id.as_deref(),
+        Some("team-eng")
+    );
 
     // A member reads the state, with no form.
     app.get("/integrations")
@@ -280,11 +289,14 @@ async fn an_update_with_an_empty_key_keeps_the_stored_key(app: Application) -> l
         .assert_redirect();
 
     assert_eq!(http.sent_to("Viewer")[0].header("authorization"), Some(KEY));
-    let row = OrganizationIntegration::linear_for(organization.id)
+    let row = OrganizationIntegration::for_provider(organization.id, TicketProvider::Linear)
         .await?
         .expect("a row");
-    assert_eq!(row.read_linear_config().expect("a key").api_key, KEY);
-    assert_eq!(row.linear_settings().default_team_id.as_deref(), Some("team-ops"));
+    assert_eq!(row.read_config::<LinearConfig>().expect("a key").api_key, KEY);
+    assert_eq!(
+        row.read_settings::<LinearSettings>().default_team_id.as_deref(),
+        Some("team-ops")
+    );
 
     // A team that Linear does not list.
     app.patch("/integrations/linear")
@@ -304,11 +316,11 @@ async fn an_update_with_an_empty_key_keeps_the_stored_key(app: Application) -> l
         .json(json!({ "api_key": new_key, "default_team_id": "team-eng" }))
         .await
         .assert_redirect();
-    let row = OrganizationIntegration::linear_for(organization.id)
+    let row = OrganizationIntegration::for_provider(organization.id, TicketProvider::Linear)
         .await?
         .expect("a row");
-    assert_eq!(row.read_linear_config().expect("a key").api_key, new_key);
-    assert_eq!(row.linear_settings().key_last4, "9876");
+    assert_eq!(row.read_config::<LinearConfig>().expect("a key").api_key, new_key);
+    assert_eq!(row.read_settings::<LinearSettings>().key_last4, "9876");
     assert!(!raw_config().await?.contains(new_key));
 
     Ok(())
@@ -333,7 +345,11 @@ async fn a_delete_removes_the_connection_and_keeps_the_tickets(app: Application)
         .await
         .assert_redirect();
 
-    assert!(OrganizationIntegration::linear_for(organization.id).await?.is_none());
+    assert!(
+        OrganizationIntegration::for_provider(organization.id, TicketProvider::Linear)
+            .await?
+            .is_none()
+    );
     assert_eq!(IssueTicket::query().count().await?, 1);
     assert!(http.sent().is_empty());
 
@@ -372,8 +388,8 @@ async fn a_create_calls_issue_create_and_attachment_link_url(app: Application) -
     assert_eq!(created.len(), 1);
     assert_eq!(created[0].header("authorization"), Some(KEY));
     assert_eq!(
-        created[0].variables(),
-        &json!({ "input": {
+        created[0].json()["variables"],
+        json!({ "input": {
             "teamId": "team-eng",
             "title": "RuntimeException: Card declined",
             "description": "The body.",
@@ -382,8 +398,8 @@ async fn a_create_calls_issue_create_and_attachment_link_url(app: Application) -
     let linked = http.sent_to("AttachmentLinkURL");
     assert_eq!(linked.len(), 1);
     assert_eq!(
-        linked[0].variables(),
-        &json!({
+        linked[0].json()["variables"],
+        json!({
             "issueId": "issue-uuid-42",
             "url": format!("https://errors.example.com/projects/{}/issues/{issue}", project.id),
             "title": format!("MOTH-{issue}"),
@@ -450,7 +466,7 @@ async fn a_401_from_linear_sets_last_error_and_hides_the_item_from_members(app: 
         )]);
 
     assert_eq!(IssueTicket::query().count().await?, 0);
-    let row = OrganizationIntegration::linear_for(organization.id)
+    let row = OrganizationIntegration::for_provider(organization.id, TicketProvider::Linear)
         .await?
         .expect("a row");
     assert_eq!(row.last_error.as_deref(), Some("Linear refused the key (401)."));
@@ -490,7 +506,7 @@ async fn a_401_from_linear_sets_last_error_and_hides_the_item_from_members(app: 
         .json(json!({ "api_key": "", "default_team_id": "team-eng" }))
         .await
         .assert_redirect();
-    let row = OrganizationIntegration::linear_for(organization.id)
+    let row = OrganizationIntegration::for_provider(organization.id, TicketProvider::Linear)
         .await?
         .expect("a row");
     assert_eq!(row.last_error, None);
@@ -539,7 +555,7 @@ async fn a_rate_limit_a_timeout_and_an_unknown_team_save_nothing(app: Applicatio
 
     assert_eq!(IssueTicket::query().count().await?, 0);
     assert!(http.sent_to("AttachmentLinkURL").is_empty());
-    let row = OrganizationIntegration::linear_for(organization.id)
+    let row = OrganizationIntegration::for_provider(organization.id, TicketProvider::Linear)
         .await?
         .expect("a row");
     assert_eq!(row.last_error, None);
@@ -557,7 +573,7 @@ async fn a_create_with_no_linear_connection_is_refused(app: Application) -> lara
         .acting_as(&member)
         .json(ticket_form())
         .await
-        .assert_invalid_messages(&[("provider", "Connect GitHub or Linear on the Integrations page.")]);
+        .assert_invalid_messages(&[("provider", "Connect a ticket tracker on the Integrations page.")]);
     assert!(http.sent().is_empty());
 
     Ok(())
@@ -605,7 +621,7 @@ async fn a_link_saves_a_linear_issue_url(app: Application) -> laravel::Result<()
             .await
             .assert_invalid_messages(&[(
                 "url",
-                "Paste the URL of a GitHub issue or a Linear issue, for example https://github.com/acme/shop/issues/57.",
+                "Paste the URL of a ticket in GitHub, Linear or Shortcut, for example https://github.com/acme/shop/issues/57.",
             )]);
     }
 

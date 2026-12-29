@@ -129,7 +129,7 @@ describe('TicketMenu', () => {
         expect(
             screen.getAllByRole('menuitem').map((item) => item.textContent),
         ).toEqual([
-            'Connect GitHub or Linear Open the Integrations page',
+            'Connect a ticket tracker Open the Integrations page',
             'Link a ticket Paste the URL of a ticket that exists',
         ]);
         expect(

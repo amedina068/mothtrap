@@ -1,16 +1,16 @@
 //! The GraphQL calls to Linear. Each call goes to the fixed endpoint [`ENDPOINT`] through the
-//! [`LinearHttp`] service, with the header `Authorization: <api key>`.
+//! [`TrackerHttp`] service, with the header `Authorization: <api key>`.
 //!
 //! Linear can answer a refused key with `401`, or with `400` or `200` and an error of the type
 //! `AUTHENTICATION_ERROR`. Both give [`LinearError::Unauthorized`]. A log line or an error text holds
 //! the operation and the status only. Never the key, a body or an answer.
 
-use reqwest::Url;
+use reqwest::{Method, Url};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::integrations::linear::http::{LinearHttp, LinearRequest, TransportError};
+use crate::integrations::tracker_http::{TrackerHttp, TrackerRequest, TransportError};
 use crate::models::LinearTeam;
 
 /// The only Linear endpoint. It is fixed, so there is no SSRF path.
@@ -148,26 +148,24 @@ pub async fn link_url(api_key: &str, issue_id: &str, url: &str, title: &str) -> 
 /// One GraphQL call. It reads `data`, or maps `errors` and the status to a [`LinearError`].
 async fn graphql<T: DeserializeOwned>(
     api_key: &str,
-    operation: &str,
+    operation: &'static str,
     query: &str,
     variables: Value,
 ) -> Result<T, LinearError> {
-    let http = laravel::resolve::<LinearHttp>()
+    let http = laravel::resolve::<TrackerHttp>()
         .await
         .map_err(|_| LinearError::Connection)?;
     let url = Url::parse(ENDPOINT).map_err(|_| LinearError::Connection)?;
     let response = http
-        .send(LinearRequest {
+        .send(TrackerRequest {
+            operation,
+            method: Method::POST,
             url,
             headers: vec![
-                ("authorization".to_owned(), api_key.to_owned()),
-                ("content-type".to_owned(), "application/json".to_owned()),
-                (
-                    "user-agent".to_owned(),
-                    crate::integrations::github::client::user_agent(),
-                ),
+                ("authorization", api_key.to_owned()),
+                ("user-agent", crate::integrations::github::client::user_agent()),
             ],
-            body: json!({ "operationName": operation, "query": query, "variables": variables }),
+            body: Some(json!({ "operationName": operation, "query": query, "variables": variables })),
         })
         .await
         .map_err(|error| match error {

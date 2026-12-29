@@ -56,7 +56,8 @@ pub use issue_ticket::{IssueTicket, TicketProvider};
 pub use notification_channel::NotificationChannel;
 pub use organization::{Organization, OrganizationUser};
 pub use organization_integration::{
-    ConfigUnreadable, LINEAR, LinearConfig, LinearSettings, LinearTeam, OrganizationIntegration,
+    ConfigUnreadable, LinearConfig, LinearSettings, LinearTeam, OrganizationIntegration, ShortcutConfig,
+    ShortcutSettings, ShortcutTeam,
 };
 pub use organization_invitation::OrganizationInvitation;
 pub use passkey::Passkey;

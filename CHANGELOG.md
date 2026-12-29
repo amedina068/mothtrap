@@ -11,6 +11,7 @@ The next upgrade adds one migration. It adds the column `projects.is_restricted`
 ### Added
 
 - **Access to projects by team.** An owner or an admin makes teams on the Members page. In the settings of a project, **Who can see this project** limits the project to some teams. The owners and the admins see each project. For the other members, the project does not exist in the dashboard, the REST API, the MCP server and the client CLI. By default, each member sees each project, as before. The alerts still go to the channels of the project (see [Restrict a project to some teams](README.md#restrict-a-project-to-some-teams)).
+- **Shortcut stories.** An owner or an admin pastes one Shortcut API token on the Integrations page and picks the team of new stories. Then a member creates a story from an issue, or links the URL of a story. The story is a bug with a link back to the issue. The new guide is [docs/integrations/shortcut.md](docs/integrations/shortcut.md). The tests use a fake Shortcut. We did not test it with a real workspace.
 
 ### Changed
 
