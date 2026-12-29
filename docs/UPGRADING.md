@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, from v0.10 to v0.11, from v0.11 to v0.12, from v0.12 to v0.13, and from v0.13 to v0.14. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, from v0.10 to v0.11, from v0.11 to v0.12, from v0.12 to v0.13, from v0.13 to v0.14, and from v0.14 to v0.15. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -391,3 +391,27 @@ v0.13.0 and older versions filtered a private key with its END line. They stored
 - **Queued mail.** The mail for a password reset and the notice to the old address keep their 3 tries, with waits of 10 s and 60 s.
 - **`APP_LOCALE`.** Mothtrap is only in English. If an old env file sets `APP_LOCALE`, the line has no effect.
 - **API tokens, two-factor codes, channels and queued jobs.** They keep working with no change.
+
+## From v0.14 to v0.15
+
+v0.15.0 has no breaking change in the ingest, the REST API or MCP. The SDKs that you have continue to work. It adds no app variable, and the spool format does not change.
+
+The upgrade adds one migration. It adds the column `projects.is_restricted` and the empty table `project_team`, and changes no old row. The ingest waits for this migration.
+
+Before the upgrade, back up the data. For `docker run` and the installer, read [Backup](../README.md#backup). For Docker Compose, do the steps of [Upgrade with Docker Compose](#upgrade-with-docker-compose) with these values: `0.15.0` for the new version, `0.14.0` for the old version, and `mothtrap-0.14` for the name of the backup files.
+
+- **Access to projects by team.** After the upgrade, each member sees each project, as before. To limit a project, read [Restrict a project to some teams](../README.md#restrict-a-project-to-some-teams).
+- **More errors of crawlers.** v0.14 stored the first error of Googlebot and dropped the others as duplicates. v0.15 stores each different error, so you can get new issues and alerts for errors that are not new. To ignore one of them, mute the issue.
+- **Shortcut and Jira.** They are off until an owner or an admin connects them on the **Integrations** page. Read [docs/integrations/shortcut.md](integrations/shortcut.md) and [docs/integrations/jira.md](integrations/jira.md).
+
+### Return to v0.14.0
+
+v0.14.0 starts on a database that v0.15.0 used. We tested this on SQLite only. Set `MOTHTRAP_VERSION=0.14.0` and start the container again. These things change:
+
+- **CAUTION: v0.14.0 does not know the restricted projects. Each member of the organization sees them again.** If a project is confidential, remove the members who must not see it from the organization before you return.
+- The tickets of Shortcut and Jira stay on the issues as links. v0.14.0 cannot create new ones.
+- v0.14.0 drops the errors of Googlebot as duplicates again.
+
+To get the state from before the upgrade, use the backup, as in [Return to v0.13.0](#return-to-v0130). You then lose the events and the changes from after the backup.
+
+Read the v0.15.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
