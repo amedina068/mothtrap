@@ -27,6 +27,7 @@ pub mod prune_events;
 pub mod purge_issues;
 pub mod source_maps;
 pub mod sso_login;
+pub mod teams;
 pub mod two_factor;
 pub mod unmute_issues;
 pub mod update_project;

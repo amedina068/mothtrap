@@ -4,7 +4,7 @@
 use laravel::db;
 use laravel::model::update;
 
-use crate::actions::last_owner;
+use crate::actions::{last_owner, teams};
 use crate::models::{Organization, OrganizationId, OrganizationUser, Role, UserId};
 use crate::support::{names, transaction};
 
@@ -16,7 +16,8 @@ pub async fn rename_organization(organization: &mut Organization, name: &str) ->
     .await
 }
 
-/// Gives `member_id` the role `role`. A change to owner needs no guard, because it adds an owner.
+/// Gives `member_id` the role `role`. A change to owner needs no guard, because it adds an owner. An
+/// admin who becomes a member loses the restricted projects of the other teams.
 pub async fn change_role(organization_id: OrganizationId, member_id: UserId, role: Role) -> laravel::Result<()> {
     transaction::write(async move |_| {
         if role != Role::Owner {
@@ -29,13 +30,13 @@ pub async fn change_role(organization_id: OrganizationId, member_id: UserId, rol
             .role(role)
             .await?;
 
-        Ok(())
+        teams::unassign_lost_access(organization_id).await
     })
     .await
 }
 
-/// Removes `member_id` from the organization. The member keeps no assigned issues in the projects
-/// of this organization.
+/// Removes `member_id` from the organization and from its teams. The member keeps no assigned issues
+/// in the projects of this organization.
 pub async fn remove(organization_id: OrganizationId, member_id: UserId) -> laravel::Result<()> {
     transaction::write(async move |_| {
         last_owner::guard_member_change(organization_id, member_id).await?;
@@ -44,6 +45,7 @@ pub async fn remove(organization_id: OrganizationId, member_id: UserId) -> larav
             .filter(OrganizationUser::organization_id.eq(organization_id) & OrganizationUser::user_id.eq(member_id))
             .delete()
             .await?;
+        teams::leave_all(organization_id, member_id).await?;
 
         db::query!(
             "UPDATE issues SET assigned_user_id = NULL WHERE assigned_user_id = {member_id} \

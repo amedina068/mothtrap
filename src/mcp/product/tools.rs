@@ -19,10 +19,7 @@ use crate::mcp::ToolOutput;
 use crate::mcp::args::invalid_arguments;
 use crate::mcp::args::{Args, Rule};
 use crate::mcp::text::{Cleaner, LIST_TEXT_CHARS, json_chars, truncated};
-use crate::models::{
-    Event, Issue, IssueComment, IssueId, IssueStatus, MuteCondition, OrganizationId, OrganizationUser, Project,
-    ProjectId, Release,
-};
+use crate::models::{Event, Issue, IssueComment, IssueId, IssueStatus, MuteCondition, Project, ProjectId, Release};
 use crate::queries::issue_search::{self, API_PARAMETERS, IssueFilters, QueryParams};
 use crate::queries::{deploys, issue_detail, issue_history, keyset_pages, release_summary};
 use crate::services::api_tokens::ApiToken;
@@ -177,11 +174,9 @@ async fn list_projects(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Too
         return Ok(output);
     }
 
-    let roles = OrganizationUser::roles_of_user(token.user.id).await?;
-    let organizations: Vec<OrganizationId> = roles.keys().copied().collect();
     let builder = db::table("projects")
         .select(["projects.*"])
-        .filter(col("projects.organization_id").is_in(organizations))
+        .filter(project_access::visible_to(token.user.id))
         .filter(col("projects.deleted_at").is_null());
     let Ok(page) = Keyset::new([Order::integer("projects.id", "id", false)])
         .paginate::<Project>(builder, per_page(args), args.str("cursor"), |project| {
@@ -595,9 +590,8 @@ async fn get_event(token: &ApiToken, args: &Args<'_>) -> laravel::Result<ToolOut
     let Ok(uuid) = event_id.parse::<Uuid>() else {
         return Ok(not_found());
     };
-    let organizations = projects::organization_ids(token.user.id).await?;
     let project_ids: Vec<ProjectId> = Project::query()
-        .filter(Project::organization_id.is_in(organizations) & Project::is_live())
+        .filter(project_access::visible_to(token.user.id) & Project::is_live())
         .pluck(Project::id)
         .await?;
     let event = Event::query()
@@ -768,7 +762,7 @@ async fn assign_issue(token: &ApiToken, args: &Args<'_>) -> laravel::Result<Tool
     let assignee_id = if email.is_empty() {
         args.i64("assignee_id")
     } else {
-        match member_by_email(project.organization_id, email).await? {
+        match member_by_email(project.id, email).await? {
             Some(id) => Some(id.get()),
             None => return Ok(invalid_arguments(NOT_A_MEMBER)),
         }

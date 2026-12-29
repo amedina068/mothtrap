@@ -5,6 +5,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import Index from '@/pages/members/Index';
 import { setPageProps } from '@/test/inertia-mock';
 import type { InvitationRow, MemberRow } from '@/types/members';
+import type { TeamRow } from '@/types/teams';
 
 type VisitOptions = {
     data?: Record<string, unknown>;
@@ -33,14 +34,14 @@ vi.mock('@inertiajs/react', async () => {
             ) => inertia.visits.push({ ...route, options }),
         },
         // The invite form. A submit is a visit with the form data.
-        useForm: <T extends Record<string, string>>(initial: T) => {
+        useForm: <T extends Record<string, unknown>>(initial: T) => {
             const [data, setAll] = useState(initial);
 
             return {
                 data,
                 errors: {},
                 processing: false,
-                setData: (key: string, value: string) =>
+                setData: (key: string, value: unknown) =>
                     setAll((current) => ({ ...current, [key]: value })),
                 reset: () => {},
                 submit: (
@@ -107,11 +108,13 @@ function renderPage(
     members: MemberRow[],
     can = { manage: true, manageOwners: true },
     invitations: InvitationRow[] = [],
+    teams: TeamRow[] = [],
 ): void {
     render(
         <Index
             members={members}
             invitations={invitations}
+            teams={teams}
             roles={['owner', 'admin', 'member']}
             can={can}
         />,
@@ -505,5 +508,110 @@ describe('the name of the organization', () => {
         expect(
             screen.queryByLabelText('Organization name'),
         ).not.toBeInTheDocument();
+    });
+});
+
+describe('the teams', () => {
+    const payments: TeamRow = {
+        id: 5,
+        name: 'Payments',
+        member_ids: [3, 2],
+        projects: ['Checkout', 'Billing'],
+    };
+    const mobile: TeamRow = {
+        id: 6,
+        name: 'Mobile',
+        member_ids: [],
+        projects: [],
+    };
+    const everyone = { manage: true, manageOwners: true };
+
+    it('shows the people and the restricted projects of each team', () => {
+        renderPage([ana, ben, cleo], everyone, [], [mobile, payments]);
+
+        expect(row('Payments')).toHaveTextContent('Ben Example, Cleo Example');
+        expect(row('Payments')).toHaveTextContent(
+            'Restricted projects: Checkout, Billing',
+        );
+        expect(row('Mobile')).toHaveTextContent('No people yet.');
+        expect(row('Mobile')).toHaveTextContent('No restricted project.');
+    });
+
+    it('hides the teams from a member', () => {
+        renderPage([ana, cleo], { manage: false, manageOwners: false });
+
+        expect(
+            screen.queryByRole('heading', { name: 'Teams' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('makes a team with the people that the user selects', () => {
+        renderPage([ana, ben, cleo], everyone);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Make a team' }));
+        const dialog = within(screen.getByRole('dialog'));
+        fireEvent.change(dialog.getByLabelText('Name'), {
+            target: { value: 'Search' },
+        });
+        fireEvent.click(dialog.getByRole('checkbox', { name: /Cleo/ }));
+        fireEvent.click(dialog.getByRole('button', { name: 'Make the team' }));
+
+        expect(inertia.visits).toHaveLength(1);
+        expect(inertia.visits[0]).toMatchObject({
+            url: '/teams',
+            method: 'post',
+            options: { data: { name: 'Search', member_ids: [3] } },
+        });
+    });
+
+    it('starts the form of each team with its saved values', () => {
+        renderPage([ana, ben, cleo], everyone, [], [mobile, payments]);
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Edit the team Payments' }),
+        );
+        let dialog = within(screen.getByRole('dialog'));
+        expect(dialog.getByLabelText('Name')).toHaveValue('Payments');
+        expect(dialog.getByRole('checkbox', { name: /Ben/ })).toBeChecked();
+        expect(dialog.getByRole('checkbox', { name: /Ana/ })).not.toBeChecked();
+        fireEvent.click(dialog.getByRole('checkbox', { name: /Ben/ }));
+        fireEvent.click(dialog.getByRole('button', { name: 'Save the team' }));
+
+        expect(inertia.visits[0]).toMatchObject({
+            url: '/teams/5',
+            method: 'patch',
+            options: { data: { name: 'Payments', member_ids: [3] } },
+        });
+        act(() => inertia.visits[0]!.options.onSuccess?.());
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Edit the team Mobile' }),
+        );
+        dialog = within(screen.getByRole('dialog'));
+        expect(dialog.getByLabelText('Name')).toHaveValue('Mobile');
+        expect(
+            dialog.getByRole('checkbox', { name: /Cleo/ }),
+        ).not.toBeChecked();
+    });
+
+    it('names the projects that the people lose before a delete', () => {
+        renderPage([ana, ben, cleo], everyone, [], [payments]);
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Delete the team Payments' }),
+        );
+        const dialog = screen.getByRole('alertdialog');
+        expect(dialog).toHaveTextContent(
+            'They can no longer see Checkout, Billing, unless another of their teams can.',
+        );
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Delete the team' }),
+        );
+
+        expect(inertia.visits[0]).toMatchObject({
+            url: '/teams/5',
+            method: 'delete',
+        });
     });
 });

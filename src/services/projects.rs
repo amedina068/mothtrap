@@ -18,7 +18,7 @@ use crate::models::{
     Issue, IssueStatus, KeyKind, KeyScope, KeyValue, Organization, OrganizationId, Project, ProjectId, ProjectKey,
     User, UserId,
 };
-use crate::services::project_urls;
+use crate::services::{project_access, project_urls};
 use crate::support::utc::iso8601;
 
 /// A platform name, for example php, javascript or python.
@@ -229,20 +229,20 @@ pub async fn keys(project: &Project) -> laravel::Result<Vec<Value>> {
 /// A project by id, by slug, or by `organization-slug/project-slug`. A slug that two
 /// organizations use gives the oldest project. A project with a delete in progress is not found.
 pub async fn find(reference: &str) -> laravel::Result<Option<Project>> {
-    find_among(reference, None).await
+    Ok(matches_among(reference, None).await?.into_iter().next())
 }
 
-/// The live projects of the organizations where the user is a member now.
+/// The live projects that the user can open now.
 pub async fn of_user(user_id: UserId) -> laravel::Result<Vec<Project>> {
     Project::query()
-        .filter(Project::organization_id.is_in(organization_ids(user_id).await?))
-        .filter(Project::deleted_at.is_null())
+        .filter(project_access::visible_to(user_id) & Project::is_live())
         .order_by(Project::id)
         .get()
         .await
 }
 
-/// The ids of the organizations where the user is a member.
+/// The ids of the organizations where the user is a member. For the projects of a user, use
+/// `project_access::visible_to`: a member does not see each project of the organization.
 pub async fn organization_ids(user_id: UserId) -> laravel::Result<Vec<OrganizationId>> {
     db::table("organization_user")
         .filter(col("user_id").eq(user_id))
@@ -250,25 +250,16 @@ pub async fn organization_ids(user_id: UserId) -> laravel::Result<Vec<Organizati
         .await
 }
 
-pub(crate) async fn find_among(
-    reference: &str,
-    organizations: Option<Vec<OrganizationId>>,
-) -> laravel::Result<Option<Project>> {
-    Ok(matches_among(reference, organizations).await?.into_iter().next())
-}
-
 /// Each live project that the reference names, oldest first. An id and an
 /// `organization-slug/project-slug` name one project at most. A slug names one project in each
-/// organization that has it. A reference of digits is always an id.
-pub(crate) async fn matches_among(
-    reference: &str,
-    organizations: Option<Vec<OrganizationId>>,
-) -> laravel::Result<Vec<Project>> {
+/// organization that has it. A reference of digits is always an id. With a `viewer`, only the
+/// projects that this user can open count. `None` is the operator of the instance.
+pub(crate) async fn matches_among(reference: &str, viewer: Option<UserId>) -> laravel::Result<Vec<Project>> {
     let reference = reference.trim();
     let mut condition = Project::is_live();
 
-    if let Some(organizations) = organizations {
-        condition &= Project::organization_id.is_in(organizations);
+    if let Some(viewer) = viewer {
+        condition &= project_access::visible_to(viewer);
     }
 
     if !reference.is_empty() && reference.bytes().all(|byte| byte.is_ascii_digit()) {

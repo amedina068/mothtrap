@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+The next upgrade adds one migration. It adds the column `projects.is_restricted` and the empty table `project_team`, and changes no old row.
+
+### Added
+
+- **Access to projects by team.** An owner or an admin makes teams on the Members page. In the settings of a project, **Who can see this project** limits the project to some teams. The owners and the admins see each project. For the other members, the project does not exist in the dashboard, the REST API, the MCP server and the client CLI. By default, each member sees each project, as before. The alerts still go to the channels of the project (see [Restrict a project to some teams](README.md#restrict-a-project-to-some-teams)).
+
+### Changed
+
+- The list of possible assignees, `GET /api/v1/projects/{project}/members` and the MCP tool `get-project` give only the members who can see the project. For a project with no restriction, the list does not change.
+- The error of an assignee with no access is now "The assignee must be a member who can open the project." Before, it was "The assignee must be a member of the organization of the project."
+
 ## [0.14.0] - 2026-12-28
 
 Mothtrap v0.14.0 adds single sign-on with OpenID Connect. The issue list shows at once which errors came back, and the page of a release shows its errors. An error of an inline script makes one issue, not one for each page. The filter finds more private keys before it stores an event.

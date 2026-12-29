@@ -1544,7 +1544,7 @@ async fn assign_issue_finds_a_member_of_the_organization_and_can_unassign(app: A
         assert_eq!(result.data()["error"]["code"], "invalid_arguments");
         assert_eq!(
             result.data()["error"]["message"],
-            "The assignee must be a member of the organization of the project."
+            "The assignee must be a member who can open the project."
         );
     }
 

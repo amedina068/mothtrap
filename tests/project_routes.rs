@@ -1,11 +1,13 @@
 //! A sweep of the route table: each `/projects/{project}` route of the web and each project or
-//! issue route of the REST API answers 404 to a user of another organization. The API sweep sends
+//! issue route of the REST API answers 404 to a user of another organization, and to a member of the
+//! organization who is not in a team of the restricted project. The API sweep sends
 //! each path form: the project id, slug and `organization%2Fslug`, and the issue id and short id. A
 //! new route that forgets the access check fails this test.
 
 mod support;
 
-use app::models::{AlertRule, Environment, IssueTicket, Organization, ProjectKey, Release, Role};
+use app::actions::teams;
+use app::models::{AlertRule, Environment, IssueTicket, Organization, Project, ProjectKey, Release, Role, User};
 use app::services::api_tokens::{
     self, ISSUES_DELETE, ISSUES_READ, ISSUES_WRITE, PROJECTS_READ, PROJECTS_WRITE, RELEASES_READ, RELEASES_WRITE,
 };
@@ -29,6 +31,29 @@ async fn each_project_route_answers_404_to_another_organization(app: Application
     // The outsider is an owner, so a role that is too low is never the cause of the answer.
     let (outsider, _, _) = workspace(Role::Owner).await?;
     let (_, _, project) = workspace(Role::Owner).await?;
+
+    sweep_the_web(&app, &outsider, &project).await
+}
+
+#[laravel::test]
+async fn each_project_route_answers_404_to_a_member_of_another_team(app: Application) -> laravel::Result<()> {
+    let (_, organization, project) = workspace(Role::Owner).await?;
+    let member = member_of(&organization, Role::Member).await?;
+    restrict_to_another_team(&organization, &project).await?;
+
+    sweep_the_web(&app, &member, &project).await
+}
+
+/// Restricts the project to a team with one other member.
+async fn restrict_to_another_team(organization: &Organization, project: &Project) -> laravel::Result<()> {
+    let other = member_of(organization, Role::Member).await?;
+    let team = teams::create(organization, "Payments", &[other.id]).await?;
+
+    teams::set_project_access(project, true, &[team.id]).await
+}
+
+/// Each `/projects/{project}` route answers 404 to the outsider.
+async fn sweep_the_web(app: &Application, outsider: &User, project: &Project) -> laravel::Result<()> {
     let issue = create_issue(project.id, NewIssue::default()).await?;
     add_environment(project.id, "production", false).await?;
     let key = ProjectKey::query()
@@ -96,7 +121,7 @@ async fn each_project_route_answers_404_to_another_organization(app: Application
             let method = Method::from_bytes(method.as_bytes()).expect("a route method");
             let request = app
                 .request(method.clone(), &uri)
-                .acting_as(&outsider)
+                .acting_as(outsider)
                 .with_session(json!({ "auth.password_confirmed_at": confirmed_at }));
             let request = if method == Method::GET {
                 request
@@ -108,7 +133,7 @@ async fn each_project_route_answers_404_to_another_organization(app: Application
             assert_eq!(
                 response.status(),
                 StatusCode::NOT_FOUND,
-                "{method} {uri} must answer 404 to a user of another organization"
+                "{method} {uri} must answer 404 to a user with no access"
             );
             checked.push(format!("{method} {}", route.uri));
         }
@@ -132,6 +157,29 @@ async fn each_api_project_and_issue_route_answers_404_to_another_organization(ap
     })
     .await?;
     let outsider = member_of(&outsider_organization, Role::Owner).await?;
+    let (_, organization, project) = workspace(Role::Owner).await?;
+
+    sweep_the_api(&app, &outsider, &organization, &project).await
+}
+
+#[laravel::test]
+async fn each_api_project_and_issue_route_answers_404_to_a_member_of_another_team(
+    app: Application,
+) -> laravel::Result<()> {
+    let (_, organization, project) = workspace(Role::Owner).await?;
+    let member = member_of(&organization, Role::Member).await?;
+    restrict_to_another_team(&organization, &project).await?;
+
+    sweep_the_api(&app, &member, &organization, &project).await
+}
+
+/// Each project and issue route of the REST API answers 404 to a token of the outsider.
+async fn sweep_the_api(
+    app: &Application,
+    outsider: &User,
+    organization: &Organization,
+    project: &Project,
+) -> laravel::Result<()> {
     let abilities = [
         ISSUES_READ,
         ISSUES_WRITE,
@@ -142,11 +190,10 @@ async fn each_api_project_and_issue_route_answers_404_to_another_organization(ap
         RELEASES_WRITE,
     ]
     .map(str::to_owned);
-    let token = api_tokens::create_token(&outsider, "sweep", &abilities, None)
+    let token = api_tokens::create_token(outsider, "sweep", &abilities, None)
         .await?
         .expect("a valid token request")
         .plain_text;
-    let (_, organization, project) = workspace(Role::Owner).await?;
     let issue = create_issue(project.id, NewIssue::default()).await?;
     let (_, event) = create_event(issue, fixture("message-only")).await?;
     let release = create!(Release {
@@ -222,7 +269,7 @@ async fn each_api_project_and_issue_route_answers_404_to_another_organization(ap
                 assert_eq!(
                     response.status(),
                     StatusCode::NOT_FOUND,
-                    "{method} {uri} must answer 404 to a token of another organization"
+                    "{method} {uri} must answer 404 to a token with no access"
                 );
                 checked.push(format!("{method} {uri}"));
             }

@@ -1,5 +1,6 @@
 //! `get-project` and `create-alert-rule` of the product MCP server.
 
+use app::actions::teams;
 use app::models::{AlertRule, NotificationChannel, Organization, OrganizationUser, Project, Role, SignalKind, User};
 use laravel::db::{self, values};
 use laravel::model::{create, update};
@@ -783,6 +784,72 @@ async fn parallel_calls_add_one_rule(app: Application) -> laravel::Result<()> {
     }
 
     assert_eq!(count("alert_rules").await?, 22);
+
+    Ok(())
+}
+
+/// A restricted project of another team is the same as no project for each tool. The sweep reads the
+/// tool list, so a new tool that forgets the access check fails this test.
+#[laravel::test]
+async fn a_restricted_project_does_not_exist_for_a_member_of_another_team(app: Application) -> laravel::Result<()> {
+    let Shop {
+        organization,
+        project,
+        issue,
+        ..
+    } = shop().await?;
+    let (_, event) = create_event(issue, fixture("message-only")).await?;
+    let member = member_of(&organization, Role::Member).await?;
+    let team = teams::create(&organization, "Payments", &[]).await?;
+    let bearer = token(&member, &["*"]).await?;
+    let tools: Value = serde_json::from_str(include_str!("../../resources/mcp/product-tools.json"))?;
+    let arguments = json!({
+        "project": project.slug,
+        "issue_id": issue,
+        "event_id": event,
+        "body": "A comment",
+        "release": "1.0.0",
+        "trigger": "new_issue",
+        "assignee_id": null,
+    });
+
+    assert_eq!(
+        data(&app, &bearer, "list-projects", json!({})).await["data"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+    teams::set_project_access(&project, true, &[team.id]).await?;
+
+    for tool in tools.as_array().expect("a tool list") {
+        let name = tool["name"].as_str().expect("a tool name");
+        let properties = tool["inputSchema"]["properties"].as_object();
+        let given: serde_json::Map<String, Value> = arguments
+            .as_object()
+            .expect("the arguments")
+            .iter()
+            .filter(|(key, _)| properties.is_some_and(|properties| properties.contains_key(*key)))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        let needs_a_record = tool["inputSchema"]["required"].is_array();
+        let call = call(
+            &app,
+            &bearer,
+            name,
+            if needs_a_record {
+                Value::Object(given)
+            } else {
+                json!({})
+            },
+        )
+        .await;
+
+        if needs_a_record {
+            assert!(code(&call).ends_with("_not_found"), "{name}: {}", call.text);
+        } else {
+            assert_eq!(call.data()["data"], json!([]), "{name}: {}", call.text);
+        }
+    }
 
     Ok(())
 }

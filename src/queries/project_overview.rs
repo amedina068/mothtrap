@@ -6,7 +6,7 @@
 use serde::Serialize;
 
 use crate::alerts::senders::ChannelType;
-use crate::models::{NotificationChannel, OrganizationId, ProjectId, Role, UserId};
+use crate::models::{NotificationChannel, OrganizationId, Project, ProjectId, Role, UserId};
 use crate::queries::event_losses::{self, Loss};
 use crate::queries::{channels, discarded_groups, members as organization_members};
 use crate::services::{mail_health, projects};
@@ -46,9 +46,9 @@ pub struct Member {
     pub role: Role,
 }
 
-/// The members of the organization, in name order.
-pub async fn members(organization_id: OrganizationId) -> laravel::Result<Vec<Member>> {
-    Ok(organization_members::members(organization_id, false)
+/// The members who can open the project, in name order.
+pub async fn members(project: &Project) -> laravel::Result<Vec<Member>> {
+    Ok(organization_members::of_project(project)
         .await?
         .into_iter()
         .map(|member| Member {

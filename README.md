@@ -66,6 +66,7 @@ The screenshots show the demo data of `mothtrap demo`.
 - **Storm protection.** One issue that repeats does not hide the other errors. After 100 events of one issue in one minute, Mothtrap counts the next events but does not store their details, and they do not use the rate limit. Each project can change or turn off this limit. When the server loses events, the issue list says how many, why and what to do. An alert storm sends 10 alerts and then one message with the count of the others and the most severe issues.
 - **Retention.** Mothtrap removes old events after the retention period of the project (90 days by default). The issues and their counters stay.
 - **Roles.** One organization with the owner, admin and member roles, and API tokens. There is no public sign-up. New users join by invitation (see "Add users").
+- **Teams.** Each member sees each project by default. You can restrict a project to some teams (see [Restrict a project to some teams](#restrict-a-project-to-some-teams)).
 - **Single sign-on.** Members log in with OpenID Connect, for example with Google Workspace, Microsoft Entra ID, Okta or Keycloak. The instance owner keeps a password for an emergency (see [Single sign-on](docs/sso.md)).
 - **Agent-first.** Each Mothtrap command accepts `--json`. An MCP server lets Claude Code, Codex or Cursor read an issue and its stack trace, and resolve the issue. A client CLI for your computer triages the errors, records deploys and installs the agent skills. Install it with one command (see [Client CLI (on your computer)](#client-cli-on-your-computer)).
 
@@ -75,7 +76,6 @@ Mothtrap does not have these features:
 
 - Cron monitors (check-ins) and user feedback.
 - Ticket creation in Jira and GitLab.
-- Access to projects by team. Each member of the organization sees all its projects.
 - An audit log of the dashboard, and a rule that makes two-factor login necessary for all members.
 - Notification settings for each user, and a digest email.
 - Tracing, log storage and uptime checks.
@@ -1020,6 +1020,23 @@ Mothtrap has no public sign-up. The setup page creates the owner. After that, `/
 A new invitation for the same email replaces the open one. On the Members page, you can remove an open invitation, change a role or remove a member.
 
 The `invite-user` tool of the instance-admin MCP server makes the same invitation. It first returns a preview. After you approve it, the agent calls the tool again with `confirm: true`. Then the tool returns the link, and it can also send the link through the mailer of the app.
+
+### Restrict a project to some teams
+
+Each member of the organization sees each project by default. To limit a project to some people:
+
+1. As an owner or an admin, open **Members**. Under **Teams**, click **Make a team** and select the people.
+2. Open the settings of the project. Under **Who can see this project**, select **Only some teams can see this project**.
+3. Select the teams. Then click **Save the access**.
+
+A person can be in many teams, and a project can have many teams. To give two people of one team different projects, put one of them in a second team.
+
+- The owners and the admins see each project.
+- For the other members, the project does not exist. The dashboard, the REST API, the MCP server and the client CLI do not show it.
+- A person who loses a project also loses the assigned issues of that project.
+- If you delete the last team of a restricted project, the project stays restricted. Then only the owners and the admins see it.
+
+CAUTION: Examine the alert channels of a restricted project. The alerts go to its channels, and each person in the Slack channel or the mailing list reads them.
 
 ### If an account is stolen
 

@@ -7,6 +7,7 @@ import { MemberList } from '@/components/members/MemberList';
 import { OrganizationNameForm } from '@/components/members/OrganizationNameForm';
 import { RemoveMemberDialog } from '@/components/members/RemoveMemberDialog';
 import { RevokeInvitationDialog } from '@/components/members/RevokeInvitationDialog';
+import { TeamList } from '@/components/members/TeamList';
 import { useConfirmRemoval } from '@/hooks/use-confirm-removal';
 import { useMutation } from '@/hooks/use-mutation';
 import AppLayout from '@/layouts/AppLayout';
@@ -18,11 +19,14 @@ import {
 } from '@/routes/members';
 import { destroy as revokeInvitation } from '@/routes/members/invitations';
 import type { InvitationRow, MemberRow } from '@/types/members';
+import type { TeamRow } from '@/types/teams';
 
 type IndexProps = {
     members: MemberRow[];
     /** Empty for a user who cannot manage the members. */
     invitations: InvitationRow[];
+    /** Empty for a user who cannot manage the members. */
+    teams: TeamRow[];
     roles: string[];
     can: { manage: boolean; manageOwners: boolean };
 };
@@ -35,6 +39,7 @@ type IndexProps = {
 export default function Index({
     members,
     invitations,
+    teams,
     roles,
     can,
 }: IndexProps) {
@@ -110,6 +115,14 @@ export default function Index({
                     <InvitationList
                         invitations={invitations}
                         onRevoke={revocation.ask}
+                    />
+                )}
+
+                {can.manage && (
+                    <TeamList
+                        teams={teams}
+                        members={members}
+                        fallbackFocus={heading}
                     />
                 )}
 

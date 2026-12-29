@@ -7,6 +7,7 @@ import { DeleteProjectDialog } from '@/components/projects/settings/DeleteProjec
 import { EnvironmentList } from '@/components/projects/settings/EnvironmentList';
 import { PiiRules } from '@/components/projects/settings/PiiRules';
 import { PlatformField } from '@/components/projects/settings/PlatformField';
+import { ProjectAccessForm } from '@/components/projects/settings/ProjectAccessForm';
 import { RepositoryLinkForm } from '@/components/projects/settings/RepositoryLinkForm';
 import { Section } from '@/components/projects/settings/Section';
 import { Button } from '@/components/ui/button';
@@ -22,12 +23,14 @@ import type {
     ProjectSettings,
     RepositorySettings,
 } from '@/types/projects';
+import type { ProjectAccess } from '@/types/teams';
 
 type SettingsProps = {
     project: ProjectSettings;
     platforms: PlatformOption[];
     /** The limit when the key and the project have none. Null is no limit. */
     default_rate_limit: number | null;
+    access: ProjectAccess;
     environments: ProjectEnvironment[];
     /** The number of environments that `environments` does not have. */
     omitted_environments: number;
@@ -386,6 +389,7 @@ export default function Settings({
     project,
     platforms,
     default_rate_limit: defaultRateLimit,
+    access,
     environments,
     omitted_environments,
     repository,
@@ -422,6 +426,14 @@ export default function Settings({
                         projectId={project.id}
                         repository={repository}
                         github={github}
+                        canUpdate={can.update}
+                    />
+                </Section>
+
+                <Section id="access-heading" title="Who can see this project">
+                    <ProjectAccessForm
+                        projectId={project.id}
+                        access={access}
                         canUpdate={can.update}
                     />
                 </Section>

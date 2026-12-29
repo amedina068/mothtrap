@@ -67,6 +67,6 @@ pub use project_key::{KeyKind, KeyScope, KeyValue, ProjectKey};
 pub use project_repository::ProjectRepository;
 pub use release::Release;
 pub use source_map::SourceMap;
-pub use team::{Team, TeamUser};
+pub use team::{ProjectTeam, Team, TeamUser};
 pub use user::{User, UserFactory};
 pub use user_identity::UserIdentity;

@@ -136,13 +136,12 @@ pub async fn for_channel(
     .await
 }
 
-/// The number of rules of the live projects of the organization.
-pub async fn count_in_organization(organization_id: OrganizationId) -> laravel::Result<i64> {
-    Ok(db::query!(
-        "SELECT COUNT(*) FROM alert_rules r JOIN projects p ON p.id = r.project_id \
-         WHERE p.organization_id = {organization_id} AND p.deleted_at IS NULL"
-    )
-    .scalar::<i64>()
-    .await?
-    .unwrap_or_default())
+/// The number of rules of the projects.
+pub async fn count_in_projects(project_ids: &[ProjectId]) -> laravel::Result<i64> {
+    let count = AlertRule::query()
+        .filter(AlertRule::project_id.is_in(project_ids.to_vec()))
+        .count()
+        .await?;
+
+    Ok(i64::try_from(count).unwrap_or(i64::MAX))
 }

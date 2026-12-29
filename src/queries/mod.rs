@@ -20,3 +20,4 @@ pub mod project_stats;
 pub mod projects;
 pub mod release_summary;
 pub mod repository_links;
+pub mod teams;
