@@ -98,7 +98,9 @@ test.describe('first screen of an issue', () => {
         await reloaded;
 
         await expect(url).toHaveAttribute('aria-invalid', 'true');
-        await expect(url).toHaveAccessibleDescription(/GitHub issue/);
+        await expect(url).toHaveAccessibleDescription(
+            /Paste the URL of a ticket/,
+        );
         await expect(url).toHaveValue(refused);
 
         await url.fill('https://github.com/acme/shop/issues/4711');

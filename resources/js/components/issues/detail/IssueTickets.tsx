@@ -184,7 +184,7 @@ export function useTicketMenu({
                     <DropdownMenuItem asChild>
                         <Link href={integrationsIndex()}>
                             <ItemText
-                                title="Connect GitHub or Linear"
+                                title="Connect a ticket tracker"
                                 note="Open the Integrations page"
                             />
                         </Link>

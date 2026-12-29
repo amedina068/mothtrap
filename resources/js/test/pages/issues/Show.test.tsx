@@ -510,7 +510,7 @@ describe('issues/Show', () => {
 
         expect(
             screen.getByRole('menuitem', {
-                name: /^Connect GitHub or Linear/,
+                name: /^Connect a ticket tracker/,
             }),
         ).toHaveAttribute('href', '/integrations');
         expect(

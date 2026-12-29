@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Index from '@/pages/integrations/Index';
@@ -9,6 +9,7 @@ import type {
     GithubInstallationRow,
     GithubIntegration,
     LinearIntegration,
+    ShortcutIntegration,
 } from '@/types/integrations';
 
 vi.mock('@inertiajs/react', () => import('@/test/inertia-mock'));
@@ -54,6 +55,19 @@ function github(overrides: Partial<GithubIntegration> = {}): GithubIntegration {
     };
 }
 
+const shortcut: ShortcutIntegration = {
+    workspace: 'Acme Stories',
+    member_name: 'Ana Ruiz',
+    token_last4: '9876',
+    default_team_id: null,
+    teams: [
+        { id: 'team-pay', name: 'Payments' },
+        { id: 'team-web', name: 'Web' },
+    ],
+    last_error: null,
+    connected_at: '2026-12-29T10:00:00Z',
+};
+
 const linear: LinearIntegration = {
     workspace: 'Acme Inc',
     url_key: 'acme',
@@ -92,6 +106,7 @@ describe('the Integrations page', () => {
         render(
             <Index
                 linear={null}
+                shortcut={null}
                 github={github()}
                 can={{ create_app: true, connect: true }}
             />,
@@ -112,6 +127,7 @@ describe('the Integrations page', () => {
         render(
             <Index
                 linear={null}
+                shortcut={null}
                 github={github()}
                 can={{ create_app: false, connect: true }}
             />,
@@ -131,6 +147,7 @@ describe('the Integrations page', () => {
         render(
             <Index
                 linear={null}
+                shortcut={null}
                 github={github({ reachable: false })}
                 can={{ create_app: true, connect: true }}
             />,
@@ -148,6 +165,7 @@ describe('the Integrations page', () => {
         render(
             <Index
                 linear={null}
+                shortcut={null}
                 github={github({ apps: [app], installations: [installation] })}
                 can={{ create_app: false, connect: true }}
             />,
@@ -177,6 +195,7 @@ describe('the Integrations page', () => {
         render(
             <Index
                 linear={null}
+                shortcut={null}
                 github={github({ apps: [{ ...app, readable: false }] })}
                 can={{ create_app: true, connect: true }}
             />,
@@ -199,6 +218,7 @@ describe('the Integrations page', () => {
         render(
             <Index
                 linear={null}
+                shortcut={null}
                 github={github({ apps: [app] })}
                 can={{ create_app: false, connect: false }}
             />,
@@ -228,6 +248,7 @@ function showGithub(
     return render(
         <Index
             linear={null}
+            shortcut={null}
             github={github(overrides)}
             can={{ create_app: false, connect }}
         />,
@@ -239,6 +260,7 @@ describe('the steps of the GitHub setup', () => {
         render(
             <Index
                 linear={null}
+                shortcut={null}
                 github={github()}
                 can={{ create_app: true, connect: true }}
             />,
@@ -254,6 +276,7 @@ describe('the steps of the GitHub setup', () => {
         render(
             <Index
                 linear={null}
+                shortcut={null}
                 github={github({
                     apps: [app],
                     installations: [{ ...installation, state: 'active' }],
@@ -277,6 +300,7 @@ describe('the steps of the GitHub setup', () => {
         render(
             <Index
                 linear={null}
+                shortcut={null}
                 github={github({
                     apps: [app],
                     installations: [{ ...installation, state: 'active' }],
@@ -404,6 +428,7 @@ describe('the steps of the GitHub setup', () => {
         render(
             <Index
                 linear={null}
+                shortcut={null}
                 github={github()}
                 can={{ create_app: true, connect: true }}
             />,
@@ -418,6 +443,7 @@ describe('the steps of the GitHub setup', () => {
         render(
             <Index
                 linear={null}
+                shortcut={null}
                 github={github({ return_url: 'https://errors.example.com' })}
                 can={{ create_app: true, connect: true }}
             />,
@@ -437,6 +463,7 @@ describe('the Linear section', () => {
             <Index
                 github={github()}
                 linear={null}
+                shortcut={null}
                 can={{ create_app: false, connect: true }}
             />,
         );
@@ -458,6 +485,7 @@ describe('the Linear section', () => {
             <Index
                 github={github()}
                 linear={null}
+                shortcut={null}
                 can={{ create_app: false, connect: false }}
             />,
         );
@@ -475,6 +503,7 @@ describe('the Linear section', () => {
             <Index
                 github={github()}
                 linear={linear}
+                shortcut={null}
                 can={{ create_app: false, connect: true }}
             />,
         );
@@ -501,6 +530,7 @@ describe('the Linear section', () => {
             <Index
                 github={github()}
                 linear={linear}
+                shortcut={null}
                 can={{ create_app: false, connect: false }}
             />,
         );
@@ -522,6 +552,7 @@ describe('the Linear section', () => {
                     ...linear,
                     last_error: 'Linear refused the key (401).',
                 }}
+                shortcut={null}
                 can={{ create_app: false, connect: true }}
             />,
         );
@@ -538,6 +569,7 @@ describe('the Linear section', () => {
         render(
             <Index
                 linear={null}
+                shortcut={null}
                 github={github()}
                 can={{ create_app: false, connect: false }}
             />,
@@ -546,5 +578,77 @@ describe('the Linear section', () => {
         expect(
             screen.getByRole('link', { name: 'AI agents (MCP)' }),
         ).toHaveAttribute('href', '/settings/agents');
+    });
+});
+
+describe('the Shortcut section', () => {
+    const page = (
+        value: ShortcutIntegration | null,
+        connect: boolean,
+    ): ReactElement => (
+        <Index
+            github={github()}
+            linear={null}
+            shortcut={value}
+            can={{ create_app: false, connect }}
+        />
+    );
+
+    it('gives an admin the token form when Shortcut is not connected', () => {
+        render(page(null, true));
+
+        expect(screen.getByLabelText('Shortcut API token')).toHaveAttribute(
+            'type',
+            'password',
+        );
+        expect(
+            screen.getByRole('button', { name: 'Connect Shortcut' }),
+        ).toBeInTheDocument();
+    });
+
+    it('shows an admin the workspace and the team picker', () => {
+        render(page(shortcut, true));
+
+        expect(screen.getByText('Acme Stories')).toBeInTheDocument();
+        expect(screen.getByText('9876')).toBeInTheDocument();
+        expect(
+            screen.getByText(/Ana Ruiz as the requester/),
+        ).toBeInTheDocument();
+        expect(screen.getByLabelText('Team of new stories')).toHaveDisplayValue(
+            'No team',
+        );
+        expect(
+            screen.getByRole('button', { name: 'Remove Shortcut' }),
+        ).toBeInTheDocument();
+    });
+
+    it('shows a member the state with no form', () => {
+        render(page({ ...shortcut, default_team_id: 'team-pay' }, false));
+
+        expect(
+            screen.getByText('New stories go to Payments.'),
+        ).toBeInTheDocument();
+        expect(screen.queryByLabelText('Team of new stories')).toBeNull();
+        expect(
+            screen.queryByRole('button', { name: 'Remove Shortcut' }),
+        ).toBeNull();
+    });
+
+    it('asks an admin for a new token after Shortcut refused it', () => {
+        render(
+            page(
+                {
+                    ...shortcut,
+                    last_error: 'Shortcut refused the token (401).',
+                },
+                true,
+            ),
+        );
+
+        expect(
+            screen.getByText(
+                'Shortcut refused the token (401). Paste a new token, then save.',
+            ),
+        ).toBeInTheDocument();
     });
 });

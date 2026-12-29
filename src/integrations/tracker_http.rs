@@ -1,10 +1,10 @@
-//! The only network path of the Linear calls. It is a service, so tests swap it for
-//! [`LinearHttp::fake`], which answers each GraphQL operation from a table. No test calls the real
-//! Linear API.
+//! The only network path of the calls to the ticket trackers that an organization connects with a
+//! key: Linear and Shortcut. It is a service, so tests swap it for [`TrackerHttp::fake`], which
+//! answers each operation from a table. No test calls a real tracker.
 //!
 //! The live client is the client of the alert webhooks (`alerts::webhook_http::client`): no
-//! proxy, no redirect, a 10-second limit and the connection pinned to the public addresses of
-//! `api.linear.app`. It reads at most 2 MiB of an answer.
+//! proxy, no redirect, a 10-second limit and the connection pinned to the public addresses of the
+//! host. It reads at most 2 MiB of an answer.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -12,8 +12,8 @@ use std::net::IpAddr;
 use std::sync::{Mutex, PoisonError};
 
 use laravel::container::singleton;
-use reqwest::Url;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
+use reqwest::{Method, Url};
 use serde_json::Value;
 
 use crate::alerts::webhook_http::{TIMEOUT, client, safe_cause};
@@ -22,26 +22,30 @@ use crate::alerts::webhook_url::{Pin, is_blocked};
 /// The most bytes of an answer that a call reads.
 pub const MAX_ANSWER_BYTES: usize = 2 * 1024 * 1024;
 
-/// One GraphQL request to Linear. `Debug` hides the headers and the variables, because the
-/// `Authorization` header holds the key.
+/// One request to a tracker. `Debug` hides the headers and the body, because a header holds the key.
 #[derive(Clone)]
-pub struct LinearRequest {
+pub struct TrackerRequest {
+    /// The name of the call for the log and the fake, for example `CreateStory`. For Linear, it is
+    /// the `operationName` of the GraphQL body.
+    pub operation: &'static str,
+    pub method: Method,
     pub url: Url,
-    pub headers: Vec<(String, String)>,
-    /// The JSON body: `operationName`, `query` and `variables`.
-    pub body: Value,
+    pub headers: Vec<(&'static str, String)>,
+    /// The JSON body. A `GET` has none.
+    pub body: Option<Value>,
 }
 
-impl fmt::Debug for LinearRequest {
+impl fmt::Debug for TrackerRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("LinearRequest")
+        f.debug_struct("TrackerRequest")
+            .field("operation", &self.operation)
+            .field("method", &self.method)
             .field("url", &self.url.as_str())
-            .field("operation", &self.operation())
             .finish_non_exhaustive()
     }
 }
 
-impl LinearRequest {
+impl TrackerRequest {
     /// The value of a header, by a name in any case.
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers
@@ -50,30 +54,22 @@ impl LinearRequest {
             .map(|(_, value)| value.as_str())
     }
 
-    /// The `operationName` of the body.
-    pub fn operation(&self) -> &str {
-        self.body
-            .get("operationName")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-    }
-
-    /// The `variables` of the body, or `Null`.
-    pub fn variables(&self) -> &Value {
-        self.body.get("variables").unwrap_or(&Value::Null)
+    /// The JSON body, or `Null`.
+    pub fn json(&self) -> &Value {
+        self.body.as_ref().unwrap_or(&Value::Null)
     }
 }
 
-/// The answer of Linear. `Debug` shows only the length of the body.
+/// The answer of a tracker. `Debug` shows only the length of the body.
 #[derive(Clone, PartialEq, Eq)]
-pub struct LinearResponse {
+pub struct TrackerResponse {
     pub status: u16,
     pub body: Vec<u8>,
 }
 
-impl fmt::Debug for LinearResponse {
+impl fmt::Debug for TrackerResponse {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("LinearResponse")
+        f.debug_struct("TrackerResponse")
             .field("status", &self.status)
             .field("body_bytes", &self.body.len())
             .finish()
@@ -92,22 +88,22 @@ pub enum TransportError {
 /// The answer of the fake to one operation.
 #[derive(Debug, Clone)]
 pub enum FakeAnswer {
-    Response(LinearResponse),
+    Response(TrackerResponse),
     ConnectionError,
 }
 
 impl FakeAnswer {
     /// A JSON answer.
     pub fn json(status: u16, body: &Value) -> Self {
-        Self::Response(LinearResponse {
+        Self::Response(TrackerResponse {
             status,
             body: body.to_string().into_bytes(),
         })
     }
 }
 
-/// The Linear HTTP client, a service so that tests can swap it.
-pub struct LinearHttp {
+/// The HTTP client of the trackers, a service so that tests can swap it.
+pub struct TrackerHttp {
     fake: Option<Fake>,
 }
 
@@ -116,15 +112,15 @@ struct Fake {
     /// The answers of each operation in order, and the index of the next answer. The last answer
     /// repeats.
     routes: Mutex<HashMap<String, (Vec<FakeAnswer>, usize)>>,
-    sent: Mutex<Vec<LinearRequest>>,
+    sent: Mutex<Vec<TrackerRequest>>,
 }
 
 #[singleton]
-async fn linear_http() -> laravel::Result<LinearHttp> {
-    Ok(LinearHttp::live())
+async fn tracker_http() -> laravel::Result<TrackerHttp> {
+    Ok(TrackerHttp::live())
 }
 
-impl LinearHttp {
+impl TrackerHttp {
     /// The real client.
     pub fn live() -> Self {
         Self { fake: None }
@@ -137,7 +133,7 @@ impl LinearHttp {
         }
     }
 
-    /// Adds an answer for the GraphQL operation. The operation gives its answers in order, one
+    /// Adds an answer for the operation. The operation gives its answers in order, one
     /// for each request, and then repeats the last answer.
     pub fn on(&self, operation: &str, answer: FakeAnswer) -> &Self {
         lock(&self.expect_fake().routes)
@@ -150,24 +146,24 @@ impl LinearHttp {
     }
 
     /// The requests that the fake received.
-    pub fn sent(&self) -> Vec<LinearRequest> {
+    pub fn sent(&self) -> Vec<TrackerRequest> {
         lock(&self.expect_fake().sent).clone()
     }
 
     /// The requests of the fake for one operation.
-    pub fn sent_to(&self, operation: &str) -> Vec<LinearRequest> {
+    pub fn sent_to(&self, operation: &str) -> Vec<TrackerRequest> {
         self.sent()
             .into_iter()
-            .filter(|request| request.operation() == operation)
+            .filter(|request| request.operation == operation)
             .collect()
     }
 
     fn expect_fake(&self) -> &Fake {
-        self.fake.as_ref().expect("the Linear client is not faked")
+        self.fake.as_ref().expect("the tracker client is not faked")
     }
 
     /// Sends the request. A redirect is an answer like any other: the client never follows it.
-    pub async fn send(&self, request: LinearRequest) -> Result<LinearResponse, TransportError> {
+    pub async fn send(&self, request: TrackerRequest) -> Result<TrackerResponse, TransportError> {
         if let Some(fake) = &self.fake {
             return fake.answer(request);
         }
@@ -177,9 +173,9 @@ impl LinearHttp {
 }
 
 impl Fake {
-    fn answer(&self, request: LinearRequest) -> Result<LinearResponse, TransportError> {
+    fn answer(&self, request: TrackerRequest) -> Result<TrackerResponse, TransportError> {
         let answer = lock(&self.routes)
-            .get_mut(request.operation())
+            .get_mut(request.operation)
             .and_then(|(answers, next)| {
                 let answer = answers.get((*next).min(answers.len().saturating_sub(1))).cloned();
                 *next += 1;
@@ -192,7 +188,7 @@ impl Fake {
         match answer {
             Some(FakeAnswer::Response(response)) => Ok(response),
             Some(FakeAnswer::ConnectionError) => Err(TransportError::Connection),
-            None => Ok(LinearResponse {
+            None => Ok(TrackerResponse {
                 status: 404,
                 body: Vec::new(),
             }),
@@ -213,7 +209,7 @@ async fn pin(url: &Url) -> Result<Pin, TransportError> {
     addresses.dedup();
 
     if addresses.is_empty() || addresses.iter().any(|address| is_blocked(*address, false)) {
-        tracing::warn!(host = %host, "The Linear host has no public address.");
+        tracing::warn!(host = %host, "The host of the tracker has no public address.");
 
         return Err(TransportError::Connection);
     }
@@ -225,36 +221,33 @@ async fn pin(url: &Url) -> Result<Pin, TransportError> {
     })
 }
 
-async fn send(request: LinearRequest) -> Result<LinearResponse, TransportError> {
+async fn send(request: TrackerRequest) -> Result<TrackerResponse, TransportError> {
     let pin = pin(&request.url).await?;
     let client = client(Some(&pin)).map_err(|error| {
-        tracing::warn!(error = %safe_cause(error), "The Linear client could not be built.");
+        tracing::warn!(error = %safe_cause(error), "The client of the tracker could not be built.");
 
         TransportError::Connection
     })?;
     let mut headers = HeaderMap::new();
 
     for (name, value) in &request.headers {
-        if let (Ok(name), Ok(value)) = (
-            HeaderName::try_from(name.as_str()),
-            HeaderValue::try_from(value.as_str()),
-        ) {
+        if let (Ok(name), Ok(value)) = (HeaderName::try_from(*name), HeaderValue::try_from(value.as_str())) {
             headers.insert(name, value);
         }
     }
 
-    let mut response = client
-        .post(request.url)
-        .headers(headers)
-        .body(request.body.to_string())
-        .send()
-        .await
-        .map_err(|error| {
-            let (timeout, connect) = (error.is_timeout(), error.is_connect());
-            tracing::warn!(timeout, connect, error = %safe_cause(error), "The Linear request failed.");
+    let mut call = client.request(request.method, request.url).headers(headers);
 
-            TransportError::Connection
-        })?;
+    if let Some(body) = &request.body {
+        call = call.header(CONTENT_TYPE, "application/json").body(body.to_string());
+    }
+
+    let mut response = call.send().await.map_err(|error| {
+        let (timeout, connect) = (error.is_timeout(), error.is_connect());
+        tracing::warn!(timeout, connect, error = %safe_cause(error), "The request to the tracker failed.");
+
+        TransportError::Connection
+    })?;
 
     let status = response.status().as_u16();
     let mut body = Vec::new();
@@ -273,7 +266,7 @@ async fn send(request: LinearRequest) -> Result<LinearResponse, TransportError> 
         }
     }
 
-    Ok(LinearResponse { status, body })
+    Ok(TrackerResponse { status, body })
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

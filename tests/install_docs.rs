@@ -193,6 +193,7 @@ fn the_github_guide_has_each_scan_state_and_delivery_result() {
 fn the_readme_links_the_guides_and_plans_no_shipped_feature() {
     assert!(README.contains("(docs/integrations/github.md)"));
     assert!(README.contains("(docs/integrations/linear.md)"));
+    assert!(README.contains("(docs/integrations/shortcut.md)"));
 
     let planned = README
         .split("### Planned")

@@ -1,14 +1,11 @@
 import { useForm } from '@inertiajs/react';
 import type { RefObject } from 'react';
 
-import { Banner } from '@/components/common/Banner';
-import { ConfirmDialog } from '@/components/common/ConfirmDialog';
-import { EmptyState } from '@/components/common/EmptyState';
 import { Field } from '@/components/common/Field';
 import { SelectField } from '@/components/common/SelectField';
+import { TrackerSection } from '@/components/integrations/TrackerSection';
 import { Button } from '@/components/ui/button';
 import { NativeSelectOption } from '@/components/ui/native-select';
-import { useConfirmRemoval } from '@/hooks/use-confirm-removal';
 import { destroy, store, update } from '@/routes/integrations/linear';
 import type { LinearIntegration, LinearTeam } from '@/types/integrations';
 
@@ -119,97 +116,39 @@ type LinearSectionProps = {
     fallbackFocus: RefObject<HTMLElement | null>;
 };
 
-/**
- * The Linear connection of the organization: the workspace, the last 4
- * characters of the key and the team of new tickets. An owner or an admin
- * connects Linear, changes the team or the key, and removes the connection.
- * A member sees the state only.
- */
+/** The Linear connection of the organization, and the team of new tickets. */
 export function LinearSection({
     linear,
     canConnect,
     fallbackFocus,
 }: LinearSectionProps) {
-    const removal = useConfirmRemoval(() => destroy());
-    const team =
-        linear?.teams.find((item) => item.id === linear.default_team_id) ??
-        null;
+    const team = linear?.teams.find(
+        (item) => item.id === linear.default_team_id,
+    );
 
     return (
-        <section
-            aria-labelledby="linear-heading"
-            className="flex flex-col gap-6"
-        >
-            <div className="flex flex-col gap-1">
-                <h2 id="linear-heading" className="text-base font-semibold">
-                    Linear
-                </h2>
-                <p className="text-muted-foreground sm:text-sm">
-                    Connect Linear with one API key for the organization. Then
-                    members create Linear issues from the issue page.
-                </p>
-            </div>
-
-            {linear === null &&
-                (canConnect ? (
-                    <ConnectLinearForm />
-                ) : (
-                    <EmptyState
-                        variant="permission"
-                        title="Linear is not connected."
-                        description="Ask an admin of the organization to connect Linear."
-                    />
-                ))}
-
-            {linear !== null && (
-                <div className="flex flex-col gap-6 rounded-xl bg-card p-4 shadow-sm ring-1 ring-edge">
-                    <div className="flex flex-wrap items-start justify-between gap-4">
-                        <div className="flex min-w-0 flex-col gap-1">
-                            <h3 className="font-medium wrap-anywhere">
-                                {linear.workspace}
-                            </h3>
-                            <p className="text-sm text-muted-foreground">
-                                Key ending in{' '}
-                                <span className="font-mono">
-                                    {linear.key_last4}
-                                </span>
-                                {linear.viewer_name &&
-                                    `. Linear shows ${linear.viewer_name} as the author of each ticket.`}
-                            </p>
-                            <p className="text-sm text-muted-foreground">
-                                {team
-                                    ? `New tickets go to ${teamLabel(team)}.`
-                                    : 'No team of new tickets.'}
-                            </p>
-                        </div>
-                        {canConnect && (
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => removal.ask(linear)}
-                            >
-                                Remove Linear
-                            </Button>
-                        )}
-                    </div>
-                    {linear.last_error && (
-                        <Banner variant="destructive" title="Reconnect Linear">
-                            {canConnect
-                                ? `${linear.last_error} Paste a new key, then save.`
-                                : `${linear.last_error} Ask an admin of the organization to reconnect Linear.`}
-                        </Banner>
-                    )}
-                    {canConnect && <LinearSettingsForm linear={linear} />}
-                </div>
-            )}
-
-            <ConfirmDialog
-                {...removal.dialog}
-                fallbackFocus={fallbackFocus}
-                title={`Remove the Linear workspace ${linear?.workspace ?? ''}?`}
-                description="Mothtrap deletes the stored key. The tickets stay in Linear, and their links stay on the issues."
-                confirmLabel="Remove Linear"
-            />
-        </section>
+        <TrackerSection
+            name="Linear"
+            secretNoun="key"
+            description="Connect Linear with one API key for the organization. Then members create Linear issues from the issue page."
+            connection={
+                linear && {
+                    workspace: linear.workspace,
+                    secretLast4: linear.key_last4,
+                    author: linear.viewer_name
+                        ? `Linear shows ${linear.viewer_name} as the author of each ticket.`
+                        : null,
+                    destination: team
+                        ? `New tickets go to ${teamLabel(team)}.`
+                        : 'No team of new tickets.',
+                    lastError: linear.last_error,
+                }
+            }
+            canConnect={canConnect}
+            connectForm={<ConnectLinearForm />}
+            settingsForm={linear && <LinearSettingsForm linear={linear} />}
+            removeRoute={() => destroy()}
+            fallbackFocus={fallbackFocus}
+        />
     );
 }

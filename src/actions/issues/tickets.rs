@@ -10,11 +10,16 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde_json::json;
 
-use crate::actions::linear_integration;
+use crate::actions::tracker_connection;
 use crate::integrations::github::{self, tickets};
 use crate::integrations::linear::{self, client::LinearError};
-use crate::models::{ActivityKind, IssueId, IssueTicket, Project, TicketProvider, User};
-use crate::services::issue_tickets::{GithubTarget, LinearTarget, NOT_CONNECTED};
+use crate::integrations::shortcut::{self, client::NewStory, client::ShortcutError};
+use crate::models::{
+    ActivityKind, IssueId, IssueTicket, LinearSettings, OrganizationIntegration, Project, ShortcutSettings,
+    TicketProvider, User,
+};
+use crate::services::issue_tickets::{GithubTarget, NOT_CONNECTED};
+use crate::services::tracker_targets::{self, LinearDestination, ShortcutDestination, TrackerTarget};
 use crate::services::{app_url, short_ids};
 use crate::support::{transaction, utc};
 
@@ -22,9 +27,7 @@ use super::change_state::{self, ActivityRow};
 
 pub const ALREADY_LINKED: &str = "This ticket is already linked to the issue.";
 pub const BAD_URL: &str =
-    "Paste the URL of a GitHub issue or a Linear issue, for example https://github.com/acme/shop/issues/57.";
-
-pub const LINEAR_BROKEN: &str = "Linear is not ready. Ask an admin to reconnect Linear on the Integrations page.";
+    "Paste the URL of a ticket in GitHub, Linear or Shortcut, for example https://github.com/acme/shop/issues/57.";
 
 /// A ticket before it is saved.
 struct NewTicket {
@@ -51,6 +54,7 @@ pub async fn create(
     let ticket = match provider {
         TicketProvider::Github => create_github(project, issue_id, title, body).await?,
         TicketProvider::Linear => create_linear(project, issue_id, title, body).await?,
+        TicketProvider::Shortcut => create_shortcut(project, issue_id, title, body).await?,
     };
 
     save(project, issue_id, actor, ticket, ActivityKind::TicketCreated).await
@@ -67,6 +71,15 @@ pub async fn link(project: &Project, issue_id: IssueId, actor: &User, url: &str)
             external_key: issue.external_key(),
             url: issue.url(),
             title: issue.external_key(),
+            linked: true,
+        }
+    } else if let Some(story) = shortcut::tickets::parse_url(url) {
+        NewTicket {
+            provider: TicketProvider::Shortcut,
+            external_id: story.external_id(),
+            external_key: story.external_key(),
+            url: story.url(),
+            title: story.external_key(),
             linked: true,
         }
     } else if let Some(issue) = tickets::parse_url(url, &github::allowed_web_urls().await?) {
@@ -154,15 +167,8 @@ async fn create_github(project: &Project, issue_id: IssueId, title: &str, body: 
 /// Creates the issue in the default team, then adds the link back to the Mothtrap issue. A failed
 /// link back keeps the ticket, because the issue exists in Linear.
 async fn create_linear(project: &Project, issue_id: IssueId, title: &str, body: &str) -> laravel::Result<NewTicket> {
-    let (mut integration, api_key, team) = match LinearTarget::for_organization(project.organization_id).await? {
-        LinearTarget::Ready {
-            integration,
-            api_key,
-            team,
-        } => (integration, api_key, team),
-        LinearTarget::Broken { .. } => invalid!(provider => LINEAR_BROKEN),
-        LinearTarget::NotConnected => invalid!(provider => NOT_CONNECTED),
-    };
+    let target = tracker_targets::linear(project.organization_id).await?;
+    let (mut integration, LinearDestination { api_key, team }) = ready(target, TicketProvider::Linear)?;
 
     let created = match linear::client::create_issue(&api_key, &team.id, title, body).await {
         Ok(created) => created,
@@ -170,20 +176,20 @@ async fn create_linear(project: &Project, issue_id: IssueId, title: &str, body: 
             tracing::info!(provider = "linear", project = %project.id, issue = %issue_id, error = ?error, "The ticket was not created.");
 
             if error == LinearError::Unauthorized {
-                linear_integration::mark_refused(&mut integration).await?;
+                tracker_connection::mark_refused(&mut integration, TicketProvider::Linear).await?;
             }
 
             invalid!(provider => linear::tickets::error_text(&error, &team.key));
         }
     };
 
-    let back_url = app_url::to(&format!("/projects/{}/issues/{issue_id}", project.id));
+    let back_url = back_url(project, issue_id);
 
     if let Err(error) = linear::client::link_url(&api_key, &created.id, &back_url, &short_ids::format(issue_id)).await {
         tracing::info!(provider = "linear", project = %project.id, issue = %issue_id, error = ?error, "The link back to Mothtrap was not added.");
     }
 
-    let url_key = integration.linear_settings().url_key;
+    let url_key = integration.read_settings::<LinearSettings>().url_key;
     let Some(issue) = linear::tickets::parse_url(&created.url)
         .or_else(|| linear::tickets::IssueRef::from_identifier(&url_key, &created.identifier))
     else {
@@ -198,6 +204,75 @@ async fn create_linear(project: &Project, issue_id: IssueId, title: &str, body: 
         title: title.to_owned(),
         linked: false,
     })
+}
+
+/// Creates a story of the type "bug" in the team of the settings. The story has the link back to the
+/// Mothtrap issue as an external link.
+async fn create_shortcut(project: &Project, issue_id: IssueId, title: &str, body: &str) -> laravel::Result<NewTicket> {
+    let target = tracker_targets::shortcut(project.organization_id).await?;
+    let (mut integration, destination) = ready(target, TicketProvider::Shortcut)?;
+    let ShortcutDestination {
+        api_token,
+        team,
+        workflow_state_id,
+    } = destination;
+    let story = NewStory {
+        name: title,
+        description: body,
+        team_id: team.as_ref().map(|team| team.id.as_str()),
+        workflow_state_id,
+        back_url: &back_url(project, issue_id),
+    };
+
+    let created = match shortcut::client::create_story(&api_token, story).await {
+        Ok(created) => created,
+        Err(error) => {
+            tracing::info!(provider = "shortcut", project = %project.id, issue = %issue_id, error = ?error, "The ticket was not created.");
+
+            if error == ShortcutError::Unauthorized {
+                tracker_connection::mark_refused(&mut integration, TicketProvider::Shortcut).await?;
+            }
+
+            invalid!(provider => shortcut::tickets::error_text(error));
+        }
+    };
+    // The story exists now, so an unknown form of its URL must not lose it.
+    let url_slug = integration.read_settings::<ShortcutSettings>().url_slug;
+    let Some(story) = shortcut::tickets::parse_url(&created.app_url)
+        .or_else(|| shortcut::tickets::StoryRef::from_number(&url_slug, created.id))
+    else {
+        invalid!(provider => shortcut::tickets::error_text(ShortcutError::BadAnswer));
+    };
+
+    Ok(NewTicket {
+        provider: TicketProvider::Shortcut,
+        external_id: story.external_id(),
+        external_key: story.external_key(),
+        url: story.url(),
+        title: title.to_owned(),
+        linked: false,
+    })
+}
+
+/// The connection and the destination, or a validation error on `provider`.
+fn ready<T>(target: TrackerTarget<T>, provider: TicketProvider) -> laravel::Result<(Box<OrganizationIntegration>, T)> {
+    let name = provider.name();
+
+    match target {
+        TrackerTarget::Ready {
+            integration,
+            destination,
+        } => Ok((integration, destination)),
+        TrackerTarget::Broken { .. } => {
+            invalid!(provider => format!("{name} is not ready. Ask an admin to reconnect {name} on the Integrations page."))
+        }
+        TrackerTarget::NotConnected => invalid!(provider => NOT_CONNECTED),
+    }
+}
+
+/// The URL of the Mothtrap issue, for the link back.
+fn back_url(project: &Project, issue_id: IssueId) -> String {
+    app_url::to(&format!("/projects/{}/issues/{issue_id}", project.id))
 }
 
 async fn is_linked(issue_id: IssueId, ticket: &NewTicket) -> laravel::Result<bool> {

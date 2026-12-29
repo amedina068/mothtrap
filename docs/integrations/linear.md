@@ -75,5 +75,6 @@ To reconnect Linear:
 
 ## See also
 
+- [Shortcut](shortcut.md): Shortcut stories.
 - [GitHub](github.md): code links, suspect commits, GitHub tickets and resolve by commit.
 - [SECURITY.md](../../SECURITY.md): how Mothtrap stores the key.

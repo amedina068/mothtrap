@@ -3,21 +3,24 @@ import { useRef } from 'react';
 
 import { GithubSection } from '@/components/integrations/GithubSection';
 import { LinearSection } from '@/components/integrations/LinearSection';
+import { ShortcutSection } from '@/components/integrations/ShortcutSection';
 import AppLayout from '@/layouts/AppLayout';
 import { index as agentsIndex } from '@/routes/agents';
 import { index as integrationsIndex } from '@/routes/integrations';
 import type {
     GithubIntegration,
     LinearIntegration,
+    ShortcutIntegration,
 } from '@/types/integrations';
 
 type IndexProps = {
     github: GithubIntegration;
     linear: LinearIntegration | null;
+    shortcut: ShortcutIntegration | null;
     can: { create_app: boolean; connect: boolean };
 };
 
-export default function Index({ github, linear, can }: IndexProps) {
+export default function Index({ github, linear, shortcut, can }: IndexProps) {
     const heading = useRef<HTMLHeadingElement>(null);
 
     return (
@@ -37,8 +40,8 @@ export default function Index({ github, linear, can }: IndexProps) {
                     </h1>
                     <p className="text-muted-foreground sm:text-sm">
                         Connect GitHub to find suspect commits, resolve issues
-                        from commits and create GitHub issues. Connect Linear to
-                        create Linear issues.
+                        from commits and create GitHub issues. Connect Linear or
+                        Shortcut to create tickets there.
                     </p>
                     <p className="text-muted-foreground sm:text-sm">
                         To connect Claude Code, Codex or Cursor, open{' '}
@@ -61,6 +64,12 @@ export default function Index({ github, linear, can }: IndexProps) {
 
                 <LinearSection
                     linear={linear}
+                    canConnect={can.connect}
+                    fallbackFocus={heading}
+                />
+
+                <ShortcutSection
+                    shortcut={shortcut}
                     canConnect={can.connect}
                     fallbackFocus={heading}
                 />

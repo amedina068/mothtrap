@@ -37,6 +37,7 @@ pub mod releases;
 pub mod session;
 pub mod settings;
 pub mod setup;
+pub mod shortcut_integration;
 pub mod sso;
 pub mod teams;
 pub mod two_factor;

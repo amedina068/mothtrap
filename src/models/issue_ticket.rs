@@ -59,23 +59,32 @@ impl IssueTicket {
 pub enum TicketProvider {
     Github,
     Linear,
+    Shortcut,
 }
 
 impl TicketProvider {
-    /// The text in `issue_tickets.provider`.
+    pub const ALL: [Self; 3] = [Self::Github, Self::Linear, Self::Shortcut];
+
+    /// The text in `issue_tickets.provider` and in `organization_integrations.provider`.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Github => "github",
             Self::Linear => "linear",
+            Self::Shortcut => "shortcut",
         }
     }
 
     /// The provider of a form value, or `None`.
     pub fn parse(text: &str) -> Option<Self> {
-        match text {
-            "github" => Some(Self::Github),
-            "linear" => Some(Self::Linear),
-            _ => None,
+        Self::ALL.into_iter().find(|provider| provider.as_str() == text)
+    }
+
+    /// The name of the tracker.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Github => "GitHub",
+            Self::Linear => "Linear",
+            Self::Shortcut => "Shortcut",
         }
     }
 
@@ -84,6 +93,16 @@ impl TicketProvider {
         match self {
             Self::Github => "GitHub issue",
             Self::Linear => "Linear issue",
+            Self::Shortcut => "Shortcut story",
+        }
+    }
+
+    /// The word of the tracker for the secret of a connection. GitHub uses an app, so an
+    /// organization pastes no secret of GitHub.
+    pub fn secret_noun(self) -> &'static str {
+        match self {
+            Self::Github | Self::Linear => "key",
+            Self::Shortcut => "token",
         }
     }
 }

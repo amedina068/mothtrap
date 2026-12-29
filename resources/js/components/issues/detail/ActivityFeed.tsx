@@ -13,6 +13,7 @@ import type { ActivityItem, MuteEnded } from '@/types/issues';
 const TICKET_NAMES: Record<string, string> = {
     github: 'GitHub issue',
     linear: 'Linear issue',
+    shortcut: 'Shortcut story',
 };
 
 /** "commit a1b2c3d in acme/shop" from the data of a commit row. */

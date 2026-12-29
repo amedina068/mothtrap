@@ -636,21 +636,31 @@ async fn the_release_page_and_the_prune_read_the_index_only(_app: Application) -
 /// This test adds no event and does not analyze Postgres. The rows of a test stay in the index files
 /// after the rollback, and so do the row counts of `ANALYZE`. Both can change the plans of the other
 /// tests.
+///
+/// On Postgres, each issue has 34 more releases, so a read of the whole primary key costs more than a
+/// read of the pairs. Without them, the primary key had one page. Then Postgres took it when another
+/// test left the row count of an empty table.
 #[laravel::test]
 async fn the_new_issues_of_a_release_read_the_pairs_of_the_release(_app: Application) -> laravel::Result<()> {
     let (_, _, project) = workspace(Role::Owner).await?;
     let postgres = is_postgres()?;
+    let older_releases = if postgres { 34 } else { 0 };
 
     for n in 0..60 {
         let issue = create_issue(project.id, NewIssue::default()).await?;
-        db::table("issue_releases")
-            .insert(
+        let newest = if n < 3 { "1.0.0" } else { "0.9.0" };
+        let releases = (0..older_releases)
+            .map(|minor| format!("0.8.{minor}"))
+            .chain([newest.to_owned()]);
+        let rows: Vec<Values> = releases
+            .map(|release| {
                 Values::new()
                     .set("project_id", project.id)
                     .set("issue_id", issue)
-                    .set("release", if n < 3 { "1.0.0" } else { "0.9.0" }),
-            )
-            .await?;
+                    .set("release", release)
+            })
+            .collect();
+        db::table("issue_releases").insert(rows).await?;
     }
 
     if postgres {

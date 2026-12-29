@@ -8,8 +8,8 @@ use crate::http::handlers::{
     alert_rules, channels, confirm_password, dashboard, discarded_groups, email_verification, first_event, github_apps,
     github_installations, home, integrations, invitations, issue_comments, issue_deletes, issue_states, issue_suspects,
     issue_tickets, issues, linear_integration, login_link, member_invitations, members, password_reset, project_keys,
-    project_repositories, project_settings, projects, releases, session, setup, sso, teams, two_factor,
-    two_factor_challenge,
+    project_repositories, project_settings, projects, releases, session, setup, shortcut_integration, sso, teams,
+    two_factor, two_factor_challenge,
 };
 use crate::http::middleware::{flash_session_end, limit_password_checks, require_password};
 
@@ -154,8 +154,8 @@ pub fn routes(route: &mut Router) {
                 route.post("/projects/{project}/issues/{issue}/status", issue_states::status);
                 route.post("/projects/{project}/issues/{issue}/assignee", issue_states::assignee);
                 route.post("/projects/{project}/issues/{issue}/comments", issue_comments::store);
-                // The tickets of an issue in GitHub or Linear. A create calls the tracker, so it has
-                // a throttle.
+                // The tickets of an issue in GitHub, Linear or Shortcut. A create calls the tracker, so
+                // it has a throttle.
                 route
                     .post("/projects/{project}/issues/{issue}/tickets", issue_tickets::store)
                     .middleware(Throttle::per_minute(10).bucket("ticket-create"));
@@ -212,6 +212,14 @@ pub fn routes(route: &mut Router) {
                     .patch("/integrations/linear", linear_integration::update)
                     .middleware(Throttle::per_minute(10).bucket("linear-key"));
                 route.delete("/integrations/linear", linear_integration::destroy);
+                // The Shortcut token of the organization, with the same rules.
+                route
+                    .post("/integrations/shortcut", shortcut_integration::store)
+                    .middleware(Throttle::per_minute(10).bucket("shortcut-token"));
+                route
+                    .patch("/integrations/shortcut", shortcut_integration::update)
+                    .middleware(Throttle::per_minute(10).bucket("shortcut-token"));
+                route.delete("/integrations/shortcut", shortcut_integration::destroy);
 
                 route.get("/projects/{project}/alerts", alert_rules::index);
                 route.post("/projects/{project}/alerts", alert_rules::store);
