@@ -188,7 +188,7 @@ The order of the events of an issue is `received_at`, then `id`. The spool can g
 | `id` | `integer` | `bigint` | no | Rust | |
 | `project_id` | `integer` | `bigint` | no | Rust | |
 | `issue_id` | `integer` | `bigint` | no | Rust | |
-| `event_id` | `varchar` | `uuid` | no | Rust | Unique in a project. A repeated id is a duplicate, and Rust drops the event. |
+| `event_id` | `varchar` | `uuid` | no | Rust | Unique in a project. A repeated id is a duplicate, and Rust drops the event. For a browser event of a crawler, Rust makes it from the id of the SDK and the data, because a crawler gives the same id to different errors. |
 | `received_at` | `datetime` | `timestamp(0) without time zone` | no | Rust | The time when the server accepted the event. |
 | `occurred_at` | `datetime` | `timestamp(0) without time zone` | yes | Rust | The time that the SDK sent in the event. |
 | `environment` | `varchar` | `character varying(64)` | yes | Rust | |

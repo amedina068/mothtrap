@@ -107,6 +107,11 @@ pub fn parse(text: &str) -> Client {
     }
 }
 
+/// Whether the user agent is of a bot, a crawler or a synthetic monitor.
+pub fn is_robot(text: &str) -> bool {
+    text.len() <= MAX_USER_AGENT_BYTES && Parts::read(text).robot().is_some()
+}
+
 const WINDOWS: &str = "Windows";
 const MACOS: &str = "macOS";
 const IOS: &str = "iOS";
