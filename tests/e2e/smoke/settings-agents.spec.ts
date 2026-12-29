@@ -11,7 +11,7 @@ import {
 async function goToAgents(page: Page): Promise<void> {
     await page.goto('/settings/agents');
 
-    if (page.url().endsWith('/user/confirm-password')) {
+    if (page.url().includes('/user/confirm-password')) {
         await page
             .getByLabel('Password', { exact: true })
             .fill(fixtures().password);

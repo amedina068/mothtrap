@@ -150,6 +150,7 @@ Each server command accepts --json and --no-interaction. With --json, stdout is 
 - token:revoke: Revoke one API token
 - user:list: List the users of this instance
 - user:password: Make a one-time link that sets a new password for a user, without email
+- user:sso: Let a user link to the identity provider again at the next login
 
 ## Instance-admin MCP server
 

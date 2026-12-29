@@ -11,13 +11,20 @@
 
 use laravel::validation::invalid;
 
+use crate::actions::sso_login;
+use crate::config::sso::Sso;
 use crate::models::{Organization, OrganizationId, OrganizationUser, Role, User, UserId};
+use crate::services::sso;
 use crate::support::transaction;
 
 pub const LAST_OWNER: &str = "The organization must keep at least one owner.";
 
 pub const ONLY_INSTANCE_OWNER: &str =
     "You are the only owner of this Mothtrap instance. Make another user an instance owner first.";
+
+pub const NOT_A_MEMBER: &str = "You are not a member of the organization, so you cannot delete this account.";
+
+pub const NO_ORGANIZATION: &str = "You are not a member of the organization, so you cannot delete this account. The account has no access to any project.";
 
 /// Locks the organization row, then fails on `role` when `member_id` is the last owner of the
 /// organization. Call it inside the transaction that makes the change.
@@ -52,10 +59,11 @@ pub async fn delete_account(user: &User) -> laravel::Result<()> {
             .pluck(User::id)
             .await?;
 
-        let message = match organization_message(user_id).await? {
-            Some(message) => Some(message),
-            None if instance_owners == [user_id] => Some(ONLY_INSTANCE_OWNER.to_owned()),
-            None => None,
+        let message = match (organization_message(user_id).await?, way_back(user_id).await?) {
+            (Some(message), _) => Some(message),
+            (None, Some(message)) => Some(message.to_owned()),
+            (None, None) if instance_owners == [user_id] => Some(ONLY_INSTANCE_OWNER.to_owned()),
+            (None, None) => None,
         };
 
         if let Some(message) = message {
@@ -67,6 +75,32 @@ pub async fn delete_account(user: &User) -> laravel::Result<()> {
         Ok(())
     })
     .await
+}
+
+/// The error when the delete of the account gives the user more than the user has now. An admin
+/// removed the person from the organization. With single sign-on, the next login makes a new member
+/// when no account exists, so the person must keep the account with no access.
+async fn way_back(user_id: UserId) -> laravel::Result<Option<&'static str>> {
+    if !sso::is_on() {
+        return Ok(None);
+    }
+
+    let mine = OrganizationUser::query()
+        .filter(OrganizationUser::user_id.eq(user_id))
+        .pluck(OrganizationUser::organization_id)
+        .await?;
+
+    if mine.is_empty() {
+        return Ok(Some(NO_ORGANIZATION));
+    }
+
+    // A new member always comes to the first organization.
+    let home = sso_login::home_organization().await?.map(|home| home.id);
+    let domains = laravel::config().section::<Sso>().domains();
+
+    let comes_back = !domains.is_empty() && home.is_some_and(|home| !mine.contains(&home));
+
+    Ok(comes_back.then_some(NOT_A_MEMBER))
 }
 
 /// Whether the organization has an owner other than `user_id`.

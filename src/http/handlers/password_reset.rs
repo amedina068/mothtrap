@@ -17,9 +17,14 @@ use laravel::validation::invalid;
 use crate::actions::device_authorizations;
 use crate::models::User;
 use crate::services::mcp_connect::container;
-use crate::services::{api_tokens, app_url, mail_health, password_rules};
+use crate::services::{api_tokens, app_url, mail_health, password_rules, sso};
 
 pub const LINK_SENT: &str = "We have emailed your password reset link.";
+
+/// With single sign-on, the answer says who gets a link. It does not say that Mothtrap sent an
+/// email, because most people get none.
+const OWNERS_ONLY: &str =
+    "Only an instance owner gets a reset link by email. Each other user logs in with single sign-on.";
 
 pub const RESET_DONE: &str = "Your password has been reset.";
 
@@ -27,6 +32,9 @@ pub const RESET_DONE: &str = "Your password has been reset.";
 fn reset_command() -> String {
     format!("docker exec {} mothtrap user:password you@example.com", container())
 }
+
+/// The text of the framework for a wrong token.
+const WRONG_TOKEN: &str = "This password reset token is invalid.";
 
 const WAIT: &str = "Please wait before retrying.";
 
@@ -65,6 +73,7 @@ pub async fn create(session: Session) -> Page {
         props! {
             status => session.get::<String>("status"),
             command => (!mail_health::sends()).then(reset_command),
+            ownerOnly => sso::is_on(),
         },
     )
 }
@@ -87,13 +96,18 @@ pub async fn store(passwords: Passwords<User>, Valid(form): Valid<ForgotPassword
     let email = form.email.clone();
     passwords
         .send_reset_link_with(&form.email, async move |user, token| {
+            // The answer stays the same, so it does not tell who the instance owner is.
+            if !sso::can_use_password(&user) {
+                return Ok(());
+            }
+
             let url = app_url::to(&format!("/reset-password/{token}?email={}", query_encode(&email)));
 
             mail::to(&user).queue(ResetPasswordEmail { url, token }).await
         })
         .await?;
 
-    Ok(Redirect::back().with("status", LINK_SENT))
+    Ok(Redirect::back().with("status", if sso::is_on() { OWNERS_ONLY } else { LINK_SENT }))
 }
 
 /// Percent-encodes a query value: each byte that is not a letter, a digit or `-_.~`.
@@ -127,6 +141,12 @@ pub async fn edit(Params(token): Params<String>, Query(query): Query<ResetQuery>
 /// on the login page.
 pub async fn update(passwords: Passwords<User>, Valid(form): Valid<ResetPassword>) -> laravel::Result<Redirect> {
     password_rules::refuse_common(&form.password, &form.email).await?;
+
+    // A link can be older than single sign-on. It gets the answer of a wrong token.
+    let owner_of_link = passwords.validate(&form.email, &form.token).await?;
+    if owner_of_link.is_some_and(|user| !sso::can_use_password(&user)) {
+        invalid!(email => WRONG_TOKEN);
+    }
 
     let user = passwords.reset(&form.email, &form.token, &form.password).await?;
     api_tokens::revoke_all_of_user(user.id).await?;

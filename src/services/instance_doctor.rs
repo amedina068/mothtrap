@@ -15,13 +15,16 @@ use serde_json::Value;
 use crate::alerts::senders::ChannelType;
 use crate::config::env_names::{self as names, OldName};
 use crate::config::mothtrap::Mothtrap;
+use crate::config::sso::Setup;
 use crate::config::trust::Trust;
 use crate::ingest::dead_letter::{DEFAULT_MAX_BYTES, DeadLetter};
 use crate::ingest::store::schema::EXPECTED_MIGRATION;
 use crate::integrations::github::client::{self, GithubError};
 use crate::integrations::github::jwt;
 use crate::models::{GithubApp, GithubInstallation, NotificationChannel, User};
-use crate::services::{heartbeats, ingest_health, instance_status, mail_health, proxy_trust};
+use crate::services::sso::discovery::{self, DiscoveryError};
+use crate::services::sso::{self, Discovery};
+use crate::services::{heartbeats, ingest_health, instance_status, mail_health, proxy_trust, users};
 use crate::support::utc;
 use crate::support::utc::iso8601;
 
@@ -36,7 +39,7 @@ pub const SAFE_FIXES: [&str; 1] = ["spool"];
 pub const SIGNAL_STALE_MINUTES: i64 = 5;
 
 /// The ids of the checks, in order.
-pub const IDS: [&str; 18] = [
+pub const IDS: [&str; 19] = [
     "app_key",
     "database",
     "migrations",
@@ -55,6 +58,7 @@ pub const IDS: [&str; 18] = [
     "trusted_proxies",
     "env_names",
     "github",
+    "sso",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -169,6 +173,7 @@ async fn check(id: &'static str) -> Check {
         "trusted_proxies" => trusted_proxies().await,
         "env_names" => env_names(),
         "github" => github().await,
+        "sso" => sso_login().await,
         _ => app_debug(),
     }
 }
@@ -630,6 +635,104 @@ fn env_names() -> Check {
 /// The most seconds between the clock of this server and the clock of GitHub. The JWT of the
 /// GitHub App starts 60 seconds in the past, so a bigger skew makes GitHub refuse it.
 pub const MAX_CLOCK_SKEW_SECONDS: i64 = 30;
+
+/// Reads the discovery document of the identity provider now, and not from the memory. The check
+/// always shows the callback URL, because an operator copies it to the provider first.
+async fn sso_login() -> Check {
+    let callback = sso::callback_url();
+    let issuer = match sso::setup() {
+        Setup::Off => {
+            return Check::ok("sso", format!("Single sign-on is off. Its callback URL is {callback}."));
+        }
+        Setup::Incomplete(missing) => {
+            return Check::warn(
+                "sso",
+                format!(
+                    "Single sign-on is off, because these variables have no value: {}.",
+                    missing.join(", ")
+                ),
+                format!(
+                    "Set {}. To keep single sign-on off, remove all of them. {}",
+                    sso::VARIABLES.join(", "),
+                    sso::APPLY_VARIABLES
+                ),
+            );
+        }
+        Setup::Refused(reason) => {
+            return Check::fail(
+                "sso",
+                format!("Single sign-on is off. {reason}"),
+                format!("Correct OIDC_ISSUER. {}", sso::APPLY_VARIABLES),
+            );
+        }
+        Setup::On { issuer, .. } => issuer,
+    };
+    let url = discovery::document_url(&issuer);
+    let Ok(service) = laravel::resolve::<Discovery>().await else {
+        return Check::warn("sso", "The single sign-on service did not start.", "Run doctor again.");
+    };
+
+    match service.fetch(&issuer).await {
+        Ok(document) if document.refuses_a_client_secret() => Check::warn(
+            "sso",
+            format!("The identity provider {issuer} does not list a client authentication with a client secret."),
+            "Permit client_secret_basic for the client of Mothtrap at the identity provider.",
+        ),
+        Ok(_) => sso_members(&issuer, &callback).await,
+        // The instance owner can still use the password.
+        Err(error) if error.is_temporary() => Check::warn(
+            "sso",
+            error.to_string(),
+            format!("Make sure that this server can open {url}."),
+        ),
+        Err(error) => {
+            let fix = match error {
+                DiscoveryError::OtherIssuer(_) => format!(
+                    "Open {url}. Set OIDC_ISSUER to the exact value of \"issuer\" in that document. {}",
+                    sso::APPLY_VARIABLES
+                ),
+                DiscoveryError::Unprotected(_) => {
+                    format!("Correct the provider. Each URL in {url} must start with https://.")
+                }
+                // The path is wrong, so the document at the correct path is not known.
+                _ => format!(
+                    "Compare OIDC_ISSUER with the example for your provider in docs/sso.md. The issuer can need a path, for example /realms/<realm>. {}",
+                    sso::APPLY_VARIABLES
+                ),
+            };
+
+            Check::fail("sso", error.to_string(), fix)
+        }
+    }
+}
+
+/// The provider answers. A member whose email is not verified still cannot link at the first login.
+async fn sso_members(issuer: &str, callback: &str) -> Check {
+    let message = format!(
+        "Single sign-on uses {issuer}. The callback URL is {callback}. This check does not test the client ID or the client secret. To test them, log in one time."
+    );
+
+    match users::count_without_a_link(issuer).await {
+        // The check of the database shows a fault of the query.
+        Ok(0) | Err(_) => Check::ok("sso", message),
+        Ok(count) => {
+            let members = if count == 1 {
+                "1 member has an email that Mothtrap did not verify, so the first login of this member does not work."
+                    .to_owned()
+            } else {
+                format!(
+                    "{count} members have an email that Mothtrap did not verify, so the first login of these members does not work."
+                )
+            };
+
+            Check::warn(
+                "sso",
+                format!("{message} {members}"),
+                "First make sure that each account belongs to the person with its email. The name and the date in mothtrap user:list help you. Then run mothtrap user:sso <email>. If the email at the provider is another one, add --email=<address at the provider>.",
+            )
+        }
+    }
+}
 
 /// The GitHub Apps of the instance: `APP_KEY` reads the credentials, `ring` reads the private key,
 /// GitHub accepts the JWT, and the clock of this server is near the clock of GitHub.

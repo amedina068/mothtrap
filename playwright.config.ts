@@ -1,10 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 
-import { binary, servers } from './tests/e2e/servers';
+import { binary, provider, servers } from './tests/e2e/servers';
 
 /**
  * The e2e smoke. `npm run smoke` builds the frontend, then this config
- * starts the app binary two times, each on a database that only the smoke
+ * starts the app binary three times, each on a database that only the smoke
  * uses (see tests/e2e/servers.ts). `mothtrap e2e:seed` deletes and seeds
  * the main database first. `mothtrap e2e:first-run fresh` makes the empty
  * database of the first-run journey. Both commands are hidden and refuse
@@ -16,7 +16,7 @@ import { binary, servers } from './tests/e2e/servers';
  * Set E2E_CHROMIUM_PATH to use a system Chromium in place of the browser
  * that `npx playwright install chromium` downloads.
  */
-const { main, firstRun } = servers;
+const { main, firstRun, sso } = servers;
 
 export default defineConfig({
     testDir: 'tests/e2e',
@@ -68,6 +68,20 @@ export default defineConfig({
             stdout: 'ignore',
             stderr: 'pipe',
             env: firstRun.env,
+        },
+        {
+            command: `node tests/e2e/oidc-provider.mjs ${provider.port}`,
+            url: `${provider.url}/.well-known/openid-configuration`,
+            reuseExistingServer: false,
+        },
+        {
+            command: `${binary} e2e:seed && exec ${binary}`,
+            url: `${sso.url}/up`,
+            reuseExistingServer: false,
+            timeout: 120_000,
+            stdout: 'ignore',
+            stderr: 'pipe',
+            env: sso.env,
         },
     ],
 });

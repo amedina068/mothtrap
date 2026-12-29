@@ -114,45 +114,52 @@ pub async fn accept(invitation_id: i64, joiner: Joiner) -> laravel::Result<User>
         },
     };
 
-    transaction::write(async move |_| {
-        let locked = OrganizationInvitation::query()
-            .filter(OrganizationInvitation::id.eq(invitation_id))
-            .lock_for_update()
-            .first()
-            .await?;
-        let Some(invitation) = locked.filter(OrganizationInvitation::is_pending) else {
-            invalid!(token => NOT_VALID);
-        };
-
-        let user = match joiner {
-            HashedJoiner::Existing(user) => *user,
-            HashedJoiner::New { name, password } => {
-                create!(User {
-                    name: name.trim(),
-                    email: &invitation.email,
-                    password: &password,
-                    email_verified_at: laravel::now(),
-                })
-                .await?
-            }
-        };
-
-        join(invitation.organization_id, user.id, invitation.role).await?;
-
-        OrganizationInvitation::query()
-            .filter(OrganizationInvitation::id.eq(invitation.id))
-            .update()
-            .accepted_at(laravel::now())
-            .await?;
-
-        Ok(user)
+    transaction::write(async move |_| match accept_locked(invitation_id, joiner).await? {
+        Some(user) => Ok(user),
+        None => invalid!(token => NOT_VALID),
     })
     .await
 }
 
+/// The part of `accept` that runs in the transaction of the caller. `None` when the invitation is
+/// not pending.
+pub(crate) async fn accept_locked(invitation_id: i64, joiner: HashedJoiner) -> laravel::Result<Option<User>> {
+    let locked = OrganizationInvitation::query()
+        .filter(OrganizationInvitation::id.eq(invitation_id))
+        .lock_for_update()
+        .first()
+        .await?;
+    let Some(invitation) = locked.filter(OrganizationInvitation::is_pending) else {
+        return Ok(None);
+    };
+
+    let user = match joiner {
+        HashedJoiner::Existing(user) => *user,
+        HashedJoiner::New { name, password } => {
+            create!(User {
+                name: name.trim(),
+                email: &invitation.email,
+                password: &password,
+                email_verified_at: laravel::now(),
+            })
+            .await?
+        }
+    };
+
+    join(invitation.organization_id, user.id, invitation.role).await?;
+
+    OrganizationInvitation::query()
+        .filter(OrganizationInvitation::id.eq(invitation.id))
+        .update()
+        .accepted_at(laravel::now())
+        .await?;
+
+    Ok(Some(user))
+}
+
 /// A `Joiner` with the password already hashed.
 #[derive(Debug, Clone)]
-enum HashedJoiner {
+pub(crate) enum HashedJoiner {
     Existing(Box<User>),
     New { name: String, password: PasswordHash },
 }

@@ -15,6 +15,10 @@ type ProfileProps = {
     /** The email address is not verified. */
     mustVerifyEmail: boolean;
     status?: string | null;
+    /** True when a page confirms the user, in place of the password fields here. */
+    confirmsOnPage?: boolean;
+    /** False when single sign-on is on and the user is not an instance owner. */
+    canChangeEmail?: boolean;
 };
 
 /** The status that the server flashes after it sends a verification link. */
@@ -22,7 +26,12 @@ const LINK_SENT = 'verification-link-sent';
 
 type SharedUser = { name: string; email: string };
 
-export default function Profile({ mustVerifyEmail, status }: ProfileProps) {
+export default function Profile({
+    mustVerifyEmail,
+    status,
+    confirmsOnPage = false,
+    canChangeEmail = true,
+}: ProfileProps) {
     const user = (usePage().props.auth as { user: SharedUser }).user;
     const [email, setEmail] = useState(user.email);
 
@@ -34,7 +43,9 @@ export default function Profile({ mustVerifyEmail, status }: ProfileProps) {
                 <div className="flex flex-col gap-1">
                     <h1 className="text-xl font-semibold">Profile settings</h1>
                     <p className="text-muted-foreground sm:text-sm">
-                        Change your name and your email address.
+                        {canChangeEmail
+                            ? 'Change your name and your email address.'
+                            : 'Change your name.'}
                     </p>
                 </div>
 
@@ -53,28 +64,43 @@ export default function Profile({ mustVerifyEmail, status }: ProfileProps) {
                                     required
                                     error={errors.name}
                                 />
-                                <Field
-                                    name="email"
-                                    label="Email address"
-                                    type="email"
-                                    value={email}
-                                    onChange={(event) =>
-                                        setEmail(event.target.value)
-                                    }
-                                    autoComplete="username"
-                                    required
-                                    error={errors.email}
-                                />
-                                {(email !== user.email || errors.password) && (
+                                {canChangeEmail ? (
                                     <Field
-                                        name="password"
-                                        label="Current password"
-                                        type="password"
-                                        autoComplete="current-password"
-                                        hint="A new email address needs your password."
-                                        error={errors.password}
+                                        name="email"
+                                        label="Email address"
+                                        type="email"
+                                        value={email}
+                                        onChange={(event) =>
+                                            setEmail(event.target.value)
+                                        }
+                                        autoComplete="username"
+                                        required
+                                        hint={
+                                            confirmsOnPage &&
+                                            email !== user.email
+                                                ? 'Mothtrap can ask you to confirm that it is you.'
+                                                : undefined
+                                        }
+                                        error={errors.email}
+                                    />
+                                ) : (
+                                    <FixedEmail
+                                        email={user.email}
+                                        error={errors.email}
                                     />
                                 )}
+                                {!confirmsOnPage &&
+                                    (email !== user.email ||
+                                        errors.password) && (
+                                        <Field
+                                            name="password"
+                                            label="Current password"
+                                            type="password"
+                                            autoComplete="current-password"
+                                            hint="A new email address needs your password."
+                                            error={errors.password}
+                                        />
+                                    )}
                                 <div>
                                     <Button type="submit" loading={processing}>
                                         Save the profile
@@ -112,9 +138,30 @@ export default function Profile({ mustVerifyEmail, status }: ProfileProps) {
                     title="Delete account"
                     description="Delete your account and leave each organization."
                 >
-                    <DeleteAccountDialog />
+                    <DeleteAccountDialog needsPassword={!confirmsOnPage} />
                 </Section>
             </div>
         </SettingsLayout>
+    );
+}
+
+/** The email as text. The login with single sign-on depends on it. */
+function FixedEmail({ email, error }: { email: string; error?: string }) {
+    return (
+        <div className="flex flex-col gap-1">
+            <p className="font-medium sm:text-sm">Email address</p>
+            <p className="break-words">{email}</p>
+            <p className="text-sm text-muted-foreground">
+                You log in with single sign-on, so you cannot change the email
+                address here. If it is not correct, ask the person who installed
+                Mothtrap.
+            </p>
+            {error && (
+                <p role="alert" className="text-sm text-destructive">
+                    {error}
+                </p>
+            )}
+            <input type="hidden" name="email" value={email} />
+        </div>
     );
 }

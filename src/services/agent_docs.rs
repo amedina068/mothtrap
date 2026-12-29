@@ -133,7 +133,7 @@ const PATH_FORMS: &str = "Paths of the REST API: {project} takes the project id,
 const SKILL_DESCRIPTION: &str = "Read and fix the errors that a self-hosted Mothtrap instance collects from the Mothtrap SDKs: list the issues, read the stack trace, open the code at the failing line, and resolve the issue. Use when the user asks about production errors, exceptions, crashes, regressions or a Mothtrap issue.";
 
 /// The Mothtrap commands and their descriptions, in name order.
-pub const COMMANDS: [(&str, &str); 18] = [
+pub const COMMANDS: [(&str, &str); 19] = [
     (
         "alerts:dispatch",
         "Match the new issue signals to the alert rules and queue the notifications",
@@ -178,6 +178,10 @@ pub const COMMANDS: [(&str, &str); 18] = [
     (
         "user:password",
         "Make a one-time link that sets a new password for a user, without email",
+    ),
+    (
+        "user:sso",
+        "Let a user link to the identity provider again at the next login",
     ),
 ];
 

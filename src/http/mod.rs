@@ -11,6 +11,11 @@ pub fn toast_success(message: impl Into<String>) -> laravel::Result<()> {
     laravel::inertia::flash("toast", json!({ "type": "success", "message": message.into() }))
 }
 
+/// Flashes a toast that is not a result, for the next page.
+pub fn toast_info(message: impl Into<String>) -> laravel::Result<()> {
+    laravel::inertia::flash("toast", json!({ "type": "info", "message": message.into() }))
+}
+
 /// Flashes a notice for the GitHub section of the Integrations page: why a step on GitHub did not
 /// finish, and what to do. The page shows it as a banner, because a toast closes before the user
 /// reads the steps. `variant` is a variant of the banner: `info` or `destructive`.

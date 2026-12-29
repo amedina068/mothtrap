@@ -26,7 +26,7 @@ async fn the_page_needs_a_user_and_a_recent_password_confirmation(app: Applicati
     app.get(PAGE)
         .acting_as(&user)
         .await
-        .assert_redirect_to("/user/confirm-password");
+        .assert_redirect_to("/user/confirm-password?return=%2Fsettings%2Fagents");
     app.post(PAGE)
         .acting_as(&user)
         .json(json!({ "client": "claude" }))

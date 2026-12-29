@@ -23,6 +23,8 @@ type SecurityProps = {
     passwordHint?: string | null;
     twoFactorEnabled?: boolean;
     requiresConfirmation?: boolean;
+    /** False when the user logs in only with single sign-on. */
+    canUsePassword?: boolean;
 };
 
 type OpenDialog = 'setup' | 'disable' | 'regenerate' | 'codes' | null;
@@ -30,9 +32,11 @@ type OpenDialog = 'setup' | 'disable' | 'regenerate' | 'codes' | null;
 function TwoFactorSection({
     enabled,
     requiresConfirmation,
+    canUsePassword,
 }: {
     enabled: boolean;
     requiresConfirmation: boolean;
+    canUsePassword: boolean;
 }) {
     const { run, processing } = useMutation();
     const [dialog, setDialog] = useState<OpenDialog>(null);
@@ -85,9 +89,9 @@ function TwoFactorSection({
                     Two-factor authentication
                 </h2>
                 <p className="text-muted-foreground sm:text-sm">
-                    With two-factor authentication, the login asks for your
-                    password and for a 6-digit code from an app on your phone.
-                    Then a stolen password alone cannot open your account.
+                    {canUsePassword
+                        ? 'With two-factor authentication, the login asks for your password and for a 6-digit code from an app on your phone. Then a stolen password alone cannot open your account.'
+                        : 'With two-factor authentication, Mothtrap asks for a 6-digit code from an app on your phone after single sign-on.'}
                 </p>
             </div>
 
@@ -135,7 +139,7 @@ function TwoFactorSection({
                 open={dialog === 'disable'}
                 onOpenChange={(open) => !open && close()}
                 title="Turn off two-factor authentication?"
-                description="The login then asks for your password only. Your recovery codes stop working."
+                description={`The login then asks for ${canUsePassword ? 'your password' : 'single sign-on'} only. Your recovery codes stop working.`}
                 confirmLabel="Turn off two-factor authentication"
                 processing={processing('disable')}
                 fallbackFocus={heading}
@@ -180,6 +184,7 @@ export default function Security({
     passwordHint,
     twoFactorEnabled = false,
     requiresConfirmation = false,
+    canUsePassword = true,
 }: SecurityProps) {
     return (
         <SettingsLayout>
@@ -189,26 +194,34 @@ export default function Security({
                 <div className="flex flex-col gap-1">
                     <h1 className="text-xl font-semibold">Security</h1>
                     <p className="text-muted-foreground sm:text-sm">
-                        Change your password and protect the login with a code
-                        from your phone.
+                        {canUsePassword
+                            ? 'Change your password and protect the login with a code from your phone.'
+                            : 'Protect the login with a code from your phone.'}
                     </p>
                 </div>
 
                 <Section
                     id="password-heading"
                     title="Password"
-                    description="Use a long password that you do not use on other sites."
+                    description={
+                        canUsePassword
+                            ? 'Use a long password that you do not use on other sites.'
+                            : 'You log in with single sign-on. Mothtrap accepts no password for your account.'
+                    }
                 >
-                    <PasswordForm
-                        passwordRules={passwordRules}
-                        passwordHint={passwordHint}
-                    />
+                    {canUsePassword && (
+                        <PasswordForm
+                            passwordRules={passwordRules}
+                            passwordHint={passwordHint}
+                        />
+                    )}
                 </Section>
 
                 {canManageTwoFactor && (
                     <TwoFactorSection
                         enabled={twoFactorEnabled}
                         requiresConfirmation={requiresConfirmation}
+                        canUsePassword={canUsePassword}
                     />
                 )}
             </div>

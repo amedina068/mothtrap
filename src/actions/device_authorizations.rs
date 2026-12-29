@@ -352,7 +352,7 @@ pub async fn deny(authorization: &DeviceAuthorization, user: &User) -> laravel::
     Ok(changed > 0)
 }
 
-/// Denies each `pending` and `approved` login of a user, for example after a password reset. The
+/// Denies each `pending` and `approved` login of a user: after a password reset, and by `user:sso`. The
 /// next poll of each login gets `access_denied` and no token. Only an approved login has a user,
 /// so a login that nobody approved does not change. Returns the number of rows.
 pub async fn deny_all_of_user(user_id: UserId) -> laravel::Result<u64> {
@@ -371,7 +371,7 @@ pub async fn deny_all_of_user(user_id: UserId) -> laravel::Result<u64> {
         tracing::info!(
             user_id = user_id.get(),
             denied,
-            "A password reset denied the open device logins of the user."
+            "Mothtrap denied the open device logins of the user."
         );
     }
 

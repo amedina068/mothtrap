@@ -373,7 +373,7 @@ async fn each_setup_route_needs_a_password_confirmation(app: Application) -> lar
     app.post("/user/two-factor-authentication")
         .acting_as(&user)
         .await
-        .assert_redirect_to("/user/confirm-password");
+        .assert_redirect_to("/user/confirm-password?interrupted=1");
     for path in [
         "/user/two-factor-qr-code",
         "/user/two-factor-secret-key",
@@ -388,11 +388,11 @@ async fn each_setup_route_needs_a_password_confirmation(app: Application) -> lar
     app.post("/user/two-factor-recovery-codes")
         .acting_as(&user)
         .await
-        .assert_redirect_to("/user/confirm-password");
+        .assert_redirect_to("/user/confirm-password?interrupted=1");
     app.delete("/user/two-factor-authentication")
         .acting_as(&user)
         .await
-        .assert_redirect_to("/user/confirm-password");
+        .assert_redirect_to("/user/confirm-password?interrupted=1");
 
     Ok(())
 }

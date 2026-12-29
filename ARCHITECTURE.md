@@ -270,6 +270,8 @@ The write operations.
 - `alert_rules`: checks, creates and changes the alert rules. The dashboard and the REST API use `RuleInput`, and a `PATCH` puts its fields on the stored rule and checks the result with the same rules. `create_missing_alert_rule` is for `create-alert-rule`: a second call returns the rule that exists.
 - `create_project`: creates a project with a Mothtrap server key and a browser key, so an SDK can send at once.
 - `invitations::invite`: makes an invitation link (7 days) for an email and a role. The Members page and the `invite-user` MCP tool use it. The table keeps only the SHA-256 of the token.
+- `sso_login`: decides who can log in with the identity provider, and links or makes the user. The top of the file has the rules in order. `confirm` checks that the person at the provider is the logged-in user. `let_link_again` is the write of `user:sso`.
+- `email_verification`: verifies the email of a link under the lock of the user row. The framework updates by the id only, so an email that changes at the same time counts as verified there.
 - `issues`: resolve, unresolve, mute, assign, comment on and delete an issue. The dashboard, the REST API and the MCP server use the same actions. The MCP server has no delete and no mute condition. `issues::tickets` creates, links and unlinks the tickets of an issue.
 - `purge_issues`: deletes the rows of the deleted issues in small steps. `discarded_groups` stops a discard. "Mute, delete and discard" below gives the rules.
 - `project_repositories`: saves or removes the repository link of a project.
@@ -283,6 +285,7 @@ The write operations.
 |-------|------|
 | `services::instance_setup` | The first-run state. Setup is necessary while the `users` table is empty. The setup token is an HMAC of `APP_KEY` and a random nonce in `/data/.secrets/setup_nonce` (mode 600). The start script runs `setup-url --rotate` on each start, so a setup URL from an old log stops working. |
 | `services::login_link` | A one-time signed login URL (15 minutes) with a nonce in the cache. `install` and `demo` return it. The link replaces the password only. A user with two-factor authentication on must pass the two-factor challenge after the link. |
+| `services::sso` | The login with OpenID Connect. `discovery` reads the document of the provider at the first login and keeps it for one hour. `exchange` makes the state, the nonce and the PKCE values, and changes the code for the tokens. The social login of the framework does this too, but it sends the client secret only in the form. `transport` sends each request with a time limit and a size limit, and follows no redirect. `claims` checks the ID token. `can_use_password` gives the rule for each password path. |
 | `services::app_url` | Absolute URLs on `APP_URL`. Each link that leaves the app, for example in an email, uses it. |
 | `services::api_tokens` | The API tokens of the REST API and the MCP servers, in the Sanctum 4 format of v0.2.0, so old tokens keep working. |
 | `services::two_factor` | TOTP codes and recovery codes. The secret and the codes are encrypted with `APP_KEY`, in the format of v0.2.0. |
@@ -306,7 +309,7 @@ The write operations.
 
 `src/console/envelope.rs` writes the JSON shape of the agent contract: `{"ok":true,"command":"...","schema":1,"data":{},"errors":[]}`. The exit codes are `0` success, `1` failed, `2` bad input and `3` conflict.
 
-The commands are `install`, `setup-url`, `status`, `doctor [--fix]`, `token:create|list|revoke`, `mcp:connect`, `user:list`, `user:password`, `project:create|list|keys`, `demo`, `events:prune`, `issues:unmute`, `integrations:prune`, `source-maps:prune`, `alerts:dispatch`, `openapi` and `mcp:start`. Run `mothtrap list` for the full list.
+The commands are `install`, `setup-url`, `status`, `doctor [--fix]`, `token:create|list|revoke`, `mcp:connect`, `user:list`, `user:password`, `user:sso`, `project:create|list|keys`, `demo`, `events:prune`, `issues:unmute`, `integrations:prune`, `source-maps:prune`, `alerts:dispatch`, `openapi` and `mcp:start`. Run `mothtrap list` for the full list.
 
 ### Ingest health
 
@@ -474,6 +477,7 @@ An issue of a Sentry or Rollbar SDK keeps its own fingerprint, so the same error
 | `GET, POST /setup` | The first-run page. `guest` and `throttle:10,1` middleware. |
 | `GET, POST /register` | Goes to `/setup` on a new instance. After that, 404. There is no public sign-up. |
 | `GET /login/link/{user}/{nonce}` | The one-time login link of `install` and `demo`. If the user has two-factor authentication on, it sends the user to the two-factor challenge. |
+| `/auth/oidc/redirect`, `/auth/oidc/callback`, `/auth/oidc/failed`, `/auth/oidc/confirm` | The login and the confirmation with the identity provider (`handlers::sso`). `throttle:60,1` middleware. The callback serves both, and the session knows which one the person started. |
 | `GET /dashboard` | Goes to `/projects`. `auth` and `verified` middleware. |
 | `/projects`, `/members`, `/channels` | The projects of the organization, the members and the invitations, and the notification channels. |
 | `/integrations` | The GitHub App of the instance and the GitHub installations of the organization. "GitHub App" below gives the flows. |
@@ -645,6 +649,9 @@ A member creates a ticket of an issue in GitHub or Linear, or links the URL of a
 
 - The app has its own session login, password reset, email verification and two-factor authentication (`src/http/handlers/`). The sessions are in the database.
 - There is no public registration. The setup page creates the owner. An owner or an admin invites other people on the Members page. The page shows the invitation link one time, and the person opens it to make an account or to join with an existing account.
+- Single sign-on (`services::sso`, [docs/sso.md](docs/sso.md)) is on when `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` have a value. Then only an instance owner can use a password, and each password path asks `sso::can_use_password`. A new user gets a random password, so `users.password` stays not null and the session guard needs no other case.
+- `user_identities` holds the issuer and the subject of a user. The app never finds a known person by email. The session keeps the state, the nonce, the PKCE verifier and the purpose of each attempt (`login` or `confirm`), and an attempt works one time, for 30 minutes.
+- The framework saves the complete session at the end of each request, so a parallel request can remove a value. So `services::password_confirmation` puts the page to open after a confirmation in the query of `/user/confirm-password` and in its forms (`return`, `interrupted`), and then in the attempt. Each step checks that it is a path of this app.
 - The secret, QR code and recovery codes routes of two-factor authentication answer only before the confirmation. After the confirmation, they answer 404. The recovery codes show one time after the confirmation and after a new set is made.
 - The owner (`users.is_owner`) runs the instance. The CLI-only actions are: create the owner, promote or demote a user, revoke all tokens and delete data. An admin of the organization rotates a key on the Keys page.
 - In an organization, a user has the role `owner`, `admin` or `member`. A request for a project checks that the user belongs to the organization of the project. Otherwise it answers 404.

@@ -6,7 +6,7 @@ import { expectNoAxeViolations, fixtures, logInOnce } from '../fixtures';
 async function goToTokens(page: Page): Promise<void> {
     await page.goto('/settings/tokens');
 
-    if (page.url().endsWith('/user/confirm-password')) {
+    if (page.url().includes('/user/confirm-password')) {
         await page
             .getByLabel('Password', { exact: true })
             .fill(fixtures().password);

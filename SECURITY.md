@@ -48,6 +48,17 @@ This section describes how Mothtrap keeps the secrets of the integrations. [docs
 - If `APP_KEY` is lost, Mothtrap cannot read the secrets. The owner creates the GitHub App again, and an admin pastes the Linear key again.
 - The GitHub installation tokens stay in the memory of the process for at most 55 minutes. Each token covers one task: the repositories and the permissions of that task. They never go into the database, the cache or a log.
 - The user token of the install step is used for one call, then discarded.
+- `OIDC_CLIENT_SECRET` is only in the environment of the process. Mothtrap discards the tokens of the identity provider after each login, and removes the secret, the code and the tokens from each error text before the log.
+
+### Single sign-on
+
+- The ID token comes from the token endpoint over TLS, so Mothtrap does not check its signature (OpenID Connect Core 3.1.3.7). It checks `iss`, `aud`, `azp`, `exp`, `iat`, `nonce` and `sub`, and the state in constant time. The token request has the PKCE verifier. Each URL of the provider must use `https`, except on loopback.
+- The issuer and the subject identify a person, never the email. An identity links to a user with the same email only when the provider and Mothtrap both verified this email. The link ends no session and revokes no API token, so the operator reviews the members and the tokens first.
+- A member cannot change the own email, and a person with no organization cannot delete the account. Else a member can take the login of another person, or a removed person can come back as a new member.
+- A confirmation needs the claim `auth_time`, except with Google, which does not send it. With Google, a person at an open browser can confirm with no password.
+- The client secret goes in the `Authorization` header or in the form, and never in both.
+- A user from `OIDC_ALLOWED_DOMAINS` is always a member. Single sign-on never makes an instance owner.
+- Mothtrap reads the provider only from `OIDC_ISSUER`, which the operator sets. A private address is allowed, and Mothtrap follows no redirect.
 
 ### The GitHub webhook
 

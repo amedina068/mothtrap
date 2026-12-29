@@ -8,7 +8,7 @@ use crate::http::handlers::{
     alert_rules, channels, confirm_password, dashboard, discarded_groups, email_verification, first_event, github_apps,
     github_installations, home, integrations, invitations, issue_comments, issue_deletes, issue_states, issue_suspects,
     issue_tickets, issues, linear_integration, login_link, member_invitations, members, password_reset, project_keys,
-    project_repositories, project_settings, projects, releases, session, setup, two_factor, two_factor_challenge,
+    project_repositories, project_settings, projects, releases, session, setup, sso, two_factor, two_factor_challenge,
 };
 use crate::http::middleware::{flash_session_end, limit_password_checks, require_password};
 
@@ -47,6 +47,19 @@ pub fn routes(route: &mut Router) {
         route.get("/two-factor-challenge", two_factor_challenge::create);
         route.post("/two-factor-challenge", two_factor_challenge::store);
     });
+
+    // The login with the identity provider. A logged-in user comes back to the same callback after a
+    // confirmation, so the callback has no guest middleware.
+    route
+        .middleware(Throttle::per_minute(60).bucket("oidc"))
+        .group(|route| {
+            route
+                .get("/auth/oidc/redirect", sso::redirect)
+                .middleware(RedirectIfAuthenticated);
+            route.get("/auth/oidc/callback", sso::callback);
+            route.get("/auth/oidc/failed", sso::failed);
+            route.post("/auth/oidc/confirm", sso::confirm).middleware(Authenticate);
+        });
 
     // The one-time login link of the CLI. No guest middleware, as in the PHP app.
     route

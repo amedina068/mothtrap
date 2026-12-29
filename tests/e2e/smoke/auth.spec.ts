@@ -157,7 +157,9 @@ test.describe('confirm password page', () => {
         await logIn(page, users.noProjects);
         await page.goto('/settings/security');
 
-        await expect(page).toHaveURL(/\/user\/confirm-password$/);
+        await expect(page).toHaveURL(
+            /\/user\/confirm-password\?return=%2Fsettings%2Fsecurity$/,
+        );
         await expectHeading(page, 'Confirm your password');
         await page.getByLabel('Password', { exact: true }).fill(password);
         await page

@@ -128,7 +128,7 @@ export function setRescuedProps(names: string[] = []): void {
  */
 export function usePage() {
     return {
-        url: window.location.pathname,
+        url: window.location.pathname + window.location.search,
         flash: pageFlash,
         rescuedProps,
         props: {

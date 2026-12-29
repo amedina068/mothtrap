@@ -200,14 +200,11 @@ async fn parallel_wrong_passwords_do_not_pass_the_limit_in_the_database(app: App
     try_forty_wrong_passwords_at_one_time(app).await
 }
 
-/// Many requests at one time must not pass the limit for one email together.
-async fn try_forty_wrong_passwords_at_one_time(app: Application) -> laravel::Result<()> {
-    taylor().await?;
-
-    // Forty addresses, so no address is over its own limit.
-    let answers = futures_util::future::join_all((1..=40u8).map(|address| {
+/// Sends one wrong password from each address at one time. Returns how many of them the server checked.
+async fn checked_wrong_passwords(app: &Application, addresses: impl Iterator<Item = [u8; 4]>) -> usize {
+    let answers = futures_util::future::join_all(addresses.map(|address| {
         app.post("/login")
-            .with_ip(std::net::IpAddr::from([203, 0, 113, address]))
+            .with_ip(std::net::IpAddr::from(address))
             .json(serde_json::json!({ "email": "taylor@example.com", "password": "wrong" }))
             .into_future()
     }))
@@ -229,6 +226,16 @@ async fn try_forty_wrong_passwords_at_one_time(app: Application) -> laravel::Res
             );
         }
     }
+
+    checked
+}
+
+/// Many requests at one time must not pass the limit for one email together.
+async fn try_forty_wrong_passwords_at_one_time(app: Application) -> laravel::Result<()> {
+    taylor().await?;
+
+    // Forty addresses, so no address is over its own limit.
+    let checked = checked_wrong_passwords(&app, (1..=40).map(|address| [203, 0, 113, address])).await;
     assert_eq!(checked, 20);
 
     // The refused requests do not make the lock longer: it ends in less than one hour.
@@ -237,6 +244,39 @@ async fn try_forty_wrong_passwords_at_one_time(app: Application) -> laravel::Res
         .form([("email", "taylor@example.com"), ("password", "secret-password")])
         .await
         .assert_redirect_to("/dashboard");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn one_address_uses_five_tries_of_the_email(app: Application) -> laravel::Result<()> {
+    try_forty_wrong_passwords_from_one_address(app).await
+}
+
+#[laravel::test(app = database_cache_app)]
+async fn one_address_uses_five_tries_of_the_email_in_the_database(app: Application) -> laravel::Result<()> {
+    try_forty_wrong_passwords_from_one_address(app).await
+}
+
+/// The logins that the limit of the address refuses do not use the tries of the email.
+async fn try_forty_wrong_passwords_from_one_address(app: Application) -> laravel::Result<()> {
+    taylor().await?;
+    app.freeze_time();
+    let one_address = || std::iter::repeat_n([203, 0, 113, 1], 40);
+
+    assert_eq!(checked_wrong_passwords(&app, one_address()).await, 5);
+
+    // After the minute, the correct password works from the same address, and it clears both counts.
+    app.travel(61.seconds());
+    app.post("/login")
+        .with_ip(std::net::IpAddr::from([203, 0, 113, 1]))
+        .form([("email", "taylor@example.com"), ("password", "secret-password")])
+        .await
+        .assert_redirect_to("/dashboard");
+
+    assert_eq!(checked_wrong_passwords(&app, one_address()).await, 5);
+    let others = (1..=40).map(|address| [198, 51, 100, address]);
+    assert_eq!(checked_wrong_passwords(&app, others).await, 15);
 
     Ok(())
 }

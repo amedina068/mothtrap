@@ -591,14 +591,16 @@ async fn the_page_needs_a_verified_email_and_a_recent_password_confirmation(app:
     let url = format!("{PAGE}?code={}", login.user_code);
 
     let guarded = app.get(&url).acting_as(&user).await;
-    guarded.assert_redirect_to("/user/confirm-password");
-    assert_eq!(guarded.session("url.intended"), Some(&json!(url)));
+    guarded.assert_redirect_to(format!(
+        "/user/confirm-password?return=%2Fdevice%3Fcode%3D{}",
+        login.user_code
+    ));
 
     app.put(PAGE)
         .acting_as(&user)
         .form([("user_code", login.user_code.as_str()), ("expiry", "90d")])
         .await
-        .assert_redirect_to("/user/confirm-password");
+        .assert_redirect_to("/user/confirm-password?interrupted=1");
 
     let unverified = User::factory().unverified().create().await?;
     app.get(&url)

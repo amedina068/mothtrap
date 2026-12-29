@@ -1,8 +1,8 @@
 //! Removes secrets from text that an instance-admin tool returns, as `RedactsSecrets` in the PHP
 //! app: bearer tokens, Sanctum token values, `base64:` keys, AWS access key ids, Telegram bot
 //! tokens, Sentry DSN keys, the values of `password`, `token`, `secret`, `signature`, `sig` and `key`
-//! parameters, private keys, and the values of the secret settings (`APP_KEY` and the passwords of
-//! the database and mail).
+//! parameters, private keys, and the values of the secret settings (`APP_KEY`, the passwords of
+//! the database and mail, and the client secret of single sign-on).
 
 const REDACTED: &str = "[redacted]";
 
@@ -50,6 +50,7 @@ fn secret_values() -> Vec<String> {
         "REDIS_PASSWORD",
         "MAIL_PASSWORD",
         "AWS_SECRET_ACCESS_KEY",
+        "OIDC_CLIENT_SECRET",
     ] {
         values.push(std::env::var(name).unwrap_or_default());
     }

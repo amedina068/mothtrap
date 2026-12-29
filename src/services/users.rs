@@ -26,6 +26,49 @@ pub async fn has_account(email: &str) -> laravel::Result<bool> {
     User::query().filter(db::raw!("lower(email) = {email}")).exists().await
 }
 
+/// Whether another user than `user_id` has this email, in any case.
+pub async fn has_another_account(email: &str, user_id: UserId) -> laravel::Result<bool> {
+    let email = email.to_lowercase();
+
+    User::query()
+        .filter(db::raw!("lower(email) = {email}"))
+        .filter(User::id.ne(user_id))
+        .exists()
+        .await
+}
+
+/// The user with this email. The case does not count, unless old data has the email two times with
+/// other capital letters. Then only the exact email finds a user.
+pub async fn find_by_email(email: &str) -> laravel::Result<Option<User>> {
+    let lower = email.to_lowercase();
+    let mut found = User::query()
+        .filter(db::raw!("lower(email) = {lower}"))
+        .limit(2)
+        .get()
+        .await?;
+
+    if found.len() > 1 {
+        return User::query().filter(User::email.eq(email)).first().await;
+    }
+
+    Ok(found.pop())
+}
+
+/// The members whose first login at the issuer cannot link, because Mothtrap did not verify the
+/// email. An instance owner does not count, because the password works.
+pub async fn count_without_a_link(issuer: &str) -> laravel::Result<u64> {
+    User::query()
+        .filter(User::email_verified_at.is_null() & User::is_owner.eq(false))
+        .filter(db::raw!(
+            "exists (select 1 from organization_user where organization_user.user_id = users.id)"
+        ))
+        .filter(db::raw!(
+            "not exists (select 1 from user_identities where user_identities.user_id = users.id and user_identities.issuer = {issuer})"
+        ))
+        .count()
+        .await
+}
+
 /// The users whose name or email holds the text, oldest first. `%` and `_` are plain text.
 pub async fn search(text: &str, limit: Option<u64>) -> laravel::Result<Vec<User>> {
     let mut query = User::query();
