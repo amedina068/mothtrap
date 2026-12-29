@@ -20,7 +20,7 @@ v0.2.0 and older versions were a Laravel PHP app. The tag `php-final` is the las
 - `src/actions/`: write operations, for example `create_project` and `create_instance_owner`.
 - `src/services/`: shared logic, for example `instance_setup` and `current_organization`.
 - `src/queries/`: read queries that do not fit one model, for example `project_stats`.
-- `src/models/`: one file for each table, with its factory.
+- `src/models/`: the models. Only `User` and `Project` have a factory.
 - `src/config/`: the config sections. `database.rs` reads the `DB_*` variables.
 - `src/console/`: the console commands, for example `setup-url`.
 - `src/routes/api.rs`, `src/routes/mcp.rs`, `src/mcp/`: the REST API and the two MCP servers.

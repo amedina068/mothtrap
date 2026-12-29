@@ -4,7 +4,7 @@
 
 Mothtrap is a self-hosted error tracker. The Mothtrap SDKs send errors to it.
 
-The Mothtrap SDKs (`mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser`, `@mothtrap/vue` and `@mothtrap/react`) send to the ingest protocol v1 (`POST /api/ingest/v1/batch`, `docs/ingest-v1.md`). v0.4.0 deprecated the routes of the Sentry and Rollbar SDKs, and v0.9.0 removed them. The stored events of v0.8.0 and older can come from these SDKs. The dashboard still shows them.
+The Mothtrap SDKs (`mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser`, `@mothtrap/vue`, `@mothtrap/react`, `@mothtrap/node` and `mothtrap` for Python) send to the ingest protocol v1 (`POST /api/ingest/v1/batch`, `docs/ingest-v1.md`). v0.4.0 deprecated the routes of the Sentry and Rollbar SDKs, and v0.9.0 removed them. The stored events of v0.8.0 and older can come from these SDKs. The dashboard still shows them.
 
 One Laravel for Rust application serves the ingest routes of the SDKs, the dashboard, the API, the CLI and the MCP server. The ingest receives the events, groups them into issues and writes them to the database of the app. The app sends the alerts.
 
@@ -94,7 +94,7 @@ project_event_losses          (primary key: project_id, hour, reason; written by
 └── project_id (FK), hour, reason, count, last_at
 
 project_keys
-├── id, project_id (FK), name, kind (rustybar|sentry|rollbar), public_key (unique, 32 hex)
+├── id, project_id (FK), name, kind (rustybar|sentry|rollbar), public_key (unique: a browser key, or the digest of a server key)
 └── scope, is_active, rate_limit_per_minute, last_used_at (written by Rust)
 
 releases                      environments
@@ -168,7 +168,7 @@ issues
 events
 ├── id, project_id, issue_id, event_id (uuid, unique in a project)
 ├── received_at, occurred_at, environment, release, level, platform, user_id
-└── payload (zstd JSON blob), payload_size
+└── payload (gzip JSON blob), payload_size
 
 event_tags                    issue_hourly_counts
 └── event_id, project_id,     └── issue_id, project_id, hour, count
@@ -259,7 +259,7 @@ Organization ─┬─< organization_user >─ User
                                       └─< IssueComment, IssueActivity, IssueTicket, IssueCommitReference
 ```
 
-Each table has a model in `src/models/`, with its factory. `OrganizationInvitation` holds the open invitations of an organization. `support::event_payload` decodes the payload blob of an event.
+Most tables have a model in `src/models/`. Only `User` and `Project` have a factory. `OrganizationInvitation` holds the open invitations of an organization. `support::event_payload` decodes the payload blob of an event.
 
 ---
 
@@ -277,7 +277,7 @@ The write operations.
 - `invitations::invite`: makes an invitation link (7 days) for an email and a role. The Members page and the `invite-user` MCP tool use it. The table keeps only the SHA-256 of the token.
 - `sso_login`: decides who can log in with the identity provider, and links or makes the user. The top of the file has the rules in order. `confirm` checks that the person at the provider is the logged-in user. `let_link_again` is the write of `user:sso`.
 - `email_verification`: verifies the email of a link under the lock of the user row. The framework updates by the id only, so an email that changes at the same time counts as verified there.
-- `issues`: resolve, unresolve, mute, assign, comment on and delete an issue. The dashboard, the REST API and the MCP server use the same actions. The MCP server has no delete and no mute condition. `issues::tickets` creates, links and unlinks the tickets of an issue.
+- `issues`: resolve, unresolve, mute, assign, comment on and delete an issue. The dashboard, the REST API and the MCP server use the same actions. The MCP server has no delete. `issues::tickets` creates, links and unlinks the tickets of an issue.
 - `purge_issues`: deletes the rows of the deleted issues in small steps. `discarded_groups` stops a discard. "Mute, delete and discard" below gives the rules.
 - `project_repositories`: saves or removes the repository link of a project.
 - `linear_integration`, `shortcut_integration`, `jira_integration`: check the key with the tracker, and save the default team, or the project and the type. `tracker_connection`: the writes that they share (save, remove, and the record of a key that the tracker refused).
@@ -353,7 +353,7 @@ SDK ──HTTP──> app :8000 ──/api/ingest/v1/batch──> ingest handler
 
 1. The HTTP handler reads the key. The v1 route reads `Authorization: Bearer <key>`, or the `key` query parameter for a browser key. It finds the project in a memory cache and applies the rate limit of the project and of the key. The v1 route (`POST /api/ingest/v1/batch`) also applies a limit to each client address of a browser key. It accepts the first events of a batch that fit the limits, and refuses the other events one by one. "Storm protection" below gives the limit for each issue and the count of the lost events.
    A browser key can have a list of allowed origins (`project_keys.allowed_origins`). The key cache keeps the parsed list with the key (`support::allowed_origins::OriginList`), so the check parses no JSON. With a list, the v1 route refuses a request with no `Origin` header or with another origin (`403 origin_not_allowed`, before the body read). The answer to an allowed origin echoes it in `Access-Control-Allow-Origin` with `Vary: Origin`. A preflight with the key in the query gets the same check in `batch::preflight`.
-2. The handler decodes the body (`gzip`, `deflate`, `br`, `zstd`) on a blocking thread and writes the raw item to the spool. The server decodes two bodies at the same time for each CPU, and at most half of them for one project (`ingest::decode`). Then it answers `200`. A full spool or a rate limit answers `429` with `Retry-After`.
+2. The handler decodes the body (`gzip`, `deflate`, `br`, `zstd`) on a blocking thread and writes the raw item to the spool. The server decodes two bodies at the same time for each CPU, and at most half of them for one project (`ingest::decode`). Then it answers `202`. A full spool or a rate limit answers `429` with `Retry-After`.
 3. The `ingest-worker` tick runs every 50 ms in the server process. It reads the spool and normalizes the v1 event into one event model on a blocking thread. A spool record of a Sentry or Rollbar route that a v0.8.0 server wrote counts as an invalid event, and the worker drops it.
    A `deploy` item of protocol 1.2 (server key only) takes another path. The handler checks it with `ingest_core::deploy::parse` and writes a spool record of version 3 with `item = deploy`. The worker writes each deploy in a short transaction of its own (`store::write_deploy`): the release and the environment when they are new, one `deploys` row, `released_at` of the release when it has none, and the commit of a deploy with a commit (`commit_source = 'deploy'`). A duplicate client id changes nothing. When the deploy names another repository than the repository link, the worker logs a warning and keeps the deploy.
    The REST route `POST /api/v1/projects/{project}/releases/{version}/deploys` (`releases:write`) takes the same path with no spool. `actions::deploys::record` checks the body with `ingest_core::deploy::parse_strict`, which also refuses an optional field that breaks its rule. Then it makes the row with `NewDeploy::new`, writes it with `store::write_deploy` and calls the same warning. The `id` of the body is the client id, so a replay writes nothing and answers 200. The router has one name for each path segment, so the route reads the version from the `{release}` segment of the `GET` deploy list.
@@ -440,7 +440,7 @@ The webhook client (`alerts::webhook_http`) is the only network path of the URL 
 
 The emails use the `ses` and `resend` mailers of the framework, behind one guard (`mail::services`). The guard ends a send after 25 s and replaces the reply of the service with a fixed text (`mail::failure`). The framework stores the text of an error in `failed_jobs` and in the log, and a reply can hold an address or the AWS account. A refusal because of the domain, the key or the permission gets no other try. All other errors do. `services::mail_health` finds a mailer that cannot send: `log`, or a mailer with a variable that is not set. The old name `smtp` is a mailer that refuses each email, so an instance that still has it starts.
 
-The schedule is in `src/console/mod.rs`: `events:prune` each day at 03:15, `integrations:prune` at 03:30, `source-maps:prune` at 03:45, the statistics of the SQLite query planner (`optimize_database`) at 04:00, `issues:unmute` each minute, the queue of `ExpandReleaseCommit` every 5 minutes, the queue of the deploy scans (`ScanReleaseCommits`) each minute, the queue of `CloseIncidents` each minute when a PagerDuty close waits, and the two heartbeats each minute. The framework prunes the database cache, so the app has no cache prune task.
+The schedule is in `src/console/mod.rs`: `events:prune` each day at 03:15, `integrations:prune` at 03:30, `source-maps:prune` at 03:45, the statistics of the SQLite query planner (`optimize_database`) at 04:00, `issues:unmute` each minute, the queue of `IndexOldEvents` each minute when the search does not have all the old events, the delete of the expired device logins (`prune_device_authorizations`) each hour, the queue of `ExpandReleaseCommit` every 5 minutes, the queue of the deploy scans (`ScanReleaseCommits`) each minute, the queue of `CloseIncidents` each minute when a PagerDuty close waits, and the two heartbeats each minute. The framework prunes the database cache, so the app has no cache prune task.
 
 ### Grouping
 
@@ -492,7 +492,7 @@ An issue of a Sentry or Rollbar SDK keeps its own fingerprint, so the same error
 | `/integrations` | The GitHub App of the instance and the GitHub installations of the organization. "GitHub App" below gives the flows. |
 | `/projects/{project}/...` | The issues, an issue page, the releases, a release page with its deploys (`/releases/{release}`), the alert rules, the keys, the settings, the discarded errors and the repository link of one project. Each handler takes an extractor of `http::access` (`ProjectMember`, `ProjectManager` or `ProjectIssue`), which checks the access before the handler runs. |
 | `GET /projects/{project}/first-event` | The first-run page of a project (`handlers::first_event`). It answers 404 for a user who cannot open the project. |
-| `/settings/*` | Profile, security (password and two-factor), API tokens and appearance. The token page shows a new token one time. |
+| `/settings/*` | Profile, security (password and two-factor), API tokens, AI agents (MCP) and appearance. The token page shows a new token one time. |
 | `GET, PUT, DELETE /device` | The approval page of the device login (`handlers::settings::device_authorizations`). Verified email and password confirmation, as the token page. `PUT` approves, `DELETE` denies. |
 
 The same file has the login, logout, password reset, email verification and two-factor routes.
@@ -543,7 +543,7 @@ The client CLI gets a token with the OAuth 2.0 device authorization grant (RFC 8
 
 ## Source maps
 
-A CI job uploads the source maps of a JavaScript build. `.council/source-maps/PLAN.md` gives the design.
+A CI job uploads the source maps of a JavaScript build.
 
 - `POST /api/v1/projects/{project}/source-maps` takes `multipart/form-data`: `release` (the version), `url_prefix` (default `~/`) and `files[]` (1 to 20 maps, at most 50 MiB in all). The token needs `releases:write`, and each member of the project can upload. The upload creates the release when it does not exist. A name that exists in the release gets the new content.
 - With no `release`, each map must have a debug id. The row has a null `release_id`, and its key is (`project_id`, `debug_id`). A partial unique index keeps this key, so a second upload replaces the row. An event finds the map by `debug_meta`, with any release.
@@ -568,14 +568,14 @@ A project admin saves the GitHub repository of a project on the settings page (`
 - With a commit, `source_ref` is `commit`. With no commit, the link opens the default branch, and `source_ref` is `branch`. The page then shows "Branch" and a note, because the line can be different.
 - `integrations::github::paths` makes the path. A relative `filename` is the path. Else `abs_path` loses the first matching prefix of the link (a `*` matches one segment), or the project folder of the event. The source root goes in front. An absolute path, a `..` segment, a control character and a path of more than 1,024 bytes give no link. Each segment is encoded.
 - The URL holds only the saved link, a hex SHA or the encoded branch, and the encoded path. A frame cannot add a host or a scheme. The frontend never builds the URL, and it shows a link only for an `https://` URL.
-- `web_url` must be a host in `integrations::github::allowed_web_urls()`. G1 allows only `https://github.com`. The GitHub App slice adds the hosts of the GitHub Apps of the instance.
+- `web_url` must be a host in `integrations::github::allowed_web_urls()`. It gives `https://github.com` and the `web_url` of each GitHub App of the instance.
 - The settings page loads the link as the deferred prop `repository`, with a preview of the links of the latest event of the project.
 
 ---
 
 ## GitHub App
 
-The suspect commits, the resolve by commit and the GitHub tickets of v0.6 need the GitHub API. Each instance owns a GitHub App, because there is no central Mothtrap server. `.council/github-integration/PLAN.md` (sections 3 and 4) gives the design.
+The suspect commits, the resolve by commit and the GitHub tickets of v0.6 need the GitHub API. Each instance owns a GitHub App, because there is no central Mothtrap server.
 
 - `integrations::github::jwt` signs the JWT of the app with `ring` (RS256): `iss` is the client id, `iat` is now minus 60 s and `exp` is now plus 9 minutes. It reads the PKCS#1 PEM of GitHub and a PKCS#8 PEM.
 - `integrations::github::http::GithubHttp` is the only network path. It is a service, so the tests swap it for `GithubHttp::fake()`, which answers DNS and requests from tables. The live client is the client of the alert webhooks: no proxy, no redirect, a 10 s limit and a pinned connection. It reads at most 2 MiB of an answer.
@@ -593,7 +593,7 @@ The suspect commits, the resolve by commit and the GitHub tickets of v0.6 need t
 
 ## Suspect commits
 
-A new issue of a project with a linked repository gets up to 3 suspect commits: the commits that can be the cause of the issue. `.council/github-integration/PLAN.md`, section 6, gives the design.
+A new issue of a project with a linked repository gets up to 3 suspect commits: the commits that can be the cause of the issue.
 
 - The alert dispatcher queues `jobs::FindSuspectCommits { issue_id, event_id }` for each `new_issue` signal of a project that `linked::for_project` accepts. The job goes into the transaction of the signal, so the queue gets it after the commit. The lookup state becomes `queued`.
 - The commit C comes from the release of the event only (`services::release_commits::for_release`). The previous release P is the last deploy before the deploy of C in the environment of the event, with another commit (`queries::deploys::previous`). With no such deploy, P is the release with the next lower id that has another commit. With no release, no commit or no app frame with a repository path, the job saves `no_commit` or `no_frames` and calls no API.
@@ -609,7 +609,7 @@ A new issue of a project with a linked repository gets up to 3 suspect commits: 
 
 ## Resolve by commit
 
-A commit message with a fix reference, for example `Fixes MOTH-42`, resolves the issue. `.council/github-integration/PLAN.md`, section 7, gives two paths. Path B, the deploy scan (G5), needs only outbound calls, so it works behind a firewall. It resolves the issue in the release of the deploy. Path A, the webhook (G6), is faster. It resolves the issue "in the next release". When a later deploy scan finds the same commit, the issue moves to the exact release.
+A commit message with a fix reference, for example `Fixes MOTH-42`, resolves the issue. There are two paths. Path B, the deploy scan, needs only outbound calls, so it works behind a firewall. It resolves the issue in the release of the deploy. Path A, the webhook, is faster. It resolves the issue "in the next release". When a later deploy scan finds the same commit, the issue moves to the exact release.
 
 - `integrations::github::refs::parse(text, prefix, app_url)` reads the references: a keyword (`fix`, `fixes`, `fixed`, `close`, `closes`, `closed`, `resolve`, `resolves`, `resolved`, in any case), an optional `:`, then short ids or issue URLs on the host of `APP_URL`, with `,` or `and` between them. A reference with no keyword does not count. The digits end at a word boundary. One text gives at most 20 ids.
 - The ingest queues no job. The schedule runs `jobs::scan_release_commits::queue_new` each minute. It reads the deploys with a commit above the newest scanned deploy id minus 500, and writes one `deploy_commit_scans` row for each new deploy. A deploy that the server got more than 24 hours before is `skipped`, so the first scan after an upgrade resolves nothing with old commits. Each other deploy gets `queued`, and the queue gets `ScanReleaseCommits { deploy_id }` after the commit of the row. The scan state is a table of its own because the ingest writes `deploys`. Thus `EXPECTED_MIGRATION` does not change.
@@ -630,12 +630,12 @@ A commit message with a fix reference, for example `Fixes MOTH-42`, resolves the
 
 ## Tickets
 
-A member creates a ticket of an issue in GitHub, Linear, Shortcut or Jira, or links the URL of a ticket that exists. `.council/github-integration/PLAN.md` (section 8) gives the design.
+A member creates a ticket of an issue in GitHub, Linear, Shortcut or Jira, or links the URL of a ticket that exists.
 
 - The routes: `POST /projects/{project}/issues/{issue}/tickets` (create, a throttle of 10 each minute for each user), `POST .../tickets/link` and `DELETE .../tickets/{ticket}`. Each one takes `ProjectIssue`, so another organization gets 404. Each member can use them.
 - `issue_tickets.provider` names the tracker (`models::TicketProvider`). A new tracker adds a variant and needs no schema change. `external_id` is the canonical lowercase reference, for example `github.com/acme/shop#57`, so a second link of the same ticket is refused.
 - `services::issue_tickets::GithubTarget` tells whether Mothtrap can create a GitHub issue for a project: the linked repository of `linked::for_project`, a reason (for example "The GitHub App cannot write issues in `acme/shop`."), or no GitHub installation.
-- The issue page has the lazy prop `tickets` and the deferred prop `ticketProviders` (group `tickets`): the items of the "Create ticket" menu, the draft and `can_connect`. With no provider, a member sees no "Create ticket" button, and an admin sees one item that opens the Integrations page.
+- The issue page has the lazy prop `tickets` and the deferred prop `ticketProviders` (group `tickets`): the items of the "Ticket" menu, the draft and `can_connect`. With no provider, a member sees no "Ticket" button, and an admin sees one item that opens the Integrations page.
 - The draft has the link to the issue, the short id, the error, the culprit, the counts and the in-app frames of the latest event in a code block. It has no user data, no request headers, no local variables and no breadcrumbs. The error text goes into code spans, and a backtick or a control character becomes a space, so the text cannot close its span. The member can change the draft before the send.
 - A create calls GitHub before the write transaction (`integrations::github::tickets::create`), with a token that has `issues: write` for the linked repository only. A failed call saves nothing. Its text holds the provider and the status only, and it goes back as a validation error on `provider`.
 - A link calls no API. `tickets::parse_url` accepts only an `https` URL `<web_url>/<owner>/<repo>/issues/<n>` on a host of `allowed_web_urls()`, with no user name. An unlink removes the row only.
@@ -674,7 +674,7 @@ A member creates a ticket of an issue in GitHub, Linear, Shortcut or Jira, or li
 
 ## Authentication & Authorization
 
-- The app has its own session login, password reset, email verification and two-factor authentication (`src/http/handlers/`). The sessions are in the database.
+- The app has its own session login, password reset, email verification and two-factor authentication (`src/http/handlers/`). `SESSION_DRIVER` selects the store of the sessions: files in the Docker image, and the database in `.env.example`.
 - There is no public registration. The setup page creates the owner. An owner or an admin invites other people on the Members page. The page shows the invitation link one time, and the person opens it to make an account or to join with an existing account.
 - Single sign-on (`services::sso`, [docs/sso.md](docs/sso.md)) is on when `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` have a value. Then only an instance owner can use a password, and each password path asks `sso::can_use_password`. A new user gets a random password, so `users.password` stays not null and the session guard needs no other case.
 - `user_identities` holds the issuer and the subject of a user. The app never finds a known person by email. The session keeps the state, the nonce, the PKCE verifier and the purpose of each attempt (`login` or `confirm`), and an attempt works one time, for 30 minutes.

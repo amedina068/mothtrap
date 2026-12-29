@@ -1747,6 +1747,8 @@ paths:
                 required:
                   - data
                   - meta
+        429:
+          $ref: '#/components/responses/TooManyRequests'
         422:
           $ref: '#/components/responses/ValidationException'
         404:
@@ -1787,6 +1789,8 @@ paths:
       responses:
         204:
           description: 'The discard stopped.'
+        429:
+          $ref: '#/components/responses/TooManyRequests'
         404:
           $ref: '#/components/responses/ModelNotFoundException'
         409:
@@ -2885,6 +2889,8 @@ paths:
       responses:
         204:
           description: 'The issue is deleted.'
+        429:
+          $ref: '#/components/responses/TooManyRequests'
         404:
           $ref: '#/components/responses/ModelNotFoundException'
         422:

@@ -352,5 +352,5 @@ A GitHub rate limit does not change the state. The job waits until the reset of 
 | `doctor` reports `github` as `clock_skew`. | The clock of the server is more than 30 seconds away from the clock of GitHub, so GitHub refuses the token of the app. Synchronize the clock with NTP. |
 | A GitHub ticket fails with "GitHub refused the request (403). Ask the instance owner to accept the Issues permission." | On GitHub, open the installation of the app and accept the new permissions. |
 | A GitHub ticket fails with "GitHub refused the request (404). The GitHub App cannot write issues in `acme/shop`." | Add the repository to the installation on GitHub. |
-| The **Create ticket** menu says "The GitHub App cannot write issues in `acme/shop`." | Add the repository to the installation, then pick it again in the project settings. |
+| The **Ticket** menu says "The GitHub App cannot write issues in `acme/shop`." | Add the repository to the installation, then pick it again in the project settings. |
 | A code link opens the wrong file. | Read the preview in the **Repository** section. Correct the path prefixes or the source root. |
