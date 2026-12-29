@@ -29,6 +29,10 @@ pub fn with(more: &[(&str, &str)]) -> Application {
             ("OIDC_CLIENT_SECRET", SECRET),
         ])
         .with_envs(more.iter().copied())
+        .with_config(|config, _| {
+            // Only a test with the file driver writes here.
+            config.session.files = concat!(env!("CARGO_MANIFEST_DIR"), "/target/testing/sso-sessions").into();
+        })
         .create()
 }
 

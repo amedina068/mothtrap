@@ -8,8 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Read [From v0.13 to the next version](docs/UPGRADING.md#from-v013-to-the-next-version) before the upgrade.
 
+The upgrade adds one migration. It adds the empty table `user_identities` and changes no old row.
+
 ### Added
 
+- **Single sign-on with OpenID Connect.** Set `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, and the login page gets the button **Log in with single sign-on**. `OIDC_ALLOWED_DOMAINS` gives an account to each person of your email domains. The new guide [docs/sso.md](docs/sso.md) has the steps for Google Workspace, Microsoft Entra ID, Okta and Keycloak. With no variable, nothing changes.
+- When single sign-on is on, only an instance owner can use a password. The identity provider also confirms the user before a sensitive page, before a change of the email and before the delete of an account. A user who is not an instance owner cannot change the own email.
+- The new command `user:sso` repairs the login of one person: the next login links to the account again. `--email` also changes the email. If Mothtrap did not verify the email before, the command also ends the sessions and the API tokens of the account, and turns off two-factor authentication. An instance owner keeps the password and two-factor authentication. With single sign-on, `user:password --reset-two-factor` turns off two-factor authentication for each user, and makes a link only for an instance owner.
+- The new `doctor` check `sso` reads the discovery document of the provider and shows the callback URL. It also counts the members whose first login cannot link.
+- `user:list` shows if the email of each user is verified.
 - **The page of a release shows its errors.** It has the number of events, the number of new issues, the time of the last event, and the 5 new issues with the most events. A release with no deploys or no source maps has one line for each of them, not a large box.
 
 ### Changed
@@ -28,6 +35,8 @@ Read [From v0.13 to the next version](docs/UPGRADING.md#from-v013-to-the-next-ve
 - A person who selected "Remember me" before the upgrade must sign in one more time, when the current session ends.
 - The limits for sign-in, and for REST API requests with no valid token, count one IPv6 network (`/64`) as one address. The ingest did this before.
 - **Password limits.** A person with an open session of another person cannot try many passwords to change the email or to delete the account. All the pages that ask for your current password share one limit of 6 tries a minute, and the password field shows the wait. Many logins at one time cannot pass the limit of 20 wrong passwords an hour for one email.
+- After a confirmation that interrupted an action, a message says that nothing changed yet.
+- The page to open after a confirmation is in the URL of the confirmation page, and not in the session. A parallel request can no longer remove it.
 
 ### Fixed
 
@@ -37,6 +46,8 @@ Read [From v0.13 to the next version](docs/UPGRADING.md#from-v013-to-the-next-ve
 - **The setup guide does not copy a code that has no real key.** The code with `mts_...` has the button **Make a new server key** in place of the copy button. The code with `mtp_...` has no copy button, and the guide has a link to the keys page. If no error arrives in 60 seconds, the first thing to check is the key.
 - If the network fails while a part of a page loads, the page says which part did not load and shows **Try again**. The button loads only this part. Before, the part showed as loading with no end. After an upgrade of Mothtrap, the button loads the full page. Equal error messages show one time.
 - If the repository link or the list of GitHub repositories does not load, the project settings say so and show **Try again**.
+- A person can no longer get a new email address marked as verified without opening its link. This was possible when the link of the old address was open at the same time as the change of the email. It gave no access to another account.
+- The profile page refuses the email of another user also when only the capital letters are different.
 
 ## [0.13.0] - 2026-12-28
 

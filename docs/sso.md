@@ -236,7 +236,7 @@ CAUTION: The person with this email at the provider gets the account.
 What occurs with the access of the account:
 
 - If Mothtrap did not verify the email before, the sessions, the API tokens, the MCP tokens and the device logins end. An account that is not an instance owner also gets a new password that nobody knows, and two-factor authentication goes off. The person can turn it on again in the settings.
-- An instance owner always keeps the password and two-factor authentication. A person who knows the password can still log in. To change the password and to turn off two-factor authentication, run `docker exec mothtrap mothtrap user:password <email> --reset-two-factor`.
+- An instance owner always keeps the password and two-factor authentication. A person who knows the password can still log in. To change the password and to turn off two-factor authentication, run `docker exec mothtrap mothtrap user:password <email> --reset-two-factor`. Then open the link that it prints, and set a new password. Two-factor authentication goes off at once, but the old password works until then.
 - If Mothtrap verified the email before, the sessions, the tokens, the password and two-factor authentication stay.
 
 ### An account with the email of another person

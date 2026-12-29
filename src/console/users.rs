@@ -226,11 +226,11 @@ pub async fn user_sso(
 
         if two_factor_kept {
             format!(
-                "The password and two-factor authentication of this instance owner stay. A person who knows the password can still log in. To change the password and to turn off two-factor authentication, run mothtrap user:password {email} --reset-two-factor."
+                "The password and two-factor authentication of this instance owner stay. A person who knows the password can still log in. To change the password and to turn off two-factor authentication, run mothtrap user:password {email} --reset-two-factor. Then open the link that it prints, and set a new password."
             )
         } else {
             format!(
-                "The password of this instance owner stays. A person who knows the password can still log in. To change the password, run mothtrap user:password {email}."
+                "The password of this instance owner stays. A person who knows the password can still log in. To change the password, run mothtrap user:password {email}. Then open the link that it prints, and set a new password."
             )
         }
     });

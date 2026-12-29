@@ -440,6 +440,7 @@ async fn the_command_says_what_the_instance_owner_keeps(app: Application) -> lar
     for part in [
         "The password and two-factor authentication of this instance owner stay",
         "A person who knows the password can still log in",
+        "Then open the link that it prints, and set a new password.",
         repair,
     ] {
         assert!(shown.contains(part), "{part}: {shown}");
@@ -479,6 +480,46 @@ async fn the_command_keeps_the_password_of_the_instance_owner(app: Application) 
         .assert_redirect_to("/login");
     assert!(api_tokens::authenticate(&token).await?.is_none());
     log_in().await.assert_authenticated_as(&user);
+
+    Ok(())
+}
+
+/// The cookie of "Remember me" ends with the sessions. The command leaves no token in the row, and the
+/// next login makes a new one.
+#[laravel::test(app = on)]
+async fn the_command_ends_remember_me_of_the_instance_owner(app: Application) -> laravel::Result<()> {
+    const COOKIE: &str = "remember_web";
+    let user = member(&organization().await?, EMAIL, Role::Owner).await?;
+    let user = make_instance_owner(&user).await?;
+    unverify(&user).await?;
+    let remembered = async || {
+        let response = app
+            .post("/login")
+            .form([("email", EMAIL), ("password", "secret-password"), ("remember", "on")])
+            .await;
+        response.assert_authenticated_as(&user);
+
+        response.cookie(COOKIE).expect("the remember cookie")
+    };
+    // A request with no session, as after the end of the session.
+    let open = async |cookie: &str| app.get("/settings/profile").cookie(COOKIE, cookie).await;
+
+    let old = remembered().await;
+    open(&old).await.assert_ok();
+
+    let (code, json) = run(&app, &["user:sso", EMAIL]).await;
+    assert_eq!(code, 0, "{json}");
+    let found = User::find_or_fail(user.id).await?;
+    assert!(found.remember_token.is_none());
+    assert!(
+        found.password.as_str().starts_with("$2b$"),
+        "the text of the hash changed"
+    );
+    open(&old).await.assert_redirect_to("/login");
+
+    let new = remembered().await;
+    open(&new).await.assert_ok();
+    open(&old).await.assert_redirect_to("/login");
 
     Ok(())
 }
