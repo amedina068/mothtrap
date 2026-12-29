@@ -3321,7 +3321,7 @@
                                                 },
                                                 "tickets": {
                                                     "type": "array",
-                                                    "description": "The tickets of the issue in GitHub, Linear or Shortcut, oldest first. A member creates a ticket or links its URL on the issue page.",
+                                                    "description": "The tickets of the issue in GitHub, Linear, Shortcut or Jira, oldest first. A member creates a ticket or links its URL on the issue page.",
                                                     "items": {
                                                         "type": "object",
                                                         "properties": {
@@ -3330,7 +3330,7 @@
                                                             },
                                                             "provider": {
                                                                 "type": "string",
-                                                                "description": "The tracker of the ticket: `github`, `linear` or `shortcut`."
+                                                                "description": "The tracker of the ticket: `github`, `linear`, `shortcut` or `jira`."
                                                             },
                                                             "external_key": {
                                                                 "type": "string",

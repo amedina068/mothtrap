@@ -6,8 +6,8 @@
 //! payload: no user data, no request headers, no local variables and no breadcrumbs. The error
 //! text goes into code spans and the frames into a code block, so `@name` and `#123` in an error
 //! text do not notify people or link other issues on GitHub. A backtick becomes a space, so the
-//! text cannot close its code span. Linear and Shortcut render the same Markdown, so each tracker
-//! gets the same draft.
+//! text cannot close its code span. Linear and Shortcut render the same Markdown. For Jira,
+//! `integrations::jira::document` converts it. So each tracker gets the same draft.
 
 use serde_json::{Map, Value, json};
 
@@ -111,9 +111,11 @@ pub async fn providers(member: &ProjectMember, issue: &Issue) -> laravel::Result
     let organization_id = member.project.organization_id;
     let linear = tracker_targets::linear(organization_id).await?;
     let shortcut = tracker_targets::shortcut(organization_id).await?;
+    let jira = tracker_targets::jira(organization_id).await?;
 
     items.extend(linear.menu_item(TicketProvider::Linear, can_connect, tracker_targets::linear_label));
     items.extend(shortcut.menu_item(TicketProvider::Shortcut, can_connect, tracker_targets::shortcut_label));
+    items.extend(jira.menu_item(TicketProvider::Jira, can_connect, tracker_targets::jira_label));
 
     Ok(json!({
         "providers": items,

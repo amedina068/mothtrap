@@ -60,10 +60,11 @@ pub enum TicketProvider {
     Github,
     Linear,
     Shortcut,
+    Jira,
 }
 
 impl TicketProvider {
-    pub const ALL: [Self; 3] = [Self::Github, Self::Linear, Self::Shortcut];
+    pub const ALL: [Self; 4] = [Self::Github, Self::Linear, Self::Shortcut, Self::Jira];
 
     /// The text in `issue_tickets.provider` and in `organization_integrations.provider`.
     pub fn as_str(self) -> &'static str {
@@ -71,6 +72,7 @@ impl TicketProvider {
             Self::Github => "github",
             Self::Linear => "linear",
             Self::Shortcut => "shortcut",
+            Self::Jira => "jira",
         }
     }
 
@@ -85,6 +87,7 @@ impl TicketProvider {
             Self::Github => "GitHub",
             Self::Linear => "Linear",
             Self::Shortcut => "Shortcut",
+            Self::Jira => "Jira",
         }
     }
 
@@ -94,6 +97,7 @@ impl TicketProvider {
             Self::Github => "GitHub issue",
             Self::Linear => "Linear issue",
             Self::Shortcut => "Shortcut story",
+            Self::Jira => "Jira issue",
         }
     }
 
@@ -102,7 +106,7 @@ impl TicketProvider {
     pub fn secret_noun(self) -> &'static str {
         match self {
             Self::Github | Self::Linear => "key",
-            Self::Shortcut => "token",
+            Self::Shortcut | Self::Jira => "token",
         }
     }
 }

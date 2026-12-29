@@ -135,7 +135,7 @@ pub fn configure() -> ApplicationBuilder {
             // An invalid form flashes its fields to the session as old input. The framework
             // never flashes the password fields. These fields are secrets too: the password
             // reset token, the setup token, the two-factor codes, the user code of a device
-            // login, the Linear API key, the Shortcut API token, the Telegram bot token, the PagerDuty integration key and the
+            // login, the Linear API key, the Shortcut and the Atlassian API token, the Telegram bot token, the PagerDuty integration key and the
             // URL of a chat or webhook channel. A name matches a top-level field only. A nested
             // field needs dot notation.
             errors.dont_flash([

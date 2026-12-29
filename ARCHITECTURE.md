@@ -51,8 +51,8 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 | **alert_incidents** | The open incidents in PagerDuty: at most one for each channel and issue. |
 | **alert_incident_closes** | The closes that wait until PagerDuty takes them. |
 | **IssueComment**, **IssueActivity** | The comments and the history of an issue. |
-| **IssueTicket** | A ticket of an issue in an outside tracker: a GitHub issue, a Linear issue or a Shortcut story that Mothtrap created, or the URL of a ticket that a member linked. |
-| **OrganizationIntegration** | A tracker that an organization connected with a key: Linear or Shortcut. The key is encrypted with `APP_KEY`. |
+| **IssueTicket** | A ticket of an issue in an outside tracker: a GitHub issue, a Linear issue, a Shortcut story or a Jira issue that Mothtrap created, or the URL of a ticket that a member linked. |
+| **OrganizationIntegration** | A tracker that an organization connected with a key: Linear, Shortcut or Jira. The key is encrypted with `APP_KEY`. |
 
 ---
 
@@ -221,11 +221,11 @@ issue_comments                issue_activity
 └── issue_id, user_id, body   └── issue_id, user_id, type, data, created_at
 
 issue_tickets                 (unique: issue_id, provider, external_id)
-├── id, issue_id (FK), project_id (FK), provider (github|linear|shortcut), external_id, external_key
+├── id, issue_id (FK), project_id (FK), provider (github|linear|shortcut|jira), external_id, external_key
 └── url, title, linked (bool), created_by_user_id (FK, null on delete)
 
 organization_integrations     (unique: organization_id, provider)
-├── id, organization_id (FK), provider (linear|shortcut), config (encrypted), display_name
+├── id, organization_id (FK), provider (linear|shortcut|jira), config (encrypted), display_name
 └── settings (JSON), last_error, created_by_user_id (FK, null on delete)
 ```
 
@@ -280,7 +280,7 @@ The write operations.
 - `issues`: resolve, unresolve, mute, assign, comment on and delete an issue. The dashboard, the REST API and the MCP server use the same actions. The MCP server has no delete and no mute condition. `issues::tickets` creates, links and unlinks the tickets of an issue.
 - `purge_issues`: deletes the rows of the deleted issues in small steps. `discarded_groups` stops a discard. "Mute, delete and discard" below gives the rules.
 - `project_repositories`: saves or removes the repository link of a project.
-- `linear_integration`, `shortcut_integration`: check the key with the tracker, and save the default team. `tracker_connection`: the writes that both share (save, remove, and the record of a key that the tracker refused).
+- `linear_integration`, `shortcut_integration`, `jira_integration`: check the key with the tracker, and save the default team, or the project and the type. `tracker_connection`: the writes that they share (save, remove, and the record of a key that the tracker refused).
 - `device_authorizations`: the device login of the client CLI (RFC 8628). `start` makes a device code and a user code, `find_pending`, `approve` and `deny` serve the approval page, `poll` answers the CLI, and `prune` deletes the expired rows. "Device login" below gives the rules.
 - `last_owner`, `members`, `project_keys`, `alert_rules`, `notification_channels`, `two_factor`, `delete_project`, `prune_events` and `unmute_issues`: the other writes of the dashboard and the CLI.
 
@@ -305,7 +305,8 @@ The write operations.
 | `actions::issues::commits` | A commit with a fix reference acts on one issue of a project: the reference row, the rules of a user choice, and the state change with `Actor::Commit`. "Resolve by commit" below gives the rules. |
 | `integrations::linear` | The Linear GraphQL calls, the URL parser of Linear issues and the error texts. "Tickets" below gives the rules. |
 | `integrations::shortcut` | The Shortcut REST calls, the URL parser of stories and the error texts. |
-| `integrations::tracker_http` | The only network path of the Linear and the Shortcut calls. |
+| `integrations::jira` | The Jira REST calls, the URL parser of issues, the Markdown to Atlassian Document Format conversion and the error texts. |
+| `integrations::tracker_http` | The only network path of the Linear, the Shortcut and the Jira calls. |
 | `services::issue_tickets` | The ticket providers of a project, the draft of a new ticket and the `tickets` field. "Tickets" below gives the rules. |
 | `services::suspect_commits` | The state of the suspect commit lookup of an issue, the queue of `FindSuspectCommits`, the limit of 100 lookups for each project in each hour, and the `suspect_commits` value of the issue page, the REST API and the MCP server. |
 | `queries::project_overview` | The health, the members and the channels of a project, for the REST API and the MCP tool `get-project`. It has no secret and no email of a member. `ChannelType::public_target` shows only the host of a URL, because each other part of a webhook URL can be a secret. |
@@ -629,7 +630,7 @@ A commit message with a fix reference, for example `Fixes MOTH-42`, resolves the
 
 ## Tickets
 
-A member creates a ticket of an issue in GitHub, Linear or Shortcut, or links the URL of a ticket that exists. `.council/github-integration/PLAN.md` (section 8) gives the design.
+A member creates a ticket of an issue in GitHub, Linear, Shortcut or Jira, or links the URL of a ticket that exists. `.council/github-integration/PLAN.md` (section 8) gives the design.
 
 - The routes: `POST /projects/{project}/issues/{issue}/tickets` (create, a throttle of 10 each minute for each user), `POST .../tickets/link` and `DELETE .../tickets/{ticket}`. Each one takes `ProjectIssue`, so another organization gets 404. Each member can use them.
 - `issue_tickets.provider` names the tracker (`models::TicketProvider`). A new tracker adds a variant and needs no schema change. `external_id` is the canonical lowercase reference, for example `github.com/acme/shop#57`, so a second link of the same ticket is refused.
@@ -645,7 +646,7 @@ A member creates a ticket of an issue in GitHub, Linear or Shortcut, or links th
 - An organization connects Linear with one personal API key (decision 6 of the plan: no OAuth app). Linear shows the person who made the key as the author of each ticket.
 - `POST /integrations/linear` checks the key with the `viewer`, `organization` and `teams` queries, then saves it. A key that Linear refuses saves nothing. `PATCH /integrations/linear` saves the default team. An empty key keeps the stored key. The save checks the key again, so the team list is fresh and the team must be in it. `DELETE /integrations/linear` removes the row only. Each route takes `OrganizationManager`, so a member gets 403. The first two routes have a throttle of 10 each minute.
 - `organization_integrations.config` holds the key, encrypted with `APP_KEY` (`laravel::crypt`). `settings` holds the workspace URL key, the name of the person who made the key, the last 4 characters of the key, the default team and the teams. The Integrations page gets the prop `linear` with these settings, never the key.
-- `integrations::tracker_http::TrackerHttp` is the only network path, for Linear and for Shortcut. Tests swap it for `TrackerHttp::fake()`, which answers each operation by its name (the `operationName` of a GraphQL call). The live client is the client of the alert webhooks: no proxy, no redirect, a 10 s limit, and a connection pinned to the public addresses of the host. The endpoint is fixed (`https://api.linear.app/graphql`), and the header is `Authorization: <api key>`.
+- `integrations::tracker_http::TrackerHttp` is the only network path, for Linear, Shortcut and Jira. Tests swap it for `TrackerHttp::fake()`, which answers each operation by its name (the `operationName` of a GraphQL call). The live client is the client of the alert webhooks: no proxy, no redirect, a 10 s limit, and a connection pinned to the public addresses of the host. The endpoint is fixed (`https://api.linear.app/graphql`), and the header is `Authorization: <api key>`.
 - `integrations::linear::client` maps the answers: `401` or an `AUTHENTICATION_ERROR` is a refused key, `429` or `RATELIMITED` is a rate limit, and an `issueCreate` error that names a team is an unknown team. Linear can send these errors with the status `200` or `400`, so the client reads `errors` first.
 - A create calls `issueCreate` in the default team with the draft as `description`, then `attachmentLinkURL` with the URL of the Mothtrap issue and its short id. Both calls run before the write transaction. A failed link back keeps the ticket, because the issue exists in Linear.
 - `services::tracker_targets::linear` gives the key and the team, a broken state, or no connection. A refused key (`401`) sets `last_error`. Then members see no Linear item, and admins see the item "Reconnect Linear". A save of a key that Linear accepts clears `last_error`.
@@ -658,6 +659,16 @@ A member creates a ticket of an issue in GitHub, Linear or Shortcut, or links th
 - `settings` holds the default state of the workflow of each team, so a create is one call. A create needs a state, because Shortcut deprecated the projects. A `400`, `404` or `422` says that an admin must save the settings again, and the save reads the teams and the workflows again.
 - A create calls `POST /api/v3/stories` with the type `bug` and the URL of the Mothtrap issue in `external_links`. There is no second call for the link back.
 - `shortcut::tickets::parse_url` accepts `https://app.shortcut.com/<workspace>/story/<number>`, with an optional slug. The `external_id` is `app.shortcut.com/<workspace>/story/<number>`, and the page shows `sc-<number>`.
+
+### Jira
+
+- An organization connects one Jira Cloud site with the email and the API token of an Atlassian account. The routes `/integrations/jira` have the rules of the Linear routes. The prop `jira` has no token and no email.
+- `jira::tickets::parse_site` accepts only a name of `atlassian.net`. So a member cannot send a call to another host.
+- `integrations::jira::client` calls the REST API v3 of the site with HTTP basic authentication. Jira answers some calls with a bad token as an anonymous call: an empty list with `200`, or a `400` for a create. So a check calls `myself` first, and a refused create calls `myself` again. Only a `401` of `myself` marks the connection as refused.
+- `settings` holds the projects where the account can create issues, and the types of the picked project. With more than one project, an admin must pick one. Until then, `services::tracker_targets::jira` gives `Unfinished`, and admins see "Finish the Jira setup".
+- A create calls `POST /rest/api/3/issue`, then `POST /rest/api/3/issue/<key>/remotelink` for the link back. If the second call fails, the ticket stays.
+- Jira takes the body as Atlassian Document Format. `jira::document` converts the Markdown of the draft.
+- `jira::tickets::parse_url` accepts `/browse/<key>`, the URL of an issue in a project, and the URL of a board with `selectedIssue`. The `external_id` is `<site>/browse/<key>` in lowercase.
 
 ---
 

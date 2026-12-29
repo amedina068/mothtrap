@@ -250,10 +250,18 @@ export function setFlash(flash: Record<string, unknown>): void {
     nextFlash = flash;
 }
 
+let nextFormPage: MockPage = { props: {} };
+
+/** Sets the page that the next `useForm` submit gives to `onSuccess`. */
+export function setFormPage(page: MockPage = { props: {} }): void {
+    nextFormPage = page;
+}
+
 /**
  * A `useForm` with the errors and the processing of `setFormState`.
- * `submit` records the data, then calls `onFlash` and `onSuccess`. `reset`
- * puts the start data back.
+ * `setData` takes a field and its value, the new data, or a function that
+ * gives the new data. `submit` records the data, then calls `onFlash` and
+ * `onSuccess`. `reset` puts the start data back.
  */
 export function useForm<T extends Record<string, unknown>>(initial: T) {
     const [data, setState] = useState(initial);
@@ -264,8 +272,16 @@ export function useForm<T extends Record<string, unknown>>(initial: T) {
         ...formState,
         isDirty: JSON.stringify(data) !== JSON.stringify(initial),
         setDefaults: () => undefined,
-        setData: (key: keyof T, value: unknown) =>
-            setState((current) => ({ ...current, [key]: value })),
+        setData: (change: keyof T | T | ((data: T) => T), value?: unknown) =>
+            setState((current) => {
+                if (typeof change === 'function') {
+                    return change(current);
+                }
+
+                return typeof change === 'object'
+                    ? change
+                    : { ...current, [change]: value };
+            }),
         reset: () => setState(initial),
         transform: (callback: (value: T) => object) => {
             transform.current = callback;
@@ -274,12 +290,12 @@ export function useForm<T extends Record<string, unknown>>(initial: T) {
             _route: unknown,
             options: {
                 onFlash?: (flash: Record<string, unknown>) => void;
-                onSuccess?: () => void;
+                onSuccess?: (page: MockPage) => void;
             } = {},
         ) => {
             submitted.push(transform.current(data) as Record<string, unknown>);
             options.onFlash?.(nextFlash);
-            options.onSuccess?.();
+            options.onSuccess?.(nextFormPage);
         },
     };
 }
@@ -291,6 +307,7 @@ export function resetInertiaMock(): void {
     setPageFlash();
     setRescuedProps();
     setFlash({});
+    setFormPage();
     forgetRemembered();
     submitted.length = 0;
     resetVisits();

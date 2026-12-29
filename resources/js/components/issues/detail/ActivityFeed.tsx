@@ -14,6 +14,7 @@ const TICKET_NAMES: Record<string, string> = {
     github: 'GitHub issue',
     linear: 'Linear issue',
     shortcut: 'Shortcut story',
+    jira: 'Jira issue',
 };
 
 /** "commit a1b2c3d in acme/shop" from the data of a commit row. */

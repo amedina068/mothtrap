@@ -1,8 +1,8 @@
 //! `GET /integrations`: the GitHub App of the instance, the GitHub installations of the
-//! organization, the count of the projects with a picked repository, and the Linear and the Shortcut
-//! connection of the organization. Each member reads the page. The instance owner creates or removes
+//! organization, the count of the projects with a picked repository, and the Linear, the
+//! Shortcut and the Jira connection of the organization. Each member reads the page. The instance owner creates or removes
 //! the app. An owner or an admin of the organization connects or removes an installation, the Linear
-//! key and the Shortcut token. No prop holds a secret: a key shows as its last 4 characters only.
+//! key, the Shortcut token and the Jira token. No prop holds a secret: a key shows as its last 4 characters only.
 
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 
 use crate::integrations::github::app;
 use crate::models::{
-    GithubApp, GithubInstallation, LinearConfig, LinearSettings, OrganizationIntegration, Role, ShortcutConfig,
-    ShortcutSettings, TicketProvider, User,
+    GithubApp, GithubInstallation, JiraConfig, JiraSettings, LinearConfig, LinearSettings, OrganizationIntegration,
+    Role, ShortcutConfig, ShortcutSettings, TicketProvider, User,
 };
 use crate::queries::repository_links;
 use crate::services::app_url;
@@ -40,6 +40,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, membership: Members
         .collect();
     let linear = OrganizationIntegration::for_provider(membership.organization.id, TicketProvider::Linear).await?;
     let shortcut = OrganizationIntegration::for_provider(membership.organization.id, TicketProvider::Shortcut).await?;
+    let jira = OrganizationIntegration::for_provider(membership.organization.id, TicketProvider::Jira).await?;
 
     Ok(inertia::render(
         "integrations/Index",
@@ -54,6 +55,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, membership: Members
             }),
             linear => linear.as_ref().map(linear_row),
             shortcut => shortcut.as_ref().map(shortcut_row),
+            jira => jira.as_ref().map(jira_row),
             can => json!({
                 "create_app": user.is_owner,
                 "connect": membership.has_role(Role::Admin),
@@ -108,6 +110,22 @@ fn shortcut_row(row: &OrganizationIntegration) -> Value {
         "default_team_id": settings.default_team_id,
         "teams": teams,
         "last_error": last_error::<ShortcutConfig>(row, TicketProvider::Shortcut),
+        "connected_at": utc::iso_opt(row.created_at),
+    })
+}
+
+fn jira_row(row: &OrganizationIntegration) -> Value {
+    let settings: JiraSettings = row.read_settings();
+
+    json!({
+        "site": settings.site,
+        "member_name": settings.member_name,
+        "token_last4": settings.token_last4,
+        "project_id": settings.project_id,
+        "projects": settings.projects,
+        "issue_type_id": settings.issue_type_id,
+        "issue_types": settings.issue_types,
+        "last_error": last_error::<JiraConfig>(row, TicketProvider::Jira),
         "connected_at": utc::iso_opt(row.created_at),
     })
 }

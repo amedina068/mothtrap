@@ -15,6 +15,7 @@ pub mod github_apps;
 pub mod github_installations;
 pub mod invitations;
 pub mod issues;
+pub mod jira_integration;
 pub mod last_owner;
 pub mod linear_integration;
 pub mod members;

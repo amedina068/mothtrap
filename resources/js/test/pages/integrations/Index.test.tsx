@@ -1,13 +1,19 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Index from '@/pages/integrations/Index';
-import { resetInertiaMock, setPageFlash } from '@/test/inertia-mock';
+import {
+    resetInertiaMock,
+    setFormPage,
+    setPageFlash,
+    submitted,
+} from '@/test/inertia-mock';
 import type {
     GithubAppRow,
     GithubInstallationRow,
     GithubIntegration,
+    JiraIntegration,
     LinearIntegration,
     ShortcutIntegration,
 } from '@/types/integrations';
@@ -68,6 +74,24 @@ const shortcut: ShortcutIntegration = {
     connected_at: '2026-12-29T10:00:00Z',
 };
 
+const jira: JiraIntegration = {
+    site: 'acme.atlassian.net',
+    member_name: 'Ana Ruiz',
+    token_last4: 'wxyz',
+    project_id: '10001',
+    projects: [
+        { id: '10000', key: 'OPS', name: 'Operations' },
+        { id: '10001', key: 'SHOP', name: 'Shop' },
+    ],
+    issue_type_id: '2',
+    issue_types: [
+        { id: '1', name: 'Task' },
+        { id: '2', name: 'Bug' },
+    ],
+    last_error: null,
+    connected_at: '2026-12-29T10:00:00Z',
+};
+
 const linear: LinearIntegration = {
     workspace: 'Acme Inc',
     url_key: 'acme',
@@ -107,6 +131,7 @@ describe('the Integrations page', () => {
             <Index
                 linear={null}
                 shortcut={null}
+                jira={null}
                 github={github()}
                 can={{ create_app: true, connect: true }}
             />,
@@ -128,6 +153,7 @@ describe('the Integrations page', () => {
             <Index
                 linear={null}
                 shortcut={null}
+                jira={null}
                 github={github()}
                 can={{ create_app: false, connect: true }}
             />,
@@ -148,6 +174,7 @@ describe('the Integrations page', () => {
             <Index
                 linear={null}
                 shortcut={null}
+                jira={null}
                 github={github({ reachable: false })}
                 can={{ create_app: true, connect: true }}
             />,
@@ -166,6 +193,7 @@ describe('the Integrations page', () => {
             <Index
                 linear={null}
                 shortcut={null}
+                jira={null}
                 github={github({ apps: [app], installations: [installation] })}
                 can={{ create_app: false, connect: true }}
             />,
@@ -196,6 +224,7 @@ describe('the Integrations page', () => {
             <Index
                 linear={null}
                 shortcut={null}
+                jira={null}
                 github={github({ apps: [{ ...app, readable: false }] })}
                 can={{ create_app: true, connect: true }}
             />,
@@ -219,6 +248,7 @@ describe('the Integrations page', () => {
             <Index
                 linear={null}
                 shortcut={null}
+                jira={null}
                 github={github({ apps: [app] })}
                 can={{ create_app: false, connect: false }}
             />,
@@ -249,6 +279,7 @@ function showGithub(
         <Index
             linear={null}
             shortcut={null}
+            jira={null}
             github={github(overrides)}
             can={{ create_app: false, connect }}
         />,
@@ -261,6 +292,7 @@ describe('the steps of the GitHub setup', () => {
             <Index
                 linear={null}
                 shortcut={null}
+                jira={null}
                 github={github()}
                 can={{ create_app: true, connect: true }}
             />,
@@ -277,6 +309,7 @@ describe('the steps of the GitHub setup', () => {
             <Index
                 linear={null}
                 shortcut={null}
+                jira={null}
                 github={github({
                     apps: [app],
                     installations: [{ ...installation, state: 'active' }],
@@ -301,6 +334,7 @@ describe('the steps of the GitHub setup', () => {
             <Index
                 linear={null}
                 shortcut={null}
+                jira={null}
                 github={github({
                     apps: [app],
                     installations: [{ ...installation, state: 'active' }],
@@ -429,6 +463,7 @@ describe('the steps of the GitHub setup', () => {
             <Index
                 linear={null}
                 shortcut={null}
+                jira={null}
                 github={github()}
                 can={{ create_app: true, connect: true }}
             />,
@@ -444,6 +479,7 @@ describe('the steps of the GitHub setup', () => {
             <Index
                 linear={null}
                 shortcut={null}
+                jira={null}
                 github={github({ return_url: 'https://errors.example.com' })}
                 can={{ create_app: true, connect: true }}
             />,
@@ -464,6 +500,7 @@ describe('the Linear section', () => {
                 github={github()}
                 linear={null}
                 shortcut={null}
+                jira={null}
                 can={{ create_app: false, connect: true }}
             />,
         );
@@ -486,6 +523,7 @@ describe('the Linear section', () => {
                 github={github()}
                 linear={null}
                 shortcut={null}
+                jira={null}
                 can={{ create_app: false, connect: false }}
             />,
         );
@@ -504,6 +542,7 @@ describe('the Linear section', () => {
                 github={github()}
                 linear={linear}
                 shortcut={null}
+                jira={null}
                 can={{ create_app: false, connect: true }}
             />,
         );
@@ -531,6 +570,7 @@ describe('the Linear section', () => {
                 github={github()}
                 linear={linear}
                 shortcut={null}
+                jira={null}
                 can={{ create_app: false, connect: false }}
             />,
         );
@@ -553,6 +593,7 @@ describe('the Linear section', () => {
                     last_error: 'Linear refused the key (401).',
                 }}
                 shortcut={null}
+                jira={null}
                 can={{ create_app: false, connect: true }}
             />,
         );
@@ -570,6 +611,7 @@ describe('the Linear section', () => {
             <Index
                 linear={null}
                 shortcut={null}
+                jira={null}
                 github={github()}
                 can={{ create_app: false, connect: false }}
             />,
@@ -590,6 +632,7 @@ describe('the Shortcut section', () => {
             github={github()}
             linear={null}
             shortcut={value}
+            jira={null}
             can={{ create_app: false, connect }}
         />
     );
@@ -650,5 +693,113 @@ describe('the Shortcut section', () => {
                 'Shortcut refused the token (401). Paste a new token, then save.',
             ),
         ).toBeInTheDocument();
+    });
+});
+
+describe('the Jira section', () => {
+    const page = (value: JiraIntegration | null, connect: boolean) => (
+        <Index
+            linear={null}
+            shortcut={null}
+            jira={value}
+            github={github()}
+            can={{ create_app: false, connect }}
+        />
+    );
+
+    it('gives an admin the form of the site when Jira is not connected', () => {
+        render(page(null, true));
+
+        expect(screen.getByLabelText('Jira site')).toBeInTheDocument();
+        expect(screen.getByLabelText('Atlassian account email')).toHaveValue(
+            '',
+        );
+        expect(screen.getByLabelText('Atlassian API token')).toHaveAttribute(
+            'type',
+            'password',
+        );
+        expect(
+            screen.getByRole('button', { name: 'Connect Jira' }),
+        ).toBeInTheDocument();
+    });
+
+    it('asks for a project when the account has more than one', () => {
+        render(
+            page(
+                {
+                    ...jira,
+                    project_id: null,
+                    issue_type_id: null,
+                    issue_types: [],
+                },
+                true,
+            ),
+        );
+
+        expect(
+            screen.getByText(/Pick a project to create Jira issues\./),
+        ).toBeInTheDocument();
+        expect(screen.getByLabelText('Project of new issues')).toHaveValue('');
+        expect(
+            screen.queryByLabelText('Type of new issues'),
+        ).not.toBeInTheDocument();
+    });
+
+    it('hides the types of the old project after the project changes', () => {
+        render(page(jira, true));
+
+        expect(screen.getByLabelText('Type of new issues')).toHaveValue('2');
+
+        fireEvent.change(screen.getByLabelText('Project of new issues'), {
+            target: { value: '10000' },
+        });
+
+        expect(
+            screen.queryByLabelText('Type of new issues'),
+        ).not.toBeInTheDocument();
+
+        fireEvent.change(screen.getByLabelText('Project of new issues'), {
+            target: { value: '10001' },
+        });
+
+        expect(screen.getByLabelText('Type of new issues')).toHaveValue('2');
+    });
+
+    it('shows the type that Mothtrap picked after a save of a new project', () => {
+        const saved: JiraIntegration = {
+            ...jira,
+            project_id: '10000',
+            issue_type_id: '7',
+            issue_types: [{ id: '7', name: 'Incident' }],
+        };
+        const { rerender } = render(page(jira, true));
+        setFormPage({ props: { jira: saved } });
+
+        fireEvent.change(screen.getByLabelText('Project of new issues'), {
+            target: { value: '10000' },
+        });
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Save Jira settings' }),
+        );
+        rerender(page(saved, true));
+
+        expect(submitted).toEqual([
+            { api_token: '', project_id: '10000', issue_type_id: '' },
+        ]);
+        expect(screen.getByLabelText('Type of new issues')).toHaveValue('7');
+    });
+
+    it('shows a member where the issues go, with no form', () => {
+        render(page(jira, false));
+
+        expect(
+            screen.getByText(/New issues go to Shop \(SHOP\) as Bug\./),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByLabelText('Project of new issues'),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Remove Jira' }),
+        ).not.toBeInTheDocument();
     });
 });

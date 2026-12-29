@@ -621,7 +621,7 @@ async fn a_link_saves_a_linear_issue_url(app: Application) -> laravel::Result<()
             .await
             .assert_invalid_messages(&[(
                 "url",
-                "Paste the URL of a ticket in GitHub, Linear or Shortcut, for example https://github.com/acme/shop/issues/57.",
+                "Paste the URL of a ticket in GitHub, Linear, Shortcut or Jira, for example https://github.com/acme/shop/issues/57.",
             )]);
     }
 

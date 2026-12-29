@@ -106,3 +106,31 @@ export type ShortcutIntegration = {
     last_error: string | null;
     connected_at: string | null;
 };
+
+/** A project of the Jira site. */
+export type JiraProject = {
+    id: string;
+    key: string;
+    name: string;
+};
+
+/**
+ * The Jira connection of the organization. It holds no secret: the token
+ * shows as its last 4 characters only.
+ */
+export type JiraIntegration = {
+    /** The host of the site, for example "acme.atlassian.net". */
+    site: string;
+    /** The person who made the token. Jira shows this person as the reporter. */
+    member_name: string;
+    token_last4: string;
+    /** Null until an admin picks a project. */
+    project_id: string | null;
+    projects: JiraProject[];
+    issue_type_id: string | null;
+    /** The types of the saved project. */
+    issue_types: { id: string; name: string }[];
+    /** Set when Jira refused the token, or when APP_KEY cannot read it. */
+    last_error: string | null;
+    connected_at: string | null;
+};
