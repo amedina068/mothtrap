@@ -1,8 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RuleList, triggerText } from '@/components/alerts/RuleList';
+import { resetInertiaMock, setPageProps } from '@/test/inertia-mock';
 import type { AlertChannel, AlertRule } from '@/types/alerts';
+
+vi.mock('@inertiajs/react', () => import('@/test/inertia-mock'));
+
+beforeEach(resetInertiaMock);
 
 const rule: AlertRule = {
     id: 7,
@@ -19,8 +24,30 @@ const rule: AlertRule = {
 };
 
 const channels: AlertChannel[] = [
-    { id: 1, name: 'On-call email', type: 'email', is_active: true },
-    { id: 2, name: 'Incident bot', type: 'webhook', is_active: false },
+    {
+        id: 1,
+        name: 'On-call email',
+        type: 'email',
+        is_active: true,
+        last_error: null,
+        last_error_at: null,
+    },
+    {
+        id: 2,
+        name: 'Incident bot',
+        type: 'webhook',
+        is_active: false,
+        last_error: 'The server returned HTTP 500.',
+        last_error_at: '2026-12-28T10:00:00Z',
+    },
+    {
+        id: 3,
+        name: '#errors',
+        type: 'slack',
+        is_active: true,
+        last_error: 'Slack returned HTTP 404.',
+        last_error_at: '2026-12-28T10:00:00Z',
+    },
 ];
 
 function renderList(overrides: Partial<AlertRule> = {}, canManage = true) {
@@ -135,6 +162,36 @@ describe('RuleList', () => {
         expect(
             screen.queryByText('No channel. This rule sends nothing.'),
         ).not.toBeInTheDocument();
+    });
+
+    it('marks only the channel whose last send failed', () => {
+        renderList({ channel_ids: [1, 3] });
+
+        expect(screen.getByText('#errors')).toHaveTextContent(
+            '#errors(last send failed)',
+        );
+        expect(screen.getByText('On-call email')).toHaveTextContent(
+            /^On-call email$/,
+        );
+    });
+
+    it('marks an email channel when the server sends no email', () => {
+        setPageProps({ mail_health: 'This server sends no email.' });
+        renderList({ channel_ids: [1, 3] });
+
+        expect(screen.getByText('On-call email')).toHaveTextContent(
+            'On-call email(email is not set up)',
+        );
+    });
+
+    it('calls the time of the rule a trigger, not a delivery', () => {
+        renderList({
+            channel_ids: [3],
+            last_fired_at: '2026-12-28T10:00:00Z',
+        });
+
+        expect(screen.getByText('Last triggered')).toBeInTheDocument();
+        expect(screen.queryByText('Last alert')).not.toBeInTheDocument();
     });
 
     it('gives the rule to onDelete', () => {

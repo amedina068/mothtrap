@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { SourceMaps } from '@/components/releases/SourceMapTable';
@@ -40,6 +40,36 @@ const map = {
     updated_at: '2026-12-26T10:00:00Z',
     last_used_at: null,
 };
+
+describe('a row of the list', () => {
+    it('opens the release with a click on an empty part', () => {
+        const row = {
+            id: 9,
+            version: '2026.12.4',
+            created_at: null,
+            first_event: null,
+            last_event: '2026-12-28T10:00:00Z',
+            events: 91,
+            new_issues: 3,
+            last_deploy: null,
+        };
+        render(
+            <Index
+                project={{ id: 3, name: 'Shop' } as never}
+                releases={{ ...releases, data: [row] } as never}
+                sourceMaps={{ data: [], total: 0, total_size: 0 }}
+            />,
+        );
+        const clicked = vi.fn((event: Event) => event.preventDefault());
+        screen
+            .getByRole('link', { name: '2026.12.4' })
+            .addEventListener('click', clicked);
+
+        fireEvent.click(screen.getByRole('cell', { name: '91' }));
+
+        expect(clicked).toHaveBeenCalledOnce();
+    });
+});
 
 describe('the source maps with no release', () => {
     it('shows the maps with the count of all of them', () => {

@@ -26,6 +26,8 @@ type ChooseChannelProps = {
     className?: string;
     /** A text next to the button of the new channel. */
     note?: ReactNode;
+    /** False when the page has another primary button. */
+    primary?: boolean;
     /** A save removes the choice, so give the focus to a part that stays. */
     onSaved: () => void;
 };
@@ -56,6 +58,7 @@ export function ChooseChannel({
     alerts,
     className,
     note,
+    primary = true,
     onSaved,
 }: ChooseChannelProps) {
     const mailWorks = !usePage().props.mail_health;
@@ -251,7 +254,11 @@ export function ChooseChannel({
                             }}
                         />
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                            <Button type="submit" loading={form.processing}>
+                            <Button
+                                type="submit"
+                                variant={primary ? 'default' : 'outline'}
+                                loading={form.processing}
+                            >
                                 Add the channel
                             </Button>
                             {note}

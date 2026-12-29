@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 
 import { ChooseChannel } from '@/components/alerts/ChooseChannel';
 import { DeleteRuleDialog } from '@/components/alerts/DeleteRuleDialog';
+import { FailedSends } from '@/components/alerts/FailedSends';
 import { NobodyBanner } from '@/components/alerts/NobodyBanner';
 import { RuleForm } from '@/components/alerts/RuleForm';
 import { RuleList } from '@/components/alerts/RuleList';
@@ -135,6 +136,12 @@ export default function Index({
                 {channels.some((channel) => channel.type === 'email') && (
                     <MailLoggingBanner />
                 )}
+
+                <FailedSends
+                    projectId={project.id}
+                    rules={rules}
+                    channels={channels}
+                />
 
                 {rules.length > 0 ? (
                     <div className="flex flex-col gap-4">

@@ -89,6 +89,7 @@ export function AlertsStep({ project, alerts, canManage }: AlertsStepProps) {
                 <ChooseChannel
                     project={project}
                     alerts={alerts}
+                    primary={false}
                     note={
                         <p className="text-muted-foreground sm:text-sm">
                             You can skip this step and choose a channel later in

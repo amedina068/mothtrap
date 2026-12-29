@@ -4,6 +4,7 @@ import { createInertiaApp } from '@inertiajs/react';
 import type { ComponentType } from 'react';
 
 import { Toaster } from '@/components/ui/sonner';
+import { watchDeferredFailures } from '@/lib/deferred-failures';
 import { initializeFlashToast, TOASTER_OFFSETS } from '@/lib/flashToast';
 import { registerHttpErrors } from '@/lib/http-errors';
 import { reloadStaleHistory, watchIssueList } from '@/lib/issue-history';
@@ -23,6 +24,7 @@ const pages = import.meta.glob<{ default: ComponentType }>([
 initializeTheme();
 initializeFlashToast();
 registerHttpErrors();
+watchDeferredFailures();
 reloadStaleHistory();
 watchIssueList();
 

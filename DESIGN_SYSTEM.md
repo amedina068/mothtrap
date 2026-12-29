@@ -204,7 +204,7 @@ The base components are the shadcn files in `resources/js/components/ui`. Mothtr
 - A destructive action uses `outline` or `ghost`. Use the `destructive` variant only in the confirm dialog.
 - Do not change a file in `components/ui` for one page. The folder is frozen.
 
-The shared components and hooks are `useMutation`, `EmptyState`, `ErrorState`, `ConfirmDialog`, `Banner`, `CopyButton`, `PageSkeleton`, `Time`, `Pagination`, `StatusBadge`, `LevelBadge`, `Sparkline` and `TagSummary`. Each DSN, token, key, command and snippet has a `CopyButton`.
+The shared components and hooks are `useMutation`, `EmptyState`, `ErrorState`, `ConfirmDialog`, `Banner`, `CopyButton`, `PageSkeleton`, `Time`, `Pagination`, `StatusBadge`, `LevelBadge`, `Sparkline`, `TagSummary` and `IssueSummary`. `IssueSummary` is the issue cell of each table of issues, so an issue looks the same in all of them. Each DSN, token, key, command and snippet has a `CopyButton`. A snippet with a placeholder in place of a value does not work, so it has the button that makes the value, not a `CopyButton`.
 
 ### Advanced settings
 
@@ -246,8 +246,9 @@ Each page task lists the states that apply to its page.
 | Loading | A skeleton with the shape of the content. A deferred prop shows a skeleton in its section only. |
 | Empty, first run | `EmptyState` with one sentence and the command or the snippet that fills it |
 | Empty, no results | `EmptyState` with "Clear the filters" |
+| Empty, a section of a page with other data | One line of text in `text-muted-foreground sm:text-sm`, not a box |
 | Empty, permission | `EmptyState` that says who can do the action |
-| Error | `ErrorState` that says what happened, with a Retry button |
+| Error | `ErrorState` that says what happened, with a Retry button. The `rescue` content of a deferred prop shows after a server error and also after a network failure (`lib/deferred-failures.ts`). |
 | Offline or paused | The live pill says "Paused" and has a retry button |
 | Partial | The loaded sections show. A deferred section shows its skeleton. |
 | Read-only | The actions do not show. A short note gives the reason. |

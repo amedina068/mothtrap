@@ -1,9 +1,15 @@
+import { usePage } from '@inertiajs/react';
 import { TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { Time } from '@/components/common/Time';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+    CHANNEL_PROBLEMS,
+    channelProblem,
+    type ChannelProblem,
+} from '@/lib/channels';
 import { cn } from '@/lib/utils';
 import type { AlertChannel, AlertRule, AlertTrigger } from '@/types/alerts';
 
@@ -41,6 +47,12 @@ function Detail({
     );
 }
 
+const PROBLEM_VARIANTS = {
+    paused: 'secondary',
+    'no-email': 'warning',
+    failed: 'destructive',
+} as const satisfies Record<ChannelProblem, string>;
+
 function RuleChannels({
     ids,
     channels,
@@ -48,6 +60,7 @@ function RuleChannels({
     ids: number[];
     channels: Map<number, AlertChannel>;
 }) {
+    const { mail_health: mailHealth } = usePage().props;
     const named = ids.flatMap((id) => channels.get(id) ?? []);
 
     if (named.length === 0) {
@@ -61,21 +74,39 @@ function RuleChannels({
 
     return (
         <ul className="flex flex-wrap gap-1.5">
-            {named.map((channel) => (
-                <li key={channel.id} className="max-w-full">
-                    <Badge
-                        variant="secondary"
-                        className="max-w-full break-all whitespace-normal text-foreground"
-                    >
-                        {channel.name}
-                        {!channel.is_active && (
-                            <span className="text-muted-foreground">
-                                (paused)
-                            </span>
-                        )}
-                    </Badge>
-                </li>
-            ))}
+            {named.map((channel) => {
+                const problem = channelProblem(channel, mailHealth);
+                const broken = problem !== null && problem !== 'paused';
+
+                return (
+                    <li key={channel.id} className="flex max-w-full">
+                        <Badge
+                            variant={
+                                problem
+                                    ? PROBLEM_VARIANTS[problem]
+                                    : 'secondary'
+                            }
+                            className={cn(
+                                'max-w-full break-all whitespace-normal inset-ring-0',
+                                !broken && 'text-foreground',
+                            )}
+                        >
+                            {broken && <TriangleAlert aria-hidden />}
+                            {channel.name}
+                            {problem && (
+                                <span
+                                    className={cn(
+                                        'break-normal',
+                                        !broken && 'text-muted-foreground',
+                                    )}
+                                >
+                                    ({CHANNEL_PROBLEMS[problem]})
+                                </span>
+                            )}
+                        </Badge>
+                    </li>
+                );
+            })}
         </ul>
     );
 }
@@ -181,7 +212,9 @@ export function RuleList({
                                 ? `${rule.min_level} or more severe`
                                 : 'All levels'}
                         </Detail>
-                        <Detail label="Last alert">
+                        {/* The time of the match, not of a delivery: the send
+                            comes later and can fail. */}
+                        <Detail label="Last triggered">
                             <Time value={rule.last_fired_at} />
                             {rule.trigger === 'threshold' && (
                                 <span className="text-muted-foreground">

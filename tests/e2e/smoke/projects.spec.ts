@@ -189,4 +189,48 @@ test.describe('projects page', () => {
             projects.length,
         );
     });
+
+    test('shows an error with Try again when the network fails', async ({
+        page,
+    }) => {
+        const { users, projects } = fixtures();
+        await logInOnce(page, users.owner);
+        await routeStats(page, (route) => route.abort('internetdisconnected'));
+        await page.goto('/projects');
+
+        const main = page.getByRole('main');
+        const alert = main.getByRole('alert');
+        const toasts = page
+            .getByRole('listitem')
+            .filter({ hasText: 'The connection failed.' });
+        await expect(alert).toContainText('The project counts did not load.');
+        await expect(main.getByText('Loading the project counts')).toHaveCount(
+            0,
+        );
+        await expect(toasts).toHaveCount(1);
+
+        // The retry fails too: the error stays, and the page has one toast.
+        await alert.getByRole('button', { name: 'Try again' }).click();
+        await expect(
+            alert.getByRole('button', { name: 'Try again' }),
+        ).not.toHaveAttribute('aria-busy', 'true');
+        await expect(alert).toBeVisible();
+        await expect(toasts).toHaveCount(1);
+        await expectNoAxeViolations(page);
+
+        // The retry loads the missing part only.
+        await page.unrouteAll({ behavior: 'wait' });
+        const loaded: (string | undefined)[] = [];
+        page.on('request', (request) => {
+            if (new URL(request.url()).pathname === '/projects') {
+                loaded.push(request.headers()['x-inertia-partial-data']);
+            }
+        });
+        await alert.getByRole('button', { name: 'Try again' }).click();
+        await expect(main.getByText(/ unresolved$/)).toHaveCount(
+            projects.length,
+        );
+        await expect(alert).toHaveCount(0);
+        expect(loaded).toEqual(['stats']);
+    });
 });

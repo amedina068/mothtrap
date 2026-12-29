@@ -606,6 +606,60 @@ async fn the_release_page_and_the_prune_read_the_index_only(_app: Application) -
     Ok(())
 }
 
+/// The new issues of a release come from the pairs of the release. With no such index, the query
+/// reads each issue of the project.
+///
+/// This test adds no event and does not analyze Postgres. The rows of a test stay in the index files
+/// after the rollback, and so do the row counts of `ANALYZE`. Both can change the plans of the other
+/// tests.
+#[laravel::test]
+async fn the_new_issues_of_a_release_read_the_pairs_of_the_release(_app: Application) -> laravel::Result<()> {
+    let (_, _, project) = workspace(Role::Owner).await?;
+    let postgres = is_postgres()?;
+
+    for n in 0..60 {
+        let issue = create_issue(project.id, NewIssue::default()).await?;
+        db::table("issue_releases")
+            .insert(
+                Values::new()
+                    .set("project_id", project.id)
+                    .set("issue_id", issue)
+                    .set("release", if n < 3 { "1.0.0" } else { "0.9.0" }),
+            )
+            .await?;
+    }
+
+    if postgres {
+        db::default_connection()?
+            .query("SET LOCAL enable_seqscan = off")
+            .statement()
+            .await?;
+    }
+
+    let sent = record();
+    release_summary::for_release(project.id, 1, "1.0.0".to_owned()).await?;
+    let count = find(&sent, &["COUNT(*) FROM issue_releases JOIN issues"]);
+    let first = find(&sent, &["times_seen", "FROM issue_releases JOIN issues"]);
+
+    for analyzed in [false, true] {
+        if analyzed && !postgres {
+            analyze().await?;
+        }
+
+        for sql in [&count, &first] {
+            let plan = plan(sql, &[Int(project.id.get()), Text("1.0.0"), Int(5)]).await?;
+            assert!(
+                plan.contains("issue_releases_project_id_release_issue_id_index"),
+                "{plan}"
+            );
+            assert!(!plan.contains("SCAN issues"), "{plan}");
+            assert!(!plan.contains("Seq Scan"), "{plan}");
+        }
+    }
+
+    Ok(())
+}
+
 /// The daily job gives SQLite its statistics. With no statistics, SQLite takes each index value as
 /// equally frequent.
 #[laravel::test]

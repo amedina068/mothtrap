@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
     httpErrorMessage,
+    NETWORK_ERROR_MESSAGE,
     registerHttpErrors,
     validationErrorMessage,
 } from '@/lib/http-errors';
@@ -95,12 +96,26 @@ describe('registerHttpErrors', () => {
             });
 
             expect(event.defaultPrevented).toBe(true);
-            expect(toast.error).toHaveBeenCalledWith(
-                httpErrorMessage(status),
-                undefined,
-            );
+            expect(toast.error).toHaveBeenCalledWith(httpErrorMessage(status), {
+                id: httpErrorMessage(status),
+            });
         },
     );
+
+    it('gives equal toasts one id, so they do not make a pile', () => {
+        const ids = () =>
+            vi.mocked(toast.error).mock.calls.map(([, options]) => options?.id);
+
+        fire('networkError', { error: new Error('offline') });
+        fire('networkError', { error: new Error('offline') });
+        fire('httpException', {
+            response: { status: 500, data: '', headers: {} },
+        });
+
+        expect(ids()[0]).toBeDefined();
+        expect(ids()[1]).toBe(ids()[0]);
+        expect(ids()[2]).not.toBe(ids()[0]);
+    });
 
     it('offers a reload when the session expired', () => {
         fire('httpException', {
@@ -109,7 +124,9 @@ describe('registerHttpErrors', () => {
 
         expect(toast.error).toHaveBeenCalledWith(
             'The session expired. Reload the page.',
-            { action: expect.objectContaining({ label: 'Reload page' }) },
+            expect.objectContaining({
+                action: expect.objectContaining({ label: 'Reload page' }),
+            }),
         );
     });
 
@@ -119,6 +136,7 @@ describe('registerHttpErrors', () => {
         expect(event.defaultPrevented).toBe(true);
         expect(toast.error).toHaveBeenCalledWith(
             'The connection failed. Check the network, then try again.',
+            { id: NETWORK_ERROR_MESSAGE },
         );
     });
 

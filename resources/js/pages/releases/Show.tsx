@@ -1,10 +1,10 @@
 import { Head, Link } from '@inertiajs/react';
 import { useRef } from 'react';
 
-import { EmptyState } from '@/components/common/EmptyState';
 import { Pagination } from '@/components/common/Pagination';
 import { Time } from '@/components/common/Time';
 import { safeUrl } from '@/components/issues/detail/SafeLink';
+import { ReleaseFacts, type Facts } from '@/components/releases/ReleaseFacts';
 import {
     SourceMapHeading,
     SourceMapTable,
@@ -68,6 +68,8 @@ type DeployRow = {
 type ShowProps = {
     project: ProjectRef;
     release: Release;
+    /** Deferred: the page shows before the numbers load. */
+    facts?: Facts;
     deploys: Page<DeployRow>;
     sourceMaps: SourceMaps;
 };
@@ -78,6 +80,7 @@ const WIDE = 'hidden sm:table-cell';
 export default function Show({
     project,
     release,
+    facts,
     deploys,
     sourceMaps,
 }: ShowProps) {
@@ -137,6 +140,8 @@ export default function Show({
                     </Button>
                 </header>
 
+                <ReleaseFacts projectId={project.id} facts={facts} />
+
                 <section
                     aria-labelledby="deploys-heading"
                     className="flex flex-col gap-3"
@@ -157,10 +162,11 @@ export default function Show({
                             />
                         </>
                     ) : (
-                        <EmptyState
-                            title="No deploys yet."
-                            description="Send a deploy item from your deploy script with the server key. In a Laravel app, the command mothtrap:deploy of the SDK sends it. Each deploy shows here with its environment and commit."
-                        />
+                        <p className="text-muted-foreground sm:text-sm">
+                            No deploys yet. Send a deploy item from your deploy
+                            script. In a Laravel app, run{' '}
+                            <code className="font-mono">mothtrap:deploy</code>.
+                        </p>
                     )}
                 </section>
 
@@ -311,10 +317,11 @@ function SourceMapSection({ sourceMaps }: { sourceMaps: SourceMaps }) {
                     )}
                 </>
             ) : (
-                <EmptyState
-                    title="No source maps yet."
-                    description="Upload the source maps of this release from your CI job, with an API token that has the releases:write ability. Then the stack traces of minified JavaScript show the original files and lines. The plugin for Vite uploads its maps with no release. They show on the Releases page."
-                />
+                <p className="text-muted-foreground sm:text-sm">
+                    No source maps yet. Upload them from your CI job. The maps
+                    of the Vite plugin have no release and show on the Releases
+                    page.
+                </p>
             )}
         </section>
     );

@@ -13,6 +13,7 @@ use crate::models::{AlertRule, Level, Project, SignalKind};
 use crate::queries;
 use crate::queries::alert_rules::RuleRow;
 use crate::services::project_access::{self, ProjectMember};
+use crate::support::utc;
 
 #[derive(Debug, Serialize)]
 struct ChannelChoice {
@@ -21,6 +22,9 @@ struct ChannelChoice {
     #[serde(rename = "type")]
     channel_type: String,
     is_active: bool,
+    /// The safe text of the last failed send. A send that works clears it.
+    last_error: Option<String>,
+    last_error_at: Option<String>,
 }
 
 /// `GET /projects/{project}/alerts`.
@@ -39,6 +43,8 @@ pub async fn index(ProjectMember { project, role }: ProjectMember) -> laravel::R
             name: channel.name,
             channel_type: channel.channel_type,
             is_active: channel.is_active,
+            last_error: channel.last_error,
+            last_error_at: channel.last_error_at.map(utc::iso),
         })
         .collect();
 
