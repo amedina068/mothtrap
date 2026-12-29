@@ -1,12 +1,8 @@
-import { Link } from '@inertiajs/react';
-import { Fragment, type ComponentProps } from 'react';
+import type { ComponentProps } from 'react';
 
 import { Time } from '@/components/common/Time';
-import { LevelBadge } from '@/components/issues/LevelBadge';
-import { ISSUE_LINK_ATTRIBUTE } from '@/components/issues/list/rowFocus';
-import { isRegression, Regression } from '@/components/issues/Regression';
+import { ISSUE_ROW_LINK, IssueSummary } from '@/components/issues/IssueSummary';
 import { Sparkline } from '@/components/issues/Sparkline';
-import { StatusBadge } from '@/components/issues/StatusBadge';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
     Table,
@@ -20,17 +16,7 @@ import {
 import { formatCount } from '@/lib/format';
 import type { IssueFilters, IssueSort } from '@/lib/issue-filters';
 import { ISSUE_SORT_LABELS, ISSUE_STATUS_LABELS } from '@/lib/issue-filters';
-import {
-    breakParts,
-    issueMessage,
-    issueOriginTitle,
-    ORIGIN_SEPARATOR,
-    originParts,
-    shortOrigin,
-} from '@/lib/issue-title';
-import { rowLink } from '@/lib/row-link';
 import { cn } from '@/lib/utils';
-import { show as issueShow } from '@/routes/projects/issues';
 import type { IssueRow } from '@/types/issues';
 
 // Below 1280 px these values move under the title. The title has no chart
@@ -44,25 +30,6 @@ const MIXED =
 function sortState(filters: IssueFilters, sort: IssueSort) {
     return filters.sort === sort ? ('descending' as const) : undefined;
 }
-
-/**
- * A class name such as `App\Http\Client\ConnectionException` has no space.
- * Without a break point, the line breaks inside a word. The title stays text.
- */
-function withBreakPoints(text: string) {
-    return breakParts(text).map((part, index) => (
-        <Fragment key={index}>
-            {index > 0 && <wbr />}
-            {part}
-        </Fragment>
-    ));
-}
-
-/** The characters in one row of the title column on a phone of 360 px. */
-const PHONE_COLUMNS = 34;
-
-/** A click on the row opens the issue of its title link. */
-const ROW_LINK = rowLink(`[${ISSUE_LINK_ATTRIBUTE}]`);
 
 function plural(count: number, word: string): string {
     return `${formatCount(count)} ${word}${count === 1 ? '' : 's'}`;
@@ -114,46 +81,6 @@ function CheckboxCell({
                 <Checkbox id={id} {...props} />
             </label>
         </Cell>
-    );
-}
-
-/**
- * The class and the place of the error. On a phone they have at most two
- * rows. On a wide screen they have one, and the class is cut first, because
- * the place says more.
- */
-function Origin({ issue }: { issue: IssueRow }) {
-    const [first, second] = originParts(issue);
-
-    if (first === undefined) {
-        return null;
-    }
-
-    return (
-        <p
-            data-slot="issue-origin"
-            title={issueOriginTitle(issue)}
-            className="min-w-0 basis-full font-mono text-muted-foreground sm:grow sm:basis-56"
-        >
-            <span className="line-clamp-2 break-words sm:hidden">
-                {withBreakPoints(shortOrigin(issue, PHONE_COLUMNS) ?? '')}
-            </span>
-            <span className="flex max-sm:hidden">
-                {second === undefined ? (
-                    <span className="truncate">{first}</span>
-                ) : (
-                    <>
-                        <span className="min-w-8 shrink-999 truncate">
-                            {first}
-                        </span>
-                        <span className="shrink-0 whitespace-pre">
-                            {ORIGIN_SEPARATOR}
-                        </span>
-                        <span className="truncate">{second}</span>
-                    </>
-                )}
-            </span>
-        </p>
     );
 }
 
@@ -248,14 +175,13 @@ function IssueTableRow({
     showStatus: boolean;
     selection?: TableSelection;
 }) {
-    const regression = isRegression(issue);
     const selected = selection?.selected.has(issue.id) ?? false;
 
     return (
         <TableRow
             data-state={selected ? 'selected' : undefined}
             className="cursor-pointer has-[a:focus-visible]:bg-muted/60"
-            {...ROW_LINK}
+            {...ISSUE_ROW_LINK}
         >
             {selection && (
                 <CheckboxCell
@@ -269,30 +195,11 @@ function IssueTableRow({
                 />
             )}
             <TableCell className="py-2 whitespace-normal">
-                <div className="flex min-w-0 flex-col gap-1 text-xs">
-                    <Link
-                        href={issueShow({
-                            project: projectId,
-                            issue: issue.id,
-                        })}
-                        title={issue.title}
-                        {...{ [ISSUE_LINK_ATTRIBUTE]: issue.id }}
-                        className="line-clamp-2 self-start rounded-sm text-base font-medium break-words text-foreground underline-offset-2 focus-ring hover:underline sm:text-sm"
-                    >
-                        {withBreakPoints(issueMessage(issue.title))}
-                    </Link>
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className="shrink-0 font-mono text-muted-foreground">
-                            {issue.short_id}
-                        </span>
-                        {/* A regression says more than the level, so it is first. */}
-                        {regression && <Regression issue={issue} compact />}
-                        <LevelBadge level={issue.level} />
-                        {showStatus && !regression && (
-                            <StatusBadge status={issue.status} />
-                        )}
-                        <Origin issue={issue} />
-                    </div>
+                <IssueSummary
+                    projectId={projectId}
+                    issue={issue}
+                    showStatus={showStatus}
+                >
                     <p className="flex flex-wrap gap-x-3 font-mono text-muted-foreground tabular-nums xl:hidden">
                         <span>{plural(issue.times_seen, 'event')}</span>
                         <span>
@@ -309,7 +216,7 @@ function IssueTableRow({
                             </span>
                         )}
                     </p>
-                </div>
+                </IssueSummary>
             </TableCell>
             <TableCell className={CHART}>
                 <Sparkline values={issue.sparkline} width={104} height={24} />

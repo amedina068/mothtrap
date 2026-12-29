@@ -23,6 +23,7 @@ import {
 import { useListFailure } from '@/hooks/use-request-failure';
 import AppLayout from '@/layouts/AppLayout';
 import { formatCount } from '@/lib/format';
+import { rowLink } from '@/lib/row-link';
 import { cn } from '@/lib/utils';
 import { show as projectShow } from '@/routes/projects';
 import {
@@ -54,6 +55,9 @@ type IndexProps = {
 
 // Below 640 px the first event, the events and the last deploy columns do not show.
 const WIDE = 'hidden sm:table-cell';
+
+/** A click on the row opens the release of its link. */
+const ROW_LINK = rowLink('a');
 
 export default function Index({ project, releases, sourceMaps }: IndexProps) {
     const releasesPath = releasesIndex(project.id).url;
@@ -244,7 +248,8 @@ function ReleaseTable({
                 {releases.map((release) => (
                     <TableRow
                         key={release.id}
-                        className="has-[a:focus-visible]:bg-muted/60"
+                        className="cursor-pointer has-[a:focus-visible]:bg-muted/60"
+                        {...ROW_LINK}
                     >
                         <TableCell className="py-0 whitespace-normal">
                             {/* QA-mobile-2: the link is a 44 px target. */}

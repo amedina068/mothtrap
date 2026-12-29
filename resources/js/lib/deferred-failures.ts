@@ -12,6 +12,11 @@ type Visit = PendingVisit & { deferredProps?: boolean };
  * `rescuedProps` too, so each `<Deferred>` and `useDeferredProp` handles the
  * two failures in one way. A retry that loads the prop removes the name.
  *
+ * After an upgrade of Mothtrap, the server answers a partial reload with the
+ * new asset version and no data. Inertia ignores that answer, so a retry
+ * loads the full page in place of the part. A live poll does not: a reload
+ * that the person did not ask for can lose typed text.
+ *
  * It waits until no other request runs. An answer that arrives at the same
  * time also replaces the page object, and one of the two changes gets lost.
  */
@@ -19,10 +24,13 @@ export function watchDeferredFailures(): () => void {
     const running = new Set<VisitId>();
     const answered = new Set<VisitId>();
     const failed = new Set<string>();
+    const retries = new Set<VisitId>();
     let rescued: string[] = [];
+    let props: Page['props'] | undefined;
 
     const remember = (page: Page) => {
         rescued = page.rescuedProps ?? [];
+        props = page.props;
     };
     const onAnswer = (page?: Page, visitId?: VisitId) => {
         if (page) {
@@ -37,6 +45,7 @@ export function watchDeferredFailures(): () => void {
     function onFinish(visit: Visit): void {
         const hasAnswer = answered.delete(visit.id);
         running.delete(visit.id);
+        retries.delete(visit.id);
 
         // A visit to another page cancels the requests of the page.
         if (
@@ -52,8 +61,18 @@ export function watchDeferredFailures(): () => void {
             return;
         }
 
-        rescued = [...new Set([...rescued, ...failed])];
+        // A newer request can have loaded the prop, for example after a
+        // change of a filter. Its value stays on the page.
+        const missing = [...failed].filter(
+            (name) => props?.[name] === undefined,
+        );
         failed.clear();
+
+        if (missing.length === 0) {
+            return;
+        }
+
+        rescued = [...new Set([...rescued, ...missing])];
 
         // The type of the options does not have `rescuedProps`. The test of
         // this file uses the real Inertia, so it fails if this stops working.
@@ -78,6 +97,8 @@ export function watchDeferredFailures(): () => void {
 
             if ((visit as Visit).deferredProps) {
                 visit.only.forEach((name) => failed.delete(name));
+            } else if (visit.only.some((name) => rescued.includes(name))) {
+                retries.add(visit.id);
             }
         }),
         router.on('success', ({ detail }) =>
@@ -92,6 +113,11 @@ export function watchDeferredFailures(): () => void {
             remember(detail.page);
         }),
         router.on('clientVisit', ({ detail }) => remember(detail.page)),
+        router.on('location', ({ detail }) => {
+            if (detail.versionChange && retries.size > 0) {
+                window.location.reload();
+            }
+        }),
         router.on('finish', ({ detail }) => onFinish(detail.visit)),
     ];
 

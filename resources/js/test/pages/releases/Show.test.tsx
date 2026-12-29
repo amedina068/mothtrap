@@ -43,6 +43,8 @@ const issue: NewIssue = {
     level: 'error',
     status: 'unresolved',
     is_regression: false,
+    regressed_at: null,
+    regressed_in_release: null,
     times_seen: 1200,
     last_seen: '2026-12-28T10:00:00Z',
 };
@@ -111,6 +113,48 @@ describe('release page', () => {
         ).toHaveAttribute('href', '/projects/3/issues/41');
         expect(section).toHaveTextContent('The 1 of 23 with the most events');
         expect(section).toHaveTextContent('MOTH-41');
+    });
+
+    it('opens the issue with a click on its row', () => {
+        page();
+
+        const clicked = vi.fn((event: Event) => event.preventDefault());
+        screen
+            .getByRole('link', { name: 'The card was declined' })
+            .addEventListener('click', clicked);
+        const row = screen.getByRole('row', { name: /MOTH-41/ });
+        fireEvent.click(within(row).getAllByRole('cell')[1]);
+
+        expect(clicked).toHaveBeenCalledOnce();
+    });
+
+    it('shows a regression as the issue list does', () => {
+        page({
+            facts: {
+                ...facts,
+                first_new_issues: [
+                    {
+                        ...issue,
+                        is_regression: true,
+                        regressed_at: '2026-12-28T09:00:00Z',
+                        regressed_in_release: '2026.12.5',
+                    },
+                ],
+            },
+        });
+
+        const row = screen.getByRole('row', { name: /MOTH-41/ });
+        const badge = within(row).getByText('Regression');
+        expect(badge).toHaveClass('bg-foreground');
+        // The badge is before the level.
+        expect(
+            badge.compareDocumentPosition(within(row).getByText('error')),
+        ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(row).toHaveTextContent('in 2026.12.5');
+        expect(within(row).queryByText('Unresolved')).toBeNull();
+        expect(
+            row.querySelector('[data-slot="issue-origin"]'),
+        ).toHaveTextContent('PaymentError · PaymentController::store');
     });
 
     it('has one line for each part that the release does not have', () => {

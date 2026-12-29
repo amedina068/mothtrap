@@ -131,6 +131,44 @@ test.describe('releases page', () => {
         await checkEveryViewport(page, 'releases-index');
     });
 
+    test('a click on a row opens the release, and the text stays selectable', async ({
+        page,
+        context,
+    }) => {
+        const project = checkoutWeb();
+        await logInOnce(page, fixtures().users.owner);
+        await openReleases(page, project.id);
+        const row = releaseRow(page, '2026.12.1');
+        const events = row.getByRole('cell').nth(3);
+        const list = page.url();
+
+        // A selection of the text does not open the release.
+        const box = (await events.boundingBox())!;
+        await page.mouse.move(box.x + 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2);
+        await page.mouse.up();
+        expect(
+            await page.evaluate(() => String(window.getSelection())),
+        ).not.toBe('');
+        expect(page.url()).toBe(list);
+        await page.evaluate(() => window.getSelection()?.empty());
+
+        // The middle button opens a new tab.
+        const [tab] = await Promise.all([
+            context.waitForEvent('page'),
+            events.click({ button: 'middle' }),
+        ]);
+        await expect(tab).toHaveURL(/\/releases\/\d+$/);
+        await tab.close();
+        expect(page.url()).toBe(list);
+
+        await events.click();
+        await expect(
+            page.getByRole('heading', { level: 1, name: '2026.12.1' }),
+        ).toBeVisible();
+    });
+
     test('opens the page of a release with its deploys and its issues', async ({
         page,
     }) => {

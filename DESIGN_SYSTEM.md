@@ -204,7 +204,7 @@ The base components are the shadcn files in `resources/js/components/ui`. Mothtr
 - A destructive action uses `outline` or `ghost`. Use the `destructive` variant only in the confirm dialog.
 - Do not change a file in `components/ui` for one page. The folder is frozen.
 
-The shared components and hooks are `useMutation`, `EmptyState`, `ErrorState`, `ConfirmDialog`, `Banner`, `CopyButton`, `PageSkeleton`, `Time`, `Pagination`, `StatusBadge`, `LevelBadge`, `Sparkline` and `TagSummary`. Each DSN, token, key, command and snippet has a `CopyButton`. A snippet with a placeholder in place of a value does not work, so it has the button that makes the value, not a `CopyButton`.
+The shared components and hooks are `useMutation`, `EmptyState`, `ErrorState`, `ConfirmDialog`, `Banner`, `CopyButton`, `PageSkeleton`, `Time`, `Pagination`, `StatusBadge`, `LevelBadge`, `Sparkline`, `TagSummary` and `IssueSummary`. `IssueSummary` is the issue cell of each table of issues, so an issue looks the same in all of them. Each DSN, token, key, command and snippet has a `CopyButton`. A snippet with a placeholder in place of a value does not work, so it has the button that makes the value, not a `CopyButton`.
 
 ### Advanced settings
 

@@ -3,7 +3,7 @@
 
 mod support;
 
-use app::models::{IssueId, Project, Release, Role};
+use app::models::{IssueActivity, IssueId, Project, Release, Role, UserId};
 use laravel::db::{self, values};
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -211,6 +211,19 @@ async fn the_release_page_has_the_numbers_and_the_new_issues(app: Application) -
         .await?;
     event(&project, started[5], Some("1.1.0"), utc(2026, 12, 11, 10)).await?;
 
+    // One of them came back in a later release.
+    db::table("issues")
+        .filter(db::col("id").eq(started[4]))
+        .update(values! { is_regression: true, regressed_at: utc(2026, 12, 12, 8) })
+        .await?;
+    create!(IssueActivity {
+        issue_id: started[4],
+        user_id: None::<UserId>,
+        activity_type: "regressed",
+        data: Some(json!({ "release": "1.2.0" })),
+    })
+    .await?;
+
     // An older issue has events of the release, but it did not start in it.
     let older = issue(&project, "Older", Some("1.0.0")).await?;
     pair(&project, older, "1.0.0").await?;
@@ -243,7 +256,63 @@ async fn the_release_page_has_the_numbers_and_the_new_issues(app: Application) -
         .equals("facts.first_new_issues.0.status", "unresolved")
         .equals("facts.first_new_issues.0.is_regression", false)
         .has("facts.first_new_issues.0.last_seen")
+        .equals("facts.first_new_issues.0.regressed_in_release", json!(null))
+        // The row of a regression has the same facts as the row of the issue list.
+        .equals("facts.first_new_issues.1.id", started[4])
+        .equals("facts.first_new_issues.1.is_regression", true)
+        .equals("facts.first_new_issues.1.regressed_at", "2026-12-12T08:00:00Z")
+        .equals("facts.first_new_issues.1.regressed_in_release", "1.2.0")
         .equals("facts.first_new_issues.4.title", "Error 2");
+
+    Ok(())
+}
+
+/// The cache keeps the numbers, not the state of an issue. A person resolves an issue and goes back
+/// to the release in less than 30 seconds.
+#[laravel::test]
+async fn the_new_issues_of_a_release_have_their_state_of_now(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = project_workspace(Role::Member).await?;
+    let release = create!(Release {
+        project_id: project.id,
+        version: "1.1.0"
+    })
+    .await?;
+    let mut started = Vec::new();
+    for title in ["Kept", "Deleted", "Resolved"] {
+        let id = issue(&project, title, Some("1.1.0")).await?;
+        pair(&project, id, "1.1.0").await?;
+        started.push(id);
+    }
+    let url = format!("/projects/{}/releases/{}", project.id, release.id);
+    app.get(url.clone())
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .load_deferred_props()
+        .await
+        .equals("facts.new_issues", 3)
+        .equals("facts.first_new_issues.0.status", "unresolved");
+
+    db::table("issues")
+        .filter(db::col("id").eq(started[2]))
+        .update(values! { status: "resolved" })
+        .await?;
+    db::table("issues")
+        .filter(db::col("id").eq(started[1]))
+        .update(values! { deleted_at: utc(2026, 12, 11, 10) })
+        .await?;
+
+    app.get(url)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .load_deferred_props()
+        .await
+        .equals("facts.new_issues", 2)
+        .has_count("facts.first_new_issues", 2)
+        .equals("facts.first_new_issues.0.title", "Resolved")
+        .equals("facts.first_new_issues.0.status", "resolved")
+        .equals("facts.first_new_issues.1.title", "Kept");
 
     Ok(())
 }

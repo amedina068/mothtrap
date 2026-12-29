@@ -1,8 +1,9 @@
-import { Link } from '@inertiajs/react';
-
 import { Time } from '@/components/common/Time';
-import { LevelBadge } from '@/components/issues/LevelBadge';
-import { StatusBadge } from '@/components/issues/StatusBadge';
+import {
+    ISSUE_ROW_LINK,
+    IssueSummary,
+    type SummaryIssue,
+} from '@/components/issues/IssueSummary';
 import {
     Table,
     TableBody,
@@ -13,24 +14,12 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { formatCount } from '@/lib/format';
-import { issueMessage, issueOrigin, issueOriginTitle } from '@/lib/issue-title';
 import { cn } from '@/lib/utils';
-import { show as issueShow } from '@/routes/projects/issues';
 import type { IssueRow } from '@/types/issues';
 
 /** One issue whose first event has the release. */
-export type NewIssue = Pick<
-    IssueRow,
-    | 'id'
-    | 'short_id'
-    | 'title'
-    | 'culprit'
-    | 'level'
-    | 'status'
-    | 'is_regression'
-    | 'times_seen'
-    | 'last_seen'
->;
+export type NewIssue = SummaryIssue &
+    Pick<IssueRow, 'times_seen' | 'last_seen'>;
 
 type NewIssuesProps = {
     projectId: number;
@@ -106,40 +95,13 @@ function NewIssueRow({
     projectId: number;
     issue: NewIssue;
 }) {
-    const origin = issueOrigin(issue);
-
     return (
-        <TableRow className="has-[a:focus-visible]:bg-muted/60">
+        <TableRow
+            className="cursor-pointer has-[a:focus-visible]:bg-muted/60"
+            {...ISSUE_ROW_LINK}
+        >
             <TableCell className="py-2 whitespace-normal">
-                <div className="flex min-w-0 flex-col gap-1 text-xs">
-                    <Link
-                        href={issueShow({
-                            project: projectId,
-                            issue: issue.id,
-                        })}
-                        title={issue.title}
-                        className="line-clamp-2 self-start rounded-sm text-base font-medium wrap-anywhere text-foreground underline-offset-2 focus-ring hover:underline sm:text-sm"
-                    >
-                        {issueMessage(issue.title)}
-                    </Link>
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className="shrink-0 font-mono text-muted-foreground">
-                            {issue.short_id}
-                        </span>
-                        <LevelBadge level={issue.level} />
-                        <StatusBadge
-                            status={issue.status}
-                            regression={issue.is_regression}
-                        />
-                        {origin && (
-                            <span
-                                title={issueOriginTitle(issue)}
-                                className="min-w-0 truncate font-mono text-muted-foreground"
-                            >
-                                {origin}
-                            </span>
-                        )}
-                    </div>
+                <IssueSummary projectId={projectId} issue={issue} showStatus>
                     <p className="flex flex-wrap gap-x-3 font-mono text-muted-foreground tabular-nums sm:hidden">
                         <span>
                             {formatCount(issue.times_seen)}{' '}
@@ -150,7 +112,7 @@ function NewIssueRow({
                             <Time plain value={issue.last_seen} />
                         </span>
                     </p>
-                </div>
+                </IssueSummary>
             </TableCell>
             <TableCell
                 className={cn(WIDE, 'text-right font-mono text-foreground')}

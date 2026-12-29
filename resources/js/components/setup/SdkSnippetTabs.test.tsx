@@ -166,6 +166,43 @@ describe('SdkSnippets', () => {
         ).toBeInTheDocument();
     });
 
+    it('copies no code that has a placeholder in place of the browser key', () => {
+        const vue = snippet('vue', 'Vue', "key: 'mtp_...'");
+        vue.steps[0].other = { title: 'With Inertia:', code: "'mtp_...'" };
+        const groups = [
+            {
+                id: 'mothtrap',
+                label: '',
+                summary: '',
+                snippets: [vue],
+                groups: [],
+            },
+        ];
+        renderSnippets({
+            platform: 'vue',
+            groups,
+            firstError: { ...WAITING, late: true },
+        });
+
+        for (const name of ['Code of step 1', 'Other code of step 1']) {
+            const block = screen.getByRole('group', { name }).parentElement!;
+            expect(within(block).queryByRole('button')).toBeNull();
+        }
+        // The other steps have no key.
+        expect(
+            screen.getByRole('button', { name: 'Copy the code of step 2' }),
+        ).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'keys page' })).toHaveAttribute(
+            'href',
+            '/projects/7/keys',
+        );
+        expect(
+            screen
+                .getByText(/No error arrived yet/)
+                .parentElement!.querySelector('li'),
+        ).toHaveTextContent('The code has your key, not mtp_....');
+    });
+
     it('has one primary button for a new key until an error arrives', () => {
         const button = () =>
             screen.getByRole('button', { name: 'Make a new server key' });

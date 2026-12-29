@@ -9,7 +9,7 @@ import {
 import { Deferred, createInertiaApp, router } from '@inertiajs/react';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { createRoot } from 'react-dom/client';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { watchDeferredFailures } from '@/lib/deferred-failures';
 
@@ -24,13 +24,27 @@ const requests: string[][] = [];
 const offline: Handler = () =>
     Promise.reject(new HttpNetworkError('Network error', '/stats'));
 
+/** The answer after an upgrade of Mothtrap: the page has old assets. */
+const upgraded: Handler = async () => ({
+    status: 409,
+    headers: {
+        'x-inertia-location': 'http://localhost:3000/stats',
+        'x-inertia-version': '2',
+    },
+    data: '',
+});
+
 let handle: Handler = offline;
 
 function answer(props: Record<string, unknown>): HttpResponse {
     return {
         status: 200,
         headers: { 'x-inertia': 'true' },
-        data: JSON.stringify({ ...page(), deferredProps: undefined, props }),
+        data: JSON.stringify({
+            ...page(),
+            deferredProps: undefined,
+            props: { ...page().props, ...props },
+        }),
     };
 }
 
@@ -128,6 +142,22 @@ beforeAll(async () => {
     });
 });
 
+function watchReload() {
+    const reload = vi.fn();
+    const { href } = window.location;
+    vi.stubGlobal('location', {
+        ...window.location,
+        toString: () => href,
+        reload,
+    });
+
+    return reload;
+}
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+});
+
 describe('watchDeferredFailures', () => {
     it('shows the rescue content of each prop when the network fails', async () => {
         await open(offline);
@@ -222,5 +252,90 @@ describe('watchDeferredFailures', () => {
         });
 
         expect(screen.getByText('Loaded counts')).toBeInTheDocument();
+    });
+
+    it('loads the page again when a retry finds a new version of the app', async () => {
+        await open(offline);
+        const retry = await screen.findByRole('button', {
+            name: 'Load counts again',
+        });
+        const reload = watchReload();
+
+        handle = upgraded;
+        fireEvent.click(retry);
+        await act(settle);
+
+        expect(reload).toHaveBeenCalledOnce();
+    });
+
+    it('does not load the page again for a request that is not a retry', async () => {
+        await open(offline);
+        await screen.findByRole('button', { name: 'Load counts again' });
+        const reload = watchReload();
+
+        // For example the live poll, while a person types a comment.
+        handle = upgraded;
+        await act(async () => {
+            router.reload({ only: ['fresh'] });
+            await settle();
+        });
+
+        expect(reload).not.toHaveBeenCalled();
+
+        // A retry that ended does not count for the next poll.
+        handle = offline;
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Load counts again' }),
+        );
+        await act(settle);
+        handle = upgraded;
+        await act(async () => {
+            router.reload({ only: ['fresh'] });
+            await settle();
+        });
+
+        expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('offers the retry when the first load finds a new version of the app', async () => {
+        const reload = watchReload();
+        await open(upgraded);
+
+        expect(
+            await screen.findByRole('button', { name: 'Load counts again' }),
+        ).toBeInTheDocument();
+        expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('keeps the value of a newer request when an older one fails', async () => {
+        let failOld: () => void = () => {};
+        let first = true;
+        await open(async (names) => {
+            if (names.includes('counts') && first) {
+                first = false;
+
+                return new Promise((_, reject) => {
+                    failOld = () =>
+                        reject(new HttpNetworkError('Network error', '/stats'));
+                });
+            }
+
+            return answer({ [names[0]]: ['value'] });
+        });
+        await act(async () => {
+            router.reload({ only: ['counts'] });
+            await settle();
+        });
+        expect(screen.getByText('Loaded counts')).toBeInTheDocument();
+
+        await act(async () => {
+            failOld();
+            await settle();
+        });
+
+        expect(screen.getByText('Loaded counts')).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Load counts again' }),
+        ).not.toBeInTheDocument();
     });
 });

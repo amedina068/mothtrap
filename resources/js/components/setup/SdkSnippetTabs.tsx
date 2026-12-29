@@ -54,7 +54,7 @@ type KeyProps = Pick<
 
 /** True for a code that does not work, because it has no real key. */
 function lacksKey(code: string): boolean {
-    return code.includes(SERVER_KEY);
+    return code.includes(SERVER_KEY) || code.includes(BROWSER_KEY);
 }
 
 /** Says where the server key of the next code is, or how to get one. */
@@ -192,7 +192,11 @@ function StepList({
                                 code={step.other.code}
                                 language={step.language}
                                 label={`Other code of step ${first + index}`}
-                                copyLabel={`Copy the other code of step ${first + index}`}
+                                copyLabel={
+                                    lacksKey(step.other.code)
+                                        ? undefined
+                                        : `Copy the other code of step ${first + index}`
+                                }
                             />
                         </>
                     )}
@@ -355,6 +359,11 @@ export function SdkSnippets({
                                               reach,
                                           ]
                                         : [
+                                              ...(uses(snippet, BROWSER_KEY)
+                                                  ? [
+                                                        `The code has your key, not \`${BROWSER_KEY}\`.`,
+                                                    ]
+                                                  : []),
                                               'You opened the app again after you added the code.',
                                               cause('console of the browser'),
                                               reach,
