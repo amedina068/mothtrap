@@ -3,6 +3,9 @@
 //!
 //! A setup is pending while the user has a secret and no `two_factor_confirmed_at`. Two-factor
 //! authentication is on only after the user confirms a code from the app.
+//!
+//! Two windows of one user can write at the same time. `update!(user { .. })` writes only the columns
+//! that differ from the loaded user, so the writes of a setup are queries with a condition.
 
 use laravel::cache;
 use laravel::model::update;
@@ -17,6 +20,12 @@ use crate::support::{crypto, transaction};
 /// The error of a wrong code in the setup dialog and in the challenge.
 pub const INVALID_CODE: &str = "The provided two factor authentication code was invalid.";
 
+/// The error of the confirm step when another window replaced or ended the setup.
+pub const SETUP_CHANGED: &str = "Another window changed this setup. Go back and scan the QR code again.";
+
+/// The error of the confirm step when another window turned two-factor authentication on.
+pub const ALREADY_ON: &str = "Two-factor authentication is already on. Another window turned it on. Close this window.";
+
 /// The form name of the confirm step in the setup dialog. Its errors go under this key, as the
 /// Fortify error bag in the PHP app.
 pub const CONFIRM_FORM: &str = "confirmTwoFactorAuthentication";
@@ -25,21 +34,30 @@ pub const CONFIRM_FORM: &str = "confirmTwoFactorAuthentication";
 const REPLAY_MINUTES: i64 = 5;
 
 /// Starts a setup: a new secret and new recovery codes. It replaces a pending setup. It changes
-/// nothing for a user who confirmed two-factor authentication.
+/// nothing for a user who confirmed two-factor authentication, also in another window.
 pub async fn enable(user: &mut User) -> laravel::Result<()> {
-    if user.two_factor_confirmed_at.is_some() {
+    if user.has_enabled_two_factor_authentication() {
         return Ok(());
     }
 
     let secret = two_factor::encrypt(&two_factor::generate_secret()?)?;
     let codes = two_factor::encrypt_recovery_codes(&two_factor::generate_recovery_codes()?)?;
 
-    update!(user {
+    // Before, a parallel request could leave a confirmation with no secret. That is not a setup.
+    let off = User::two_factor_confirmed_at.is_null() | User::two_factor_secret.is_null();
+
+    update!(User::query().filter(User::id.eq(user.id) & off) {
         two_factor_secret: Some(secret),
         two_factor_recovery_codes: Some(codes),
         two_factor_confirmed_at: None::<Timestamp>,
     })
     .await?;
+
+    reload(user).await
+}
+
+async fn reload(user: &mut User) -> laravel::Result<()> {
+    *user = User::find_or_fail(user.id).await?;
 
     Ok(())
 }
@@ -77,7 +95,7 @@ pub async fn ensure_state_is_valid(user: &mut User, session: &Session) -> larave
     if never_finished {
         // Fortify `DisableTwoFactorAuthentication` writes only when there is something to clear.
         if user.two_factor_secret.is_some() || user.two_factor_recovery_codes.is_some() {
-            disable(user).await?;
+            end_setup(user).await?;
         }
         session.put(EMPTY_AT, now);
         session.forget(CONFIRMING_AT);
@@ -86,34 +104,75 @@ pub async fn ensure_state_is_valid(user: &mut User, session: &Session) -> larave
     Ok(())
 }
 
-/// Confirms a pending setup with a code from the app and returns the recovery codes, so the page
-/// can show them one time. A wrong code, or no pending setup, is an error on `code`.
-pub async fn confirm(user: &mut User, code: Option<&str>) -> laravel::Result<Vec<String>> {
-    let pending = user.two_factor_secret.is_some() && user.two_factor_confirmed_at.is_none();
+/// Removes the pending setup of the loaded user. A setup that another window confirmed or started
+/// after the load stays, and `user` then has the values of the row.
+async fn end_setup(user: &mut User) -> laravel::Result<()> {
+    let same_secret = match &user.two_factor_secret {
+        Some(secret) => User::two_factor_secret.eq(secret),
+        None => User::two_factor_secret.is_null(),
+    };
 
-    if !pending || !verify_code(user, code.unwrap_or_default()).await? {
-        return Err(InvalidInput::new()
-            .with("code", INVALID_CODE)
-            .for_form(CONFIRM_FORM)
-            .into());
-    }
-
-    update!(user {
-        two_factor_confirmed_at: laravel::now()
+    update!(User::query().filter(User::id.eq(user.id) & User::two_factor_confirmed_at.is_null() & same_secret) {
+        two_factor_secret: None::<String>,
+        two_factor_recovery_codes: None::<String>,
     })
     .await?;
+
+    reload(user).await
+}
+
+/// Confirms a pending setup with a code from the app and returns the recovery codes, so the page
+/// can show them one time. A wrong code, or no pending setup, is an error on `code`. The write
+/// confirms only the secret that made the code.
+pub async fn confirm(user: &mut User, code: Option<&str>) -> laravel::Result<Vec<String>> {
+    if user.has_enabled_two_factor_authentication() {
+        return Err(confirm_error(ALREADY_ON));
+    }
+
+    let Some(secret) = user.two_factor_secret.clone() else {
+        return Err(confirm_error(INVALID_CODE));
+    };
+
+    if !verify_code(user, code.unwrap_or_default()).await? {
+        return Err(confirm_error(INVALID_CODE));
+    }
+
+    let confirmed = update!(User::query().filter(
+        User::id.eq(user.id) & User::two_factor_secret.eq(&secret) & User::two_factor_confirmed_at.is_null()
+    ) {
+        two_factor_confirmed_at: laravel::now(),
+    })
+    .await?;
+    reload(user).await?;
+
+    if confirmed == 0 {
+        return Err(confirm_error(if user.has_enabled_two_factor_authentication() {
+            ALREADY_ON
+        } else {
+            SETUP_CHANGED
+        }));
+    }
 
     recovery_codes(user)
 }
 
-/// Turns two-factor authentication off and removes the secret and the recovery codes.
+fn confirm_error(message: &'static str) -> laravel::Error {
+    InvalidInput::new().with("code", message).for_form(CONFIRM_FORM).into()
+}
+
+/// Turns two-factor authentication off and removes the secret and the recovery codes. It always
+/// writes the three columns, because another window can write them after the load.
 pub async fn disable(user: &mut User) -> laravel::Result<()> {
-    update!(user {
+    update!(User::query().filter(User::id.eq(user.id)) {
         two_factor_secret: None::<String>,
         two_factor_recovery_codes: None::<String>,
         two_factor_confirmed_at: None::<Timestamp>,
     })
     .await?;
+
+    user.two_factor_secret = None;
+    user.two_factor_recovery_codes = None;
+    user.two_factor_confirmed_at = None;
 
     Ok(())
 }
