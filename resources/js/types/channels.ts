@@ -13,7 +13,7 @@ export type Channel = {
     last_error: string | null;
     last_error_at: string | null;
     rules_count: number;
-    /** The rules of the organization that do not send to the channel. */
+    /** The other rules of the projects that the user can see. */
     other_rules_count: number;
 };
 

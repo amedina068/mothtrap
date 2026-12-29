@@ -42,5 +42,5 @@ export function isLastOwner(member: MemberRow, members: MemberRow[]): boolean {
 export const ROLE_DESCRIPTIONS: Record<string, string> = {
     owner: 'Everything, also the owner role.',
     admin: 'Projects, keys, alerts, channels and members.',
-    member: 'Reads all projects and works on the issues.',
+    member: 'Works on the issues of each project, except the projects of other teams.',
 };

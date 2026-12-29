@@ -1,12 +1,13 @@
 //! The rows of the members page. Only an owner or an admin gets the emails and the open
 //! invitations, so the caller says if the user can manage the members.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use laravel::prelude::*;
 use serde::Serialize;
 
-use crate::models::{OrganizationId, OrganizationInvitation, OrganizationUser, Role, User, UserId};
+use crate::models::{OrganizationId, OrganizationInvitation, OrganizationUser, Project, Role, User, UserId};
+use crate::services::project_access;
 use crate::support::utc;
 
 /// A member of the organization. A list of fields, not the model, so a new column never reaches
@@ -67,6 +68,20 @@ pub async fn members(organization_id: OrganizationId, with_emails: bool) -> lara
             })
         })
         .collect())
+}
+
+/// The members who can open the project, in name order, with no email.
+pub async fn of_project(project: &Project) -> laravel::Result<Vec<MemberRow>> {
+    let can_open: HashSet<UserId> = User::query()
+        .filter(project_access::can_open(project.id))
+        .pluck(User::id)
+        .await?
+        .into_iter()
+        .collect();
+    let mut rows = members(project.organization_id, false).await?;
+    rows.retain(|member| can_open.contains(&member.id));
+
+    Ok(rows)
 }
 
 /// The open invitations, newest first.

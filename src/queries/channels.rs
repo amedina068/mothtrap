@@ -48,17 +48,17 @@ struct RuleCount {
     rules: i64,
 }
 
-/// The number of alert rules of live projects that send to each channel. A channel with no rule is
+/// The number of alert rules of the projects that send to each channel. A channel with no rule is
 /// not in the map.
-pub async fn rule_counts(channel_ids: Vec<i64>) -> laravel::Result<HashMap<i64, i64>> {
-    if channel_ids.is_empty() {
+pub async fn rule_counts(channel_ids: Vec<i64>, project_ids: &[ProjectId]) -> laravel::Result<HashMap<i64, i64>> {
+    if channel_ids.is_empty() || project_ids.is_empty() {
         return Ok(HashMap::new());
     }
 
     let counts = db::query!(
         "SELECT l.notification_channel_id, COUNT(*) AS rules FROM alert_rule_channel l \
-         JOIN alert_rules r ON r.id = l.alert_rule_id JOIN projects p ON p.id = r.project_id \
-         WHERE l.notification_channel_id IN ({...channel_ids}) AND p.deleted_at IS NULL \
+         JOIN alert_rules r ON r.id = l.alert_rule_id \
+         WHERE l.notification_channel_id IN ({...channel_ids}) AND r.project_id IN ({...project_ids}) \
          GROUP BY l.notification_channel_id"
     )
     .select_as::<RuleCount>()

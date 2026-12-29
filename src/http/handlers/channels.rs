@@ -43,16 +43,23 @@ struct ChannelRow {
     last_error: Option<String>,
     last_error_at: Option<String>,
     rules_count: i64,
-    /// The rules of the organization that do not send to the channel.
+    /// The other rules of the projects that the user can open.
     other_rules_count: i64,
 }
 
-/// `GET /channels`.
-pub async fn index(membership: Membership) -> laravel::Result<Page> {
+/// `GET /channels`. The counts have only the rules of the projects that the user can open, so they do
+/// not show that another project exists.
+pub async fn index(Authenticated(user): Authenticated<User>, membership: Membership) -> laravel::Result<Page> {
     let can_manage = membership.has_role(Role::Admin);
     let channels = queries::channels::for_organization(membership.organization.id).await?;
-    let counts = queries::channels::rule_counts(channels.iter().map(|channel| channel.id).collect()).await?;
-    let all_rules = queries::alert_rules::count_in_organization(membership.organization.id).await?;
+    let project_ids: Vec<ProjectId> = queries::projects::visible_in_organization(membership.organization.id, user.id)
+        .await?
+        .into_iter()
+        .map(|project| project.id)
+        .collect();
+    let counts =
+        queries::channels::rule_counts(channels.iter().map(|channel| channel.id).collect(), &project_ids).await?;
+    let all_rules = queries::alert_rules::count_in_projects(&project_ids).await?;
 
     let rows: Vec<ChannelRow> = channels
         .into_iter()

@@ -57,7 +57,7 @@ An organization has three roles: owner, admin and member. An outsider is a user 
 
 | Action | Owner | Admin | Member | Outsider |
 | --- | --- | --- | --- | --- |
-| See the projects, issues, releases, keys page, settings page, alerts, channels and members of the organization | Yes | Yes | Yes | No, the app answers 404 |
+| See the projects, issues, releases, keys page, settings page, alerts, channels and members of the organization | Yes | Yes | Yes, except the restricted projects of other teams (404) | No, the app answers 404 |
 | Resolve, mute, unresolve, assign and comment on issues, also in bulk | Yes | Yes | Yes | No |
 | Create a project | Yes | Yes | No, 403 | No |
 | Delete an issue, delete and discard, stop a discard | Yes | Yes | No, 403 | No |
@@ -71,10 +71,11 @@ An organization has three roles: owner, admin and member. An outsider is a user 
 | Invite an owner, give or take the owner role | Yes | No | No | No |
 | Change the role of a member or an admin, remove them | Yes | Yes | No | No |
 | Change the role of an owner, remove an owner | Yes | No | No | No |
+| See, make, edit and delete teams, and select who can see a project | Yes | Yes | No | No |
 
 Rules for every role:
 
-- A project, an issue or any record of another organization answers 404, the same as a record that does not exist.
+- A project, an issue or any record of another organization answers 404, the same as a record that does not exist. A restricted project of another team also answers 404.
 - A member who tries an admin action gets 403 "You do not have access to this page".
 - The organization must keep at least one owner.
 - An API token acts with the role of its user.
@@ -329,6 +330,23 @@ QA steps:
 6. As the member, open "Members". Expected: names and role badges only. No emails, no invitations, no controls.
 7. As the owner, change "Organization name" and click "Save the name". Expected: "The organization is now <name>." and the new name in the menu. As the admin, expected: no such field.
 
+### F-46 Teams and access to a project
+
+- Role: owner and admin.
+- Location: "Teams" on `<url>/members`, and "Who can see this project" on `<url>/projects/<id>/settings`.
+- Must do: limit a project to the people of some teams. For each other member, the project does not exist.
+
+QA steps:
+
+1. As the owner, open "Members" and click "Make a team". Enter "Payments", select nobody, and click "Make the team". Expected: "Team Payments created." The row says "No people yet." and "No restricted project."
+2. Make a second team with the name "payments". Expected: the error "Another team has this name."
+3. Open the settings of "Checkout web". Select "Only some teams can see this project" and no team. Expected: "Only the owners and the admins can see this project." Select "Payments" and click "Save the access". Expected: "Project access saved."
+4. As the member, open the projects page, the sidebar, the project URL, `GET /api/v1/projects` and the MCP tool `list-projects`. Expected: no "Checkout web". The URL answers 404.
+5. As the owner, edit the team and select Cleo. Expected: "Team saved." The project is back for the member.
+6. Assign an issue of "Checkout web" to Cleo. Then remove Cleo from the team. Expected: the issue has no assignee, and the "Assign" menu of the project has no Cleo.
+7. Delete the team. Expected: a dialog that names "Checkout web". After the delete, only the owner and the admin see the project.
+8. As the member, open "Members". Expected: no "Teams".
+
 ### F-16 Invitations
 
 - Role: owner, admin.
@@ -565,7 +583,7 @@ QA steps:
 
 - Role: every user of the organization.
 - Location: the "Assign" control on the issue page and in the bulk bar.
-- Must do: give the issue to a member of the organization or remove the assignee.
+- Must do: give the issue to a member who can see the project or remove the assignee.
 
 QA steps:
 
@@ -624,7 +642,7 @@ QA steps:
 
 QA steps:
 
-1. Open "Settings". Expected: "Project settings" with "Name", "Repository", "Environments", "Discarded errors", a closed part "Advanced" and "Delete the project". The line below "Advanced" gives the present retention, limits and PII rules. If the project has allowed keys, the line names them, for example "Not hidden: password, token." Open it. Expected: these settings, the platform and the project id.
+1. Open "Settings". Expected: "Project settings" with "Name", "Repository", "Who can see this project", "Environments", "Discarded errors", a closed part "Advanced" and "Delete the project". The line below "Advanced" gives the present retention, limits and PII rules. If the project has allowed keys, the line names them, for example "Not hidden: password, token." Open it. Expected: these settings, the platform and the project id.
 2. Look at "Save the name" and "Save the advanced settings" before a change. Expected: disabled.
 3. Set "Event retention (days)" to 0, then to 3651. Expected: an error for each value.
 4. Set the retention to 30 and the rate limit to 500. Click "Save the advanced settings". Expected: "Project settings saved." The values stay after a reload.
@@ -750,7 +768,7 @@ QA steps:
 7. Call `PATCH /api/v1/issues/<id>` with `{"status":"resolved"}`. Expected: 200 with the issue. Send it again. Expected: 200 and the same state.
 8. Send `{"status":"muted","muted_until":"2020-01-01T00:00:00Z"}`. Expected: 422 for the date in the past.
 9. Send `{}`. Expected: 422 "Send status, assignee_id, or both."
-10. Assign the issue to the outsider id. Expected: 422 "The assignee must be a member of the organization of the project."
+10. Assign the issue to the outsider id. Expected: 422 "The assignee must be a member who can open the project."
 11. Call `POST /api/v1/issues/<id>/comments` with a body. Expected: 201. Read `GET /api/v1/issues/<id>/comments`. Expected: the comment.
 12. Use the read-only token for a PATCH. Expected: 403 "This token does not have the issues:write ability." Use the token of step 1 of F-35 for `DELETE /api/v1/issues/<id>`. Expected: 403 "This token does not have the issues:delete ability."
 13. Use the owner token on the project of "Other Corp". Expected: 404, the same as an id that does not exist.

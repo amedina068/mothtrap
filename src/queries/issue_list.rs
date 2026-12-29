@@ -13,12 +13,12 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::ingest::store::USER;
-use crate::models::{IssueId, IssueStatus, MuteCondition, OrganizationId, ProjectId, UserId};
+use crate::models::{IssueId, IssueStatus, MuteCondition, ProjectId, UserId};
 use crate::queries::environments;
 use crate::queries::issue_charts;
 use crate::queries::issue_detail;
 use crate::queries::issue_search::{self, IssueFilters, QueryParams, StatusFilter};
-use crate::services::{platforms, short_ids};
+use crate::services::{platforms, project_access, short_ids};
 use crate::support::utc;
 
 /// The rows of one page.
@@ -249,15 +249,11 @@ pub async fn status_counts(project_id: ProjectId) -> laravel::Result<Value> {
     }))
 }
 
-/// The members of the organization in name order: the assignee choices.
-pub async fn members(organization_id: OrganizationId) -> laravel::Result<Vec<Member>> {
+/// The members who can open the project, in name order: the assignee choices.
+pub async fn members(project_id: ProjectId) -> laravel::Result<Vec<Member>> {
     db::table("users")
         .select(["users.id", "users.name"])
-        .filter(db::exists(
-            db::table("organization_user")
-                .filter(col("organization_user.user_id").eq(col("users.id")))
-                .filter(col("organization_user.organization_id").eq(organization_id)),
-        ))
+        .filter(project_access::can_open(project_id))
         .order_by("users.name")
         .order_by("users.id")
         .get()

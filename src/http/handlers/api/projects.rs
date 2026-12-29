@@ -25,11 +25,10 @@ pub struct PageQuery {
     pub cursor: Option<String>,
 }
 
-/// `GET /api/v1/projects`: the projects of each organization of the token user, by name, then id.
+/// `GET /api/v1/projects`: the projects that the token user can open, by name, then id.
 pub async fn index(token: ApiToken, Query(query): Query<PageQuery>) -> laravel::Result<Response> {
-    let organizations = projects::organization_ids(token.user.id).await?;
     let page = keyset_pages::projects(
-        organizations,
+        token.user.id,
         page::per_page(query.per_page.as_deref()),
         query.cursor.as_deref(),
     )
@@ -51,9 +50,9 @@ pub async fn health(ApiProject { member, .. }: ApiProject) -> laravel::Result<Re
     data(project_overview::health(member.project.id).await?)
 }
 
-/// `GET /api/v1/projects/{project}/members`: the members of its organization, with no email.
+/// `GET /api/v1/projects/{project}/members`: the members who can open the project, with no email.
 pub async fn members(ApiProject { member, .. }: ApiProject) -> laravel::Result<Response> {
-    data(project_overview::members(member.project.organization_id).await?)
+    data(project_overview::members(&member.project).await?)
 }
 
 /// `GET /api/v1/projects/{project}/channels`: the channels of its organization, with no secret.

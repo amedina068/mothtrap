@@ -59,7 +59,7 @@ impl From<&User> for SharedUser {
     }
 }
 
-/// The organization, its projects and the current project, for the sidebar and the project
+/// The organization, its projects that the user can open and the current project, for the sidebar and the project
 /// switcher.
 async fn workspace(user: Option<User>, current_project: Option<ProjectId>) -> laravel::Result<Value> {
     let Some(user) = user else {
@@ -69,7 +69,7 @@ async fn workspace(user: Option<User>, current_project: Option<ProjectId>) -> la
         return Ok(Value::Null);
     };
 
-    let projects = queries::projects::live_of_organization(membership.organization.id).await?;
+    let projects = queries::projects::visible_in_organization(membership.organization.id, user.id).await?;
     let not_new = queries::projects::with_a_first_issue(membership.organization.id).await?;
     // The menu shows the setup guide until the first issue of the project. It does not come back when a
     // person deletes all the issues.

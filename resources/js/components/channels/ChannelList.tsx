@@ -20,7 +20,7 @@ type ChannelListProps = {
     actions?: (channel: Channel) => ReactNode;
 };
 
-/** Which part of the alert rules of the organization sends to the channel. */
+/** Which part of the alert rules that the user can see sends to the channel. */
 function rulesText({
     rules_count: count,
     other_rules_count: others,

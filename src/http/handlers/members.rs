@@ -10,7 +10,7 @@ use crate::http::access::OrganizationManager;
 use crate::http::handlers::home;
 use crate::http::toast_success as toast;
 use crate::models::{OrganizationUser, Role, User, UserId};
-use crate::queries::members as rows;
+use crate::queries::{members as rows, teams};
 use crate::services::current_organization::Membership;
 
 /// The roles that the members page offers, highest first.
@@ -45,16 +45,19 @@ pub async fn rename_organization(membership: Membership, request: Request) -> la
     Ok(Redirect::back())
 }
 
-/// `GET /members`. Only an owner or an admin sees the emails and the open invitations.
+/// `GET /members`. Only an owner or an admin sees the emails, the open invitations and the teams.
 pub async fn index(membership: Membership) -> laravel::Result<Page> {
     let organization_id = membership.organization.id;
     let manage = membership.has_role(Role::Admin);
 
     let members = rows::members(organization_id, manage).await?;
-    let invitations = if manage {
-        rows::open_invitations(organization_id).await?
+    let (invitations, teams) = if manage {
+        (
+            rows::open_invitations(organization_id).await?,
+            teams::of_organization(organization_id).await?,
+        )
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
 
     Ok(inertia::render(
@@ -62,6 +65,7 @@ pub async fn index(membership: Membership) -> laravel::Result<Page> {
         props! {
             members,
             invitations,
+            teams,
             roles => ROLES,
             can => json!({ "manage": manage, "manageOwners": membership.has_role(Role::Owner) }),
         },

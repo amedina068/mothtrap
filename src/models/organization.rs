@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use laravel::model::{HasMany, model};
 use laravel::time::Timestamp;
 
@@ -36,16 +34,5 @@ impl OrganizationUser {
             .filter(Self::organization_id.eq(organization_id) & Self::user_id.eq(user_id))
             .value(Self::role)
             .await
-    }
-
-    /// The role of the user in each organization where the user is a member, by organization id.
-    pub async fn roles_of_user(user_id: UserId) -> laravel::Result<HashMap<OrganizationId, Role>> {
-        Ok(Self::query()
-            .filter(Self::user_id.eq(user_id))
-            .get()
-            .await?
-            .into_iter()
-            .map(|membership| (membership.organization_id, membership.role))
-            .collect())
     }
 }

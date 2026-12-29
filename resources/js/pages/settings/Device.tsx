@@ -240,7 +240,7 @@ export default function Device({
                     <Section
                         id="device-request-heading"
                         title="Check the request"
-                        description="The token gets these abilities. It sees only the projects of your organizations."
+                        description="The token gets these abilities. It sees only the projects that you can see."
                     >
                         <ApprovalForm
                             key={authorization.user_code}

@@ -5,9 +5,10 @@ use laravel::db::{self, FromRow, col};
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
-use crate::models::{Deploy, Issue, IssueId, Level, OrganizationId, Project, ProjectId, Release, SourceMap};
+use crate::models::{Deploy, Issue, IssueId, Level, Project, ProjectId, Release, SourceMap, UserId};
 use crate::queries::issue_search::{self, IssueFilters, Sort};
 use crate::services::page::{BadCursor, CursorPage, CursorValue, Keyset, Order};
+use crate::services::project_access;
 
 /// The issues of the projects that match the filters, in the order of the sort, newest first. A list
 /// of one project and a list of many projects have the same order and the same cursors.
@@ -46,15 +47,15 @@ pub async fn issues(
         .await
 }
 
-/// The live projects of the organizations, by name, then id.
+/// The live projects that the user can open, by name, then id.
 pub async fn projects(
-    organization_ids: Vec<OrganizationId>,
+    viewer: UserId,
     per_page: u64,
     cursor: Option<&str>,
 ) -> laravel::Result<Result<CursorPage<Project>, BadCursor>> {
     let builder = db::table("projects")
         .select(["projects.*"])
-        .filter(col("projects.organization_id").is_in(organization_ids))
+        .filter(project_access::visible_to(viewer))
         .filter(col("projects.deleted_at").is_null());
 
     Keyset::new([

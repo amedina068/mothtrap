@@ -61,7 +61,6 @@ pub async fn index(
     let project = member.project.clone();
     let page = issue_list::page_number(&params);
     let since = params.text("since").map(str::to_owned);
-    let organization_id = project.organization_id;
     let (rows_filters, total_filters, options_filters, fresh_filters) =
         (filters.clone(), filters.clone(), filters.clone(), filters.clone());
 
@@ -81,7 +80,7 @@ pub async fn index(
                 .group("options")
                 .rescue(),
             silent_alerts => inertia::lazy(async move || channels::silent_alerts(&project).await),
-            members => inertia::defer(async move || issue_list::members(organization_id).await)
+            members => inertia::defer(async move || issue_list::members(project_id).await)
                 .group("options")
                 .rescue(),
             // Not deferred: the notice is above the list, so a late notice moves the rows.
@@ -134,7 +133,7 @@ pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request
     } else {
         Viewer::Member
     };
-    let organization_id = member.project.organization_id;
+    let project_id = member.project.id;
     let (ticket_member, ticket_issue) = (member.clone(), issue.clone());
 
     Ok(inertia::render(
@@ -152,7 +151,7 @@ pub async fn show(ProjectIssue { member, issue }: ProjectIssue, request: Request
                 .group("suspects")
                 .rescue(),
             can => json!({ "update": member.can_update_issues(), "manage": member.role >= project_access::MANAGE }),
-            members => inertia::lazy(async move || issue_list::members(organization_id).await),
+            members => inertia::lazy(async move || issue_list::members(project_id).await),
             tickets => inertia::lazy(async move || issue_tickets::fields(issue_id).await),
             // The commits whose message names the issue in a fix reference. Text only.
             fixedBy => inertia::lazy(async move || IssueCommitReference::fixed_by(issue_id).await),

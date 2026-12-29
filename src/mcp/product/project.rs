@@ -54,7 +54,7 @@ pub(super) async fn get_project(token: &ApiToken, args: &Args<'_>) -> laravel::R
     let overview = Overview {
         health: project_overview::health(project.id).await?,
         environments: environments::visible_up_to(project.id, MOST_ENVIRONMENTS as u64).await?,
-        members: project_overview::members(project.organization_id).await?,
+        members: project_overview::members(&project).await?,
         rules: for_project(project.id).await?.into_iter().map(RuleRow::from).collect(),
         channels: project_overview::organization_channels(project.organization_id).await?,
         project,

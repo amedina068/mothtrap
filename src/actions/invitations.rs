@@ -11,7 +11,7 @@ use laravel::model::create;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::actions::last_owner;
+use crate::actions::{last_owner, teams};
 use crate::models::{OrganizationId, OrganizationInvitation, OrganizationUser, Role, User, UserId};
 use crate::services::app_url;
 use crate::support::transaction;
@@ -174,13 +174,15 @@ pub async fn is_member(organization_id: OrganizationId, email: &str) -> laravel:
         .await
 }
 
-/// Adds the user with the role, or gives a member the role of the invitation.
+/// Adds the user with the role, or gives a member the role of the invitation. An admin who becomes a
+/// member loses the restricted projects of the other teams.
 async fn join(organization_id: OrganizationId, user_id: UserId, role: Role) -> laravel::Result<()> {
     let membership = OrganizationUser::query()
         .filter(OrganizationUser::organization_id.eq(organization_id) & OrganizationUser::user_id.eq(user_id));
 
     if membership.exists().await? {
         membership.update().role(role).await?;
+        teams::unassign_lost_access(organization_id).await?;
     } else {
         create!(OrganizationUser {
             organization_id,

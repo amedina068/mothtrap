@@ -11,7 +11,7 @@ use laravel::testing::prelude::*;
 use serde_json::Value;
 use support::*;
 
-const NOT_A_MEMBER: &str = "The assignee must be a member of the organization of the project.";
+const NOT_A_MEMBER: &str = "The assignee must be a member who can open the project.";
 
 async fn token(user: &User, abilities: &[&str]) -> String {
     let abilities: Vec<String> = abilities.iter().map(|ability| (*ability).to_owned()).collect();

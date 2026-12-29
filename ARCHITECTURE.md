@@ -30,7 +30,7 @@ For the visual rules of the dashboard, read [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 |---------|-------------|
 | **User** | A person who logs in. The `is_owner` flag marks the person who runs the instance. A user belongs to one or more organizations. |
 | **Organization** | The tenant. It owns the projects, the teams and the notification channels. Each member has the role `owner`, `admin` or `member` (pivot `organization_user`). |
-| **Team** | A group of users in an organization. A project can belong to a team. |
+| **Team** | A group of users in an organization. A restricted project opens only for its teams, the admins and the owners. A user can be in many teams, and a project can have many teams. |
 | **Project** | Receives the events of one app. It has the PII rules, a rate limit and the event retention. |
 | **ProjectKey** | A Mothtrap key (`kind = rustybar`, scope `server` with the prefix `mts_` or `browser` with the prefix `mtp_`. A key of v0.4.0 keeps its prefix `rbs_` or `rbp_`. The stored kind keeps the old name), a Sentry public key (`kind = sentry`) or a Rollbar access token (`kind = rollbar`, scope `post_server_item` or `post_client_item`). The database holds only a digest of a server key. Since v0.9.0, a Sentry key or a Rollbar token stays in the database, but it opens no route. The dashboard, the REST API, the MCP servers and the CLI do not show it. |
 | **Issue** | A group of events with the same fingerprint. It has a status (`unresolved`, `resolved`, `muted`), the level of its most severe event, counters and the first and last release. Its short id is the prefix of `MOTHTRAP_ISSUE_PREFIX`, a dash and the issue id, for example `MOTH-48213`. |
@@ -76,13 +76,17 @@ organization_user
 teams                         team_user
 └── organization_id (FK),     └── team_id (FK), user_id (FK)
     name, slug
+
+project_team                  (the teams that can open a restricted project)
+└── project_id (FK), team_id (FK)
 ```
 
 ### Projects
 
 ```
 projects
-├── id, organization_id (FK), team_id (FK, nullable), name, slug, platform
+├── id, organization_id (FK), team_id (FK, nullable, not used), name, slug, platform
+├── is_restricted (bool, default false)
 ├── grouping_version, scrub_defaults (bool), scrub_rules (json), scrub_allow (json), hide_emails (bool, default false)
 └── rate_limit_per_minute, issue_limit_per_minute (default 100), event_retention_days (default 90), issues_deleted_at
 
@@ -240,6 +244,7 @@ The schema marker is the last migration that the ingest needs (`EXPECTED_MIGRATI
 ```
 Organization ─┬─< organization_user >─ User
               ├─< Team ─< team_user >─ User
+              ├─< Team ─< project_team >─ Project
               ├─< NotificationChannel
               ├─< GithubInstallation >── GithubApp
               ├─< OrganizationIntegration
@@ -479,10 +484,11 @@ An issue of a Sentry or Rollbar SDK keeps its own fingerprint, so the same error
 | `GET /login/link/{user}/{nonce}` | The one-time login link of `install` and `demo`. If the user has two-factor authentication on, it sends the user to the two-factor challenge. |
 | `/auth/oidc/redirect`, `/auth/oidc/callback`, `/auth/oidc/failed`, `/auth/oidc/confirm` | The login and the confirmation with the identity provider (`handlers::sso`). `throttle:60,1` middleware. The callback serves both, and the session knows which one the person started. |
 | `GET /dashboard` | Goes to `/projects`. `auth` and `verified` middleware. |
-| `/projects`, `/members`, `/channels` | The projects of the organization, the members and the invitations, and the notification channels. |
+| `/projects`, `/members`, `/channels` | The projects of the organization that the user can open, the members, the invitations and the teams, and the notification channels. |
+| `POST /teams`, `PATCH /teams/{team}`, `DELETE /teams/{team}`, `PATCH /projects/{project}/access` | The changes of a team and of the teams of a project (`handlers::teams`), for an owner or an admin. |
 | `/integrations` | The GitHub App of the instance and the GitHub installations of the organization. "GitHub App" below gives the flows. |
 | `/projects/{project}/...` | The issues, an issue page, the releases, a release page with its deploys (`/releases/{release}`), the alert rules, the keys, the settings, the discarded errors and the repository link of one project. Each handler takes an extractor of `http::access` (`ProjectMember`, `ProjectManager` or `ProjectIssue`), which checks the access before the handler runs. |
-| `GET /projects/{project}/first-event` | The first-run page of a project (`handlers::first_event`). It answers 404 for a user of another organization. |
+| `GET /projects/{project}/first-event` | The first-run page of a project (`handlers::first_event`). It answers 404 for a user who cannot open the project. |
 | `/settings/*` | Profile, security (password and two-factor), API tokens and appearance. The token page shows a new token one time. |
 | `GET, PUT, DELETE /device` | The approval page of the device login (`handlers::settings::device_authorizations`). Verified email and password confirmation, as the token page. `PUT` approves, `DELETE` denies. |
 
@@ -654,7 +660,11 @@ A member creates a ticket of an issue in GitHub or Linear, or links the URL of a
 - The framework saves the complete session at the end of each request, so a parallel request can remove a value. So `services::password_confirmation` puts the page to open after a confirmation in the query of `/user/confirm-password` and in its forms (`return`, `interrupted`), and then in the attempt. Each step checks that it is a path of this app.
 - The secret, QR code and recovery codes routes of two-factor authentication answer only before the confirmation. After the confirmation, they answer 404. The recovery codes show one time after the confirmation and after a new set is made.
 - The owner (`users.is_owner`) runs the instance. The CLI-only actions are: create the owner, promote or demote a user, revoke all tokens and delete data. An admin of the organization rotates a key on the Keys page.
-- In an organization, a user has the role `owner`, `admin` or `member`. A request for a project checks that the user belongs to the organization of the project. Otherwise it answers 404.
+- In an organization, a user has the role `owner`, `admin` or `member`. A request for a project checks that the user can open the project. Otherwise it answers 404.
+- `services::project_access` has the one rule of who can open a project (`opens`). An owner and an admin open each project of the organization. A member opens each project that is not restricted, and each restricted project of the own teams. `visible_to` is the rule as a filter for a list of projects. `can_open` is the rule as a filter for a list of users, for example the possible assignees.
+- `projects.is_restricted` is a column of its own. It does not mean "has a team", because then the delete of the last team opens the project to each member. A restricted project with no team is for the owners and the admins.
+- A change that takes a project away from a member also removes the member from the issues of that project (`actions::teams::unassign_lost_access`). It runs after a change of a team, of the teams of a project or of a role.
+- The teams do not limit the alerts. A channel belongs to the organization, and each member who can read the channel in Slack or in an email sees its alerts.
 
 API tokens (`services::api_tokens`) have abilities: `issues:read`, `issues:write`, `issues:delete`, `projects:read`, `projects:write`, `releases:read` and `releases:write`. `releases:write` uploads and removes source maps. `issues:delete` deletes issues and stops a discard. `issues:write` does not give it, and `api_tokens::default_abilities` does not have it, because many tokens go to an agent and a person cannot undo a delete. The `instance_admin` ability is only for the admin MCP route, and its token expires in 7 days or less. `api_tokens::AGENT` is the smaller list of `mcp:connect --token=new`: it cannot delete an issue, change a project or write a release.
 
@@ -763,12 +773,13 @@ CI runs `cargo fmt`, `cargo clippy -D warnings`, `cargo test` on SQLite and on P
 - Times are UTC. The ingest writes the text format `YYYY-MM-DD HH:MM:SS`. Write and compare times through `support::utc`, so text comparison and `ORDER BY` work on SQLite.
 - The time library is an exception in the ingest. The app uses jiff and `support::utc`. The ingest (`src/ingest/` and `crates/ingest-core`) uses chrono, with `ingest::store::db_time` for the text format. Both write the same `YYYY-MM-DD HH:MM:SS` UTC text, so the two sides compare their times correctly. Keep chrono in the ingest. Do not add chrono to the app code. `cargo audit` shows chrono as unmaintained (RUSTSEC-2026-0543), with no fixed version. `.cargo/audit.toml` ignores only this advisory, so the audit in CI passes.
 - Do not write SQL for one database engine. The code must work on SQLite and on Postgres.
-- A project of another organization answers 404, not 403.
+- A project of another organization answers 404, not 403. A restricted project of another team also answers 404.
+- Do not read the projects of an organization for a user without `project_access::visible_to`. Do not list the members of a project without `project_access::can_open`.
 - A handler gets the record of its route only from an extractor of `http::access`. Do not take `Project` or the project id from `Params` in a handler.
-  - Web project routes: `ProjectMember` (each member, 404 for another organization), `ProjectManager` (also 403 for a role below admin) or `ProjectIssue` (also the issue of the route).
+  - Web project routes: `ProjectMember` (each member who can open the project, else 404), `ProjectManager` (also 403 for a role below admin) or `ProjectIssue` (also the issue of the route).
   - Organization routes: `Membership` (the current organization), `OrganizationManager` (admin or owner), `ManagedChannel` and `ManagedInvitation` (404 for another organization).
   - REST API: `ApiProject`, `ApiProjectManager`, `ApiIssue` and `ApiOrganizationManager`, for the user of the token.
-  - `tests/project_routes.rs` sends each project route of the web and each project and issue route of the API as a user of another organization, and expects 404.
+  - `tests/project_routes.rs` sends each project route of the web and each project and issue route of the API as a user of another organization and as a member of another team, and expects 404.
 - The ids of the users, the organizations, the projects and the issues have their own types (`models::ids`: `UserId`, `OrganizationId`, `ProjectId`, `IssueId`). Use them in a function that takes an id, so two ids in the wrong order do not compile. Each type is an `i64` in the database, in JSON and in a route parameter. The ingest keeps plain `i64` ids.
 - Each Mothtrap command accepts `--json` and writes one JSON object to stdout. Messages go to stderr.
 - Docs, log lines and user-facing text use Simple English (ASD-STE100).

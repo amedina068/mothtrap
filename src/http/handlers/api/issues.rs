@@ -175,7 +175,7 @@ async fn assignee(
         return Ok(Sometimes::Present(None));
     }
 
-    match change_state::member_by_email(project.organization_id, email).await? {
+    match change_state::member_by_email(project.id, email).await? {
         Some(user_id) => Ok(Sometimes::Present(Some(user_id.get()))),
         None => invalid!(assignee_email => NOT_A_MEMBER),
     }

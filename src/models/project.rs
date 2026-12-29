@@ -8,6 +8,7 @@ use crate::models::{Organization, OrganizationId, ProjectId};
 pub struct Project {
     pub id: ProjectId,
     pub organization_id: OrganizationId,
+    /// Not used. `project_team` has the teams of the project.
     pub team_id: Option<i64>,
     pub name: String,
     pub slug: String,
@@ -20,6 +21,10 @@ pub struct Project {
     /// The default PII rules also filter each email address.
     #[default]
     pub hide_emails: bool,
+    /// Only the teams of `project_team`, the admins and the owners can open the project
+    /// (`project_access::visible_to`).
+    #[default]
+    pub is_restricted: bool,
     pub rate_limit_per_minute: Option<i32>,
     /// The events of one issue each minute that keep their details. The other events of the issue
     /// only count. `None` means no limit.

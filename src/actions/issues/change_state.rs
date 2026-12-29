@@ -13,8 +13,7 @@ use serde_json::{Value, json};
 
 use crate::actions::alert_incidents;
 use crate::models::{
-    ActivityKind, CommitRef, IssueId, IssueStatus, MuteCondition, OrganizationId, OrganizationUser, Project, ProjectId,
-    User, UserId,
+    ActivityKind, CommitRef, IssueId, IssueStatus, MuteCondition, OrganizationUser, Project, ProjectId, User, UserId,
 };
 use crate::queries::issue_list;
 use crate::services::project_access;
@@ -22,7 +21,7 @@ use crate::support::{transaction, utc};
 
 use super::{IssueStateChange, MuteEnd, worse};
 
-pub const NOT_A_MEMBER: &str = "The assignee must be a member of the organization of the project.";
+pub const NOT_A_MEMBER: &str = "The assignee must be a member who can open the project.";
 pub const NO_RELEASE: &str = "The issue has no release. Resolve it with no release.";
 
 /// The most issues of one bulk change.
@@ -207,7 +206,7 @@ pub(crate) async fn change_locked(
     Ok(Some(applied.state))
 }
 
-/// A user must be a member of the organization of the project. A commit needs no role.
+/// A user must be able to open the project. A commit needs no role.
 async fn authorize_actor(project: &Project, actor: Actor<'_>) -> laravel::Result<()> {
     match actor {
         Actor::User(user) => authorize(project, user).await,
@@ -215,7 +214,7 @@ async fn authorize_actor(project: &Project, actor: Actor<'_>) -> laravel::Result
     }
 }
 
-/// Each member of the organization of the project can change its issues. Else 403.
+/// Each member who can open the project can change its issues. Else 403.
 pub(crate) async fn authorize(project: &Project, actor: &User) -> laravel::Result<()> {
     project_access::role_in(actor.id, project)
         .await?
@@ -223,12 +222,13 @@ pub(crate) async fn authorize(project: &Project, actor: &User) -> laravel::Resul
         .map(|_| ())
 }
 
-/// The assignee among the members of the organization of the project. A user who does not exist
-/// and a user of another organization get the same error, so the error does not show which users
-/// exist.
+/// The assignee among the members who can open the project. A user who does not exist, a user of
+/// another organization and a member with no access get the same error, so the error does not show
+/// which users exist.
 ///
 /// Call it inside the transaction of the change. It locks the membership row, so a removal of the
-/// member waits for the commit and then removes the new assignment too.
+/// member, or of the access of the member (`teams::unassign_lost_access`), waits for the commit and
+/// then removes the new assignment too.
 async fn resolve_assignee(project: &Project, change: &IssueStateChange) -> laravel::Result<Option<Assignee>> {
     let Some(user_id) = change.assignee_id.filter(|_| change.changes_assignee) else {
         return Ok(None);
@@ -240,7 +240,15 @@ async fn resolve_assignee(project: &Project, change: &IssueStateChange) -> larav
         .first()
         .await?
         .is_some();
-    let user = if is_member { User::find(user_id).await? } else { None };
+    // The query runs after the lock, so it sees the access that no other request can change now.
+    let user = if is_member {
+        User::query()
+            .filter(User::id.eq(user_id) & project_access::can_open(project.id))
+            .first()
+            .await?
+    } else {
+        None
+    };
 
     match user {
         Some(user) => Ok(Some(Assignee {
@@ -251,18 +259,14 @@ async fn resolve_assignee(project: &Project, change: &IssueStateChange) -> larav
     }
 }
 
-/// The id of the member of the organization with this email, in any case. An unknown email and
-/// the email of a user of another organization both give `None`. The REST API and the MCP tool
-/// `assign-issue` read `assignee_email` with it.
-pub async fn member_by_email(organization_id: OrganizationId, email: &str) -> laravel::Result<Option<UserId>> {
+/// The id of the member with this email, in any case, who can open the project. An unknown email,
+/// the email of a user of another organization and the email of a member with no access all give
+/// `None`. The REST API and the MCP tool `assign-issue` read `assignee_email` with it.
+pub async fn member_by_email(project_id: ProjectId, email: &str) -> laravel::Result<Option<UserId>> {
     let email = email.trim().to_lowercase();
 
     db::table("users")
-        .join(
-            "organization_user",
-            col("organization_user.user_id").eq(col("users.id")),
-        )
-        .filter(col("organization_user.organization_id").eq(organization_id))
+        .filter(project_access::can_open(project_id))
         .filter(db::raw!("lower(users.email) = {email}"))
         .value::<UserId>("users.id")
         .await

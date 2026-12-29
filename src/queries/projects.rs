@@ -2,13 +2,14 @@
 
 use laravel::db;
 
-use crate::models::{OrganizationId, Project, ProjectId};
+use crate::models::{OrganizationId, Project, ProjectId, UserId};
+use crate::services::project_access;
 
-/// The live projects of the organization, by name. A project with a delete in progress is not in
-/// the list.
-pub async fn live_of_organization(organization_id: OrganizationId) -> laravel::Result<Vec<Project>> {
+/// The live projects of the organization that the user can open, by name. A project with a delete in
+/// progress is not in the list.
+pub async fn visible_in_organization(organization_id: OrganizationId, viewer: UserId) -> laravel::Result<Vec<Project>> {
     Project::query()
-        .filter(Project::organization_id.eq(organization_id) & Project::is_live())
+        .filter(Project::organization_id.eq(organization_id) & Project::is_live() & project_access::visible_to(viewer))
         .order_by(Project::name.asc())
         .get()
         .await

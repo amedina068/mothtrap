@@ -7,7 +7,7 @@ info:
 
     Send a Sanctum API token as a bearer token: `Authorization: Bearer <token>`. Make the token with `mothtrap token:create`. A person can also make a token on the **API tokens** page of the dashboard, and the client CLI gets one with the device login (`POST /auth/device` and `POST /auth/token`, with no token). A token can have a list of abilities: `projects:read`, `projects:write`, `issues:read`, `issues:write`, `issues:delete`, `releases:read` and `releases:write`. A write ability does not give `issues:delete`. A token with no list of abilities can call each route. A route that needs an ability that the token does not have answers 403.
 
-    Each request sees only the projects of the organizations of the token user. A project or an issue of another organization answers 404.
+    Each request sees only the projects that the token user can see: the projects of the organizations of the user, without the restricted projects of other teams. Any other project or issue answers 404.
 
     The `{project}` path segment takes the project id, the slug, or `organization-slug/project-slug` with the slash sent as `%2F`, for example `/projects/acme%2Fweb`. A value of digits is always an id, so a project with the slug `2024` needs the `organization-slug/2024` form. A slug that more than one organization of the user has answers 409, and the message lists each `organization-slug/project-slug`. The `{issue}` path segment takes the issue id or the short id, for example `/issues/MOTH-48213`. A short id with another prefix answers 404.
 
@@ -406,7 +406,7 @@ paths:
     get:
       operationId: v1.projects.index
       description: |-
-        Returns the projects of each organization of the token user, by name.
+        Returns the projects that the token user can see, by name.
         The list uses cursor pagination.
       summary: 'List projects'
       tags:
@@ -1038,7 +1038,7 @@ paths:
     get:
       operationId: v1.projects.members
       description: |-
-        Returns the members of the organization of the project, by name, with no
+        Returns the members who can see the project, by name, with no
         email. Use the `id` as the `assignee_id` of an issue. The list has no
         pagination.
       summary: 'List the members of a project'
@@ -2654,9 +2654,9 @@ paths:
         before the mute, and at least 50 events. `mute_condition: events` with
         `mute_count` ends the mute after this many more events. `muted_until`
         is a time in the future. With none of them, the mute has no end. Send
-        `assignee_id` (the id of a member of the organization,
+        `assignee_id` (the id of a member who can see the project,
         or null) to change the assignee. Or send `assignee_email` (the email of
-        a member of the organization, in any case). Send only one of the two.
+        such a member, in any case). Send only one of the two.
         A null or empty `assignee_email` removes the assignee, as
         `assignee_id: null` does. An email that is not the email of a member
         gets a 422 on `assignee_email`. An unknown email gets the same 422, so
@@ -4944,7 +4944,7 @@ components:
             - string
             - 'null'
           maxLength: 255.0
-          description: 'The email of a member of the organization of the issue, in any case. Send it or `assignee_id`, not both. Null or empty text removes the assignee.'
+          description: 'The email of a member who can see the project of the issue, in any case. Send it or `assignee_id`, not both. Null or empty text removes the assignee.'
           example: 'dev@example.com'
       title: ChangeIssueStateRequest
     IssueStatus:

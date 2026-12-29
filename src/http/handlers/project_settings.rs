@@ -1,5 +1,5 @@
 //! The settings of a project: the name, the platform, the retention, the rate limit, the PII
-//! rules, the hidden environments, the repository link and the delete.
+//! rules, the teams that can open it, the hidden environments, the repository link and the delete.
 
 use laravel::db::{self, col};
 use laravel::inertia::{self, Page, props};
@@ -104,6 +104,10 @@ pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Re
     let manage = role >= project_access::MANAGE;
     let project_id = project.id;
     let organization_id = project.organization_id;
+    let access = json!({
+        "is_restricted": project.is_restricted,
+        "teams": queries::teams::for_project(&project, manage).await?,
+    });
 
     Ok(inertia::render(
         "projects/Settings",
@@ -123,6 +127,7 @@ pub async fn edit(ProjectMember { project, role }: ProjectMember) -> laravel::Re
             }),
             platforms => platforms::options(),
             default_rate_limit => laravel::config().section::<IngestConfig>().page_rate_limit(),
+            access,
             environments,
             omitted_environments,
             repository => inertia::defer(async move || repository(project_id).await).rescue(),

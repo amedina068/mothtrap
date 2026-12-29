@@ -6,11 +6,12 @@ use std::collections::HashSet;
 use serde::Serialize;
 
 use crate::integrations::github::linked;
-use crate::models::{GithubApp, GithubInstallation, OrganizationId, Project, ProjectId, ProjectRepository};
+use crate::models::{GithubApp, GithubInstallation, OrganizationId, Project, ProjectId, ProjectRepository, UserId};
+use crate::services::project_access;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Progress {
-    /// The projects of the organization.
+    /// The projects of the organization that the viewer can open.
     pub total: usize,
     /// The projects with a picked repository that the GitHub App can read.
     pub linked: usize,
@@ -29,11 +30,12 @@ pub struct NextProject {
 /// of projects.
 pub async fn progress(
     organization_id: OrganizationId,
+    viewer: UserId,
     installations: &[GithubInstallation],
     apps: &[GithubApp],
 ) -> laravel::Result<Progress> {
     let projects = Project::query()
-        .filter(Project::organization_id.eq(organization_id) & Project::is_live())
+        .filter(Project::organization_id.eq(organization_id) & Project::is_live() & project_access::visible_to(viewer))
         .order_by(Project::id.asc())
         .get()
         .await?;

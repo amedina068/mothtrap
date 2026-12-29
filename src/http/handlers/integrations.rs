@@ -45,7 +45,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, membership: Members
                 "reachable": app::github_can_reach_instance(),
                 "default_name": app::default_name(),
                 "return_url": app_url::root(),
-                "projects": repository_links::progress(membership.organization.id, &installations, &apps).await?,
+                "projects": repository_links::progress(membership.organization.id, user.id, &installations, &apps).await?,
             }),
             linear => linear.as_ref().map(linear_row),
             can => json!({

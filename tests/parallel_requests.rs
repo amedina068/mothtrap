@@ -1,5 +1,5 @@
-//! Two requests of one person at the same time: the change of an email and an old verification link,
-//! and two first logins with single sign-on.
+//! Two requests at the same time: the change of an email and an old verification link, two first logins
+//! with single sign-on, and an assignment to a person who loses the project.
 //!
 //! The tests need two connections, so each write commits. On Postgres each test has its own schema in
 //! the database of `TEST_DATABASE_URL`. On SQLite each test has its own file.
@@ -7,9 +7,13 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use app::actions::create_project::create_project;
+use app::actions::issues::change_state::change_one;
+use app::actions::issues::state_change::{IssueStateChange, StateChangeInput};
 use app::actions::sso_login::{self, Entry, Person};
+use app::actions::teams;
 use app::mail::email_changed_mail::EmailChangedMail;
-use app::models::{Organization, OrganizationInvitation, OrganizationUser, Role, User};
+use app::models::{Issue, Level, Organization, OrganizationInvitation, OrganizationUser, Project, Role, Team, User};
 use laravel::auth::VerificationEmail;
 use laravel::db::{self, AssertSqlSafe, Driver};
 use laravel::mail;
@@ -29,6 +33,10 @@ fn email_link() -> Application {
 
 fn email_form() -> Application {
     app_with_commits("mothtrap_email_form", &[("BCRYPT_ROUNDS", "12")])
+}
+
+fn lost_access() -> Application {
+    app_with_commits("mothtrap_lost_access", &[])
 }
 
 fn first_login() -> Application {
@@ -208,6 +216,115 @@ async fn two_first_logins_with_an_invitation_both_work(app: Application) -> lara
             Some(Role::Admin)
         );
     }
+
+    Ok(())
+}
+
+/// A restricted project with one issue. Only the owner and the team of `member` open it.
+struct Restricted {
+    owner: User,
+    member: User,
+    team: Team,
+    project: Project,
+    issue: Issue,
+}
+
+async fn restricted() -> laravel::Result<Restricted> {
+    let organization = create!(Organization {
+        name: "Acme",
+        slug: "acme"
+    })
+    .await?;
+    let owner = User::factory().create().await?;
+    let member = User::factory().create().await?;
+
+    for (user, role) in [(&owner, Role::Owner), (&member, Role::Member)] {
+        create!(OrganizationUser {
+            organization_id: organization.id,
+            user_id: user.id,
+            role,
+        })
+        .await?;
+    }
+
+    let project = create_project(&organization, "Payments", None).await?;
+    let team = teams::create(&organization, "Payments", &[member.id]).await?;
+    teams::set_project_access(&project, true, &[team.id]).await?;
+    let issue = create!(Issue {
+        project_id: project.id,
+        fingerprint: "a",
+        title: "TypeError",
+        level: Level::Error,
+        first_seen: laravel::now(),
+        last_seen: laravel::now(),
+    })
+    .await?;
+
+    Ok(Restricted {
+        owner,
+        member,
+        team,
+        project,
+        issue,
+    })
+}
+
+fn assign_to(user: &User) -> laravel::Result<IssueStateChange> {
+    let input: StateChangeInput = serde_json::from_value(json!({ "assignee_id": user.id }))?;
+
+    IssueStateChange::from_input(&input)
+}
+
+/// The slow request holds its transaction open for a second, and the other request starts in that
+/// second. In each order, the person who lost the project keeps no issue of it.
+#[laravel::test(app = lost_access)]
+async fn an_assignment_never_stays_with_a_person_who_loses_the_project(app: Application) -> laravel::Result<()> {
+    const HOLD: Duration = Duration::from_millis(600);
+    const START: Duration = Duration::from_millis(200);
+
+    migrate(&app, "mothtrap_lost_access").await?;
+    let Restricted {
+        owner,
+        member,
+        team,
+        project,
+        issue,
+    } = restricted().await?;
+    let change = assign_to(&member)?;
+
+    // The assignment is first, and it is not committed when the team loses the person.
+    let assign = db::transaction(async |_| {
+        change_one(&project, issue.id, &owner, &change).await?;
+        tokio::time::sleep(HOLD).await;
+        Ok(())
+    });
+    let leave = async {
+        tokio::time::sleep(START).await;
+        teams::change(&team, "Payments", &[]).await
+    };
+    let (assigned, left) = tokio::join!(assign, leave);
+    assigned?;
+    left?;
+    assert_eq!(Issue::find_or_fail(issue.id).await?.assigned_user_id, None);
+
+    // The team loses the person first, and it is not committed when the assignment starts.
+    teams::change(&team, "Payments", &[member.id]).await?;
+    let leave = db::transaction(async |_| {
+        teams::change(&team, "Payments", &[]).await?;
+        tokio::time::sleep(HOLD).await;
+        Ok(())
+    });
+    let assign = async {
+        tokio::time::sleep(START).await;
+        change_one(&project, issue.id, &owner, &change).await
+    };
+    let (left, assigned) = tokio::join!(leave, assign);
+    left?;
+    assert!(
+        assigned.is_err(),
+        "the assignment must see that the person has no access"
+    );
+    assert_eq!(Issue::find_or_fail(issue.id).await?.assigned_user_id, None);
 
     Ok(())
 }

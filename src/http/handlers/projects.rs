@@ -35,7 +35,7 @@ struct ProjectCard {
     platform: Option<String>,
 }
 
-/// `GET /projects`: the project list of the organization. The counts come in a second request.
+/// `GET /projects`: the projects of the organization that the user can open. The counts come in a second request.
 /// If a count query fails, the page shows the cards with an error and a retry button.
 pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
     let Some(membership) = current_organization::for_user(&user).await? else {
@@ -49,7 +49,7 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
         ));
     };
 
-    let projects = queries::projects::live_of_organization(membership.organization.id).await?;
+    let projects = queries::projects::visible_in_organization(membership.organization.id, user.id).await?;
     let ids: Vec<ProjectId> = projects.iter().map(|project| project.id).collect();
     let cards: Vec<ProjectCard> = projects
         .into_iter()

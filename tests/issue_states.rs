@@ -791,7 +791,7 @@ async fn the_assignee_endpoint_assigns_and_removes(app: Application) -> laravel:
 async fn a_missing_user_and_a_non_member_get_the_same_error(app: Application) -> laravel::Result<()> {
     let s = setup(&app).await?;
     let stranger = User::factory().create().await?;
-    let message = "The assignee must be a member of the organization of the project.";
+    let message = "The assignee must be a member who can open the project.";
 
     for id in [UserId::new(999_999), stranger.id] {
         app.post(s.assignee_url())

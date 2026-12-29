@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Settings from '@/pages/projects/Settings';
 import { resetInertiaMock, setFormState, submitted } from '@/test/inertia-mock';
 import type { ProjectSettings } from '@/types/projects';
+import type { ProjectAccess } from '@/types/teams';
 
 vi.mock('@inertiajs/react', () => import('@/test/inertia-mock'));
 vi.mock('@/layouts/AppLayout', () => ({
@@ -28,11 +29,13 @@ function renderPage(
     update = true,
     changes: Partial<ProjectSettings> = {},
     defaultRateLimit: number | null = 1000,
+    access: ProjectAccess = { is_restricted: false, teams: [] },
 ): void {
     render(
         <Settings
             project={{ ...project, ...changes }}
             default_rate_limit={defaultRateLimit}
+            access={access}
             platforms={[{ value: 'laravel', label: 'Laravel' }]}
             environments={[]}
             omitted_environments={0}
@@ -207,5 +210,91 @@ describe('project settings page', () => {
         expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull();
         expect(screen.getByLabelText('Name')).toBeDisabled();
         expect(screen.getByLabelText('Event retention (days)')).toBeDisabled();
+    });
+});
+
+describe('who can see the project', () => {
+    beforeEach(resetInertiaMock);
+
+    const teams = [
+        { id: 5, name: 'Payments', members: 1, selected: true },
+        { id: 6, name: 'Mobile', members: 3, selected: false },
+    ];
+
+    function section(): HTMLElement {
+        return screen.getByRole('region', { name: 'Who can see this project' });
+    }
+
+    it('shows no team until the user restricts the project', () => {
+        renderPage(true, {}, 1000, { is_restricted: false, teams });
+        const restricted = within(section()).getByLabelText(
+            'Only some teams can see this project',
+        );
+
+        expect(restricted).not.toBeChecked();
+        expect(within(section()).queryByText('Teams')).not.toBeInTheDocument();
+
+        fireEvent.click(restricted);
+        expect(
+            within(section()).getByRole('checkbox', {
+                name: 'Mobile 3 people',
+            }),
+        ).not.toBeChecked();
+    });
+
+    it('saves the teams that the user selects', () => {
+        renderPage(true, {}, 1000, { is_restricted: true, teams });
+
+        fireEvent.click(
+            within(section()).getByRole('checkbox', {
+                name: 'Mobile 3 people',
+            }),
+        );
+        fireEvent.click(
+            within(section()).getByRole('button', { name: 'Save the access' }),
+        );
+
+        expect(submitted.at(-1)).toEqual({
+            is_restricted: true,
+            team_ids: [5, 6],
+        });
+    });
+
+    it('says that a project with no team is for the owners and the admins', () => {
+        renderPage(true, {}, 1000, { is_restricted: true, teams });
+
+        fireEvent.click(
+            within(section()).getByRole('checkbox', {
+                name: 'Payments 1 person',
+            }),
+        );
+
+        expect(section()).toHaveTextContent(
+            'Only the owners and the admins can see this project.',
+        );
+    });
+
+    it('links to the members page when the organization has no team', () => {
+        renderPage(true, {}, 1000, { is_restricted: true, teams: [] });
+
+        expect(
+            within(section()).getByRole('link', { name: 'Make a team' }),
+        ).toHaveAttribute('href', '/members');
+    });
+
+    it.each<[string, ProjectAccess]>([
+        [
+            'Each member of the organization can see this project.',
+            { is_restricted: false, teams: [] },
+        ],
+        [
+            'Only these teams, the owners and the admins can see this project: Payments.',
+            { is_restricted: true, teams: [teams[0]!] },
+        ],
+    ])('tells a member: %s', (sentence, access) => {
+        renderPage(false, {}, 1000, access);
+
+        expect(section()).toHaveTextContent(sentence);
+        expect(within(section()).queryByRole('checkbox')).toBeNull();
     });
 });

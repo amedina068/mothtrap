@@ -5,6 +5,7 @@ import alerts from './alerts'
 import channels from './channels'
 import keys from './keys'
 import settings from './settings'
+import access from './access'
 import environments from './environments'
 import repository from './repository'
 import discardedGroups from './discarded-groups'
@@ -462,6 +463,7 @@ const projects = {
     channels: Object.assign(channels, channels),
     keys: Object.assign(keys, keys),
     settings: Object.assign(settings, settings),
+    access: Object.assign(access, access),
     environments: Object.assign(environments, environments),
     repository: Object.assign(repository, repository),
     discardedGroups: Object.assign(discardedGroups, discardedGroups),

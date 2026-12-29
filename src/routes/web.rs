@@ -8,7 +8,8 @@ use crate::http::handlers::{
     alert_rules, channels, confirm_password, dashboard, discarded_groups, email_verification, first_event, github_apps,
     github_installations, home, integrations, invitations, issue_comments, issue_deletes, issue_states, issue_suspects,
     issue_tickets, issues, linear_integration, login_link, member_invitations, members, password_reset, project_keys,
-    project_repositories, project_settings, projects, releases, session, setup, sso, two_factor, two_factor_challenge,
+    project_repositories, project_settings, projects, releases, session, setup, sso, teams, two_factor,
+    two_factor_challenge,
 };
 use crate::http::middleware::{flash_session_end, limit_password_checks, require_password};
 
@@ -133,6 +134,7 @@ pub fn routes(route: &mut Router) {
 
                     route.get("/settings", project_settings::edit);
                     route.patch("/settings", project_settings::update);
+                    route.patch("/access", teams::project_access);
                     route.patch("/environments/{environment}", project_settings::environment);
 
                     // The groups whose events the ingest discards.
@@ -172,6 +174,9 @@ pub fn routes(route: &mut Router) {
                 route.delete("/members/invitations/{invitation}", member_invitations::destroy);
                 route.patch("/members/{member}", members::update);
                 route.delete("/members/{member}", members::destroy);
+                route.post("/teams", teams::store);
+                route.patch("/teams/{team}", teams::update);
+                route.delete("/teams/{team}", teams::destroy);
 
                 // The notification channels of the organization, and the alert rules of a project.
                 route.get("/channels", channels::index);
