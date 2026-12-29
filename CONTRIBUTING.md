@@ -6,7 +6,7 @@ This guide tells you how to run Mothtrap on your computer, how to test a change,
 
 ## Stack
 
-- Rust 1.99 or later and [Laravel for Rust](https://laravel.com/rust/docs) (crate `laravel-rust` 0.3.0, on Axum and Tokio) for the app. The app is at the repo root: `Cargo.toml`, `src/`, `database/` and `tests/`.
+- Rust 1.99 or later and [Laravel for Rust](https://laravel.com/rust/docs) (crate `laravel-rust` 0.7.0, on Axum and Tokio) for the app. The app is at the repo root: `Cargo.toml`, `src/`, `database/` and `tests/`.
 - Inertia 3, React 19, TypeScript, shadcn/ui, Tailwind CSS 4 and Vite 8 for the frontend in `resources/js`.
 - The ingest of the SDK events is part of the app (`src/ingest/`): the routes, a spool on disk, and a worker tick that writes to the database. The crate `crates/ingest-core` has the event model, the normalization, the PII scrubber and the grouping. It is a member of the Cargo workspace of the app.
 - `cargo test` for the Rust tests. Vitest for the frontend unit tests.
@@ -212,7 +212,9 @@ The app owns every migration. The ingest never changes the schema.
 - If a migration changes a table in `docs/schema.md`, change the document in the same pull request.
 - If the migration changes a table that the ingest reads or writes, set `EXPECTED_MIGRATION` in `src/ingest/store/schema.rs` to the name of the new migration.
 - Do not write SQL for one database engine. The code must work on SQLite and on Postgres. `cargo test` with `TEST_DATABASE_URL` runs the tests on Postgres.
-- Start each write transaction of the app with `support::transaction::write`, not with `db::transaction`. On SQLite, it takes the write lock with the first statement and waits for the ingest, up to the busy timeout. A plain `db::transaction` that reads and then writes fails with "database is locked" when the ingest writes between the read and the write.
+- Start each write transaction of the app with `support::transaction::write`, not with `db::transaction`. It runs the transaction again when the database cancels it for a lock or a deadlock. On SQLite, each transaction takes the write lock at its start and waits for the ingest, up to the busy timeout.
+- Do not start a transaction that only reads. On SQLite, it stops the ingest until it ends.
+- A lost connection can write a row two times on Postgres: the framework runs a statement again when it is not in a transaction. Put a write that must not repeat in `support::transaction::write`, or give its table a unique index. A queued job is such a write, so a job must be safe to run two times.
 - The app stores whole seconds (time precision 0). On SQLite, a `Timestamp` field writes `2026-12-14T10:00:00+00:00`, but the ingest writes `2026-12-14 10:00:00`. Do not compare a time column as text with a value of the other format.
 
 ## The installer

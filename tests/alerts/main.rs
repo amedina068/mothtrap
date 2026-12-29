@@ -14,6 +14,7 @@ mod http_client;
 mod http_proxy;
 mod incident_closes;
 mod injection;
+mod job_copies;
 mod mailers;
 mod pagerduty;
 mod rules;

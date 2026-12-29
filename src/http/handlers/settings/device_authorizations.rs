@@ -36,7 +36,7 @@ pub struct DeviceQuery {
 pub struct ApproveDevice {
     #[validate(required, max_length(32))]
     pub user_code: String,
-    #[validate(one_of("7d", "30d", "90d", "180d", "365d", "never"))]
+    #[validate(one_of(["7d", "30d", "90d", "180d", "365d", "never"]))]
     pub expiry: Option<String>,
 }
 

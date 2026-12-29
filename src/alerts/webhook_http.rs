@@ -237,8 +237,10 @@ impl WebhookHttp {
 /// The client of one send. It is public so that a test can send to a local listener.
 pub fn client(pin: Option<&Pin>) -> reqwest::Result<reqwest::Client> {
     // Reqwest has no TLS crypto provider of its own in this build. The framework installs one when
-    // the application starts.
+    // the application starts. The framework also turns on HTTP/2 for each reqwest client of the
+    // build. One client sends one request, so HTTP/2 gives nothing here.
     reqwest::Client::builder()
+        .http1_only()
         .no_proxy()
         .redirect(Policy::none())
         .timeout(TIMEOUT)

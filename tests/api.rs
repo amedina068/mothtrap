@@ -833,6 +833,23 @@ async fn repeated_bad_tokens_from_one_address_get_429(app: Application) -> larav
     Ok(())
 }
 
+/// One host can use each address of its IPv6 /64 network.
+#[laravel::test]
+async fn the_addresses_of_one_ipv6_network_share_the_limit_of_bad_tokens(app: Application) {
+    let guess = |address: String| {
+        app.get("/api/v1/projects")
+            .with_ip(address.parse::<std::net::IpAddr>().expect("an address"))
+            .token("1|guess")
+    };
+
+    for host in 1..=60 {
+        guess(format!("2001:db8:1:2::{host:x}")).await.assert_status(401);
+    }
+
+    guess("2001:db8:1:2:ffff::1".to_owned()).await.assert_status(429);
+    guess("2001:db8:1:3::1".to_owned()).await.assert_status(401);
+}
+
 fn database_cache_app() -> Application {
     app::testing::configure().with_env("CACHE_STORE", "database").create()
 }

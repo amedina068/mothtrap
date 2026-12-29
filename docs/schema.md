@@ -12,7 +12,7 @@ This document lists each table that the ingest (`src/ingest/`) reads or writes. 
 - The ingest uses the default database connection of the app (`src/config/database.rs`): `DB_CONNECTION` (`sqlite` or `pgsql`), `DB_DATABASE`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, and `DB_SEARCH_PATH` (Postgres, default `public`).
 - SQLite: the connection uses WAL mode and foreign keys on. `mothtrap migrate` is the one command that runs with the foreign keys off (`app::for_command`), so an upgrade does not check the whole database.
 - SQLite: the connection uses `synchronous = FULL`. The ingest removes a batch from the spool after the commit, so the commit must be on the disk then.
-- SQLite: the framework starts each transaction with `BEGIN` (deferred). The first statement of each batch of the ingest is a write, so the batch takes the write lock at once and waits with the busy timeout. In WAL mode, a deferred transaction that reads and then writes gets `database is locked` at once when another connection wrote after the read. The busy timeout does not apply to this case. Other writers that read before they write have the same risk.
+- SQLite: the framework starts each transaction with `BEGIN IMMEDIATE`. The transaction takes the write lock at its start and waits for another writer, up to the busy timeout. Thus a transaction that reads and then writes does not get `database is locked` when another connection writes after the read. A transaction that only reads also stops the ingest, so the app starts none on SQLite.
 - Postgres 17 is the second database. MySQL is not supported.
 
 ## Value formats

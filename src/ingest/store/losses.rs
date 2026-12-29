@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 
 use super::{connection, q};
 use crate::ingest::losses::{Key, Loss};
-use crate::support::transaction;
 
 /// Adds the counts to `project_event_losses` in one transaction. A project that is gone gets no row,
 /// so its counts do not stop the counts of the other projects.
@@ -12,7 +11,6 @@ pub async fn write_losses(counts: &BTreeMap<Key, Loss>) -> laravel::Result<()> {
     let (connection, pg) = connection()?;
     connection
         .transaction(async |tx| {
-            transaction::take_write_lock(tx).await?;
             for ((project_id, hour, reason), loss) in counts {
                 q(
                     tx,

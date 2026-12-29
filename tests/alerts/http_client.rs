@@ -73,6 +73,23 @@ async fn the_pin_connects_to_the_checked_address_with_no_dns_lookup(_app: Applic
     assert!(sent.ends_with("{\"type\":\"test\"}"));
 }
 
+/// The framework turns on HTTP/2 for each client of the build. The webhook client keeps HTTP/1.1: its
+/// TLS hello offers no other protocol.
+#[laravel::test]
+async fn the_tls_hello_offers_http_1_1_only(_app: Application) {
+    let (port, mut requests) = listener(Vec::new()).await;
+    let url = format!("https://hooks.mothtrap.invalid:{port}/hook");
+
+    let result = WebhookHttp::live()
+        .post(request(&url, Some(pin("hooks.mothtrap.invalid", port))))
+        .await;
+
+    assert!(result.is_err());
+    let hello = requests.recv().await.unwrap();
+    // The protocol list has one entry of 8 bytes: the length of the list, of the name, and the name.
+    assert!(hello.contains("\0\u{9}\u{8}http/1.1"), "{hello:?}");
+}
+
 #[laravel::test]
 async fn a_redirect_is_not_followed(_app: Application) {
     let (port, mut requests) = listener(

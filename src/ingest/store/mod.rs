@@ -47,7 +47,6 @@ pub use crate::ingest::store::losses::write_losses;
 pub use crate::ingest::store::old_issues::has_old_issues;
 use crate::models::Level;
 use crate::services::platforms::Platform;
-use crate::support::transaction;
 
 /// The format of a time column (`docs/schema.md`, "Value formats").
 pub fn db_time(time: &DateTime<Utc>) -> String {
@@ -554,7 +553,6 @@ async fn write_deploy_in_transaction(
     deploy: &NewDeploy,
     now: &DateTime<Utc>,
 ) -> laravel::Result<bool> {
-    transaction::take_write_lock(tx).await?;
     let now_text = db_time(now);
 
     q(
@@ -711,11 +709,6 @@ async fn write_in_transaction(
     stored: &StoredCounts,
     now: &DateTime<Utc>,
 ) -> laravel::Result<BatchResult> {
-    // The framework starts a deferred transaction. The batch takes the SQLite write lock now,
-    // with the busy timeout, so a later write of the batch cannot fail with
-    // SQLITE_BUSY_SNAPSHOT after a read.
-    transaction::take_write_lock(tx).await?;
-
     let now_text = db_time(now);
     let mut state = BatchState {
         result: BatchResult::default(),

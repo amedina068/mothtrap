@@ -3,11 +3,16 @@
 
 use std::time::Duration;
 
+use laravel::cache;
+use laravel::prelude::*;
 use laravel::queue::{Attempt, Queueable, job};
 
 use crate::alerts::deliver::{self, ChannelSendFailed};
 use crate::alerts::message::AlertMessage;
 use crate::models::NotificationChannel;
+
+/// How long the mark of a sent alert stays. The two copies of a job are neighbors in the queue.
+const SENT_MARK_HOURS: i64 = 24;
 
 #[derive(Queueable)]
 pub struct SendAlertNotification {
@@ -36,8 +41,20 @@ impl SendAlertNotification {
             return Ok(());
         }
 
+        let mark = format!("mothtrap:alert-sent:{}", attempt.id());
+
+        if is_sent(&mark).await {
+            tracing::warn!("The queue has two copies of one alert. Mothtrap sends it one time.");
+
+            return Ok(());
+        }
+
         match deliver::deliver(&mut channel, &self.message).await? {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                mark_sent(&mark).await;
+
+                Ok(())
+            }
             // A permanent refusal, such as a mail service with a wrong key, cannot succeed on
             // another try.
             Err(failure) if failure.permanent => {
@@ -57,5 +74,33 @@ impl SendAlertNotification {
             }
             Err(failure) => Err(failure.into()),
         }
+    }
+}
+
+/// Whether another copy of the job sent the alert.
+///
+/// When Postgres loses the connection, the framework runs a write again. If the first write is
+/// already in the database, the queue then has two rows with one job id.
+///
+/// The mark comes after the send, because a lost alert is worse than a double alert. If the process
+/// stops during a send, there is no mark, and `queue:retry` sends the alert. The image runs one
+/// worker, so two copies run one after the other. Two workers can send one alert two times.
+///
+/// A cache that fails does not stop an alert.
+async fn is_sent(mark: &str) -> bool {
+    match cache::get::<bool>(mark).await {
+        Ok(sent) => sent.is_some(),
+        Err(error) => {
+            tracing::warn!(error = %format_args!("{error:#}"), "The mark of a sent alert could not be read. Mothtrap sends the alert.");
+
+            false
+        }
+    }
+}
+
+/// Marks the alert as sent, for the other copy of the job.
+async fn mark_sent(mark: &str) {
+    if let Err(error) = cache::put(mark, &true, SENT_MARK_HOURS.hours()).await {
+        tracing::warn!(error = %format_args!("{error:#}"), "The mark of a sent alert could not be written. A second copy of the job sends the alert again.");
     }
 }

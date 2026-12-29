@@ -12,6 +12,9 @@ use laravel::mail;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
+/// The start of the message over the limit of the password checks.
+const TOO_MANY_PASSWORDS: &str = "Too many password attempts. Please try again in";
+
 fn confirmed() -> serde_json::Value {
     json!({ "auth.password_confirmed_at": laravel::now().timestamp().as_second() })
 }
@@ -434,9 +437,119 @@ async fn the_password_change_is_throttled(app: Application) -> laravel::Result<(
 
     app.put("/settings/password")
         .acting_as(&user)
-        .form([("current_password", "wrong")])
+        .from("/settings/security")
+        .form([("current_password", "password")])
         .await
-        .assert_status(429);
+        .assert_invalid_messages(&[("current_password", TOO_MANY_PASSWORDS)])
+        .assert_redirect_to("/settings/security");
+
+    Ok(())
+}
+
+/// Six wrong passwords, from three addresses and on two pages, lock each password check of the user.
+#[laravel::test]
+async fn all_password_checks_of_a_user_share_one_limit(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let other = User::factory().create().await?;
+    let change_email = |user: &User, address: [u8; 4], password: &'static str| {
+        app.patch("/settings/profile")
+            .acting_as(user)
+            .with_ip(std::net::IpAddr::from(address))
+            .from("/settings/profile")
+            .form([
+                ("name", "Test User"),
+                ("email", "new@example.com"),
+                ("password", password),
+            ])
+    };
+
+    for address in [[203, 0, 113, 1], [203, 0, 113, 2], [203, 0, 113, 3]] {
+        change_email(&user, address, "wrong")
+            .await
+            .assert_invalid_messages(&[("password", "The password is incorrect.")]);
+        app.delete("/settings/profile")
+            .acting_as(&user)
+            .with_ip(std::net::IpAddr::from(address))
+            .from("/settings/profile")
+            .form([("password", "wrong")])
+            .await
+            .assert_invalid_messages(&[("password", "The password is incorrect.")]);
+    }
+
+    // The right password does not pass the lock, from no address and on no page.
+    change_email(&user, [198, 51, 100, 9], "password")
+        .await
+        .assert_invalid_messages(&[("password", TOO_MANY_PASSWORDS)])
+        .assert_redirect_to("/settings/profile");
+    app.delete("/settings/profile")
+        .acting_as(&user)
+        .from("/settings/profile")
+        .form([("password", "password")])
+        .await
+        .assert_invalid_messages(&[("password", TOO_MANY_PASSWORDS)])
+        .assert_redirect_to("/settings/profile");
+    app.put("/settings/password")
+        .acting_as(&user)
+        .from("/settings/security")
+        .form([("current_password", "password")])
+        .await
+        .assert_invalid_messages(&[("current_password", TOO_MANY_PASSWORDS)]);
+    app.post("/user/confirm-password")
+        .acting_as(&user)
+        .from("/user/confirm-password")
+        .form([("password", "password")])
+        .await
+        .assert_invalid_messages(&[("password", TOO_MANY_PASSWORDS)]);
+    assert_eq!(User::find_or_fail(user.id).await?.email, user.email);
+
+    // A JSON client gets the status 429 with the same message.
+    let answer = app
+        .delete("/settings/profile")
+        .acting_as(&user)
+        .json(json!({ "password": "password" }))
+        .await;
+    answer.assert_status(429);
+    let error = answer.json()["errors"]["password"][0]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(error.starts_with(TOO_MANY_PASSWORDS), "{error}");
+
+    // The limit is for one user, and it ends after one minute.
+    change_email(&other, [203, 0, 113, 1], "wrong")
+        .await
+        .assert_invalid_messages(&[("password", "The password is incorrect.")]);
+    app.travel(61.seconds());
+    change_email(&user, [203, 0, 113, 1], "password")
+        .await
+        .assert_valid(&[]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_change_of_the_name_does_not_use_the_password_limit(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    for number in 0..10 {
+        let name = format!("Name {number}");
+        app.patch("/settings/profile")
+            .acting_as(&user)
+            .form([("name", name.as_str()), ("email", user.email.as_str())])
+            .await
+            .assert_valid(&[]);
+    }
+
+    app.patch("/settings/profile")
+        .acting_as(&user)
+        .form([
+            ("name", "New Name"),
+            ("email", "new@example.com"),
+            ("password", "password"),
+        ])
+        .await
+        .assert_valid(&[]);
+    assert_eq!(User::find_or_fail(user.id).await?.email, "new@example.com");
 
     Ok(())
 }

@@ -11,6 +11,7 @@ use serde_json::json;
 use crate::actions::{last_owner, profile};
 use crate::mail::email_changed_mail::EmailChangedMail;
 use crate::models::User;
+use crate::services::password_checks;
 
 pub const PASSWORD_REQUIRED: &str = "Enter your current password to change the email address.";
 
@@ -48,7 +49,7 @@ pub async fn edit(Authenticated(user): Authenticated<User>, session: Session) ->
 
 /// `PATCH /settings/profile`. A new email address needs the current password and a new
 /// verification, and the old address gets a notice. The email is stored in lowercase, so the login
-/// with any case still works.
+/// with any case still works. Only a change of the email uses the limit of the password checks.
 pub async fn update(
     auth: Auth<User>,
     Authenticated(mut user): Authenticated<User>,
@@ -61,6 +62,7 @@ pub async fn update(
         let Some(password) = password else {
             invalid!(password => PASSWORD_REQUIRED);
         };
+        password_checks::count(&user, "password").await?;
         if !auth.check_password(password).await? {
             invalid!(password => "The password is incorrect.");
         }

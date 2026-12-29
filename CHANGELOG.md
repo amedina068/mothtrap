@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+Read [From v0.13 to the next version](docs/UPGRADING.md#from-v013-to-the-next-version) before the upgrade.
+
 ### Changed
 
 - **You see at once that an error came back.** The issue list and the issue page show the badge **Regression** before the level, then the release that brought the error back and the time. The badge has a color of its own, so it does not look like the level **error**.
@@ -16,6 +18,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The issue page names such a frame, for example `inline script in https://shop.example.com/cart:262:31`. If the function has no name, the text below the title of the issue is **Inline script**, not the path of one page.
 - **REST API and MCP:** a frame of an inline script has the new key `inline_script` with the value `true`.
 - **REST API and MCP:** the detail of an issue has the new key `regressed_in_release`: the release of the event that opened the issue again.
+- Mothtrap now uses Laravel for Rust 0.7.0.
+- A person who selected "Remember me" before the upgrade must sign in one more time, when the current session ends.
+- The limits for sign-in, and for REST API requests with no valid token, count one IPv6 network (`/64`) as one address. The ingest did this before.
+- **Password limits.** A person with an open session of another person cannot try many passwords to change the email or to delete the account. All the pages that ask for your current password share one limit of 6 tries a minute, and the password field shows the wait. Many logins at one time cannot pass the limit of 20 wrong passwords an hour for one email.
 
 ### Fixed
 

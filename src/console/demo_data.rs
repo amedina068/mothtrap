@@ -396,7 +396,7 @@ pub async fn seed(email: &str, password: &str) -> laravel::Result<Seeded> {
     let email = email.to_owned();
     let password = password.to_owned();
 
-    transaction::write(async move |_| seed_rows(&email, &password).await).await
+    transaction::write(async move |_| Box::pin(seed_rows(&email, &password)).await).await
 }
 
 async fn seed_rows(email: &str, password: &str) -> laravel::Result<Seeded> {
