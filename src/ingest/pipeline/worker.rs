@@ -24,6 +24,7 @@ use ingest_core::search::{self, UserValues};
 use ingest_core::symbolicate::{self, Maps, NoMaps};
 use ingest_core::{deploy, time};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tokio::task::JoinError;
 
 use crate::ingest::AppState;
@@ -336,7 +337,7 @@ pub fn parse(bytes: &[u8], snapshot: &Snapshot) -> Result<Parsed, DropReason> {
         return new_deploy(&meta, &json, &received_at).map(Parsed::Deploy);
     }
     let received = Received {
-        event_id: meta.event_id.clone(),
+        event_id: event_id(&meta, raw),
         received_at,
         client_ip: meta.client_ip.clone(),
         user_agent: meta.user_agent.clone(),
@@ -360,6 +361,25 @@ pub fn parse(bytes: &[u8], snapshot: &Snapshot) -> Result<Parsed, DropReason> {
         event,
         others: meta.others,
     }))
+}
+
+/// The id of an event. It is the id that the SDK sent, except for a crawler.
+///
+/// A crawler renders each page with a fixed clock and the same random numbers, so its SDK makes the same
+/// ids on each page. Thus the id of its event comes from the id and the data. Two errors get two ids. A
+/// retry sends the same data, so it gets the same id.
+fn event_id(meta: &Meta, data: &[u8]) -> String {
+    if !meta.user_agent.as_deref().is_some_and(client::is_robot) {
+        return meta.event_id.clone();
+    }
+    let digest = Sha256::new()
+        .chain_update(meta.event_id.as_bytes())
+        .chain_update(data)
+        .finalize();
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&digest[..16]);
+
+    uuid::Builder::from_random_bytes(bytes).into_uuid().to_string()
 }
 
 /// Applies the source maps to one normalized event, then scrubs and groups it
