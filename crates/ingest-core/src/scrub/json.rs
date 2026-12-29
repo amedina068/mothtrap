@@ -35,6 +35,13 @@ pub(super) fn is_json(text: &str) -> bool {
     text.starts_with(['{', '[']) && !text.starts_with(FILTERED)
 }
 
+/// True for JSON text whose quotes have backslashes, for example `{\"session\":\"x\"}`. A tool that
+/// writes a JSON string with no quotes around it makes such a text. `keys` cannot read it.
+pub(super) fn is_escaped(text: &str) -> bool {
+    text.trim_start_matches(|c: char| matches!(c, '{' | '[') || c.is_ascii_whitespace())
+        .starts_with('\\')
+}
+
 /// The index after the JSON at the start of the text. Other text can come
 /// after it, for example `{"id":5} password="x"`. There, a quote is not a
 /// quote of JSON. The JSON can be many objects, for example one on each line.
