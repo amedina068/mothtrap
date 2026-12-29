@@ -584,15 +584,16 @@ pub fn is_inline_script(page: Option<&str>, abs_path: Option<&str>, file: Option
     !VITE_FOLDERS.contains(&first) && !names_a_script(whole) && of_the_url.is_none_or(|module| !names_a_script(&module))
 }
 
-/// True when the last part of a path or of a URL has the extension of a script. A path that the ingest cut
-/// has no end, so it can be the path of a script too.
+/// True when the last part of a path or of a URL has the extension of a script, in upper case or in lower
+/// case. A path that the ingest cut has no end, so it can be the path of a script too.
 pub(crate) fn names_a_script(path: &str) -> bool {
     let file = path.rsplit('/').next().unwrap_or(path);
     // Firefox writes `cart.js line 3 > eval` for the code of an `eval`.
     let extension = file
         .rsplit_once('.')
         .and_then(|(_, end)| end.split(|c: char| !c.is_ascii_alphanumeric()).next());
-    path.ends_with(super::CUT_MARK) || extension.is_some_and(|extension| SCRIPT_FILES.contains(&extension))
+    path.ends_with(super::CUT_MARK)
+        || extension.is_some_and(|extension| SCRIPT_FILES.iter().any(|file| file.eq_ignore_ascii_case(extension)))
 }
 
 /// The origin of a URL, for example `https://shop.example.com`, and the text after it. `None` for a URL
