@@ -53,6 +53,7 @@ The upgrade adds one migration. It adds the empty table `user_identities` and ch
 ### Security
 
 - **An encrypted private key and a PGP private key with no END line are now filtered.** Such a key has lines such as `DEK-Info:` or `Version:` before the body. When the END line was missing, for example because a size limit cut the text, v0.13.0 and older versions stored the key. A key that a limit cut after its first characters is now filtered too. The same applies to a key whose lines have a log prefix, a quote or a `>`. The upgrade does not change the events that are already stored. If an event shows a private key, delete its issue and replace the key.
+- The secret after the name of a setting with a path or an `@` is now filtered in a text, for example `/prod/db/password: hunter2` and `@refreshToken: ...`. Before, the server read the name as a host. The port in `http://my-secret:8200/v1` stays.
 
 ## [0.13.0] - 2026-12-28
 
