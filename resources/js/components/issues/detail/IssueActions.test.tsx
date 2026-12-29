@@ -11,6 +11,8 @@ import { IssueActions } from '@/components/issues/detail/IssueActions';
 import { rememberIssueList } from '@/lib/issue-history';
 import type { IssueSummary } from '@/types/issues';
 
+vi.mock('@inertiajs/react', () => import('@/test/inertia-mock'));
+
 const mutation = vi.hoisted(() => ({
     running: null as string | null,
     changeIssueState: vi.fn(),
@@ -38,6 +40,15 @@ const issue = {
     times_seen: 1240,
 } as unknown as IssueSummary;
 
+/** jsdom has no `matchMedia`. The query is the one of `useIsMobile`. */
+function setPhone(phone: boolean): void {
+    window.matchMedia = vi.fn().mockReturnValue({
+        matches: phone,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+    });
+}
+
 function show(
     canDelete = false,
     status: IssueSummary['status'] = 'unresolved',
@@ -45,7 +56,7 @@ function show(
     render(
         <IssueActions
             issue={{ ...issue, status }}
-            members={[]}
+            members={[{ id: 3, name: 'Ana Example' }]}
             canUpdate
             canDelete={canDelete}
         />,
@@ -59,6 +70,7 @@ function openMenu(name: string): void {
 
 describe('IssueActions', () => {
     beforeEach(() => {
+        setPhone(false);
         mutation.running = null;
         mutation.changeIssueState.mockClear();
         mutation.run.mockClear();
@@ -292,5 +304,92 @@ describe('IssueActions', () => {
         expect(
             screen.queryByRole('button', { name: 'Delete' }),
         ).not.toBeInTheDocument();
+    });
+
+    describe('on a phone', () => {
+        beforeEach(() => setPhone(true));
+
+        it('has Resolve, Mute and one menu with the other actions', () => {
+            show(true);
+
+            expect(
+                screen
+                    .getAllByRole('button')
+                    .map(
+                        (button) =>
+                            button.getAttribute('aria-label') ??
+                            button.textContent.trim(),
+                    ),
+            ).toEqual([
+                'Resolve',
+                'More resolve options',
+                'Mute',
+                'More mute options',
+                'More actions',
+            ]);
+            openMenu('More actions');
+            expect(
+                screen.getAllByRole('menuitem').map((item) => item.textContent),
+            ).toEqual([
+                'Assign Nobody',
+                'Create a ticket Loading the connected trackers',
+                'Link a ticket Paste the URL of a ticket that exists',
+                'Delete…The next event makes a new issue.',
+                'Delete and discard…The next events are counted and not stored.',
+            ]);
+        });
+
+        it('assigns from the menu and with the key "a"', async () => {
+            show();
+            openMenu('More actions');
+            fireEvent.click(screen.getByRole('menuitem', { name: /^Assign/ }));
+            fireEvent.click(
+                await screen.findByRole('menuitemradio', {
+                    name: 'Ana Example',
+                }),
+            );
+            expect(mutation.changeIssueState).toHaveBeenLastCalledWith(
+                'assign',
+                2,
+                [expect.objectContaining({ id: 7 })],
+                { assignee_id: 3 },
+                expect.anything(),
+            );
+            cleanup();
+
+            show();
+            fireEvent.keyDown(document.body, { key: 'a' });
+            expect(
+                screen.getByRole('menuitemradio', { name: 'Ana Example' }),
+            ).toBeVisible();
+        });
+
+        it('asks before a delete and gives the focus back to the menu button', async () => {
+            show(true);
+            openMenu('More actions');
+            fireEvent.click(screen.getByRole('menuitem', { name: /^Delete…/ }));
+            expect(
+                await screen.findByRole('alertdialog', {
+                    name: 'Delete the issue MOTH-7?',
+                }),
+            ).toBeVisible();
+            fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+            await waitFor(() =>
+                expect(
+                    screen.getByRole('button', { name: 'More actions' }),
+                ).toHaveFocus(),
+            );
+            expect(mutation.run).not.toHaveBeenCalled();
+        });
+
+        it('has no delete for a member who cannot delete', () => {
+            show();
+            openMenu('More actions');
+
+            expect(
+                screen.queryByRole('menuitem', { name: /^Delete/ }),
+            ).not.toBeInTheDocument();
+        });
     });
 });

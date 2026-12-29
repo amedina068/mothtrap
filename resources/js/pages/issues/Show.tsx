@@ -17,10 +17,7 @@ import {
 } from '@/components/issues/detail/IssueFacts';
 import { IssueHeader } from '@/components/issues/detail/IssueHeader';
 import { IssueShortcuts } from '@/components/issues/detail/IssueShortcuts';
-import {
-    DeferredTicketMenu,
-    TicketLinks,
-} from '@/components/issues/detail/IssueTickets';
+import { TicketLinks } from '@/components/issues/detail/IssueTickets';
 import { OmittedValuesNotice } from '@/components/issues/detail/OmittedValuesNotice';
 import { EventMessage, RawEvent } from '@/components/issues/detail/RawEvent';
 import {
@@ -68,7 +65,7 @@ type ShowProps = {
     activity: ActivityItem[];
     /** The tickets of the issue, oldest first. */
     tickets: IssueTicket[];
-    /** Deferred: the "Create ticket" menu and the draft of a ticket. */
+    /** Deferred: the connected trackers and the draft of a ticket. */
     ticketProviders?: TicketProviders;
     /** The commits that name the issue in a fix reference, newest first. */
     fixedBy?: CommitReference[];
@@ -142,13 +139,7 @@ export default function Show({
                             members={members}
                             canUpdate={can.update}
                             canDelete={can.manage}
-                            ticketMenu={
-                                <DeferredTicketMenu
-                                    projectId={project.id}
-                                    issueId={issue.id}
-                                    providers={ticketProviders}
-                                />
-                            }
+                            ticketProviders={ticketProviders}
                         />
                     }
                 />

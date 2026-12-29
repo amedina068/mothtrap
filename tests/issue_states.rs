@@ -469,6 +469,95 @@ async fn a_mute_of_a_new_loop_uses_the_last_minutes(app: Application) -> laravel
     Ok(())
 }
 
+/// The page and the list say in which release the issue came back. That release is the one of the newest
+/// regression, not the release of the last event.
+#[laravel::test]
+async fn the_page_and_the_list_say_in_which_release_an_issue_came_back(app: Application) -> laravel::Result<()> {
+    let s = setup(&app).await?;
+    let list = format!("/projects/{}/issues", s.project.id);
+    let expect = async |release: serde_json::Value| {
+        app.get(s.page())
+            .acting_as(&s.user)
+            .await
+            .assert_inertia()
+            .equals("detail.issue.regressed_in_release", release.clone());
+        app.get(list.clone())
+            .acting_as(&s.user)
+            .await
+            .assert_inertia()
+            .equals("issues.data.0.regressed_in_release", release);
+    };
+    expect(json!(null)).await;
+
+    db::table("issues")
+        .filter(col("id").eq(s.issue))
+        .update(db::values! {
+            is_regression: true,
+            regressed_at: utc::civil("2026-12-10T08:00:00Z".parse::<Timestamp>()?),
+            last_release: "2026.12.9",
+        })
+        .await?;
+    // Another issue has its own regression.
+    let other = create_issue(
+        s.project.id,
+        NewIssue {
+            last_seen: Some(utc::civil("2026-12-09T08:00:00Z".parse::<Timestamp>()?)),
+            ..NewIssue::titled("Another issue")
+        },
+    )
+    .await?;
+    db::table("issues")
+        .filter(col("id").eq(other))
+        .update(db::values! { is_regression: true })
+        .await?;
+    for (issue, release) in [
+        (s.issue, json!("2026.12.1")),
+        (s.issue, json!("2026.12.3")),
+        (other, json!("2026.12.4")),
+    ] {
+        regressed(issue, release).await?;
+    }
+    expect(json!("2026.12.3")).await;
+    app.get(list.clone())
+        .acting_as(&s.user)
+        .await
+        .assert_inertia()
+        .equals("issues.data.0.regressed_at", "2026-12-10T08:00:00Z")
+        .equals("issues.data.1.regressed_in_release", "2026.12.4");
+
+    // The event of the newest regression had no release. The release of an older one is not true.
+    regressed(s.issue, json!(null)).await?;
+    expect(json!(null)).await;
+
+    // A resolved issue is not back.
+    regressed(s.issue, json!("2026.12.5")).await?;
+    expect(json!("2026.12.5")).await;
+    app.post(s.status_url())
+        .acting_as(&s.user)
+        .json(json!({ "status": "resolved" }))
+        .await
+        .assert_redirect();
+    app.get(s.page())
+        .acting_as(&s.user)
+        .await
+        .assert_inertia()
+        .equals("detail.issue.regressed_in_release", json!(null));
+
+    Ok(())
+}
+
+async fn regressed(issue: IssueId, release: serde_json::Value) -> laravel::Result<()> {
+    create!(IssueActivity {
+        issue_id: issue,
+        user_id: None::<UserId>,
+        activity_type: "regressed",
+        data: Some(json!({ "event_id": "0194f0c2-0000-7000-8000-000000000001", "release": release })),
+    })
+    .await?;
+
+    Ok(())
+}
+
 /// The issue page says why a muted issue came back, until a person changes the state.
 #[laravel::test]
 async fn the_page_says_why_a_muted_issue_came_back(app: Application) -> laravel::Result<()> {

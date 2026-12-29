@@ -72,7 +72,9 @@ export function StatusBadge({
                 </Badge>
             )}
             {status === 'unresolved' && regression && (
-                <Badge variant="destructive" className="inset-ring-0">
+                // The one inverted badge. No level and no other state has
+                // it, so a regression does not look like the level "error".
+                <Badge className="bg-foreground text-background">
                     <RotateCcw aria-hidden="true" />
                     Regression
                 </Badge>

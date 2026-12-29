@@ -79,6 +79,7 @@ function detail(overrides: Partial<IssueDetail> = {}): IssueDetail {
             status: 'unresolved',
             is_regression: false,
             regressed_at: null,
+            regressed_in_release: null,
             resolved_at: null,
             resolved_in_release: null,
             resolved_in_next_release: false,

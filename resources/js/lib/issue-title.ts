@@ -77,7 +77,8 @@ export function shortCulprit(culprit: string): string {
     return culprit.replace(/^\\?(?:\w+\\)+(?=\w)/, '');
 }
 
-const SEPARATOR = ' · ';
+/** Between the class and the place in line 2. */
+export const ORIGIN_SEPARATOR = ' · ';
 
 type Titled = { title: string; culprit: string | null };
 
@@ -89,14 +90,21 @@ function origin({ title, culprit }: Titled, exception: boolean) {
 }
 
 function join(...parts: (string | null)[]): string {
-    return parts.filter(Boolean).join(SEPARATOR);
+    return parts.filter(Boolean).join(ORIGIN_SEPARATOR);
+}
+
+/** The short class and the short place, without the parts that line 2 does not have. */
+export function originParts(issue: Titled, exception = true): string[] {
+    const { type, place } = origin(issue, exception);
+
+    return [type && shortClass(type), place && shortCulprit(place)].filter(
+        (part): part is string => part !== null && part !== '',
+    );
 }
 
 /** Line 2, for example `QueryException · SyncInventory::handle`. */
 export function issueOrigin(issue: Titled, exception = true): string | null {
-    const { type, place } = origin(issue, exception);
-
-    return join(type && shortClass(type), place && shortCulprit(place)) || null;
+    return join(...originParts(issue, exception)) || null;
 }
 
 /**

@@ -42,6 +42,9 @@ export type IssueRow = {
     level: Level;
     status: IssueStatus;
     is_regression: boolean;
+    regressed_at: string | null;
+    /** The release of the event that opened the issue again. The event can have none. */
+    regressed_in_release: string | null;
     // The old state that a bulk Undo sends back.
     resolved_in_release: string | null;
     resolved_in_next_release: boolean;
@@ -127,6 +130,8 @@ export type IssueSummary = {
     status: IssueStatus;
     is_regression: boolean;
     regressed_at: string | null;
+    /** The release of the event that opened the issue again. The event can have none. */
+    regressed_in_release: string | null;
     resolved_at: string | null;
     resolved_in_release: string | null;
     // True: resolved_in_release is the latest release at the resolve, and

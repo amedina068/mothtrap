@@ -1,6 +1,6 @@
 import type { UrlMethodPair } from '@inertiajs/core';
 import { ChevronDown, Trash2 } from 'lucide-react';
-import { useRef, useState, type RefObject } from 'react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { Button } from '@/components/ui/button';
@@ -56,18 +56,23 @@ type DeleteIssuesMenuProps = {
     fallbackFocus?: RefObject<HTMLElement | null>;
 };
 
-/** "Delete" with its two choices. Each one asks first. */
-export function DeleteIssuesMenu({
+/**
+ * The two choices of a delete for a menu, and the dialog that asks first.
+ * Put the dialog outside the menu, because the menu closes before it opens.
+ */
+export function useDeleteIssues({
     issues,
     route,
     bulk = false,
     list,
-    disabled,
     onDeleted,
     fallbackFocus,
-}: DeleteIssuesMenuProps) {
+    opener,
+}: Omit<DeleteIssuesMenuProps, 'disabled'> & {
+    /** The button of the menu. It gets the focus when the dialog closes. */
+    opener: RefObject<HTMLButtonElement | null>;
+}): { items: ReactNode; dialog: ReactNode } {
     const { run, processing } = useMutation();
-    const menuButton = useRef<HTMLButtonElement>(null);
     const [open, setOpen] = useState(false);
     const [discard, setDiscard] = useState(false);
     const words = deleteWords(issues, discard);
@@ -93,42 +98,28 @@ export function DeleteIssuesMenu({
         });
     }
 
-    return (
-        <>
-            <DropdownMenu modal={false}>
-                <DropdownMenuTrigger asChild>
-                    <Button
-                        ref={menuButton}
-                        size="sm"
-                        variant="outline"
-                        className={`text-destructive ${TOUCH} pointer-coarse:min-w-11`}
-                        disabled={disabled}
-                    >
-                        <Trash2 />
-                        {/* The actions stay in two rows on a phone. */}
-                        <span className="max-sm:sr-only">Delete</span>
-                        <ChevronDown className="max-sm:hidden" />
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-72">
-                    <DropdownMenuItem onSelect={() => ask(false)}>
-                        <div className="grid">
-                            <span>Delete…</span>
-                            <span className="text-xs text-muted-foreground">
-                                The next event makes a new issue.
-                            </span>
-                        </div>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => ask(true)}>
-                        <div className="grid">
-                            <span>Delete and discard…</span>
-                            <span className="text-xs text-muted-foreground">
-                                The next events are counted and not stored.
-                            </span>
-                        </div>
-                    </DropdownMenuItem>
-                </DropdownMenuContent>
-            </DropdownMenu>
+    return {
+        items: (
+            <>
+                <DropdownMenuItem onSelect={() => ask(false)}>
+                    <div className="grid">
+                        <span>Delete…</span>
+                        <span className="text-xs text-muted-foreground">
+                            The next event makes a new issue.
+                        </span>
+                    </div>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => ask(true)}>
+                    <div className="grid">
+                        <span>Delete and discard…</span>
+                        <span className="text-xs text-muted-foreground">
+                            The next events are counted and not stored.
+                        </span>
+                    </div>
+                </DropdownMenuItem>
+            </>
+        ),
+        dialog: (
             <ConfirmDialog
                 open={open}
                 onOpenChange={setOpen}
@@ -137,9 +128,61 @@ export function DeleteIssuesMenu({
                 confirmLabel={words.confirm}
                 processing={processing('delete')}
                 onConfirm={confirm}
-                openerRef={menuButton}
+                openerRef={opener}
                 fallbackFocus={fallbackFocus}
             />
+        ),
+    };
+}
+
+/** The "Delete" button with the menu of its two choices. */
+export function DeleteMenuButton({
+    ref,
+    disabled,
+    children,
+}: {
+    ref: RefObject<HTMLButtonElement | null>;
+    disabled: boolean;
+    children: ReactNode;
+}) {
+    return (
+        <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+                <Button
+                    ref={ref}
+                    size="sm"
+                    variant="outline"
+                    className={`text-destructive ${TOUCH} pointer-coarse:min-w-11`}
+                    disabled={disabled}
+                >
+                    <Trash2 />
+                    {/* The bar of the selected issues stays in two rows on
+                        a phone. */}
+                    <span className="max-sm:sr-only">Delete</span>
+                    <ChevronDown className="max-sm:hidden" />
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-72">
+                {children}
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+}
+
+/** "Delete" with its two choices. Each one asks first. */
+export function DeleteIssuesMenu({
+    disabled,
+    ...options
+}: DeleteIssuesMenuProps) {
+    const button = useRef<HTMLButtonElement>(null);
+    const { items, dialog } = useDeleteIssues({ ...options, opener: button });
+
+    return (
+        <>
+            <DeleteMenuButton ref={button} disabled={disabled}>
+                {items}
+            </DeleteMenuButton>
+            {dialog}
         </>
     );
 }

@@ -15,6 +15,7 @@ const issue: IssueSummary = {
     status: 'unresolved',
     is_regression: false,
     regressed_at: null,
+    regressed_in_release: null,
     resolved_at: null,
     resolved_in_release: null,
     resolved_in_next_release: false,
@@ -124,6 +125,63 @@ describe('IssueHeader', () => {
             />,
         );
         expect(screen.getByText('until you unmute it')).toBeInTheDocument();
+    });
+
+    it('says in which release and when a regression came back', () => {
+        const regression = {
+            ...issue,
+            is_regression: true,
+            regressed_at: '2026-12-10T08:00:00Z',
+            regressed_in_release: '2026.12.1',
+            last_release: '2026.12.9',
+        };
+        const { container, rerender } = render(
+            <IssueHeader issue={regression} link="https://errors.example/i" />,
+        );
+
+        // Before the level, and not the last release.
+        expect(container).toHaveTextContent(
+            /MOTH-48213\s*Regression\s*in 2026\.12\.1\s*.+\s*Level error/,
+        );
+        expect(container).not.toHaveTextContent('2026.12.9');
+        expect(
+            container.querySelector(
+                'time[datetime="2026-12-10T08:00:00.000Z"]',
+            ),
+        ).not.toBeNull();
+
+        rerender(
+            <IssueHeader
+                issue={{ ...regression, status: 'resolved' }}
+                link="https://errors.example/i"
+            />,
+        );
+        expect(container).not.toHaveTextContent('Regression');
+        expect(container.querySelector('time')).toBeNull();
+    });
+
+    it('shows the full name of the release, and a commit with a copy button', () => {
+        const regression = (release: string) => (
+            <IssueHeader
+                issue={{
+                    ...issue,
+                    is_regression: true,
+                    regressed_at: '2026-12-10T08:00:00Z',
+                    regressed_in_release: release,
+                }}
+                link="https://errors.example/i"
+            />
+        );
+        const { rerender } = render(regression('storefront@2026.12.1'));
+        expect(
+            screen.getByText('storefront@2026.12.1').closest('[class*=trunc]'),
+        ).toBeNull();
+
+        rerender(regression('9f2c41d7a86be03512cc7749e1f0ab6d5e8347c2'));
+        expect(screen.getByText('9f2c41d')).toBeVisible();
+        expect(
+            screen.getByRole('button', { name: 'Copy the release' }),
+        ).toBeVisible();
     });
 
     it('says why the issue came back', () => {

@@ -221,7 +221,7 @@ export function SearchInput({
                     autoCorrect="off"
                     spellCheck={false}
                     enterKeyHint="search"
-                    className="pr-11 pl-9 [&::-webkit-search-cancel-button]:hidden"
+                    className="pr-11 pl-9 pointer-coarse:h-11 [&::-webkit-search-cancel-button]:hidden"
                     onFocus={() => setShowExamples(true)}
                     onBlur={closeOnLeave}
                     onChange={(event) => {

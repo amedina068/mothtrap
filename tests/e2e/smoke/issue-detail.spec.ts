@@ -294,10 +294,14 @@ test.describe('issue page on a phone', () => {
         const nav = page.getByRole('navigation', {
             name: 'Events of the issue',
         });
-        for (const name of ['Oldest event', 'Older event']) {
-            const box = await nav.getByRole('link', { name }).boundingBox();
-            expect(box?.height).toBeGreaterThanOrEqual(44);
-            expect(box?.width).toBeGreaterThanOrEqual(44);
-        }
+        const older = await nav
+            .getByRole('link', { name: 'Older event' })
+            .boundingBox();
+        expect(older?.height).toBeGreaterThanOrEqual(44);
+        expect(older?.width).toBeGreaterThanOrEqual(44);
+        // One row: the oldest and the latest event are on a wide screen.
+        await expect(
+            nav.getByRole('link', { name: 'Oldest event' }),
+        ).toBeHidden();
     });
 });

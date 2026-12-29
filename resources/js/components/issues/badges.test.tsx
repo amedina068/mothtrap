@@ -115,10 +115,33 @@ describe('StatusBadge', () => {
 
         expect(screen.queryByText('Unresolved')).not.toBeInTheDocument();
         expect(screen.getAllByText('Regression')).toHaveLength(1);
-        expect(badge('Regression')).toHaveAttribute(
-            'data-variant',
-            'destructive',
+        expect(badge('Regression')?.querySelector('svg')).not.toBeNull();
+    });
+
+    it('shows a regression with a style that no level and no other state has', () => {
+        render(
+            <>
+                <StatusBadge status="unresolved" regression />
+                {['fatal', 'critical', 'error', 'warning', 'info', 'debug'].map(
+                    (level) => (
+                        <LevelBadge key={level} level={level} />
+                    ),
+                )}
+                <StatusBadge status="unresolved" />
+                <StatusBadge status="resolved" />
+                <StatusBadge status="muted" />
+            </>,
         );
+        const fill = (element: Element) =>
+            [...element.classList].filter((name) => name.startsWith('bg-'));
+        const [regression, ...others] = document.querySelectorAll(
+            '[data-slot="badge"]',
+        );
+
+        expect(others).toHaveLength(9);
+        for (const other of others) {
+            expect(fill(other)).not.toEqual(fill(regression));
+        }
     });
 
     it('shows no regression mark when the issue is not unresolved', () => {

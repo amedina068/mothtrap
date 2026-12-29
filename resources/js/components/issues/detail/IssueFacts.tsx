@@ -65,6 +65,13 @@ export function IssueNumbers({
             {counts.times_sampled > 0 && 'at least '}
             {formatNumber(users)} {users === 1 ? 'user' : 'users'} · first seen{' '}
             <Time plain value={issue.first_seen} />
+            {/* On a phone the assignee is in the menu "More actions". */}
+            {issue.assignee && (
+                <span className="md:hidden">
+                    {' '}
+                    · assigned to {issue.assignee.name}
+                </span>
+            )}
         </p>
     );
 }

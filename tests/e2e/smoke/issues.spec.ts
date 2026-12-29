@@ -224,10 +224,9 @@ test.describe('issues list', () => {
         );
         await expect(row.getByText('Level error')).toBeVisible();
         // QA-ux-6: "Last seen" is a `Time`, a tab stop outside the row link.
-        await expect(row.locator('time[datetime]')).toHaveAttribute(
-            'tabindex',
-            '0',
-        );
+        await expect(
+            row.locator('time[datetime]').filter({ visible: true }),
+        ).toHaveAttribute('tabindex', '0');
         await expect(row.locator('a time')).toHaveCount(0);
         await expect(row.getByText('Nobody')).toBeVisible();
 
@@ -261,6 +260,118 @@ test.describe('issues list', () => {
                 name: 'trace with 12 system frames',
             }),
         ).toHaveCount(0);
+    });
+
+    test('opens the issue with a click on the row, and keeps the text and a new tab', async ({
+        page,
+        context,
+    }) => {
+        await openIssues(page);
+        const list = page.url();
+        const row = page.getByRole('table').getByRole('row').nth(1);
+        const href = await row.getByRole('link').getAttribute('href');
+        const place = row.getByText('Nobody');
+
+        // The checkbox cell selects the issue. It does not open the issue.
+        await row.getByRole('checkbox').click();
+        await expect(row.getByRole('checkbox')).toBeChecked();
+        await row.getByRole('checkbox').click();
+        expect(page.url()).toBe(list);
+
+        // A drag over the title selects its text.
+        const title = await row.getByRole('link').boundingBox();
+        const line = await row
+            .getByText(/^MOTH-\d+$/)
+            .first()
+            .boundingBox();
+        await page.mouse.move(line!.x + 1, line!.y + line!.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(
+            title!.x + title!.width + 4,
+            line!.y + line!.height / 2,
+            { steps: 5 },
+        );
+        await page.mouse.up();
+        expect(
+            await page.evaluate(() => window.getSelection()?.toString()),
+        ).not.toBe('');
+        expect(page.url()).toBe(list);
+        await page.evaluate(() => window.getSelection()?.removeAllRanges());
+
+        const opened = context.waitForEvent('page');
+        await place.click({ button: 'middle' });
+        const tab = await opened;
+        await expect(tab).toHaveURL(new RegExp(`${href}$`));
+        await tab.close();
+        expect(page.url()).toBe(list);
+
+        await place.click();
+        await expect(page).toHaveURL(new RegExp(`${href}$`));
+    });
+
+    test('opens a new page with Shift and with Control on the row, after a click somewhere else', async ({
+        page,
+        context,
+    }) => {
+        await openIssues(page);
+        const list = page.url();
+        const row = page.getByRole('table').getByRole('row').nth(2);
+        const href = await row.getByRole('link').getAttribute('href');
+
+        for (const key of ['Shift', 'Control'] as const) {
+            // The click is the start of a selection that Shift extends.
+            await page.getByRole('heading', { level: 1 }).click();
+            const opened = context.waitForEvent('page', { timeout: 5_000 });
+            await row.getByText('Nobody').click({ modifiers: [key] });
+            const next = await opened;
+            await expect(next).toHaveURL(new RegExp(`${href}$`));
+            await next.close();
+            expect(
+                await page.evaluate(() => window.getSelection()?.toString()),
+            ).toBe('');
+            expect(page.url()).toBe(list);
+        }
+    });
+
+    test('shows the full name of a long release of a regression at 1440 and 390 px', async ({
+        page,
+    }) => {
+        const release =
+            'storefront-checkout-service@2026.12.1-rc.4+build.20261228';
+        await page.route('**/issues?status=all', async (route) => {
+            const response = await route.fetch();
+            const body = await response.json();
+            // The deferred props have no rows.
+            Object.assign(body.props.issues?.data[0] ?? {}, {
+                status: 'unresolved',
+                is_regression: true,
+                regressed_at: '2026-12-10T08:00:00Z',
+                regressed_in_release: release,
+            });
+            await route.fulfill({ response, json: body });
+        });
+        await openIssues(page);
+        await statusNav(page).getByRole('link', { name: 'All' }).click();
+        const name = page.getByRole('table').getByText(release);
+
+        for (const width of [1440, 390]) {
+            await page.setViewportSize({ width, height: 844 });
+            await expect(name).toBeVisible();
+            // No part of the name is cut.
+            expect(
+                await name.evaluate((node) => {
+                    const box = node.getBoundingClientRect();
+                    const cell = node.closest('td')!.getBoundingClientRect();
+
+                    return (
+                        node.scrollWidth <= node.clientWidth + 1 &&
+                        box.right <= cell.right
+                    );
+                }),
+                `${width} px`,
+            ).toBe(true);
+            await expectNoSidewaysScroll(page, width);
+        }
     });
 
     test('sorts by events with the sort select', async ({ page }) => {
@@ -484,7 +595,9 @@ test.describe('issues list', () => {
             ).toBeHidden();
             const row = table.getByRole('row').nth(1);
             await expect(row.getByText(/^Level /)).toBeVisible();
-            await expect(row.locator('time[datetime]')).toBeVisible();
+            await expect(
+                row.locator('time[datetime]').filter({ visible: true }),
+            ).toHaveCount(1);
             await expect(row.getByText(/\d+ events?$/)).toBeVisible();
         } finally {
             await context.close();
