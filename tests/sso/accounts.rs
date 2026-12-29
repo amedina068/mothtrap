@@ -4,13 +4,13 @@
 use app::actions::device_authorizations::{self, Poll};
 use app::actions::sso_login::{self, Entry, Person};
 use app::models::{Issue, Organization, OrganizationUser, PersonalAccessToken, Project, Role, User, UserIdentity};
-use app::services::api_tokens;
+use app::services::{api_tokens, two_factor};
 use laravel::auth::RememberToken;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
 use crate::provider::{
-    EMAIL, ISSUER, Provider, failure, identity, invite, member, on, organization, person, with_domain,
+    EMAIL, ISSUER, Provider, failure, identity, invite, member, on, organization, person, with, with_domain,
 };
 use crate::support;
 
@@ -239,6 +239,10 @@ async fn the_command_lets_a_person_link_again(app: Application) -> laravel::Resu
             "sessions_ended": true,
             "tokens_ended": 0,
             "tokens_kept": 0,
+            "password_kept": false,
+            "two_factor_ended": false,
+            "two_factor_kept": false,
+            "warning": null,
         })
     );
 
@@ -339,6 +343,116 @@ async fn the_command_ends_the_access_of_the_person_who_took_an_email(app: Applic
     Ok(())
 }
 
+const SECRET: &str = "JBSWY3DPEHPK3PXP";
+
+async fn turn_on_two_factor(user: &User) -> laravel::Result<()> {
+    User::query()
+        .filter(User::id.eq(user.id))
+        .update()
+        .two_factor_secret(Some(two_factor::encrypt(SECRET)?))
+        .two_factor_recovery_codes(Some(two_factor::encrypt_recovery_codes(&[
+            "aaaaaaaaaa-aaaaaaaaaa".to_owned()
+        ])?))
+        .two_factor_confirmed_at(Some(laravel::now()))
+        .await?;
+
+    Ok(())
+}
+
+fn with_file_sessions() -> Application {
+    with(&[("SESSION_DRIVER", "file")])
+}
+
+/// Eve turned on two-factor authentication, and one of her sessions waits for the code. That session
+/// has no hash of the password, so only the removal of the secret stops it.
+async fn a_session_that_waits_for_the_code_ends(app: Application) -> laravel::Result<()> {
+    let provider = Provider::start();
+    let user = member(&organization().await?, "eve@example.com", Role::Member).await?;
+    turn_on_two_factor(&user).await?;
+    let as_eve = json!({ "sub": "eve-1", "email": "eve@example.com", "name": "Eve" });
+    let eve = provider.log_in(&app, &as_eve).await;
+    eve.assert_redirect_to("/two-factor-challenge").assert_guest();
+    app.get("/two-factor-challenge")
+        .with_cookies_from(&eve)
+        .await
+        .assert_ok();
+    User::query()
+        .filter(User::id.eq(user.id))
+        .update()
+        .email(EMAIL)
+        .email_verified_at(None::<laravel::time::Timestamp>)
+        .await?;
+
+    let (code, json) = run(&app, &["user:sso", EMAIL]).await;
+    assert_eq!(code, 0, "{json}");
+
+    let totp = two_factor::code_at(SECRET, two_factor::current_step()).expect("a valid secret");
+    for (field, value) in [("code", totp.as_str()), ("recovery_code", "aaaaaaaaaa-aaaaaaaaaa")] {
+        app.post("/two-factor-challenge")
+            .with_cookies_from(&eve)
+            .form([(field, value)])
+            .await
+            .assert_redirect_to("/login")
+            .assert_guest();
+    }
+
+    // Ada needs no code.
+    provider.log_in(&app, &json!({})).await.assert_authenticated_as(&user);
+
+    assert_eq!(json["data"]["two_factor_ended"], true);
+    assert_eq!(json["data"]["two_factor_kept"], false);
+    assert_eq!(json["data"]["password_kept"], false);
+    assert_eq!(json["data"]["warning"], Value::Null);
+
+    Ok(())
+}
+
+#[laravel::test(app = on)]
+async fn the_command_ends_a_waiting_session_in_memory(app: Application) -> laravel::Result<()> {
+    a_session_that_waits_for_the_code_ends(app).await
+}
+
+/// The image uses the file driver.
+#[laravel::test(app = with_file_sessions)]
+async fn the_command_ends_a_waiting_session_in_a_file(app: Application) -> laravel::Result<()> {
+    a_session_that_waits_for_the_code_ends(app).await
+}
+
+#[laravel::test(app = on)]
+async fn the_command_says_what_the_instance_owner_keeps(app: Application) -> laravel::Result<()> {
+    let user = member(&organization().await?, EMAIL, Role::Owner).await?;
+    let user = make_instance_owner(&user).await?;
+    turn_on_two_factor(&user).await?;
+    let repair = "mothtrap user:password ada@example.com --reset-two-factor";
+
+    unverify(&user).await?;
+    let (code, json) = run(&app, &["user:sso", EMAIL]).await;
+    assert_eq!(code, 0, "{json}");
+    assert_eq!(json["data"]["two_factor_ended"], false);
+    assert_eq!(json["data"]["two_factor_kept"], true);
+    assert_eq!(json["data"]["password_kept"], true);
+    let warning = json["data"]["warning"].as_str().unwrap_or_default();
+    assert!(warning.contains(repair), "{json}");
+
+    unverify(&user).await?;
+    let text = app.command_args(["user:sso", EMAIL]).await;
+    let shown = format!("{}{}", text.output(), text.error_output());
+    for part in [
+        "The password and two-factor authentication of this instance owner stay",
+        "A person who knows the password can still log in",
+        repair,
+    ] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+    assert!(
+        User::find_or_fail(user.id)
+            .await?
+            .has_enabled_two_factor_authentication()
+    );
+
+    Ok(())
+}
+
 /// The owner keeps the password for an emergency, and the open sessions still end.
 #[laravel::test(app = on)]
 async fn the_command_keeps_the_password_of_the_instance_owner(app: Application) -> laravel::Result<()> {
@@ -376,12 +490,17 @@ async fn the_command_keeps_the_access_of_a_verified_account(app: Application) ->
     let user = member(&organization().await?, EMAIL, Role::Member).await?;
     let session = provider.log_in(&app, &json!({})).await;
     let token = token_of(&user).await?;
+    turn_on_two_factor(&user).await?;
 
     let (code, json) = run(&app, &["user:sso", EMAIL, "--email=new@example.com"]).await;
     assert_eq!(code, 0, "{json}");
     assert_eq!(json["data"]["sessions_ended"], false);
     assert_eq!(json["data"]["tokens_ended"], 0);
     assert_eq!(json["data"]["tokens_kept"], 1);
+    assert_eq!(json["data"]["password_kept"], true);
+    assert_eq!(json["data"]["two_factor_ended"], false);
+    assert_eq!(json["data"]["two_factor_kept"], true);
+    assert_eq!(json["data"]["warning"], Value::Null);
 
     app.get("/settings/profile")
         .with_cookies_from(&session)

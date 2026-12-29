@@ -17,8 +17,8 @@ use laravel::db;
 use laravel::hash::{self, Password, PasswordHash};
 use laravel::model::{create, update};
 
-use crate::actions::device_authorizations;
 use crate::actions::invitations::{self, HashedJoiner};
+use crate::actions::{device_authorizations, two_factor};
 use crate::config::sso::Sso;
 use crate::models::{Organization, OrganizationInvitation, OrganizationUser, Role, User, UserId, UserIdentity};
 use crate::services::sso::{Failure, claims};
@@ -202,10 +202,17 @@ pub struct Relinked {
     pub user: User,
     pub identity_removed: bool,
     pub email_changed: bool,
-    /// The email was not verified before, so the sessions, the tokens and the device logins ended.
-    pub access_ended: bool,
-    /// The API tokens that ended, or that stay when `access_ended` is false.
-    pub tokens: u64,
+    pub access: Access,
+}
+
+/// What occurred with the sessions, the device logins and the API tokens of the user.
+#[derive(Debug, Clone, Copy)]
+pub enum Access {
+    /// Mothtrap verified the email before.
+    Kept { tokens: u64 },
+    /// Mothtrap did not verify the email before. `two_factor` is true when two-factor
+    /// authentication was on and is now off.
+    Ended { tokens: u64, two_factor: bool },
 }
 
 /// Lets the next login of the person link to `user_id` again: the user loses the identity of the
@@ -236,7 +243,7 @@ pub async fn let_link_again(
             _ => user.email.clone(),
         };
         let email_changed = email != user.email;
-        let access_ended = user.email_verified_at.is_none();
+        let was_verified = user.email_verified_at.is_some();
         let verified_at = user
             .email_verified_at
             .filter(|_| !email_changed)
@@ -251,28 +258,32 @@ pub async fn let_link_again(
             .filter(UserIdentity::user_id.eq(user_id) & UserIdentity::issuer.eq(&issuer))
             .delete()
             .await?;
-        let tokens = if access_ended {
-            end_access(&mut user, &unknown).await?
+        let access = if was_verified {
+            Access::Kept {
+                tokens: api_tokens::of_user(user_id).await?.len() as u64,
+            }
         } else {
-            api_tokens::of_user(user_id).await?.len() as u64
+            end_access(&mut user, &unknown).await?
         };
 
         Ok(Some(Relinked {
             user,
             identity_removed: removed > 0,
             email_changed,
-            access_ended,
-            tokens,
+            access,
         }))
     })
     .await
 }
 
-/// Ends each session, remember cookie, API token and device login of the user. Returns the number of
-/// API tokens. A session stops when the stored hash of the password changes, with each session
-/// driver. An instance owner keeps the password for an emergency, so only the text of the hash
-/// changes: `$2y$` and `$2b$` name the same bcrypt.
-async fn end_access(user: &mut User, unknown: &PasswordHash) -> laravel::Result<u64> {
+/// Ends each session, remember cookie, API token and device login of the user. A session stops when
+/// the stored hash of the password changes, with each session driver. An instance owner keeps the
+/// password for an emergency, so only the text of the hash changes: `$2y$` and `$2b$` name the same
+/// bcrypt.
+///
+/// Each other user also loses two-factor authentication. The wrong person can have turned it on, and a
+/// session that waits for the code has no hash of the password that can stop it.
+async fn end_access(user: &mut User, unknown: &PasswordHash) -> laravel::Result<Access> {
     let password = if user.is_owner {
         same_password(&user.password)
     } else {
@@ -284,9 +295,16 @@ async fn end_access(user: &mut User, unknown: &PasswordHash) -> laravel::Result<
         remember_token: None::<RememberToken>,
     })
     .await?;
+    let two_factor = !user.is_owner && user.has_enabled_two_factor_authentication();
+    if !user.is_owner {
+        two_factor::disable(user).await?;
+    }
     device_authorizations::deny_all_of_user(user.id).await?;
 
-    api_tokens::revoke_all_of_user(user.id).await
+    Ok(Access::Ended {
+        tokens: api_tokens::revoke_all_of_user(user.id).await?,
+        two_factor,
+    })
 }
 
 /// Another text of the same bcrypt hash.

@@ -5,7 +5,8 @@
 use laravel::console::{Console, command};
 use serde_json::{Value, json};
 
-use crate::actions::{sso_login, two_factor};
+use crate::actions::sso_login::{self, Access};
+use crate::actions::two_factor;
 use crate::config::sso::Setup;
 use crate::console::envelope::{EXIT_BAD_INPUT, EXIT_CONFLICT, EXIT_OK, Output};
 use crate::console::projects::text;
@@ -213,11 +214,26 @@ pub async fn user_sso(
     };
 
     let described = users::describe(std::slice::from_ref(&changed.user)).await?.remove(0);
-    let (tokens_ended, tokens_kept) = if changed.access_ended {
-        (changed.tokens, 0)
-    } else {
-        (0, changed.tokens)
+    let (access_ended, tokens, two_factor_ended) = match changed.access {
+        Access::Kept { tokens } => (false, tokens, false),
+        Access::Ended { tokens, two_factor } => (true, tokens, two_factor),
     };
+
+    let two_factor_kept = changed.user.has_enabled_two_factor_authentication();
+    let password_kept = !access_ended || changed.user.is_owner;
+    let warning = (access_ended && changed.user.is_owner).then(|| {
+        let email = &changed.user.email;
+
+        if two_factor_kept {
+            format!(
+                "The password and two-factor authentication of this instance owner stay. A person who knows the password can still log in. To change the password and to turn off two-factor authentication, run mothtrap user:password {email} --reset-two-factor."
+            )
+        } else {
+            format!(
+                "The password of this instance owner stays. A person who knows the password can still log in. To change the password, run mothtrap user:password {email}."
+            )
+        }
+    });
 
     if !output.wants_json() {
         output.note(format!(
@@ -235,18 +251,26 @@ pub async fn user_sso(
         } else {
             "  The user had no identity of this provider."
         });
-        let tokens = match changed.tokens {
+        let token_count = match tokens {
             1 => "1 API token".to_owned(),
             count => format!("{count} API tokens"),
         };
-        output.line(if changed.access_ended {
-            format!("  Mothtrap did not verify the email before. The sessions, the device logins and {tokens} ended.")
+        output.line(if access_ended {
+            format!(
+                "  Mothtrap did not verify the email before. The sessions, the device logins and {token_count} ended."
+            )
         } else {
-            format!("  The sessions and {tokens} of the user stay.")
+            format!("  The sessions and {token_count} of the user stay.")
         });
+        if two_factor_ended {
+            output.line("  Two-factor authentication is off. The user can turn it on again in the settings.");
+        }
         output.line(
             "  The email counts as verified now. Make sure that this account belongs to the person with this email.",
         );
+        if let Some(warning) = &warning {
+            output.warn(warning);
+        }
     }
 
     output.ok(&json!({
@@ -260,8 +284,12 @@ pub async fn user_sso(
         "issuer": issuer,
         "identity_removed": changed.identity_removed,
         "email_changed": changed.email_changed,
-        "sessions_ended": changed.access_ended,
-        "tokens_ended": tokens_ended,
-        "tokens_kept": tokens_kept,
+        "sessions_ended": access_ended,
+        "tokens_ended": if access_ended { tokens } else { 0 },
+        "tokens_kept": if access_ended { 0 } else { tokens },
+        "password_kept": password_kept,
+        "two_factor_ended": two_factor_ended,
+        "two_factor_kept": two_factor_kept,
+        "warning": warning,
     }))
 }

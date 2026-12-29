@@ -1267,7 +1267,7 @@ Each command accepts `--json` for scripts and agents. With `--json`, stdout hold
 | `setup-url` | Shows the setup URL again. |
 | `user:list` | Lists the users. |
 | `user:password` | Makes a one-time link that sets a new password for a user, with no email. `--reset-two-factor` also turns off two-factor authentication. |
-| `user:sso` | Lets a user link to the identity provider again at the next login, and sets the email as verified. `--email` also changes the email. If Mothtrap did not verify the email before, the command also ends the sessions and the API tokens of the user. Read [Single sign-on](docs/sso.md#repair-the-login-of-one-person). |
+| `user:sso` | Lets a user link to the identity provider again at the next login, and sets the email as verified. `--email` also changes the email. If Mothtrap did not verify the email before, the command also ends the sessions and the API tokens of the user, and turns off two-factor authentication. An instance owner keeps the password and two-factor authentication. Read [Single sign-on](docs/sso.md#repair-the-login-of-one-person). |
 | `project:create` | Creates a project and prints its Mothtrap URL, server key and browser key. The server key shows only here, one time. `project:list` and `project:keys` show the projects and their keys. |
 | `events:prune` | Removes the events that are older than the retention of each project. The scheduler runs it. |
 | `source-maps:prune` | Removes the source maps of old builds that nothing used in the retention of their project (90 days or more), and the files that no map names. `--dry-run` only counts. The scheduler runs it. |
