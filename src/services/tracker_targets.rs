@@ -1,13 +1,13 @@
 //! Whether Mothtrap can create a ticket in a tracker that the organization connected with a key,
-//! and where the ticket goes: Linear and Shortcut. GitHub has its own rules, because it uses an
+//! and where the ticket goes: Linear, Shortcut and Jira. GitHub has its own rules, because it uses an
 //! app and the repository of the project (`issue_tickets::GithubTarget`).
 
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::models::{
-    LinearConfig, LinearSettings, LinearTeam, OrganizationId, OrganizationIntegration, ShortcutConfig,
-    ShortcutSettings, ShortcutTeam, TicketProvider,
+    JiraConfig, JiraIssueType, JiraProject, JiraSettings, LinearConfig, LinearSettings, LinearTeam, OrganizationId,
+    OrganizationIntegration, ShortcutConfig, ShortcutSettings, ShortcutTeam, TicketProvider,
 };
 
 /// The state of a tracker for the organization.
@@ -17,9 +17,11 @@ pub enum TrackerTarget<T> {
         integration: Box<OrganizationIntegration>,
         destination: T,
     },
-    /// The tracker is connected, but Mothtrap cannot use it: the tracker refused the key, `APP_KEY`
-    /// cannot read it, or the connection has no team. Only an admin can repair it.
+    /// The tracker is connected, but Mothtrap cannot use the key: the tracker refused it, or `APP_KEY`
+    /// cannot read it. Only an admin can repair it.
     Broken { reason: String },
+    /// The key works, but the connection has no place for a new ticket. Only an admin can pick one.
+    Unfinished { reason: String },
     /// The organization has no connection to the tracker.
     NotConnected,
 }
@@ -35,6 +37,13 @@ pub struct ShortcutDestination {
     pub api_token: String,
     pub team: Option<ShortcutTeam>,
     pub workflow_state_id: i64,
+}
+
+/// The account, the project and the type of a new Jira issue.
+pub struct JiraDestination {
+    pub config: JiraConfig,
+    pub project: JiraProject,
+    pub issue_type: JiraIssueType,
 }
 
 /// The state of Linear for the organization.
@@ -75,6 +84,23 @@ pub async fn shortcut(organization_id: OrganizationId) -> laravel::Result<Tracke
     .await
 }
 
+/// The state of Jira for the organization.
+pub async fn jira(organization_id: OrganizationId) -> laravel::Result<TrackerTarget<JiraDestination>> {
+    load(organization_id, TicketProvider::Jira, |config: JiraConfig, row| {
+        let settings: JiraSettings = row.read_settings();
+        let (project, issue_type) = settings
+            .destination()
+            .ok_or("Pick a Jira project on the Integrations page.")?;
+
+        Ok(JiraDestination {
+            config,
+            project: project.clone(),
+            issue_type: issue_type.clone(),
+        })
+    })
+    .await
+}
+
 async fn load<C: DeserializeOwned, T>(
     organization_id: OrganizationId,
     provider: TicketProvider,
@@ -102,7 +128,7 @@ async fn load<C: DeserializeOwned, T>(
             integration: Box::new(row),
             destination,
         },
-        Err(reason) => TrackerTarget::Broken {
+        Err(reason) => TrackerTarget::Unfinished {
             reason: reason.to_owned(),
         },
     })
@@ -117,23 +143,30 @@ impl<T> TrackerTarget<T> {
         can_connect: bool,
         target: impl FnOnce(&T) -> String,
     ) -> Option<Value> {
-        match self {
-            Self::Ready { destination, .. } => Some(json!({
+        let (label, reason) = match self {
+            Self::Ready { destination, .. } => {
+                return Some(json!({
+                    "provider": provider.as_str(),
+                    "label": provider.label(),
+                    "target": target(destination),
+                    "available": true,
+                    "reason": null,
+                }));
+            }
+            Self::Broken { reason } => (format!("Reconnect {}", provider.name()), reason),
+            Self::Unfinished { reason } => (format!("Finish the {} setup", provider.name()), reason),
+            Self::NotConnected => return None,
+        };
+
+        can_connect.then(|| {
+            json!({
                 "provider": provider.as_str(),
-                "label": provider.label(),
-                "target": target(destination),
-                "available": true,
-                "reason": null,
-            })),
-            Self::Broken { reason } if can_connect => Some(json!({
-                "provider": provider.as_str(),
-                "label": format!("Reconnect {}", provider.name()),
+                "label": label,
                 "target": null,
                 "available": false,
                 "reason": reason,
-            })),
-            Self::Broken { .. } | Self::NotConnected => None,
-        }
+            })
+        })
     }
 }
 
@@ -148,4 +181,13 @@ pub fn shortcut_label(destination: &ShortcutDestination) -> String {
         .team
         .as_ref()
         .map_or_else(|| "No team".to_owned(), |team| team.name.clone())
+}
+
+/// The text of a Jira project and type in the menu, for example "Shop (SHOP), Bug".
+pub fn jira_label(destination: &JiraDestination) -> String {
+    let JiraDestination {
+        project, issue_type, ..
+    } = destination;
+
+    format!("{} ({}), {}", project.name, project.key, issue_type.name)
 }

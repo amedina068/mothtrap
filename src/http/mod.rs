@@ -31,14 +31,11 @@ pub fn toast_error(message: impl Into<String>) -> laravel::Result<()> {
     laravel::inertia::flash("toast", json!({ "type": "error", "message": message.into() }))
 }
 
-/// The most characters of a key that goes into an HTTP header.
-const MAX_HEADER_SECRET_CHARS: usize = 200;
-
 /// The text of a form is not a key that an HTTP header can hold.
 struct BadHeaderSecret;
 
 /// The trimmed key of a tracker, or `None` for an empty text. A key must be one line of printable
-/// ASCII, because it goes into an HTTP header.
+/// ASCII, because it goes into an HTTP header. The rule of the form limits its length.
 fn header_secret(text: Option<&str>) -> Result<Option<String>, BadHeaderSecret> {
     let key = text.map(str::trim).unwrap_or_default();
 
@@ -46,7 +43,7 @@ fn header_secret(text: Option<&str>) -> Result<Option<String>, BadHeaderSecret> 
         return Ok(None);
     }
 
-    if key.len() > MAX_HEADER_SECRET_CHARS || !key.bytes().all(|byte| byte.is_ascii_graphic()) {
+    if !key.bytes().all(|byte| byte.is_ascii_graphic()) {
         return Err(BadHeaderSecret);
     }
 

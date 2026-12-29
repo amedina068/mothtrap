@@ -82,5 +82,6 @@ To reconnect Shortcut:
 ## See also
 
 - [Linear](linear.md): Linear tickets.
+- [Jira](jira.md): Jira issues.
 - [GitHub](github.md): code links, suspect commits, GitHub tickets and resolve by commit.
 - [SECURITY.md](../../SECURITY.md): how Mothtrap stores the token.

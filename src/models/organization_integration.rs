@@ -10,11 +10,11 @@ use serde_json::Value;
 
 use crate::models::{OrganizationId, TicketProvider, UserId};
 
-/// A tracker that an organization connected with a key: Linear or Shortcut. An organization has one
+/// A tracker that an organization connected with a key: Linear, Shortcut or Jira. An organization has one
 /// row for each provider.
 ///
-/// `config` holds the encrypted JSON of [`LinearConfig`] or [`ShortcutConfig`] (`APP_KEY`, the format
-/// of `laravel::crypt::encrypt`). The column stays a plain text field, so a lost `APP_KEY` does not
+/// `config` holds the encrypted JSON of [`LinearConfig`], [`ShortcutConfig`] or [`JiraConfig`]
+/// (`APP_KEY`, the format of `laravel::crypt::encrypt`). The column stays a plain text field, so a lost `APP_KEY` does not
 /// stop the load of the row: [`OrganizationIntegration::read_config`] then gives an error, and the
 /// Integrations page asks for the key again. Never send the column or its plain text in a prop, a
 /// log or an MCP answer.
@@ -28,7 +28,7 @@ pub struct OrganizationIntegration {
     pub config: String,
     /// The name of the workspace in the tracker.
     pub display_name: String,
-    /// The settings of the provider: [`LinearSettings`] or [`ShortcutSettings`].
+    /// The settings of the provider: [`LinearSettings`], [`ShortcutSettings`] or [`JiraSettings`].
     #[default]
     pub settings: Json<Value>,
     /// Why the last call failed, for example "Linear refused the key (401).".
@@ -130,6 +130,71 @@ impl ShortcutSettings {
         let id = self.default_team_id.as_deref()?;
 
         self.teams.iter().find(|team| team.id == id)
+    }
+}
+
+/// The site and the account of a Jira connection. `Debug` shows no value. The email is here and not in
+/// the settings, because each member can read the settings.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JiraConfig {
+    /// The host of the site, for example `acme.atlassian.net`.
+    pub site: String,
+    pub email: String,
+    pub api_token: String,
+}
+
+impl fmt::Debug for JiraConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("JiraConfig([redacted])")
+    }
+}
+
+/// One project of a Jira site.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JiraProject {
+    pub id: String,
+    /// For example `SHOP`.
+    pub key: String,
+    pub name: String,
+}
+
+/// One issue type of a Jira project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JiraIssueType {
+    pub id: String,
+    pub name: String,
+}
+
+/// The settings of a Jira connection. They hold no secret.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct JiraSettings {
+    /// The host of the site.
+    pub site: String,
+    /// The name of the person who made the token. Jira shows this person as the reporter of each
+    /// issue.
+    pub member_name: String,
+    /// The last 4 characters of the token.
+    pub token_last4: String,
+    /// The project of a new issue. `None` until an admin picks one.
+    pub project_id: Option<String>,
+    /// The projects where the account can create an issue, at the last check of the token.
+    pub projects: Vec<JiraProject>,
+    /// The type of a new issue.
+    pub issue_type_id: Option<String>,
+    /// The types of the project.
+    pub issue_types: Vec<JiraIssueType>,
+}
+
+impl JiraSettings {
+    /// The project and the type of a new issue, when an admin picked them.
+    pub fn destination(&self) -> Option<(&JiraProject, &JiraIssueType)> {
+        let project_id = self.project_id.as_deref()?;
+        let issue_type_id = self.issue_type_id.as_deref()?;
+        let project = self.projects.iter().find(|project| project.id == project_id)?;
+        let issue_type = self.issue_types.iter().find(|kind| kind.id == issue_type_id)?;
+
+        Some((project, issue_type))
     }
 }
 

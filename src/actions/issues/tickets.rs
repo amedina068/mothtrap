@@ -12,6 +12,7 @@ use serde_json::json;
 
 use crate::actions::tracker_connection;
 use crate::integrations::github::{self, tickets};
+use crate::integrations::jira::{self, client::JiraError};
 use crate::integrations::linear::{self, client::LinearError};
 use crate::integrations::shortcut::{self, client::NewStory, client::ShortcutError};
 use crate::models::{
@@ -19,15 +20,14 @@ use crate::models::{
     TicketProvider, User,
 };
 use crate::services::issue_tickets::{GithubTarget, NOT_CONNECTED};
-use crate::services::tracker_targets::{self, LinearDestination, ShortcutDestination, TrackerTarget};
+use crate::services::tracker_targets::{self, JiraDestination, LinearDestination, ShortcutDestination, TrackerTarget};
 use crate::services::{app_url, short_ids};
 use crate::support::{transaction, utc};
 
 use super::change_state::{self, ActivityRow};
 
 pub const ALREADY_LINKED: &str = "This ticket is already linked to the issue.";
-pub const BAD_URL: &str =
-    "Paste the URL of a ticket in GitHub, Linear or Shortcut, for example https://github.com/acme/shop/issues/57.";
+pub const BAD_URL: &str = "Paste the URL of a ticket in GitHub, Linear, Shortcut or Jira, for example https://github.com/acme/shop/issues/57.";
 
 /// A ticket before it is saved.
 struct NewTicket {
@@ -55,6 +55,7 @@ pub async fn create(
         TicketProvider::Github => create_github(project, issue_id, title, body).await?,
         TicketProvider::Linear => create_linear(project, issue_id, title, body).await?,
         TicketProvider::Shortcut => create_shortcut(project, issue_id, title, body).await?,
+        TicketProvider::Jira => create_jira(project, issue_id, title, body).await?,
     };
 
     save(project, issue_id, actor, ticket, ActivityKind::TicketCreated).await
@@ -80,6 +81,15 @@ pub async fn link(project: &Project, issue_id: IssueId, actor: &User, url: &str)
             external_key: story.external_key(),
             url: story.url(),
             title: story.external_key(),
+            linked: true,
+        }
+    } else if let Some(issue) = jira::tickets::parse_url(url) {
+        NewTicket {
+            provider: TicketProvider::Jira,
+            external_id: issue.external_id(),
+            external_key: issue.external_key(),
+            url: issue.url(),
+            title: issue.external_key(),
             linked: true,
         }
     } else if let Some(issue) = tickets::parse_url(url, &github::allowed_web_urls().await?) {
@@ -254,6 +264,56 @@ async fn create_shortcut(project: &Project, issue_id: IssueId, title: &str, body
     })
 }
 
+/// Creates the issue in the project of the settings, then adds the link back to the Mothtrap issue. A
+/// failed link back keeps the ticket, because the issue exists in Jira.
+async fn create_jira(project: &Project, issue_id: IssueId, title: &str, body: &str) -> laravel::Result<NewTicket> {
+    let target = tracker_targets::jira(project.organization_id).await?;
+    let (mut integration, destination) = ready(target, TicketProvider::Jira)?;
+    let config = &destination.config;
+    let JiraDestination {
+        project: jira_project,
+        issue_type,
+        ..
+    } = &destination;
+    let new_issue = jira::client::NewIssue {
+        project_id: &jira_project.id,
+        issue_type_id: &issue_type.id,
+        summary: title,
+        body,
+    };
+
+    let created = match jira::client::create_issue(config, new_issue).await {
+        Ok(created) => created,
+        Err(error) => {
+            // The reason of Jira can hold a value of the form, so the log has the kind only.
+            tracing::info!(provider = "jira", project = %project.id, issue = %issue_id, "The ticket was not created.");
+
+            if error == JiraError::Unauthorized {
+                tracker_connection::mark_refused(&mut integration, TicketProvider::Jira).await?;
+            }
+
+            invalid!(provider => jira::tickets::error_text(&error));
+        }
+    };
+    let Some(issue) = jira::tickets::IssueRef::from_key(&config.site, &created.key) else {
+        invalid!(provider => jira::tickets::error_text(&JiraError::BadAnswer));
+    };
+    let (key, url) = (issue.external_key(), back_url(project, issue_id));
+
+    if let Err(error) = jira::client::link_url(config, &key, &url, &short_ids::format(issue_id)).await {
+        tracing::info!(provider = "jira", project = %project.id, issue = %issue_id, error = ?error, "The link back to Mothtrap was not added.");
+    }
+
+    Ok(NewTicket {
+        provider: TicketProvider::Jira,
+        external_id: issue.external_id(),
+        external_key: key,
+        url: issue.url(),
+        title: title.to_owned(),
+        linked: false,
+    })
+}
+
 /// The connection and the destination, or a validation error on `provider`.
 fn ready<T>(target: TrackerTarget<T>, provider: TicketProvider) -> laravel::Result<(Box<OrganizationIntegration>, T)> {
     let name = provider.name();
@@ -265,6 +325,9 @@ fn ready<T>(target: TrackerTarget<T>, provider: TicketProvider) -> laravel::Resu
         } => Ok((integration, destination)),
         TrackerTarget::Broken { .. } => {
             invalid!(provider => format!("{name} is not ready. Ask an admin to reconnect {name} on the Integrations page."))
+        }
+        TrackerTarget::Unfinished { .. } => {
+            invalid!(provider => format!("{name} is not ready. Ask an admin to finish the {name} setup on the Integrations page."))
         }
         TrackerTarget::NotConnected => invalid!(provider => NOT_CONNECTED),
     }

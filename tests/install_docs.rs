@@ -194,6 +194,7 @@ fn the_readme_links_the_guides_and_plans_no_shipped_feature() {
     assert!(README.contains("(docs/integrations/github.md)"));
     assert!(README.contains("(docs/integrations/linear.md)"));
     assert!(README.contains("(docs/integrations/shortcut.md)"));
+    assert!(README.contains("(docs/integrations/jira.md)"));
 
     let planned = README
         .split("### Planned")
