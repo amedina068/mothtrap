@@ -504,7 +504,7 @@ The scrubber runs after the normalization and before the worker writes the event
    - The token of a Telegram bot: 8 to 12 digits, `:AA`, and 33 characters.
    - A Mothtrap key: `mts_`, `mtp_`, `rbs_` or `rbp_` and 32 hex characters.
    - A known form of a token: `AKIA…`, `ASIA…`, `sk_live_…`, `sk_test_…`, `rk_live_…`, `rk_test_…`, `whsec_…`, `ghp_…` and the other `gh?_` forms, `github_pat_…`, `glpat-…`, `xox?-…`, `xapp-…`, `sk-…`, `AIza…`, and the `base64:…` key of a Laravel app.
-   - The body of a private key between `-----BEGIN … PRIVATE KEY-----` and `-----END`.
+   - The body of a private key between `-----BEGIN … PRIVATE KEY-----` and `-----END`. An encrypted key and a PGP key have lines such as `DEK-Info:` before the body. If there is no END line, for example because a size limit cut the text, the text from the start line to the end becomes `[Filtered]`. This also applies when each line of the key has other text before it, for example the time of a log. A text about the start line stays.
    - A JSON Web Token: `eyJ…`, a dot, `eyJ…`, a dot, and the signature.
    - A token after `Bearer` with 8 or more characters and at least one digit or symbol. `Bearer authentication` stays. The value after `Basic` when it decodes to `user:password`.
    - A bcrypt hash (`$2y$10$…`) and an Argon2 hash (`$argon2id$…`).

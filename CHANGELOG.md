@@ -49,6 +49,10 @@ The upgrade adds one migration. It adds the empty table `user_identities` and ch
 - A person can no longer get a new email address marked as verified without opening its link. This was possible when the link of the old address was open at the same time as the change of the email. It gave no access to another account.
 - The profile page refuses the email of another user also when only the capital letters are different.
 
+### Security
+
+- **An encrypted private key and a PGP private key with no END line are now filtered.** Such a key has lines such as `DEK-Info:` or `Version:` before the body. When the END line was missing, for example because a size limit cut the text, v0.13.0 and older versions stored the key. A key that a limit cut after its first characters is now filtered too. The same applies to a key whose lines have a log prefix, a quote or a `>`. The upgrade does not change the events that are already stored. If an event shows a private key, delete its issue and replace the key.
+
 ## [0.13.0] - 2026-12-28
 
 The upgrade adds one migration. It adds the empty tables `alert_incidents` and `alert_incident_closes`, and changes no old row. Back up the `/data` volume first. Read [From v0.12 to v0.13](docs/UPGRADING.md#from-v012-to-v013) before the upgrade.
