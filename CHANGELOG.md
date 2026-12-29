@@ -6,7 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-The next upgrade adds one migration. It adds the column `projects.is_restricted` and the empty table `project_team`, and changes no old row.
+## [0.15.0] - 2026-12-29
+
+Mothtrap v0.15.0 adds access to projects by team, so you can limit a project to some members. A member can create a ticket in Shortcut or in Jira from an issue. Mothtrap now stores each different error that Googlebot finds. Before, it stored the first one and dropped the others as duplicates.
+
+Back up the `/data` volume first. Read [From v0.14 to v0.15](docs/UPGRADING.md#from-v014-to-v015) before the upgrade. The upgrade adds one migration. It adds the column `projects.is_restricted` and the empty table `project_team`, and changes no old row.
 
 ### Added
 
@@ -1366,7 +1370,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/amedina068/mothtrap/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/amedina068/mothtrap/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/amedina068/mothtrap/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/amedina068/mothtrap/compare/v0.11.0...v0.12.0
