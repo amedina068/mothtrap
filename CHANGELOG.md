@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-29
+
+Mothtrap v0.15.1 corrects small faults in the ingest, the accounts and the dashboard. It has no migration and no new variable. Back up the `/data` volume before the upgrade.
+
 ### Fixed
 
 - **An event with the smallest 64-bit number.** The number `-9223372036854775808` under a key such as `password_policy` stopped the worker job of the event, so Mothtrap did not store the event. Now the filter reads the number and Mothtrap stores the event.
@@ -1380,7 +1384,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.15.1...HEAD
+[0.15.1]: https://github.com/amedina068/mothtrap/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/amedina068/mothtrap/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/amedina068/mothtrap/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/amedina068/mothtrap/compare/v0.12.0...v0.13.0
