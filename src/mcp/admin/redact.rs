@@ -1,8 +1,9 @@
 //! Removes secrets from text that an instance-admin tool returns, as `RedactsSecrets` in the PHP
 //! app: bearer tokens, Sanctum token values, `base64:` keys, AWS access key ids, Telegram bot
 //! tokens, Sentry DSN keys, the values of `password`, `token`, `secret`, `signature`, `sig` and `key`
-//! parameters, private keys, and the values of the secret settings (`APP_KEY`, the passwords of
-//! the database and mail, and the client secret of single sign-on).
+//! parameters, private keys, and the values of the secret settings (`config::secrets`).
+
+use crate::config::secrets::SecretValues;
 
 const REDACTED: &str = "[redacted]";
 
@@ -22,7 +23,12 @@ const SECRET_NAMES: [&str; 10] = [
 ];
 
 pub fn redact(text: &str) -> String {
-    let text = bearer(text);
+    let config = laravel::config();
+    let secrets = config.section::<SecretValues>();
+    // A pattern stops at a separator, so it can cut such a value in two. These values go first.
+    let with_separator = secrets.iter().filter(|value| !value.bytes().all(is_word));
+    let text = hide(text, with_separator);
+    let text = bearer(&text);
     let text = sanctum(&text);
     let text = prefixed(
         &text,
@@ -36,28 +42,11 @@ pub fn redact(text: &str) -> String {
     let text = parameters(&text);
     let text = private_keys(&text);
 
-    secret_values()
-        .iter()
-        .fold(text, |text, secret| text.replace(secret.as_str(), REDACTED))
+    hide(&text, secrets.iter())
 }
 
-/// The values of the secret settings with at least 6 characters.
-fn secret_values() -> Vec<String> {
-    let mut values = vec![crate::support::crypto::app_key()];
-
-    for name in [
-        "DB_PASSWORD",
-        "REDIS_PASSWORD",
-        "MAIL_PASSWORD",
-        "AWS_SECRET_ACCESS_KEY",
-        "OIDC_CLIENT_SECRET",
-    ] {
-        values.push(std::env::var(name).unwrap_or_default());
-    }
-
-    values.retain(|value| value.len() >= 6);
-
-    values
+fn hide<'a>(text: &str, values: impl Iterator<Item = &'a str>) -> String {
+    values.fold(text.to_owned(), |text, value| text.replace(value, REDACTED))
 }
 
 /// `Bearer <token>` keeps the word and loses the token.

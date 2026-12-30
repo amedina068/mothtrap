@@ -19,7 +19,7 @@ name = "app"
 members = ["crates/ingest-core"]
 
 [workspace.package]
-version = "0.15.1"
+version = "0.15.2"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -125,6 +125,8 @@ ipnet = "2.12"
 # framework uses aws-lc-rs.
 ring = "0.17.14"
 mimalloc = "0.1"
+# The decoded password of DATABASE_URL. The version that `url` already uses.
+percent-encoding = "2"
 # The webhook client of the alerts: no proxy, no redirect, and the connection pinned to the checked addresses.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 qrcode = { version = "0.15", default-features = false }

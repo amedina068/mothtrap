@@ -2096,7 +2096,7 @@ dependencies = [
 
 [[package]]
 name = "ingest-core"
-version = "0.15.1"
+version = "0.15.2"
 dependencies = [
  "boon",
  "chrono",
@@ -3145,7 +3145,7 @@ dependencies = [
 
 [[package]]
 name = "mothtrap"
-version = "0.15.1"
+version = "0.15.2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -3165,6 +3165,7 @@ dependencies = [
  "ipnet",
  "laravel-rust",
  "mimalloc",
+ "percent-encoding",
  "qrcode 0.15.0",
  "reqwest",
  "ring",

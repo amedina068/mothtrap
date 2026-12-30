@@ -430,8 +430,8 @@ jobs:
         run: scripts/test-upgrade.sh --from-rust v0.8.0 mothtrap:ci
 
       # The last release. Change this tag after each release.
-      - name: Test the upgrade from v0.15.0
-        run: scripts/test-upgrade.sh --from-rust v0.15.0 mothtrap:ci
+      - name: Test the upgrade from v0.15.1
+        run: scripts/test-upgrade.sh --from-rust v0.15.1 mothtrap:ci
 
       - name: Build the binary stage (arm64, no QEMU)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

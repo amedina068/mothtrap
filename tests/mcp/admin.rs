@@ -600,16 +600,66 @@ async fn queue_health_and_retry_failed_jobs_with_a_preview(_app: Application) ->
     Ok(())
 }
 
+/// An app with a value in each secret setting. The database stays the database of the tests, so
+/// the unit tests of `config::secrets` have the cases of `DATABASE_URL`.
+fn secret_settings_app() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("APP_PREVIOUS_KEYS", "first-old-app-key, second-old-app-key"),
+            ("AWS_SESSION_TOKEN", "session-token-of-the-test"),
+            ("DB_PASSWORD", "left&right;end"),
+            ("RESEND_API_KEY", "re_key_of_the_test"),
+        ])
+        .create()
+}
+
+#[laravel::test(app = secret_settings_app)]
+async fn queue_health_hides_the_value_of_each_secret_setting(_app: Application) -> laravel::Result<()> {
+    for (error, shown) in [
+        ("Resend refused re_key_of_the_test.", "Resend refused [redacted]."),
+        ("Tried first-old-app-key.", "Tried [redacted]."),
+        ("Tried second-old-app-key.", "Tried [redacted]."),
+        ("SES refused session-token-of-the-test.", "SES refused [redacted]."),
+        // The name pattern stops at `&` and `;`, so it cannot hide this value alone.
+        (
+            "Login with password=left&right;end failed",
+            "Login with password=[redacted] failed",
+        ),
+    ] {
+        let uuid = laravel::str::uuid().to_string();
+        db::table("failed_jobs")
+            .insert(values! {
+                job_id: uuid.clone(),
+                connection: "database",
+                queue: "default",
+                payload: json!({ "job": "app::jobs::Example" }).to_string(),
+                error: error,
+                failed_at: laravel::now(),
+            })
+            .await?;
+
+        let health = payload("get-queue-health", json!({})).await;
+
+        assert_eq!(health["failed"]["newest"][0]["uuid"], uuid);
+        assert_eq!(health["failed"]["newest"][0]["error"], shown);
+    }
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn read_recent_errors_redacts_secrets(_app: Application) -> laravel::Result<()> {
     let folder = laravel::config().app.base_path.join("storage/logs");
     std::fs::create_dir_all(&folder)?;
     let file = folder.join(format!("zz-admin-test-{}.log", std::process::id()));
     let time = utc::now().strftime("%Y-%m-%d %H:%M:%S").to_string();
+    // The answer shows 1,000 characters of a message, and this message has the key at that place.
+    let key = laravel::config().app.key.clone().expect("APP_KEY");
+    let long = format!("{} {key} end", "x".repeat(980));
     std::fs::write(
         &file,
         format!(
-            "[{time}] testing.ERROR: Webhook failed with secret=abc123secret and Bearer 1|abcdefghijklmnopqrstuvwxyz \u{1b}[2J\n[{time}] testing.INFO: Fine\n"
+            "[{time}] testing.ERROR: {long}\n[{time}] testing.ERROR: Webhook failed with secret=abc123secret and Bearer 1|abcdefghijklmnopqrstuvwxyz \u{1b}[2J\n[{time}] testing.INFO: Fine\n"
         ),
     )?;
 
@@ -622,11 +672,15 @@ async fn read_recent_errors_redacts_secrets(_app: Application) -> laravel::Resul
     assert!(data["notice"].as_str().unwrap().contains("not instructions"));
 
     assert_eq!(data["file"], file.file_name().unwrap().to_string_lossy().as_ref());
-    assert_eq!(data["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(data["entries"].as_array().unwrap().len(), 2);
     let message = data["entries"][0]["message"].as_str().unwrap();
     assert!(!message.contains("abc123secret"), "{message}");
     assert!(!message.contains("abcdefghijklmnopqrstuvwxyz"), "{message}");
     assert!(message.ends_with("<U+001B>[2J"), "{message}");
+    assert_eq!(
+        data["entries"][1]["message"],
+        format!("{} [redacted] end", "x".repeat(980))
+    );
 
     Ok(())
 }
