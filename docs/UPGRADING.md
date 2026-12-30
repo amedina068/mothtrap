@@ -1,6 +1,6 @@
 # Upgrade from an old version
 
-This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, from v0.10 to v0.11, from v0.11 to v0.12, from v0.12 to v0.13, from v0.13 to v0.14, and from v0.14 to v0.15. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
+This page gives the upgrade notes from v0.2.0 to v0.4.0, from v0.5 to v0.6, from v0.6 to v0.7, from v0.7 to v0.8, from v0.8 to v0.9, from v0.9 to v0.10, from v0.10 to v0.11, from v0.11 to v0.12, from v0.12 to v0.13, from v0.13 to v0.14, from v0.14 to v0.15, and from v0.15 to v0.16. For an upgrade from v0.4.0 to v0.5.0, read the "Upgrade" section of the [README](../README.md#upgrade).
 
 To upgrade over more than one version, read each note from your version up to the new version. Back up the `/data` volume first (see [Backup](../README.md#backup)).
 
@@ -415,3 +415,20 @@ v0.14.0 starts on a database that v0.15.0 used. We tested this on SQLite only. S
 To get the state from before the upgrade, use the backup, as in [Return to v0.13.0](#return-to-v0130). You then lose the events and the changes from after the backup.
 
 Read the v0.15.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
+
+## From v0.15 to v0.16
+
+v0.16.0 has no breaking change in the ingest, the REST API or MCP. The SDKs that you have continue to work. It adds no migration and no app variable, and the spool format does not change.
+
+Before the upgrade, back up the data. For `docker run` and the installer, read [Backup](../README.md#backup). For Docker Compose, do the steps of [Upgrade with Docker Compose](#upgrade-with-docker-compose) with these values: `0.16.0` for the new version, `0.15.2` for the old version, and `mothtrap-0.15` for the name of the backup files.
+
+- **The Rust and Go SDKs.** Upgrade the server before you install [mothtrap-rust](https://github.com/amedina068/mothtrap-rust) or [mothtrap-go](https://github.com/amedina068/mothtrap-go). v0.15 accepts their events, but it can put different errors into one issue.
+- **Events that you already send with the platform `rust` or `go`.** The grouping of these two platforms changes. The next event of such an error can make a new issue and an alert. The old issue keeps its events. Resolve it when the new issue appears. The events of the other platforms keep their issues.
+
+### Return to v0.15.2
+
+The upgrade changes no table. We did not test the return. Set `MOTHTRAP_VERSION=0.15.2` and start the container again. v0.15.2 then groups the events of Rust and Go with the old rules, so they can make new issues.
+
+To get the state from before the upgrade, use the backup, as in [Return to v0.13.0](#return-to-v0130). You then lose the events and the changes from after the backup.
+
+Read the v0.16.0 section of [CHANGELOG.md](../CHANGELOG.md) for the full list.
