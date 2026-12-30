@@ -1,7 +1,6 @@
-//! The webhook path of resolve by commit (`.council/github-integration/PLAN.md`, section 7.3, path
-//! A). The webhook handler reads the fix references of a `push` to the default branch, or of a
-//! pull request merged into the default branch, and queues this job. The job resolves each named
-//! issue "in the next release".
+//! The webhook path of resolve by commit. The webhook handler reads the fix references of a `push`
+//! to the default branch, or of a pull request merged into the default branch, and queues this job.
+//! The job resolves each named issue "in the next release".
 //!
 //! - The payload holds only the parsed commits: no secret and no webhook body.
 //! - The job checks the links again when it runs. Only a project whose link has the installation,

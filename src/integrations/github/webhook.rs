@@ -4,14 +4,14 @@
 //!   The handler checks it in constant time (`ring::hmac::verify`) before it parses the JSON.
 //! - `github_webhook_deliveries` keeps the `X-GitHub-Delivery` id of each delivery for 7 days. A
 //!   second delivery with the same id does nothing.
-//! - The events of v0.6 slice G3: `ping`, `installation`, `installation_repositories` and
+//! - The events of the installation: `ping`, `installation`, `installation_repositories` and
 //!   `repository`. A change touches only the rows of the installation that a Mothtrap
 //!   organization claimed. An installation that no organization claimed gets `202` and no other
 //!   action.
-//! - The events of slice G6 (resolve by commit, path A): a `push` to a branch, and a
-//!   `pull_request` that is `closed` with `merged = true`. The handler reads the fix references
-//!   and queues `ApplyCommitReferences` only when a repository link has the installation, the
-//!   repository id and the branch as its default branch. The job does the writes.
+//! - The events of resolve by commit: a `push` to a branch, and a `pull_request` that is `closed`
+//!   with `merged = true`. The handler reads the fix references and queues
+//!   `ApplyCommitReferences` only when a repository link has the installation, the repository id
+//!   and the branch as its default branch. The job does the writes.
 
 use laravel::db::{self, col, values};
 use laravel::model::update;

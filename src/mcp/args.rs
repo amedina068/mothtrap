@@ -73,13 +73,13 @@ impl<'a> Args<'a> {
         Self { map }
     }
 
-    /// Checks each argument against its rules. The error is all failed messages, joined with a
-    /// space.
     /// Checks the rules. The error is the `invalid_arguments` result of the tool.
     pub fn check(&self, rules: &[(&str, &[Rule])]) -> Result<(), ToolOutput> {
         self.validate(rules).map_err(|message| invalid_arguments(&message))
     }
 
+    /// Checks each argument against its rules. The error is all failed messages, joined with a
+    /// space.
     pub fn validate(&self, rules: &[(&str, &[Rule])]) -> Result<(), String> {
         self.validate_with(rules, &[])
     }

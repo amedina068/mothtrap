@@ -1,7 +1,6 @@
-//! The suspect commits of slice G4 (`.council/github-integration/PLAN.md`, section 6): the hook in
-//! the alert dispatcher, the job `FindSuspectCommits`, the card of the issue page, the refresh
-//! route and the `suspect_commits` field of the REST API and the MCP `get-issue` tool. Each GitHub
-//! call goes to the fake client.
+//! The suspect commits: the hook in the alert dispatcher, the job `FindSuspectCommits`, the card of
+//! the issue page, the refresh route and the `suspect_commits` field of the REST API and the MCP
+//! `get-issue` tool. Each GitHub call goes to the fake client.
 
 mod github_support;
 mod support;

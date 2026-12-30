@@ -19,7 +19,8 @@ pub const PREFIX: &str = "MOTHTRAP_";
 /// The prefix of the same variables before v0.5.0.
 pub const OLD_PREFIX: &str = "RUSTYBAR_";
 
-/// Each variable that the app and the scripts of its Docker image read. `install.sh` and the
+/// Each variable of the app and of the scripts of its Docker image that also works with its old
+/// `RUSTYBAR_*` name. A variable that is newer than v0.5.0 is not in this list. `install.sh` and the
 /// compose files read more names, and they do their own fallback.
 pub const NAMES: [&str; 20] = [
     // The app.

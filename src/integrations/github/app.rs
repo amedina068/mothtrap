@@ -1,5 +1,4 @@
-//! The manifest flow of the GitHub App and the calls of the install step
-//! (`.council/github-integration/PLAN.md`, sections 4.3 and 4.4).
+//! The manifest flow of the GitHub App and the calls of the install step.
 //!
 //! 1. The instance owner posts the manifest to GitHub. GitHub creates the app and sends the
 //!    browser back with a `code`.

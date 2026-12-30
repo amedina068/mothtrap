@@ -1,5 +1,4 @@
-//! The fix references in a commit message or a pull request. `.council/github-integration/PLAN.md`,
-//! section 7.2, gives the rules:
+//! The fix references in a commit message or a pull request. The rules:
 //!
 //! - A keyword, an optional `:`, then one or more references with `,` or `and` between them.
 //! - The keywords, in any case: `fix`, `fixes`, `fixed`, `close`, `closes`, `closed`, `resolve`,

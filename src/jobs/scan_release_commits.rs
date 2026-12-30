@@ -1,8 +1,7 @@
-//! The deploy scan of resolve by commit (`.council/github-integration/PLAN.md`, section 7.3, path
-//! B). The schedule finds each new deploy with a commit C. The job finds the commit P of the last
-//! deploy before it in the same environment, reads the commits between P and C with the GitHub
-//! compare call, and resolves each issue of the project that a commit message names in a fix
-//! reference, in the release of the deploy.
+//! The deploy scan of resolve by commit. The schedule finds each new deploy with a commit C. The
+//! job finds the commit P of the last deploy before it in the same environment, reads the commits
+//! between P and C with the GitHub compare call, and resolves each issue of the project that a
+//! commit message names in a fix reference, in the release of the deploy.
 //!
 //! - The ingest queues no job, so the schedule polls `deploys` and writes one
 //!   `deploy_commit_scans` row for each deploy with a commit. The row is the scan state, so the

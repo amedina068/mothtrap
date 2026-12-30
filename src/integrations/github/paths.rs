@@ -1,5 +1,4 @@
-//! The path in the repository of a stack frame. `.council/github-integration/PLAN.md`, section
-//! 5.2, gives the rules:
+//! The path in the repository of a stack frame. The rules:
 //!
 //! 1. Only an in-app frame gets a path.
 //! 2. A relative `filename` is the path.

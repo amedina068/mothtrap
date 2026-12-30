@@ -18,9 +18,9 @@ pub const SQLITE_JOURNAL_SIZE_LIMIT: &str = "PRAGMA journal_size_limit = 6710886
 /// them. An idle server commits about one time each second (the lock of the alert loop).
 pub const SQLITE_SYNCHRONOUS: &str = "PRAGMA synchronous = FULL";
 
-/// The `sqlite` and `pgsql` connections. Both read the `DB_*` variables that the Rust ingest also
-/// reads, so one `.env` file serves the two processes. `DB_CONNECTION` picks the connection, and
-/// `DATABASE_URL`, when set, replaces the settings of that connection.
+/// The `sqlite` and `pgsql` connections, from the `DB_*` variables. The dashboard, the workers and
+/// the ingest use this config. `DB_CONNECTION` picks the connection, and `DATABASE_URL`, when set,
+/// replaces the settings of that connection.
 #[config::section]
 fn database(env: &Env) -> Database {
     let mut database = Database {

@@ -1,6 +1,5 @@
-//! Linear as a ticket tracker (`.council/github-integration/PLAN.md`, section 8). An organization
-//! connects Linear with one API key. Linear shows the person who made the key as the author of each
-//! ticket.
+//! Linear as a ticket tracker. An organization connects Linear with one API key. Linear shows the
+//! person who made the key as the author of each ticket.
 //!
 //! - `client`: the GraphQL calls to the fixed endpoint `https://api.linear.app/graphql`, through
 //!   `integrations::tracker_http`.

@@ -1,6 +1,6 @@
-//! The webhook of the GitHub App (slice G3): the signature, the deduplication, the body limit and
-//! the `ping`, `installation`, `installation_repositories` and `repository` events. Slice G6 (the
-//! `push` and `pull_request` events) has its tests in `resolve_by_webhook.rs`.
+//! The webhook of the GitHub App: the signature, the deduplication, the body limit and the `ping`,
+//! `installation`, `installation_repositories` and `repository` events. The tests of the `push` and
+//! `pull_request` events are in `resolve_by_webhook.rs`.
 
 mod github_support;
 mod support;

@@ -1,7 +1,7 @@
 //! JSON with the bytes of PHP `json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)`.
 //!
 //! `serde_json` writes the same bytes as PHP, with one exception: with `JSON_UNESCAPED_UNICODE`,
-//! PHP still escapes U+2028 and U+2029 as ` ` and ` `. The formatter here adds that.
+//! PHP still escapes U+2028 and U+2029 as `\u2028` and `\u2029`. The formatter here adds that.
 
 use std::io;
 

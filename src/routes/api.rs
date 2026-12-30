@@ -21,8 +21,7 @@ use crate::services::source_maps::MAX_REQUEST_BYTES;
 /// Each answer has the `Mothtrap-Version` header. The device login routes under `/v1/auth` need no
 /// token.
 ///
-/// The ingest routes `/api/{id}/envelope/`, `/api/{id}/store/` and `/api/1/item/` are in
-/// `routes/ingest.rs`.
+/// The ingest route `/api/ingest/v1/batch` is in `routes/ingest.rs`.
 pub fn routes(route: &mut Router, rate_limit: u32) {
     // The device login of the client CLI (RFC 8628). These routes need no token. The limits count
     // by the client address.

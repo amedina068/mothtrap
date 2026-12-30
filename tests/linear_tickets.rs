@@ -1,6 +1,5 @@
-//! The Linear tickets of slice G8 (`.council/github-integration/PLAN.md`, sections 8 and 10): the
-//! Linear key on the Integrations page, the team, create with the link back, link by URL and the
-//! error texts. Each Linear call goes to the fake client.
+//! The Linear tickets: the Linear key on the Integrations page, the team, create with the link
+//! back, link by URL and the error texts. Each Linear call goes to the fake client.
 
 mod support;
 

@@ -1,5 +1,5 @@
 //! The checks that each URL parser of "Link a ticket" shares. A tracker with a fixed web host uses
-//! them: Linear and Shortcut.
+//! them: Linear, Shortcut and Jira.
 
 use reqwest::Url;
 

@@ -1,8 +1,7 @@
-//! Resolve by commit from deploys, slice G5 (`.council/github-integration/PLAN.md`, section 7, path
-//! B): the schedule finds each new deploy with a commit, and the job `ScanReleaseCommits` reads the
-//! commits between the previous deploy P and the deploy C with the GitHub compare call. A commit
-//! message with a fix reference resolves the issue of the project in the release of the deploy.
-//! Each GitHub call goes to the fake client.
+//! Resolve by commit from deploys: the schedule finds each new deploy with a commit, and the job
+//! `ScanReleaseCommits` reads the commits between the previous deploy P and the deploy C with the
+//! GitHub compare call. A commit message with a fix reference resolves the issue of the project in
+//! the release of the deploy. Each GitHub call goes to the fake client.
 
 mod github_support;
 mod ingest_support;

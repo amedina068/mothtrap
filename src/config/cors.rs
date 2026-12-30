@@ -2,9 +2,8 @@ use laravel::config;
 use laravel::config::cors::{Allowed, Cors};
 use laravel::time::ToSpan;
 
-/// The REST API. The ingest routes of the SDKs (`/api/{id}/envelope/`, `/api/{id}/store/`,
-/// `/api/1/item/`) give their own CORS answers (`crate::ingest::http::cors`), so they are not in
-/// `paths`.
+/// The REST API. The ingest route of the SDKs (`/api/ingest/v1/batch`) gives its own CORS answers
+/// (`crate::ingest::http::cors`), so it is not in `paths`.
 #[config::section]
 fn cors() -> Cors {
     Cors {

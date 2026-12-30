@@ -1,6 +1,5 @@
-//! Resolve by commit: a commit with a fix reference acts on one issue of the project
-//! (`.council/github-integration/PLAN.md`, section 7.4). The caller has checked that the commit
-//! belongs to the repository link of the project.
+//! Resolve by commit: a commit with a fix reference acts on one issue of the project. The caller
+//! has checked that the commit belongs to the repository link of the project.
 //!
 //! - The issue must belong to the project. A global id of another project changes nothing.
 //! - Each issue and commit writes one `issue_commit_references` row. A second time, the commit
