@@ -18,12 +18,14 @@ pub enum Platform {
     Python,
     Django,
     Fastapi,
+    Rust,
+    Go,
     Other,
 }
 
 impl Platform {
     /// The platforms in the order of the select.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::Laravel,
         Self::Php,
         Self::Javascript,
@@ -33,6 +35,8 @@ impl Platform {
         Self::Python,
         Self::Django,
         Self::Fastapi,
+        Self::Rust,
+        Self::Go,
         Self::Other,
     ];
 
@@ -48,6 +52,8 @@ impl Platform {
             Self::Python => "python",
             Self::Django => "django",
             Self::Fastapi => "fastapi",
+            Self::Rust => "rust",
+            Self::Go => "go",
             Self::Other => "other",
         }
     }
@@ -64,6 +70,8 @@ impl Platform {
             Self::Python => "Python",
             Self::Django => "Django",
             Self::Fastapi => "FastAPI",
+            Self::Rust => "Rust",
+            Self::Go => "Go",
             Self::Other => "Other",
         }
     }
@@ -76,6 +84,8 @@ pub fn user_docs(platform: Option<&str>) -> &'static str {
         Some("laravel") => "https://github.com/amedina068/mothtrap-laravel#identify-the-user",
         Some("php") => "https://github.com/amedina068/mothtrap-php#identify-the-user",
         Some("python" | "django" | "fastapi") => "https://github.com/amedina068/mothtrap-python#identify-the-user",
+        Some("rust") => "https://github.com/amedina068/mothtrap-rust#identify-the-user",
+        Some("go") => "https://github.com/amedina068/mothtrap-go#identify-the-user",
         Some("node") => "https://github.com/amedina068/mothtrap-js/tree/main/node#identify-the-user",
         Some("vue") => "https://github.com/amedina068/mothtrap-js/tree/main/vue#identify-the-user",
         Some("react") => "https://github.com/amedina068/mothtrap-js/tree/main/react#identify-the-user",
@@ -118,19 +128,33 @@ pub fn of_event(sdk: Option<&str>, platform: &str) -> Option<Platform> {
         (_, "javascript") => Some(Platform::Javascript),
         (_, "node") => Some(Platform::Node),
         (_, "python") => Some(Platform::Python),
+        (_, "rust") => Some(Platform::Rust),
+        (_, "go") => Some(Platform::Go),
         _ => None,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Platform;
+    use super::{Platform, of_event, user_docs};
 
     /// The value of a platform is its serde name, the value that the forms send.
     #[test]
     fn a_platform_value_is_its_serde_name() {
         for platform in Platform::ALL {
             assert_eq!(serde_json::to_value(platform).unwrap(), platform.as_str());
+        }
+    }
+
+    #[test]
+    fn rust_and_go_have_their_own_sdk() {
+        for (name, platform) in [("rust", Platform::Rust), ("go", Platform::Go)] {
+            assert_eq!(of_event(Some(&format!("mothtrap.{name}")), name), Some(platform));
+            assert_eq!(of_event(None, name), Some(platform));
+            assert_eq!(
+                user_docs(Some(name)),
+                format!("https://github.com/amedina068/mothtrap-{name}#identify-the-user")
+            );
         }
     }
 }

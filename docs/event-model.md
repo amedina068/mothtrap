@@ -46,7 +46,7 @@ The worker serializes the event as UTF-8 JSON and compresses it with gzip. It wr
 | `event_id` | string (UUID) | yes | If the event has no id, the worker makes a random UUID v4. |
 | `timestamp` | time | yes | The time from the SDK. If the SDK sent no time, the worker uses `received_at`. `events.occurred_at` gets this value. |
 | `received_at` | time | yes | The time when the server accepted the event. `events.received_at` gets this value. |
-| `platform` | string | yes | The platform name, for example `php`, `javascript`, `node`, `python`. If the SDK sent no platform, the value is `other`. |
+| `platform` | string | yes | The platform name, for example `php`, `javascript`, `node`, `python`, `rust`, `go`. If the SDK sent no platform, the value is `other`. |
 | `level` | string | yes | `fatal`, `critical`, `error`, `warning`, `info`, or `debug`. See "Levels". |
 | `logger` | string | no | The name of the logger. |
 | `transaction` | string | no | The route, the job, or the task. |
@@ -354,6 +354,22 @@ A frame of an event with `platform` `python` is also not in-app when its path ma
 
 The Python conditions apply only to `python` events, so the frames of other platforms keep their fingerprints. A Windows app with its own `Lib` folder gets frames that are not in-app. Such an app can send `in_app` with the `in_app_include` option of the Python SDK.
 
+A frame of an event with `platform` `rust` is also not in-app when its `abs_path` or its `filename` matches one of these conditions. The worker reads `\` and `/` as the same separator.
+
+- The path is of the standard library: it starts with `/rustc/<hash>/library/` or `/rust/deps/`, or it contains `/rustlib/src/rust/library/`.
+- The path has a folder of Cargo: `registry/src/<index>-<hash>/` or `git/checkouts/<repository>-<hash>/`. The hash has 16 hexadecimal characters. Without the hash, the path is of the app, for example `crates/registry/src/lib.rs`.
+- A folder of the path is `vendor`.
+
+A release build of Rust can have no debug information. Then a frame has only `function` and `module`, and the worker reads the crate in `module`. The frame is not in-app when the crate is `std`, `core`, `alloc`, `mothtrap`, or one of these runtime and web crates: `actix_http`, `actix_rt`, `actix_server`, `actix_service`, `actix_web`, `anyhow`, `axum`, `axum_core`, `futures_core`, `futures_executor`, `futures_util`, `h2`, `hyper`, `hyper_util`, `rayon`, `rayon_core`, `rocket`, `tokio`, `tokio_util`, `tonic`, `tower`, `tower_http`, `tower_service` or `tracing`. The module of a method can name a type and a trait. If one of them is of the app, the frame is in-app, for example `<alloc::vec::Vec<T> as shop::Total>`.
+
+A frame of an event with `platform` `go` is also not in-app when its `filename`, or else its `abs_path`, matches one of these conditions:
+
+- The path starts with `$GOROOT/`, for example `$GOROOT/src/net/http/server.go`. The Go SDK writes the text `$GOROOT` in place of the folder.
+- A folder of the path has the version of a module, for example `github.com/gin-gonic/gin@v1.10.0/context.go`.
+- A folder of the path is `vendor`.
+
+The Rust conditions apply only to `rust` events, and the Go conditions apply only to `go` events. When a person installs an app with `cargo install`, the source of the app is in the folder of Cargo. So its frames are not in-app. Such an app can send `in_app` with the `in_app_include` option of the Rust SDK.
+
 A frame is also not in-app in these two cases:
 
 - **An entry script.** The file only starts the framework, so it is in each stack and tells nothing about the fault. For `php`, the files are `artisan`, `public/index.php` and `frankenphp-worker.php`. For `python`, the files are `manage.py`, `wsgi.py` and `asgi.py`. The rule applies to the code outside each function, and to `main` in `manage.py`. A function in the same file stays in-app, for example a route in `wsgi.py` or a closure in `public/index.php`.
@@ -377,6 +393,14 @@ If the event has an in-app frame, the hash has these parts for each exception, n
 - If the newest in-app frame has no function name and no source line, the normalized message. The same applies to a function name of 1 or 2 characters in a script of a browser with no source map, because a build gives such a name to many functions. It also applies to each PHP fatal error with no function name, because a memory limit and a time limit can stop the same line.
 
 `secondary_hash` has the same parts with all the frames.
+
+The events with `platform` `rust` or `go` have more rules:
+
+- **The message.** An error of these languages keeps no stack, so its frames are the frames of the capture call. Thus all the errors of one central error handler have the same frames. So the normalized message of each exception is in the hash and in `secondary_hash`. A panic has its exact stack, so an exception with the `mechanism.type` `panic` does not get this rule.
+- **The message of a group.** `errors.Join` of Go writes the messages of its members in the order in which the tasks ended. So the message of an exception group does not count when the event has its members. The messages of the members count.
+- **Go closures.** The compiler gives a number to a closure, and the number changes when a person adds another closure. The hash has the name with no number: `(*Server).handle.func2.1` and `(*Server).handle.func2.func1` become `(*Server).handle.func.func`. The same applies to `.gowrap1`, `.deferwrap1`, `-range1` and `init.0`. The mark `-fm` of a method value goes away.
+- **A Go closure has no name of its own.** With no number, all the closures of one function have the same name. So a closure also gives its source line, as each function with no name does. If the newest in-app frame is a closure with no source line, the normalized message is in the hash, also for a panic.
+- **Rust closures.** The compiler writes `{{closure}}` or `{closure#0}`. The hash has `{closure}` for the two forms. The code of an `async fn` is in a closure, so the closures at the end of a name do not count: `pay::{closure#0}` is `pay`. A name with only closures is a function with no name.
 
 If the event has exceptions but no in-app frame, the hash has the type, the normalized message, and the place and the function of each frame. There is no `secondary_hash`.
 
@@ -443,6 +467,9 @@ Known limits:
 - Two errors with no in-app frame, with the same library frames and the same message, are one issue. For example, two jobs that fail with the same message in the framework.
 - A message with a variable name of one word makes one issue for each name, for example `User 'ana' has no role`. The same applies to a host name that a visitor sends, for example in the header `Host`. Send a `fingerprint` to join them.
 - One digit stays, so a counter from 0 to 9 at the end of a name can make 10 issues, for example `worker-3` and `worker-7`. Two names that differ only in a number of 2 digits or more are one name, for example the columns `address_10` and `address_11`, or the codes `E0277` and `E0308` with the same text.
+- For Rust and Go, a text that changes in the message of an error makes more issues than for the other platforms, because the message is always in the hash. In Go, the message of an error usually has the message of its cause too. Send a `fingerprint` to join them.
+- A Go server with its source files sends source lines, and a server with only the binary does not. So a panic in a closure can have one issue for each of them.
+- The Rust SDK sends a closure with the name of the function around it. So two panics with the same type in two closures of one function are one issue.
 - Two paths of one host are one issue when the message is the only fact, for example `Request to https://api.example.com/<path> failed`.
 
 ## PII rules

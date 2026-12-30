@@ -332,6 +332,94 @@
                             "code": "python -c \"import main, mothtrap; mothtrap.capture_exception(Exception('Mothtrap test'))\""
                         }
                     ]
+                },
+                {
+                    "id": "rust",
+                    "label": "Rust",
+                    "package": "mothtrap",
+                    "steps": [
+                        {
+                            "title": "Install the SDK with the features of your app.",
+                            "language": "bash",
+                            "code": "cargo add mothtrap --features axum,tracing"
+                        },
+                        {
+                            "title": "Add these two lines to `.env`. Keep `.env` out of git. On your server, set the same two values.",
+                            "language": "dotenv",
+                            "code": "MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{SERVER_KEY}}"
+                        },
+                        {
+                            "title": "Start the SDK at the start of `main`. Keep the value in a variable until `main` ends, because it sends the last errors.",
+                            "language": "rust",
+                            "code": "let _mothtrap = mothtrap::init(mothtrap::Options::new().environment(\"production\"));",
+                            "starts_sdk": true
+                        },
+                        {
+                            "title": "With axum, add the layer last. It sends the route and the request with each error.",
+                            "language": "rust",
+                            "code": "let app = app.layer(mothtrap::integrations::axum::layer());"
+                        },
+                        {
+                            "title": "Load the two values in the terminal. If your app does not load `.env`, do this each time before you start the app.",
+                            "language": "bash",
+                            "code": "export $(grep '^MOTHTRAP_' .env)"
+                        },
+                        {
+                            "title": "Send a test message. Add this line after the line of step 3 and start your app with `cargo run`. Then remove the line. A line that starts with `[mothtrap]` tells the cause of a problem.",
+                            "language": "rust",
+                            "code": "mothtrap::capture_message(\"Mothtrap works\", mothtrap::Level::Info);"
+                        },
+                        {
+                            "title": "To send each `tracing::error!`, add the Mothtrap layer to your subscriber.",
+                            "language": "rust",
+                            "code": "use tracing_subscriber::layer::SubscriberExt as _;\nuse tracing_subscriber::util::SubscriberInitExt as _;\n\ntracing_subscriber::registry()\n    .with(tracing_subscriber::fmt::layer())\n    .with(mothtrap::integrations::tracing::layer())\n    .init();",
+                            "optional": true
+                        },
+                        {
+                            "title": "To see the file and the line of each frame of a release build, add this to `Cargo.toml`.",
+                            "language": "toml",
+                            "code": "[profile.release]\ndebug = \"limited\"",
+                            "optional": true
+                        }
+                    ]
+                },
+                {
+                    "id": "go",
+                    "label": "Go",
+                    "package": "github.com/amedina068/mothtrap-go",
+                    "steps": [
+                        {
+                            "title": "Install the SDK.",
+                            "language": "bash",
+                            "code": "go get github.com/amedina068/mothtrap-go"
+                        },
+                        {
+                            "title": "Add these two lines to `.env`. Keep `.env` out of git. On your server, set the same two values.",
+                            "language": "dotenv",
+                            "code": "MOTHTRAP_URL={{MOTHTRAP_URL}}\nMOTHTRAP_KEY={{SERVER_KEY}}"
+                        },
+                        {
+                            "title": "Start the SDK at the start of `main`. `Recover` sends a panic of `main`. `Close` sends the last errors before the app ends.",
+                            "language": "go",
+                            "code": "import (\n\t\"log\"\n\n\tmothtrap \"github.com/amedina068/mothtrap-go\"\n)\n\nfunc main() {\n\tif err := mothtrap.Init(mothtrap.Options{Environment: \"production\"}); err != nil {\n\t\tlog.Println(err)\n\t}\n\tdefer mothtrap.Close()\n\tdefer mothtrap.Recover()\n\n\t// The code of the app.\n}",
+                            "starts_sdk": true
+                        },
+                        {
+                            "title": "With `net/http`, put `mothtrap.Handler` around the handler of the app.",
+                            "language": "go",
+                            "code": "http.ListenAndServe(\":8080\", mothtrap.Handler(mux))"
+                        },
+                        {
+                            "title": "Load the two values in the terminal. If your app does not load `.env`, do this each time before you start the app.",
+                            "language": "bash",
+                            "code": "export $(grep '^MOTHTRAP_' .env)"
+                        },
+                        {
+                            "title": "Send a test message. Import `context`, add this line after the lines of step 3, and start your app with `go run .`. Then remove the line. A line that starts with `mothtrap:` or `[mothtrap]` tells the cause of a problem.",
+                            "language": "go",
+                            "code": "mothtrap.CaptureMessage(context.Background(), \"Mothtrap works\", mothtrap.LevelInfo)"
+                        }
+                    ]
                 }
             ]
         }

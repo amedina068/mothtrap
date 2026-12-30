@@ -74,7 +74,7 @@
                     "type": "string"
                 },
                 "platform": {
-                    "description": "The platform, for example php, javascript, node or python.",
+                    "description": "The platform, for example php, javascript, node, python, rust or go.",
                     "type": "string"
                 },
                 "organization": {

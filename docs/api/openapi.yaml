@@ -591,6 +591,8 @@ paths:
                     - python
                     - django
                     - fastapi
+                    - rust
+                    - go
                     - other
                     - null
               required:
@@ -866,6 +868,8 @@ paths:
                     - python
                     - django
                     - fastapi
+                    - rust
+                    - go
                     - other
                     - null
                 event_retention_days:

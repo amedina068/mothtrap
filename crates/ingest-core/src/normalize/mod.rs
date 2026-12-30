@@ -3,6 +3,7 @@
 //! with the helpers of this module.
 
 pub mod mothtrap;
+mod rust_go;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
@@ -295,14 +296,15 @@ pub fn default_in_app(abs_path: Option<&str>, filename: Option<&str>) -> bool {
 }
 
 /// The default `in_app` rule of "In-app frames" for a frame of an event of
-/// `platform`. A frame of a `python` event also gets the rule of the Python
-/// library paths.
+/// `platform`. A frame of a `python`, `rust` or `go` event also gets the rule
+/// of the library paths of its language.
 pub fn default_in_app_for(platform: &str, abs_path: Option<&str>, filename: Option<&str>) -> bool {
     if !default_in_app(abs_path, filename) {
         return false;
     }
-    match abs_path.or(filename) {
-        Some(path) if platform == "python" => !python_library_path(path),
+    match platform {
+        "python" => abs_path.or(filename).is_none_or(|path| !python_library_path(path)),
+        "rust" | "go" => !rust_go::is_library_path(platform, abs_path, filename),
         _ => true,
     }
 }

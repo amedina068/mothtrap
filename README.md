@@ -11,7 +11,7 @@ Mothtrap is a self-hosted error tracker. Your apps send their errors to your own
 
 [Website](https://mothtrap.amedina.me) · [SDKs](#supported-sdks) · [Client CLI](https://github.com/amedina068/mothtrap-cli) · [Ingest protocol](https://github.com/amedina068/mothtrap-protocol)
 
-Install the Mothtrap SDK of your app: `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/vue`, `@mothtrap/react`, `@mothtrap/browser`, `@mothtrap/node` or `mothtrap` (Python). See [Supported SDKs](#supported-sdks).
+Install the Mothtrap SDK of your app: `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/vue`, `@mothtrap/react`, `@mothtrap/browser`, `@mothtrap/node`, `mothtrap` (Python), `mothtrap` (Rust) or `github.com/amedina068/mothtrap-go` (Go). See [Supported SDKs](#supported-sdks).
 
 ```bash
 docker run -d --name mothtrap -p 127.0.0.1:8080:8080 -v mothtrap:/data ghcr.io/amedina068/mothtrap
@@ -34,7 +34,7 @@ The screenshots show the demo data of `mothtrap demo`.
 
 ## What Mothtrap is
 
-- **Its own SDKs and protocol.** The Mothtrap SDKs for Laravel, PHP, Vue, React, the browser, Node.js and Python send to `POST /api/ingest/v1/batch`. `docs/ingest-v1.md` describes the protocol. See [Supported SDKs](#supported-sdks).
+- **Its own SDKs and protocol.** The Mothtrap SDKs for Laravel, PHP, Vue, React, the browser, Node.js, Python, Rust and Go send to `POST /api/ingest/v1/batch`. `docs/ingest-v1.md` describes the protocol. See [Supported SDKs](#supported-sdks).
 - **One Rust binary.** One [Laravel for Rust](https://laravel.com/rust/docs) app is the dashboard, the ingest, the REST API, the MCP servers, the CLI, the queue worker and the scheduler. The dashboard uses Inertia, React and shadcn/ui.
 - **The ingest is part of the app.** The app receives the events, writes them to a spool on disk, and answers at once. A worker in the same process groups the events into issues.
 - **One container.** The image holds the binary, the frontend build and Caddy. It uses SQLite in the `/data` volume. Postgres 17 is an option, for example when you already operate Postgres.
@@ -44,8 +44,8 @@ The screenshots show the demo data of `mothtrap demo`.
 
 ## Features
 
-- **SDKs.** `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser`, `@mothtrap/vue`, `@mothtrap/react`, `@mothtrap/node` and `mothtrap` (Python). Each project has a server key (`mts_`) for the back end and a browser key (`mtp_`) for the front end.
-- **Grouping.** Events with the same cause become one issue: the same exception type and the same in-app frames. Line numbers, release folders, bundle names and the depth of a recursion do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping.
+- **SDKs.** `mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser`, `@mothtrap/vue`, `@mothtrap/react`, `@mothtrap/node`, `mothtrap` (Python), `mothtrap` (Rust) and `github.com/amedina068/mothtrap-go` (Go). Each project has a server key (`mts_`) for the back end and a browser key (`mtp_`) for the front end.
+- **Grouping.** Events with the same cause become one issue: the same exception type and the same in-app frames. For Rust and Go, the message of an error counts too, because their errors keep no stack. Line numbers, release folders, bundle names and the depth of a recursion do not count. An SDK `fingerprint` (also with `{{ default }}`) replaces the default grouping.
 - **Issue pages.** The stack trace with source context, the breadcrumbs, the tags, the user, the request, the release and the environment.
 - **Code links.** Link the GitHub repository of a project, and each app frame opens its file and line on GitHub (see [GitHub](docs/integrations/github.md#code-links)).
 - **GitHub App.** The instance owner creates a GitHub App from a manifest. The Integrations page shows each step. An admin installs it and picks the repository of a project from a list (see [GitHub](docs/integrations/github.md#set-up)).
@@ -94,8 +94,12 @@ Mothtrap does not have these features:
 | [`@mothtrap/browser`](https://www.npmjs.com/package/@mothtrap/browser) | Browsers with `fetch` and `Promise` | Browser key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/browser) |
 | [`@mothtrap/node`](https://www.npmjs.com/package/@mothtrap/node) | Node.js 18 and later, with Express, Connect and `node:http` helpers | Server key | [mothtrap-js](https://github.com/amedina068/mothtrap-js/tree/main/node) |
 | [`mothtrap`](https://pypi.org/project/mothtrap/) (Python) | Python 3.10 to 3.14, with Django, Flask, FastAPI, Starlette, WSGI and ASGI integrations | Server key | [mothtrap-python](https://github.com/amedina068/mothtrap-python) |
+| [`mothtrap`](https://crates.io/crates/mothtrap) (Rust) | Rust 1.88 and later, with axum, tower, `tracing`, `log` and anyhow as options | Server key | [mothtrap-rust](https://github.com/amedina068/mothtrap-rust) |
+| [`github.com/amedina068/mothtrap-go`](https://pkg.go.dev/github.com/amedina068/mothtrap-go) (Go) | Go 1.25 and later, with `net/http`, Gin and `log/slog` | Server key | [mothtrap-go](https://github.com/amedina068/mothtrap-go) |
 
-The SDKs are pre-1.0. Their options can change before 1.0. Each SDK needs Mothtrap v0.4.0 or later. The README of each SDK lists all the options. The packages are on Packagist, npm and PyPI.
+The SDKs are pre-1.0. Their options can change before 1.0. Each SDK needs Mothtrap v0.4.0 or later. The README of each SDK lists all the options. The packages are on Packagist, npm, PyPI and crates.io. The Go module is on GitHub.
+
+If your server has no **Rust** and **Go** in the list of platforms, upgrade it before you install one of these two SDKs. An older server accepts their events, but it can put different errors into one issue.
 
 The server key (`mts_`) is a secret. Keep it in the back end. The browser key (`mtp_`) is public: each visitor of your page can read it and copy it. Thus the ingest limits the events of each client address that sends with a browser key (`MOTHTRAP_BROWSER_RATE_LIMIT`, 100 each minute by default).
 
@@ -578,6 +582,125 @@ A back end sends with the server key (mts_). A browser sends with the browser ke
 
    ```bash
    python -c "import main, mothtrap; mothtrap.capture_exception(Exception('Mothtrap test'))"
+   ```
+
+</details>
+
+<details>
+<summary><b>Rust</b> (<code>mothtrap</code>)</summary>
+
+1. Install the SDK with the features of your app.
+
+   ```bash
+   cargo add mothtrap --features axum,tracing
+   ```
+
+2. Add these two lines to `.env`. Keep `.env` out of git. On your server, set the same two values.
+
+   ```dotenv
+   MOTHTRAP_URL=https://mothtrap.example.com
+   MOTHTRAP_KEY=mts_...
+   ```
+
+3. Start the SDK at the start of `main`. Keep the value in a variable until `main` ends, because it sends the last errors.
+
+   ```rust
+   let _mothtrap = mothtrap::init(mothtrap::Options::new().environment("production"));
+   ```
+
+4. With axum, add the layer last. It sends the route and the request with each error.
+
+   ```rust
+   let app = app.layer(mothtrap::integrations::axum::layer());
+   ```
+
+5. Load the two values in the terminal. If your app does not load `.env`, do this each time before you start the app.
+
+   ```bash
+   export $(grep '^MOTHTRAP_' .env)
+   ```
+
+6. Send a test message. Add this line after the line of step 3 and start your app with `cargo run`. Then remove the line. A line that starts with `[mothtrap]` tells the cause of a problem.
+
+   ```rust
+   mothtrap::capture_message("Mothtrap works", mothtrap::Level::Info);
+   ```
+
+**Optional**
+
+7. To send each `tracing::error!`, add the Mothtrap layer to your subscriber.
+
+   ```rust
+   use tracing_subscriber::layer::SubscriberExt as _;
+   use tracing_subscriber::util::SubscriberInitExt as _;
+
+   tracing_subscriber::registry()
+       .with(tracing_subscriber::fmt::layer())
+       .with(mothtrap::integrations::tracing::layer())
+       .init();
+   ```
+
+8. To see the file and the line of each frame of a release build, add this to `Cargo.toml`.
+
+   ```toml
+   [profile.release]
+   debug = "limited"
+   ```
+
+</details>
+
+<details>
+<summary><b>Go</b> (<code>github.com/amedina068/mothtrap-go</code>)</summary>
+
+1. Install the SDK.
+
+   ```bash
+   go get github.com/amedina068/mothtrap-go
+   ```
+
+2. Add these two lines to `.env`. Keep `.env` out of git. On your server, set the same two values.
+
+   ```dotenv
+   MOTHTRAP_URL=https://mothtrap.example.com
+   MOTHTRAP_KEY=mts_...
+   ```
+
+3. Start the SDK at the start of `main`. `Recover` sends a panic of `main`. `Close` sends the last errors before the app ends.
+
+   ```go
+   import (
+   	"log"
+
+   	mothtrap "github.com/amedina068/mothtrap-go"
+   )
+
+   func main() {
+   	if err := mothtrap.Init(mothtrap.Options{Environment: "production"}); err != nil {
+   		log.Println(err)
+   	}
+   	defer mothtrap.Close()
+   	defer mothtrap.Recover()
+
+   	// The code of the app.
+   }
+   ```
+
+4. With `net/http`, put `mothtrap.Handler` around the handler of the app.
+
+   ```go
+   http.ListenAndServe(":8080", mothtrap.Handler(mux))
+   ```
+
+5. Load the two values in the terminal. If your app does not load `.env`, do this each time before you start the app.
+
+   ```bash
+   export $(grep '^MOTHTRAP_' .env)
+   ```
+
+6. Send a test message. Import `context`, add this line after the lines of step 3, and start your app with `go run .`. Then remove the line. A line that starts with `mothtrap:` or `[mothtrap]` tells the cause of a problem.
+
+   ```go
+   mothtrap.CaptureMessage(context.Background(), "Mothtrap works", mothtrap.LevelInfo)
    ```
 
 </details>

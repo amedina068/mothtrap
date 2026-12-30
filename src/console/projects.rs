@@ -15,7 +15,7 @@ pub async fn project_create(
     /// The name of the project.
     #[arg(long)]
     name: Option<String>,
-    /// The platform, for example php, javascript, node or python.
+    /// The platform, for example php, javascript, node, python, rust or go.
     #[arg(long)]
     platform: Option<String>,
     /// The id or slug of the organization. The default is the organization of the first owner.

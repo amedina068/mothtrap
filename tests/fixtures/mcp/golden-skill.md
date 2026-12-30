@@ -121,7 +121,9 @@ For example: docker exec mothtrap mothtrap token:create --name=agent --json. The
 - `@mothtrap/browser`: the browser, with the browser key.
 - `@mothtrap/node`: Node.js and Express, with the server key.
 - `mothtrap`: Python (the PyPI package), with the server key.
-- The SDK packages are on Packagist, npm and PyPI.
+- `mothtrap`: Rust (the crate on crates.io), with the server key.
+- `github.com/amedina068/mothtrap-go`: Go (the module), with the server key.
+- The SDK packages are on Packagist, npm, PyPI and crates.io. The Go module is on GitHub.
 - The Mothtrap SDKs send to http://localhost/api/ingest/v1/batch (the ingest protocol v1).
 
 ## API documents

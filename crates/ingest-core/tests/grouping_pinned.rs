@@ -5,6 +5,9 @@
 //! change of the random events, does not touch it. The hashes of version 1 are the hashes that
 //! `main` at 620b7c35 gave, before the server had version 2. The last 25 events have a script or a page
 //! at a URL. The tag v0.13.0 gave their hashes of version 1 and version 2, before the server had version 3.
+//!
+//! `pinned-rust-go.jsonl` has the events of Rust and Go. Version 2 got the rules of these platforms
+//! before the first release of their SDKs. From now on, these hashes do not change.
 
 #![expect(clippy::expect_used, reason = "the test helpers stop the test on the first failure")]
 
@@ -29,11 +32,11 @@ struct Pinned {
     version_3: Option<Hashes>,
 }
 
-#[test]
-fn each_version_keeps_its_hashes() {
+/// The number of events in the file, and the number of events of inline scripts.
+fn check(file: &str) -> (usize, usize) {
     let builds = Builds::load();
     let scrubber = Scrubber::new(true, None);
-    let text = std::fs::read_to_string(fixtures("grouping/pinned.jsonl")).expect("the pinned events");
+    let text = std::fs::read_to_string(fixtures("grouping").join(file)).expect("the pinned events");
     let (mut count, mut inline) = (0, 0);
     for (index, line) in text.lines().enumerate() {
         let pinned: Pinned = serde_json::from_str(line).expect("a pinned event");
@@ -52,6 +55,17 @@ fn each_version_keeps_its_hashes() {
         count += 1;
         inline += usize::from(version_3.is_some());
     }
+    (count, inline)
+}
+
+#[test]
+fn each_version_keeps_its_hashes() {
+    let (count, inline) = check("pinned.jsonl");
     assert!(count > 487, "{count} events");
     assert_eq!(inline, 8, "the events of inline scripts");
+}
+
+#[test]
+fn the_events_of_rust_and_go_keep_their_hashes() {
+    assert_eq!(check("pinned-rust-go.jsonl"), (24, 0));
 }

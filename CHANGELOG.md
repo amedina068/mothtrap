@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Rust and Go.** A project can have the platform **Rust** or **Go**. The setup guide has the steps for the two new SDKs, [mothtrap-rust](https://github.com/amedina068/mothtrap-rust) and [mothtrap-go](https://github.com/amedina068/mothtrap-go). Upgrade the server before you install one of them, because an older server can put different errors into one issue.
+- The frames of the standard library and of the dependencies of a Rust or Go app are not frames of the app. This also applies to a Rust release build with no debug information.
+- **One issue for one cause in Rust and Go.** An error of these languages keeps no stack, so its frames show only where the app captured it. So the message is a part of the grouping, and the errors of one central error handler are different issues. The message of a panic does not count, because a panic has its exact stack. The number that the compiler gives to a closure does not count.
+- **REST API:** `platform` of a project accepts `rust` and `go`.
+
+### Changed
+
+- If you sent events with the platform `rust` or `go` before this version, for example with `curl`, the next event of such an error can make a new issue. The events of the other platforms keep their issues.
+
 ## [0.15.2] - 2026-12-30
 
 Mothtrap v0.15.2 corrects the filter that hides secrets in the answers of the admin MCP server. It has no migration and no new variable. Back up the `/data` volume before the upgrade.

@@ -72,6 +72,8 @@ const PRODUCTS = new Map([
     ['django', 'Django'],
     ['flask', 'Flask'],
     ['fastapi', 'FastAPI'],
+    ['rust', 'Rust'],
+    ['go', 'Go'],
 ]);
 
 /** A key of a known object in words. An unknown key stays as it is. */

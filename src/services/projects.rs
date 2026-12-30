@@ -21,7 +21,7 @@ use crate::models::{
 use crate::services::{project_access, project_urls};
 use crate::support::utc::iso8601;
 
-/// A platform name, for example php, javascript or python.
+/// A platform name, for example php, rust or go.
 pub fn is_platform_name(platform: &str) -> bool {
     let mut bytes = platform.bytes();
 
