@@ -103,7 +103,7 @@ fn php_entry(line: &str) -> Option<LogEntry> {
     Some(LogEntry {
         time: time.to_owned(),
         level: level.to_owned(),
-        message: message.chars().take(1000).collect(),
+        message: message.to_owned(),
         context: String::new(),
     })
 }
@@ -123,7 +123,7 @@ fn json_entry(line: &str) -> Option<LogEntry> {
     Some(LogEntry {
         time,
         level: if level == "WARN" { "WARNING".to_owned() } else { level },
-        message: message.chars().take(1000).collect(),
+        message,
         context: if entry.is_empty() {
             String::new()
         } else {
