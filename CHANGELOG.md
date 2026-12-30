@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security
+
+- **Secrets in the answers of the admin MCP server.** `read-recent-errors` and `get-queue-health` can quote a log entry or the error of a failed job. They now also hide the values of `RESEND_API_KEY`, `APP_PREVIOUS_KEYS` and `AWS_SESSION_TOKEN`, and the password in `DATABASE_URL`, `DB_WRITE_URL` and `DB_READ_HOSTS`. Before, such a value stayed in the text if the text did not give its name, as in `password=`.
+- They also hide the full value when it has a separator such as `&` or `;`, and when it is at the end of a long message.
+
 ## [0.15.1] - 2026-12-29
 
 Mothtrap v0.15.1 corrects small faults in the ingest, the accounts and the dashboard. It has no migration and no new variable. Back up the `/data` volume before the upgrade.

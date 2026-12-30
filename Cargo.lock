@@ -3165,6 +3165,7 @@ dependencies = [
  "ipnet",
  "laravel-rust",
  "mimalloc",
+ "percent-encoding",
  "qrcode 0.15.0",
  "reqwest",
  "ring",
