@@ -23,7 +23,7 @@
 # APP_ENV=local and APP_DEBUG=true.
 #
 # MOTHTRAP_VERSION selects the image tag. The default is "latest". Set an
-# exact version, for example MOTHTRAP_VERSION=0.15.0, so that an update
+# exact version, for example MOTHTRAP_VERSION=0.15.1, so that an update
 # happens only when you change the value. To update, run:
 #   docker compose -f docker-compose.image.yml pull
 #   docker compose -f docker-compose.image.yml up -d
