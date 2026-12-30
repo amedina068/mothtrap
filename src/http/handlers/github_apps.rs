@@ -244,7 +244,7 @@ fn owner_only(user: &User) -> laravel::Result<()> {
 }
 
 /// A code of GitHub: letters, digits, `_` and `-`, at most 128 characters.
-fn is_code(code: &str) -> bool {
+pub(super) fn is_code(code: &str) -> bool {
     (1..=128).contains(&code.len())
         && code
             .bytes()

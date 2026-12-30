@@ -59,11 +59,6 @@ pub fn from_unix_seconds(seconds: f64) -> Option<Time> {
     Utc.timestamp_micros(micros as i64).single().and_then(in_range)
 }
 
-/// Converts a Unix time in milliseconds to a time.
-pub fn from_unix_millis(millis: f64) -> Option<Time> {
-    from_unix_seconds(millis / 1000.0)
-}
-
 /// Reads an RFC 3339 time. A time with no zone is UTC. The fraction is
 /// rounded to the nearest microsecond. A time outside the years 0001 to
 /// 9999 is `None`.

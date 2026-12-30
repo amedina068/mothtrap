@@ -25,7 +25,7 @@ pub struct ExpandReleaseCommit {
 #[job(
     name = "mothtrap.github.expand-release-commit",
     tries = 3,
-    backoff = [60.seconds(), 300.seconds(), 900.seconds()],
+    backoff = [60.seconds(), 300.seconds()],
     timeout = 60.seconds(),
 )]
 impl ExpandReleaseCommit {

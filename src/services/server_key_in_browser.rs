@@ -14,7 +14,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{KeyKind, KeyScope, ProjectKey};
+use crate::models::ProjectKey;
 use crate::support::utc;
 
 /// The start of the cache key. The id of the key follows it.
@@ -48,7 +48,7 @@ pub async fn put(key_id: i64, record: &BrowserUse) -> laravel::Result<()> {
 /// `None` for another kind of key, for a key with no refusal, and after a rotate of the key. A
 /// cache error reads as no refusal.
 pub async fn last_use(key: &ProjectKey) -> Option<String> {
-    if key.kind != KeyKind::Rustybar || key.scope != Some(KeyScope::Server) {
+    if !key.is_server_token() {
         return None;
     }
     let record: BrowserUse = cache::get(&cache_key(key.id)).await.ok().flatten()?;

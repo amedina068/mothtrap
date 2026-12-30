@@ -439,8 +439,8 @@ fn new_event(
 ) -> Result<NewEvent, DropReason> {
     // The shared codec of `events.payload`, the same one that the pages read with.
     let value = serde_json::to_value(event).map_err(|error| DropReason::Invalid(error.to_string()))?;
-    let json_size = event_payload::json(&value).len();
-    let payload = event_payload::encode(&value);
+    let json = event_payload::json(&value);
+    let payload = event_payload::compress(&json);
     Ok(NewEvent {
         project_id,
         event_id: event.event_id.clone(),
@@ -456,7 +456,7 @@ fn new_event(
         client: client_names(event),
         search: SearchValues::default(),
         payload,
-        payload_size: i64::try_from(json_size).unwrap_or(i64::MAX),
+        payload_size: i64::try_from(json.len()).unwrap_or(i64::MAX),
         tags: event
             .tags
             .iter()

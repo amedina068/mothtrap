@@ -9,6 +9,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::mcp::ADMIN_HANDLE;
+use crate::services::app_url;
 
 pub const SERVER_NAME: &str = "mothtrap";
 /// The variable of the client CLI, the build plugins and the Claude Code command. A permanent
@@ -168,7 +169,7 @@ fn pretty_or_compact(config: &Value) -> String {
 
 /// The URL of `/mcp` on `APP_URL`.
 pub fn url() -> String {
-    format!("{}/mcp", laravel::config().app.url.trim_end_matches('/'))
+    format!("{}/mcp", app_url::root())
 }
 
 /// The `connect` object of `install --with-token`.

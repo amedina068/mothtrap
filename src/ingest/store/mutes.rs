@@ -186,7 +186,7 @@ async fn hourly_counts(
         "SELECT CAST(COALESCE(SUM(count), 0) AS BIGINT) FROM issue_hourly_counts WHERE issue_id = ? AND hour >= ?ts",
     )
     .bind(issue_id)
-    .bind(hour_ago.format("%Y-%m-%d %H:00:00").to_string())
+    .bind(ingest_core::time::hour_to_db(hour_ago))
     .scalar::<i64>()
     .await?;
 

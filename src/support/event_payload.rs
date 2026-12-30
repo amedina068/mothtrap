@@ -112,10 +112,13 @@ pub fn summary(event: &Map<String, Value>) -> Option<String> {
 
 /// The bytes to write into `events.payload`, with gzip level 6 as the ingest writes them.
 pub fn encode(event: &Value) -> Vec<u8> {
+    compress(&json(event))
+}
+
+/// [`encode`] for the text of [`json`], for a caller that also needs the size of the text.
+pub fn compress(json: &str) -> Vec<u8> {
     let mut encoder = GzEncoder::new(Vec::new(), Compression::new(6));
-    encoder
-        .write_all(json(event).as_bytes())
-        .expect("writing to memory succeeds");
+    encoder.write_all(json.as_bytes()).expect("writing to memory succeeds");
     encoder.finish().expect("writing to memory succeeds")
 }
 

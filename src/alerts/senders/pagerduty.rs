@@ -13,9 +13,7 @@
 //! <https://docs.pagerduty.com/developer/send-alert-event> and
 //! <https://docs.pagerduty.com/developer/events-api-v2-overview>.
 
-use hmac::{Hmac, KeyInit, Mac};
 use serde_json::{Map, Value, json};
-use sha2::Sha256;
 
 use super::{ChannelType, ConfigInput, Delivery, SendError, config_text, field, url};
 use crate::actions::alert_incidents;
@@ -25,6 +23,7 @@ use crate::alerts::text::card_line;
 use crate::alerts::webhook_http::{FailedPost, HttpFailure};
 use crate::models::NotificationChannel;
 use crate::services::app_url;
+use crate::support::crypto;
 
 /// The length of an integration key.
 pub const KEY_LENGTH: usize = 32;
@@ -283,11 +282,7 @@ pub fn key_name(config: &Value) -> String {
 
 /// The hash of the text with the `APP_KEY` of the server.
 fn server_hash(text: &str) -> String {
-    let secret = laravel::config().app.key.clone().unwrap_or_default();
-    let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).expect("HMAC takes a key of any length");
-    mac.update(text.as_bytes());
-
-    hex::encode(mac.finalize().into_bytes())
+    crypto::hmac_sha256_hex(crypto::app_key().as_bytes(), text.as_bytes())
 }
 
 /// Opens an incident for the alert, or adds the alert to the open incident of its issue.

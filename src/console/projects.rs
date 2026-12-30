@@ -115,7 +115,7 @@ pub async fn project_list(
         query = query.filter(Project::organization_id.eq(found.id));
     }
 
-    let list = describe_all(query.order_by(Project::id.asc()).get().await?).await?;
+    let list = projects::describe_many(&query.order_by(Project::id.asc()).get().await?).await?;
 
     if output.wants_json() {
         return output.ok(&json!({ "projects": list }));
@@ -147,11 +147,6 @@ pub async fn project_list(
     );
 
     Ok(EXIT_OK)
-}
-
-/// The description of each project, unmasked.
-pub async fn describe_all(list: Vec<Project>) -> laravel::Result<Vec<Value>> {
-    projects::describe_many(&list).await
 }
 
 /// List the Mothtrap keys of a project.

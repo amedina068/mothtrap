@@ -161,12 +161,6 @@ impl WriteError {
             Self::Unknown { .. } => "unknown",
         }
     }
-
-    pub fn into_inner(self) -> laravel::Error {
-        match self {
-            Self::Unavailable(error) | Self::Refused { error, .. } | Self::Unknown { error, .. } => error,
-        }
-    }
 }
 
 /// The text of `Refused` and `Unknown` has the class and the code only. The

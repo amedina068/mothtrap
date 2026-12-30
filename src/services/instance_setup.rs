@@ -13,6 +13,7 @@ use laravel::prelude::*;
 
 use crate::config::mothtrap::Mothtrap;
 use crate::models::User;
+use crate::services::app_url;
 use crate::services::random;
 use crate::support::crypto;
 
@@ -36,7 +37,7 @@ pub fn token_matches(candidate: &str) -> laravel::Result<bool> {
 }
 
 pub fn url() -> laravel::Result<String> {
-    let app_url = laravel::config().app.url.trim_end_matches('/').to_owned();
+    let app_url = app_url::root();
 
     Ok(format!("{app_url}/setup?token={}", token()?))
 }
