@@ -233,6 +233,28 @@ fn a_rust_function_with_a_closure_in_its_name_has_a_name() {
 
 /// The same events with another platform keep the rules that they had.
 #[test]
+fn two_async_functions_with_no_name_are_two_issues() {
+    // A build with `debug = "line-tables-only"` gives this name to each `async fn` of a file.
+    let name = "{async_fn#0}";
+    let stock = |lines| {
+        panic_in(
+            "rust",
+            name,
+            "index out of bounds: the len is 0 but the index is 145",
+            lines,
+        )
+    };
+    let total = |lines| panic_in("rust", name, "the order 145 has no total", lines);
+    assert!(!same_issue(&stock(None), &total(None)));
+    let other = panic_in("rust", name, "the order 982 has no total", None);
+    assert!(same_issue(&total(None), &other));
+
+    let line = Some(("async fn stock(id: u32) {", "    left[id]"));
+    let other_line = Some(("async fn total(id: u32) {", "    found.unwrap()"));
+    assert!(!same_issue(&stock(line), &stock(other_line)));
+}
+
+#[test]
 fn the_rules_apply_only_to_rust_and_go() {
     for platform in ["php", "node", "python", "other"] {
         let error = |message| of(platform, &[exception("Error", message, "generic", &handler("go"))]);

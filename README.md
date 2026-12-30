@@ -644,7 +644,7 @@ A back end sends with the server key (mts_). A browser sends with the browser ke
 
    ```toml
    [profile.release]
-   debug = "line-tables-only"
+   debug = "limited"
    ```
 
 </details>

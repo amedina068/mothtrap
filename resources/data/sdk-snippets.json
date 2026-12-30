@@ -378,7 +378,7 @@
                         {
                             "title": "To see the file and the line of each frame of a release build, add this to `Cargo.toml`.",
                             "language": "toml",
-                            "code": "[profile.release]\ndebug = \"line-tables-only\"",
+                            "code": "[profile.release]\ndebug = \"limited\"",
                             "optional": true
                         }
                     ]

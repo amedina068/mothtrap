@@ -18,8 +18,21 @@ use crate::model::Exception;
 /// The mechanism of a panic. Its frames are the frames of the fault.
 const PANIC: &str = "panic";
 
-/// The name of a Rust closure with no number.
-const RUST_CLOSURE: &str = "{closure}";
+/// The names that the Rust compiler gives to code with no name, with no number. Each `async fn` of a file has
+/// the name `{async_fn#0}` when the build has `debug = "line-tables-only"`.
+const RUST_BODIES: [&str; 11] = [
+    "{closure}",
+    "{async_fn}",
+    "{async_block}",
+    "{async_closure}",
+    "{gen_fn}",
+    "{gen_block}",
+    "{gen_closure}",
+    "{async_gen_fn}",
+    "{async_gen_block}",
+    "{async_gen_closure}",
+    "{coroutine}",
+];
 
 /// The names that the Go compiler gives to a closure, to a `go` statement and to a `defer` statement.
 /// A number comes after each name.
@@ -102,11 +115,14 @@ fn with_no_rust_number(name: &str) -> String {
 /// not count, and the function keeps its name.
 fn plain_rust_name(name: &str) -> PlainName {
     let mut text = with_no_rust_number(name);
-    let outer = |text: &str| Some(text.strip_suffix(RUST_CLOSURE)?.strip_suffix("::")?.len());
+    let outer = |text: &str| {
+        let (outer, last) = text.rsplit_once("::")?;
+        RUST_BODIES.contains(&last).then_some(outer.len())
+    };
     while let Some(length) = outer(&text) {
         text.truncate(length);
     }
-    let named = !matches!(text.as_str(), "" | "?" | "<unknown>" | RUST_CLOSURE);
+    let named = !matches!(text.as_str(), "" | "?" | "<unknown>") && !RUST_BODIES.contains(&text.as_str());
     PlainName { text, named }
 }
 
@@ -233,6 +249,15 @@ mod tests {
             ("{closure#7}", "{closure}", false),
             ("{closure#7}::{closure#0}", "{closure}", false),
             ("<unknown>", "<unknown>", false),
+            // With `debug = "line-tables-only"`, a name has no module and no function around it.
+            ("{async_fn#0}", "{async_fn}", false),
+            ("{async_block#2}", "{async_block}", false),
+            ("{async_closure#0}", "{async_closure}", false),
+            ("{gen_block#0}", "{gen_block}", false),
+            ("{async_fn#0}::{closure#1}", "{async_fn}", false),
+            ("pay::{async_fn#0}", "pay", true),
+            ("pay::{async_block#0}::{closure#1}", "pay", true),
+            ("{impl#3}::pay", "{impl}::pay", true),
             ("", "", false),
         ] {
             assert_eq!(plain(Language::Rust, name), (text.to_owned(), named), "{name}");
