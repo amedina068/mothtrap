@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-30
+
+Mothtrap v0.15.2 corrects the filter that hides secrets in the answers of the admin MCP server. It has no migration and no new variable. Back up the `/data` volume before the upgrade.
+
 ### Security
 
 - **Secrets in the answers of the admin MCP server.** `read-recent-errors` and `get-queue-health` can quote a log entry or the error of a failed job. They now also hide the values of `RESEND_API_KEY`, `APP_PREVIOUS_KEYS` and `AWS_SESSION_TOKEN`, and the password in `DATABASE_URL`, `DB_WRITE_URL` and `DB_READ_HOSTS`. Before, such a value stayed in the text if the text did not give its name, as in `password=`.
@@ -1389,7 +1393,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.15.1...HEAD
+[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.15.2...HEAD
+[0.15.2]: https://github.com/amedina068/mothtrap/compare/v0.15.1...v0.15.2
 [0.15.1]: https://github.com/amedina068/mothtrap/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/amedina068/mothtrap/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/amedina068/mothtrap/compare/v0.13.0...v0.14.0
