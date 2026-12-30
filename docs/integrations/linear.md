@@ -63,7 +63,7 @@ The REST API and the MCP `get-issue` tool give the tickets in the `tickets` fiel
 
 If Linear refuses the key later, Mothtrap saves the error on the connection.
 
-- Admins see **Reconnect Linear** in the **Create ticket** menu and on the Integrations page.
+- Admins see **Reconnect Linear** in the **Ticket** menu and on the Integrations page.
 - Members do not see the Linear item until an admin saves a key that Linear accepts.
 
 To reconnect Linear:

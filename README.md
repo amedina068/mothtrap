@@ -77,7 +77,7 @@ The screenshots show the demo data of `mothtrap demo`.
 Mothtrap does not have these features:
 
 - Cron monitors (check-ins) and user feedback.
-- Ticket creation in Jira and GitLab.
+- Ticket creation in GitLab.
 - An audit log of the dashboard, and a rule that makes two-factor login necessary for all members.
 - Notification settings for each user, and a digest email.
 - Tracing, log storage and uptime checks.
@@ -1279,7 +1279,7 @@ docker start mothtrap
 While the container is stopped, the SDKs cannot send events.
 
 > [!CAUTION]
-> Do not lose the `/data` volume. It holds `APP_KEY`. Mothtrap encrypts these values with `APP_KEY`: the sessions, the alert channels, the two-factor secrets of the users, the GitHub App credentials, the Linear API key, the Shortcut API token and the Atlassian API token. Without the key, nobody can read these values again. Then all sessions and setup links stop working, and users with two-factor login cannot log in. You must also set up the channels, GitHub, Linear and Shortcut again.
+> Do not lose the `/data` volume. It holds `APP_KEY`. Mothtrap encrypts these values with `APP_KEY`: the sessions, the alert channels, the two-factor secrets of the users, the GitHub App credentials, the Linear API key, the Shortcut API token and the Atlassian API token. Without the key, nobody can read these values again. Then all sessions and setup links stop working, and users with two-factor login cannot log in. You must also set up the channels, GitHub, Linear, Shortcut and Jira again.
 
 With Postgres, also back up the database with `pg_dump`.
 

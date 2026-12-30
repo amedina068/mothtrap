@@ -509,7 +509,7 @@ SQLite is the default. Use it unless one of these conditions applies:
 - You must back up the database while the app runs. The SQLite backup of the README stops the container. `pg_dump` does not stop the app.
 - The database must be on another server than the app, for example a managed Postgres.
 
-Postgres does not increase the ingest limit. In the tests, Postgres wrote about 700 events each second, and SQLite about 800. Postgres needs its own CPU and memory. In the tests, it had the same limits as the app. At the ingest limit, it used 28 % of one CPU on average and at most 210 MB of memory.
+Postgres does not increase the ingest limit. In the tests, Postgres wrote about 650 events each second, and SQLite about 700. Postgres needs its own CPU and memory. In the tests, it had the same limits as the app. At the ingest limit, it used 28 % of one CPU on average and at most 230 MiB of memory.
 
 ## Common failures
 

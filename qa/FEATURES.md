@@ -126,7 +126,7 @@ QA steps:
 
 QA steps:
 
-1. Open `<url>/login`. Expected: "Log in to your account", the fields "Email address" and "Password", "Remember me", "Forgot your password?" and "Log in". No sign-up link.
+1. Open `<url>/login`. Expected: "Log in", the fields "Email address" and "Password", "Remember me", "Forgot your password?" and "Log in". No sign-up link.
 2. Log in as the owner. Expected: the projects page.
 3. Log in with the email in upper case. Expected: the login works.
 4. Log in with a wrong password. Expected: "These credentials do not match our records." The email stays in the field.
@@ -160,13 +160,13 @@ QA steps:
 QA steps:
 
 1. Open "Settings", then "Security". Expected: the app asks for your password first (F-05).
-2. Click "Enable 2FA". Expected: a dialog with a QR code, "Continue", and the setup key with a Copy button.
-3. Click "Continue". Enter a wrong code. Expected: "The provided two factor authentication code was invalid."
-4. Enter the right code and click "Confirm". Expected: two-factor is on. The page shows "Disable 2FA" and "View recovery codes".
-5. Click "View recovery codes". Expected: 8 codes. "Regenerate codes" makes 8 new codes, and the old codes stop working.
-6. Log out and log in with the password. Expected: "Authentication code" asks for 6 digits. The right code opens the projects page.
+2. Click "Turn on two-factor authentication". Expected: a dialog with a QR code, "Enter the code", and the setup key with a Copy button.
+3. Click "Enter the code". Enter a wrong code. Expected: "The provided two factor authentication code was invalid."
+4. Enter the right code and click "Confirm the code". Expected: "Save your recovery codes" with 8 codes. Click "I saved the codes". Expected: the page shows "Turn off two-factor authentication" and "Make new recovery codes". It does not show the codes again.
+5. Click "Make new recovery codes" and confirm. Expected: "Save your new recovery codes" with 8 new codes. The old codes stop working.
+6. Log out and log in with the password. Expected: "Two-factor authentication" with the field "6-digit code". The right code opens the projects page.
 7. Log in again and use a recovery code. Expected: the login works. The same recovery code does not work a second time.
-8. Click "Disable 2FA". Expected: two-factor is off. The next login asks for no code.
+8. Click "Turn off two-factor authentication" and confirm. Expected: two-factor is off. The next login asks for no code.
 
 ### F-05 Confirm password
 
@@ -176,7 +176,7 @@ QA steps:
 
 QA steps:
 
-1. Open `<url>/settings/security`. Expected: "Confirm password" with one field and "Enter your password to continue." When a button sent you to the page, the text also says "Then fill in the form or click the button again."
+1. Open `<url>/settings/security`. Expected: "Confirm your password" with one field and "Enter your password to continue." When a button sent you to the page, the text also says "Then fill in the form or click the button again."
 2. Enter a wrong password. Expected: an error, and you stay on the page.
 3. Enter the right password. Expected: the security page opens.
 4. Open the security page again in the same session. Expected: no password question.
@@ -189,22 +189,22 @@ QA steps:
 
 QA steps:
 
-1. Open "Settings". Expected: the "Profile" page with "Name" and "Email address", and the navigation "Profile", "Security", "Appearance".
-2. Change the name and click "Save". Expected: "Profile updated." The new name shows in the sidebar.
-3. Change the email to a new `example.com` address. Expected: the field "Current password" shows. Enter the password and click "Save". Expected: a notice that the email is not verified, with a link to send the verification email.
-4. Open `<url>/projects`. Expected: the app goes to "Email verification" with "Resend verification email".
-5. Click "Resend verification email". Read the email in the container log. Open the link. Expected: the email is verified and the dashboard works again.
+1. Open "Settings". Expected: the "Profile" page with "Name" and "Email address", and the navigation "Profile", "Security", "API tokens", "AI agents (MCP)", "Appearance".
+2. Change the name and click "Save the profile". Expected: "Profile updated." The new name shows in the sidebar.
+3. Change the email to a new `example.com` address. Expected: the field "Current password" shows. Enter the password and click "Save the profile". Expected: a notice that the email is not verified, with a link to send the verification email.
+4. Open `<url>/projects`. Expected: the app goes to "Verify your email address" with "Resend the verification email".
+5. Click "Resend the verification email". Read the email in the container log. Open the link. Expected: the email is verified and the dashboard works again.
 6. Enter the email of another user. Expected: an error that the email is taken.
 
 ### F-07 Change password
 
 - Role: every user.
-- Location: `<url>/settings/security`, section "Update password".
+- Location: `<url>/settings/security`, section "Password".
 - Must do: change the password after a check of the current password.
 
 QA steps:
 
-1. Enter a wrong current password and a new password. Click "Save". Expected: an error on "Current password".
+1. Enter a wrong current password and a new password. Click "Change the password". Expected: an error on "Current password".
 2. Enter a new password and a different confirmation. Expected: an error on the confirmation.
 3. Enter the right current password and a strong new password two times. Expected: "Password updated."
 4. Log out and log in with the new password. Expected: the login works.
@@ -217,7 +217,7 @@ QA steps:
 
 QA steps:
 
-1. Click "Delete account". Expected: a dialog that asks for the password and says that this cannot be undone.
+1. Click "Delete my account". Expected: a dialog that asks for the password and says that this cannot be undone.
 2. Enter a wrong password. Expected: "The password is incorrect." The account stays.
 3. As the member, enter the right password. Expected: you are logged out. The member cannot log in again.
 4. As the owner, open "Members". Expected: the deleted member is not in the list. Their comments show "A removed user". Their issues have no assignee.
@@ -248,7 +248,7 @@ QA steps:
 
 QA steps:
 
-1. Log in as the owner. Expected: the sidebar shows the logo, the project switcher, the group "Project" (Issues, Releases, Alerts, Keys, Settings), the group with the organization name (Projects, Members, Channels), and the user menu.
+1. Log in as the owner. Expected: the sidebar shows the logo, the project switcher, the group "Project" (Issues, Releases, Alerts, Keys, Settings), the group with the organization name (Projects, Members, Channels, Integrations), and the user menu.
 2. Open the project switcher. Expected: the organization name, all projects with a check on the current one, and "New project".
 3. Select the other project. Expected: its issue list opens. The switcher shows its name.
 4. Open "Members". Expected: the group "Project" still links to the last project that you opened.
@@ -277,7 +277,7 @@ QA steps:
 QA steps:
 
 1. Open `<url>/projects` as the owner. Expected: "Projects" with a card for "Checkout web" and "Storefront", sorted by name.
-2. Read a card. Expected: the name, the platform, the id, an "<n> open" badge, a 24-hour chart, "<n> events in 24h", and the time of the last event or "no events".
+2. Read a card. Expected: the name, the platform, the id, an "<n> unresolved" badge, a 24-hour chart, "<n> events in 24 hours", and the time of the last event or "No events".
 3. Click a card. Expected: the issue list of the project.
 4. As the outsider, open the page. Expected: only "Other API".
 5. As a member of an organization with no project, open the page. Expected: "No projects yet." and "Ask an admin of the organization to create a project."
@@ -290,7 +290,7 @@ QA steps:
 
 QA steps:
 
-1. Click "New project". Expected: "New project" with "Name", the choice "What is your app?" with 8 options and none selected, and "Create the project".
+1. Click "New project". Expected: "New project" with "Name", the choice "What is your app?" with 10 options and none selected, and "Create the project".
 2. Submit with no name. Expected: an error on "Name".
 3. Enter "QA Shop API", select "Node.js" and click "Create the project". Expected: "Project QA Shop API created." and the first-event page of the new project.
 4. Open the keys page of the new project. Expected: one Mothtrap server key, shown as a hint, and one Mothtrap browser key. No Sentry key and no Rollbar token.
@@ -324,7 +324,7 @@ QA steps:
 
 1. Open "Members" as the owner. Expected: "Members", the panel "Invite a person", the panel "Members" with "(you)" after your name, and the panel "Open invitations".
 2. Change the role of Cleo from member to admin. Expected: "Cleo Example is now admin." The role stays after a reload.
-3. Click "Remove" on a member. Expected: a dialog "Remove <name>?" that says that the person loses access and that their issues get no assignee. Click "Remove". Expected: "<name> was removed."
+3. Click "Remove" on a member. Expected: a dialog "Remove <name> from the organization?" that says that the person loses access and that their issues get no assignee. Click "Remove the member". Expected: "<name> was removed."
 4. As the only owner, change your own role to admin. Expected: the error "The organization must keep at least one owner." The role stays owner on the screen and after a reload.
 5. As the admin, open "Members". Expected: no role control and no "Remove" on the owner row. The role list has no "owner".
 6. As the member, open "Members". Expected: names and role badges only. No emails, no invitations, no controls.
@@ -355,12 +355,12 @@ QA steps:
 
 QA steps:
 
-1. Enter `new.dev@example.com`, select "member" and click "Make a link". Expected: a box "Send this link to new.dev@example.com. It works one time, for 7 days. Mothtrap shows it only now." with a Copy field.
+1. Enter `new.dev@example.com`, select "member" and click "Make a link". Expected: a box "Send this link to new.dev@example.com." with a Copy field. It says that the link works one time and expires in 7 days.
 2. Reload the page. Expected: the link is not shown again. The invitation is in "Open invitations" with the role, the expiry and the person who made it.
 3. Invite the same email again. Expected: a new link. The old link stops working.
 4. Invite the email of a current member. Expected: "This person is already a member."
 5. Enter an email that is not valid. Expected: an error on the email field.
-6. Click "Remove" on an open invitation. Expected: "Invitation removed. The link does not work now." The link answers "This invitation link does not work."
+6. Click "Revoke" on an open invitation, then "Revoke the invitation". Expected: "Invitation revoked. The link does not work now." The link answers "This invitation link does not work."
 7. As the admin, look at the role list. Expected: "admin" and "member" only.
 
 ### F-17 Accept an invitation
@@ -373,7 +373,7 @@ QA steps:
 
 1. Open a new link as a guest, for an email with no account. Expected: "Join an organization", "Join Example Inc as member with <email>.", and the fields "Your name" and "Password" with "Show the password".
 2. Enter a name and a password with 12 characters or more. Click "Make the account and join". Expected: "You joined Example Inc." and the projects page.
-3. Open the same link again. Expected: "This invitation link does not work. It expired, or somebody used it."
+3. Open the same link again. Expected: "This invitation link does not work. It expired, an admin revoked it, or somebody used it."
 4. Invite the email of the outsider. Open the link as a guest. Expected: "An account with this email exists. Log in, then open the link again." and "Log in".
 5. Log in as the outsider and open the link. Expected: "Join Example Inc". Click it. Expected: the outsider joins and sees the projects of Example Inc.
 6. Log in as another user and open a link for a different email. Expected: "You are logged in with another email address. Log out, then open the link again."
@@ -499,7 +499,7 @@ QA steps:
 16. Select "Last seen: Last hour", then a custom range. Expected: the list has only the issues with an event in that time.
 17. Press `/`. Expected: the focus moves to the search field.
 18. Search for a user that no event has. Expected: a message that tells why the list is empty and what to do.
-19. Planned: the list updates by itself when a new event arrives.
+19. Keep the list open and send one event. Expected: in about 15 seconds, a button says "1 new event. Show it". The list does not change before you click it.
 
 ### F-24 Bulk actions and Undo
 
@@ -509,13 +509,13 @@ QA steps:
 
 QA steps:
 
-1. Select 3 issues. Expected: a bar "3 selected" with "Resolve", "Mute", "Unresolve", "Assign" and "Clear".
+1. Select 3 issues in the "Unresolved" tab. Expected: a bar with "Resolve 3 issues", "Mute", "Assign" and an X button with the name "Clear the selection". An owner or an admin also sees a delete menu. In the other tabs, the bar has "Unresolve 3 issues", or "Unmute 3 issues" in the "Muted" tab.
 2. Click "Resolve". Expected: "3 issues resolved." The issues leave the "Unresolved" tab and show in "Resolved".
 3. Select the header checkbox. Expected: all issues of the page are selected.
 4. Select 2 issues and assign them to Ben. Expected: "2 issues assigned." The rows show Ben.
 5. Select the same 2 issues and select "Nobody". Expected: "Assignee removed from 2 issues."
 6. Change a filter while issues are selected. Expected: the selection clears.
-7. Planned: after a bulk action, the toast has "Undo". Click it. Expected: the issues go back to their earlier state.
+7. After a bulk action, the toast has "Undo". Click it. Expected: the issues go back to their earlier state.
 
 ### F-25 Issue page
 
@@ -647,8 +647,8 @@ QA steps:
 3. Set "Event retention (days)" to 0, then to 3651. Expected: an error for each value.
 4. Set the retention to 30 and the rate limit to 500. Click "Save the advanced settings". Expected: "Project settings saved." The values stay after a reload.
 5. Clear the rate limit. Save. Expected: the field shows "1,000 (default)", and the line below "Advanced" says "At most 1,000 events each minute." With `MOTHTRAP_DEFAULT_RATE_LIMIT=0`, they say "No limit" and "No rate limit."
-6. Click "Delete the project". Expected: a dialog that asks you to type the project name. "Delete" is disabled until the name matches.
-7. Type the name and click "Delete". Expected: "Project <name> deleted." and the projects page. The keys of the project get `403 invalid_key` from the ingest.
+6. Click "Delete the project". Expected: a dialog that asks you to type the project name. "Delete the project" is disabled until the name matches.
+7. Type the name and click "Delete the project". Expected: "Project <name> deleted." and the projects page. The keys of the project get `403 invalid_key` from the ingest.
 8. As the member, open "Settings". Expected: disabled fields and "Only an admin or an owner can change these settings." No delete section.
 
 ---
@@ -669,7 +669,7 @@ QA steps:
 4. Set "Events" to 0. Expected: an error.
 5. Create a rule "QA threshold" with 3 events in 10 minutes for "On-call email". Expected: "Alert rule created."
 6. Click "Pause". Expected: the badge "Paused". Click "Resume". Expected: "Active".
-7. Click "Delete". Expected: the dialog "Delete <name>?". Confirm. Expected: "Alert rule deleted."
+7. Click "Delete". Expected: the dialog "Delete the rule <name>?". Click "Delete the rule". Expected: "Alert rule deleted."
 8. Uncheck all channels and save. Expected: the card shows "No channel. This rule sends nothing." The top of the page shows "No one gets the alerts of the rule <name> in Storefront." and the channels of the organization, each with its projects ("Used by Storefront" or "Not used yet") and "Use <channel>". Click one. Expected: the rule has the channel, and the message is "Storefront now sends its alerts to <channel>.", or it names the rules. Pause the channel on the page "Channels". Expected: the alert rules show "<channel> is paused. Turn it on in Channels, or choose another channel."
 
 ### F-33 Notification channels
@@ -683,19 +683,19 @@ QA steps:
 1. Open "Channels". Expected: "Channels" with "Add a channel", the 3 demo channels, and the warning "Email is not set up, so email alerts are not sent." with the link "Set up email". The card of a webhook or chat channel with a URL shows only the host of its URL, for example `https://hooks.slack.com/…`, because the path is a secret.
 2. Click "Add a channel". Expected: the type is "Slack", because this server does not send email. Select "Email". Enter `alerts@example.com`. Click "Add the channel". Expected: a warning that the channel gets no alerts, because this server does not send email. The card has "Add to all alert rules".
 3. Click "Send a test" on the email channel. Expected: "Test email logged, not sent. Set MAIL_MAILER to a mailer that sends email." The email is in the container log.
-4. Click "+ Slack". Enter `https://example.com/hook`. Expected: "The URL must start with https://hooks.slack.com/."
-5. Click "+ Discord". Enter a Slack URL. Expected: "The URL must start with https://discord.com/api/webhooks/."
-6. Click "+ Webhook". Enter `http://127.0.0.1:8080/hook`, then `http://169.254.169.254/latest`. Expected: an error that the URL must not point to a private, loopback, link-local or metadata address.
+4. Click "Add a channel" and select "Slack". Enter `https://example.com/hook`. Expected: "The URL must start with https://hooks.slack.com/."
+5. Click "Add a channel" and select "Discord". Enter a Slack URL. Expected: "The URL must start with https://discord.com/api/webhooks/."
+6. Click "Add a channel" and select "Webhook". Enter `http://127.0.0.1:8080/hook`, then `http://169.254.169.254/latest`. Expected: an error that the URL must not point to a private, loopback, link-local or metadata address.
 7. Create a webhook to a public test address. Expected: the box "Copy the signing secret now" with a value that starts with `whsec_`. Click "Done". The secret is not shown again.
 8. Click "Send a test" on "#errors on Slack". Expected: an error toast that names the cause. The card shows "The last send failed <time>: <error>".
-9. Click "Edit" on a webhook. Expected: the URL field is empty with "Set. Leave empty to keep the stored value." Save with the field empty. Expected: "Channel saved." The URL did not change.
+9. Click "Edit" on a webhook. Expected: the URL field is empty with the badge "Set" and "A value is set. It stays hidden. Leave the field empty to keep it." Save with the field empty. Expected: "Channel saved." The URL did not change.
 10. Uncheck "Send alerts to this channel". Expected: the badge "Paused".
 11. Click "Delete". Expected: a dialog that says that the rules stay. Confirm. Expected: "Channel deleted."
 12. Click "Send a test" 11 times in one minute. Expected: a clear message about the limit.
 13. Add a Telegram channel. Enter the bot token `abc` and the chat ID `channel`. Expected: an error under each field. Enter a real bot token and chat ID, then click "Send a test". Expected: "Test notification delivered to <name>." and a message in the chat. Edit the channel. Expected: the bot token field is empty with "Set".
-14. Click "+ Microsoft Teams". Enter `https://contoso.webhook.office.com/webhookb2/a/b`. Expected: an error that Microsoft retired this type of webhook, with the steps to make a workflow. Enter `https://evil-logic.azure.com.example.com/x`. Expected: an error that the URL must be the webhook URL of a Teams workflow.
+14. Click "Add a channel" and select "Microsoft Teams". Enter `https://contoso.webhook.office.com/webhookb2/a/b`. Expected: an error that Microsoft retired this type of webhook, with the steps to make a workflow. Enter `https://evil-logic.azure.com.example.com/x`. Expected: an error that the URL must be the webhook URL of a Teams workflow.
 15. Enter the URL of a real workflow, then click "Send a test". Expected: a message that Microsoft Teams accepted the test, and that you must look for the message in Teams.
-16. Click "+ Google Chat". Enter `https://chat.google.com/room/AAAA`. Expected: "The URL must start with https://chat.googleapis.com/v1/spaces/." Enter the link of a real webhook, then click "Send a test". Expected: "Test notification delivered to <name>." and a card in the space.
+16. Click "Add a channel" and select "Google Chat". Enter `https://chat.google.com/room/AAAA`. Expected: "The URL must start with https://chat.googleapis.com/v1/spaces/." Enter the link of a real webhook, then click "Send a test". Expected: "Test notification delivered to <name>." and a card in the space.
 17. Add a PagerDuty channel. Expected: the service region is "US". Enter the integration key `abc`. Expected: an error that the key must have 32 characters. Enter `0123456789abcdef0123456789abcdef`. Expected: the card shows only `events.pagerduty.com`. Click "Send a test". Expected: a question that says that PagerDuty can notify the person on call. Click "Cancel". Expected: no test goes out.
 18. With a real PagerDuty key, click "Send a test", then "Send the test". Expected: one incident in PagerDuty that is resolved. Send an event with a new error to a project whose rule uses the channel. Expected: one open incident with a link to the issue. Resolve the issue in Mothtrap. Expected: the incident is resolved in less than 1 minute.
 19. Click "Delete" on the PagerDuty channel. Expected: the dialog says that its open incidents stay open in PagerDuty.
@@ -731,7 +731,7 @@ QA steps:
 3. Run `<cli> token:list --json`. Expected: the tokens with no values.
 4. Run `<cli> token:revoke <id> --json`. Then call the API with that token. Expected: 401.
 5. Run `token:create` with an unknown ability. Expected: exit code 2 and a clear error.
-6. As cleo, open `<url>/settings/tokens`. Expected: "Confirm password" first, then the page with only the tokens of cleo and no token value.
+6. As cleo, open `<url>/settings/tokens`. Expected: "Confirm your password" first, then the page with only the tokens of cleo and no token value.
 7. Create a token with the name `qa-page` and the default expiry. Expected: a banner with the value and a copy button, and an expiry 90 days later. Reload the page. Expected: no value.
 8. Click **Revoke token** for `qa-page`. Then call the API with that token. Expected: 401.
 9. As cleo, send `DELETE /settings/tokens/<id>` for a token of ana. Expected: 404.
@@ -744,7 +744,7 @@ QA steps:
 
 QA steps:
 
-1. As cleo, open the page. Expected: "Confirm password" first, then the page with no token value.
+1. As cleo, open the page. Expected: "Confirm your password" first, then the page with no token value.
 2. Choose each agent. Expected: step 2 and step 3 change. Each command has the URL of the instance and no token. Step 2 has no copy button.
 3. Click **Make a token for Claude Code**. Expected: step 2 has the token. The abilities are `issues:read`, `issues:write`, `projects:read` and `releases:read`, and the expiry is 90 days.
 4. Call `/mcp` with the token. Expected: in about 3 seconds, the page says "Connected", with no reload.
@@ -784,7 +784,7 @@ QA steps:
 QA steps:
 
 1. Run `<cli> mcp:connect --client=claude`. Expected: the two lines of the README, with `--scope user`. The token is not in the second line.
-2. Call `initialize`, then `tools/list`, with the owner token. Expected: the tools `list-projects`, `list-issues`, `get-issue`, `list-events`, `get-event`, `resolve-issue`, `unresolve-issue`, `mute-issue`, `assign-issue`, `comment-issue` and `list-releases`.
+2. Call `initialize`, then `tools/list`, with the owner token. Expected: the tools `list-projects`, `get-project`, `create-alert-rule`, `list-issues`, `get-issue`, `list-events`, `get-event`, `resolve-issue`, `unresolve-issue`, `mute-issue`, `assign-issue`, `comment-issue`, `list-releases` and `list-deploys`.
 3. Call `tools/list` with the read-only token. Expected: no write tools. Call `resolve-issue` with this token. Expected: `missing_ability`, and the issue does not change.
 4. Call `get-issue` for a Storefront issue. Expected: the issue, its latest event and the in-app frames, in at most 24,000 characters. Call it again with `section: exceptions`. Expected: all the frames with their variables, in parts.
 5. Call `resolve-issue`. Expected: the issue is resolved in the dashboard.

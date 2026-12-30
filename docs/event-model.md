@@ -151,7 +151,7 @@ The breadcrumbs are oldest first.
 | `username` | string | |
 | `name` | string | |
 | `ip_address` | string | If the SDK sent `infer_ip` and no IP address, the value is the IP address of the HTTP client. |
-| `data` | object | The other keys that the SDK sent for the user. |
+| `data` | object | The free-form `user.data` of the SDK. The worker drops the other keys of `user`. |
 
 ### `request`
 
@@ -270,7 +270,7 @@ These rules apply now:
 - `timestamp`, `level`, `platform`, `logger`, `transaction`, `server_name`, `release`, `dist`, `environment`, `tags`, `extra`, `fingerprint` and `modules` keep their names in the model. "Size limits" gives their limits.
 - `message.formatted` maps to `message.formatted`. `message.template` maps to `message.message`. `message.params` maps to `message.params`.
 - The SDK sends `exceptions` and each list of `frames` newest first. The worker reverses each list to oldest first, and keeps the newest 10 exceptions.
-- `exceptions[].message` maps to `exception.values[].value`. `mechanism` keeps `type`, `handled`, `synthetic` and `data`.
+- `exceptions[].message` maps to `exception.values[].value`. `mechanism` keeps `type`, `handled`, `synthetic`, `source`, `exception_id`, `parent_id`, `is_exception_group` and `data`.
 - `frames[].file`, `line`, `column` and `context.pre`, `context.line`, `context.post` map to `filename`, `lineno`, `colno`, `pre_context`, `context_line` and `post_context`.
 - The `sdk` object of the batch goes into each event. If the batch has no `sdk`, the event gets `{"name": "unknown"}`.
 - `breadcrumbs` keep their order (oldest first) and the newest 100. A breadcrumb with no `type` gets `default`. A breadcrumb with no `level` gets `info`.

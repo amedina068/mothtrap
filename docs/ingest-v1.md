@@ -1666,7 +1666,7 @@ Each limit of section 9 is a constant in `crates/ingest-core/src/limits.rs`:
 
 The schema describes what an SDK must send. For most fields, the schema limit is the same as the limit of the event model. `limits::v1` has the schema limits that are not the same as a model limit:
 
-- The schema is stricter than the model for `sdk.name`, `sdk.version`, `sdk.integrations[]`, `sdk.packages[]`, `mechanism.type` and `fingerprint[]`. The server accepts a longer value and the worker cuts it at the model limit.
+- The schema is stricter than the model for `sdk.name`, `sdk.version`, `sdk.integrations[]`, `sdk.packages[]`, `mechanism.type`, `mechanism.source` and `fingerprint[]`. The server accepts a longer value and the worker cuts it at the model limit.
 - The schema accepts more than the model keeps for three fields. The server accepts the value that the schema allows, and the worker cuts it at the model limit:
   - `frames[].function`: the schema allows 1,024 characters. The model keeps 256 characters.
   - `breadcrumbs[].message`: the schema allows 8,192 characters. The model keeps 1,024 characters.

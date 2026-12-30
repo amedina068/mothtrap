@@ -2359,6 +2359,9 @@
                             }
                         }
                     },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
                     },
@@ -2409,6 +2412,9 @@
                 "responses": {
                     "204": {
                         "description": "The discard stopped."
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
                     },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
@@ -3883,6 +3889,9 @@
                 "responses": {
                     "204": {
                         "description": "The issue is deleted."
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
                     },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
