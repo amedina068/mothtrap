@@ -41,6 +41,7 @@ function renderList(canManage: boolean) {
 describe('KeyList', () => {
     it.each<[string, number | null, number | null, number | null, string]>([
         ['its own limit', 5000, 600, 1000, 'Limit: 5,000 events a minute.'],
+        ['a limit of one', 1, 600, 1000, 'Limit: 1 event a minute.'],
         [
             'the limit of the project',
             null,

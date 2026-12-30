@@ -54,7 +54,7 @@ export function TrackerSection({
     fallbackFocus,
 }: TrackerSectionProps) {
     const headingId = useId();
-    const removal = useConfirmRemoval(removeRoute);
+    const removal = useConfirmRemoval<TrackerConnection>(removeRoute);
     const secretLabel = secretNoun === 'key' ? 'Key' : 'Token';
 
     return (
@@ -124,7 +124,7 @@ export function TrackerSection({
             <ConfirmDialog
                 {...removal.dialog}
                 fallbackFocus={fallbackFocus}
-                title={`Remove the ${name} workspace ${connection?.workspace ?? ''}?`}
+                title={`Remove the ${name} workspace ${removal.target?.workspace ?? ''}?`}
                 description={`Mothtrap deletes the stored ${secretNoun}. The tickets stay in ${name}, and their links stay on the issues.`}
                 confirmLabel={`Remove ${name}`}
             />

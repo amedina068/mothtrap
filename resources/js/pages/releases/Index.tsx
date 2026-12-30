@@ -22,7 +22,7 @@ import {
 } from '@/components/ui/table';
 import { useListFailure } from '@/hooks/use-request-failure';
 import AppLayout from '@/layouts/AppLayout';
-import { formatCount } from '@/lib/format';
+import { formatCount, formatNumber } from '@/lib/format';
 import { rowLink } from '@/lib/row-link';
 import { cn } from '@/lib/utils';
 import { show as projectShow } from '@/routes/projects';
@@ -203,8 +203,9 @@ function MapsWithNoRelease({ sourceMaps }: { sourceMaps: SourceMaps }) {
             />
             {sourceMaps.total > sourceMaps.data.length && (
                 <p className="text-sm text-muted-foreground">
-                    The page shows the newest {sourceMaps.data.length} files.
-                    The REST API lists all {sourceMaps.total}.
+                    The page shows the newest{' '}
+                    {formatNumber(sourceMaps.data.length)} files. The REST API
+                    lists all {formatNumber(sourceMaps.total)}.
                 </p>
             )}
         </section>

@@ -44,6 +44,11 @@ pub struct FirstOwner {
 /// `install`. A transaction that read before such a write cannot write, so the
 /// transaction runs again, up to 3 times.
 pub async fn create_first_owner(owner: NewOwner) -> laravel::Result<Option<FirstOwner>> {
+    // The login form makes the email lowercase, and the database compares the exact text.
+    let owner = NewOwner {
+        email: owner.email.to_lowercase(),
+        ..owner
+    };
     // bcrypt runs before the lock and the transaction, so they are not held during the hash.
     let password = hash::make(&owner.password).await?;
 

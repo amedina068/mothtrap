@@ -54,6 +54,20 @@ pub async fn find_by_email(email: &str) -> laravel::Result<Option<User>> {
     Ok(found.pop())
 }
 
+/// The user with this email, in any case, or the first owner when the email is empty.
+pub async fn user_or_owner(email: Option<&str>) -> laravel::Result<Option<User>> {
+    match email.filter(|email| !email.is_empty()) {
+        Some(email) => find_by_email(email).await,
+        None => {
+            User::query()
+                .filter(User::is_owner.eq(true))
+                .order_by(User::id.asc())
+                .first()
+                .await
+        }
+    }
+}
+
 /// The members whose first login at the issuer cannot link, because Mothtrap did not verify the
 /// email. An instance owner does not count, because the password works.
 pub async fn count_without_a_link(issuer: &str) -> laravel::Result<u64> {

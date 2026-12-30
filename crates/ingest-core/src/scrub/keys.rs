@@ -703,7 +703,9 @@ impl Form {
     fn has_fields(self, value: &Value) -> bool {
         match value {
             Value::Null | Value::Bool(_) => true,
-            Value::Number(number) => number.is_f64() || number.as_i64().is_some_and(|number| number.abs() < 1000),
+            Value::Number(number) => {
+                number.is_f64() || number.as_i64().is_some_and(|number| number.unsigned_abs() < 1000)
+            }
             Value::String(text) => self.has(text) || Self::Class.has(text),
             Value::Array(items) => items.iter().all(|item| self.has_fields(item)),
             Value::Object(map) => map.values().all(|value| self.has_fields(value)),

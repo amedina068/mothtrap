@@ -1,6 +1,6 @@
 import type { Errors, UrlMethodPair } from '@inertiajs/core';
 
-import { formatNumber } from '@/lib/format';
+import { eventCount, formatNumber } from '@/lib/format';
 import { assign, bulk, status } from '@/routes/projects/issues';
 import type { IssueStatus, MuteCondition, MuteEnded } from '@/types/issues';
 
@@ -145,11 +145,6 @@ export function undoGroups(
     return groups.size > 0 ? [...groups.values()] : null;
 }
 
-/** `1 event`, `1,240 events`. */
-function events(count: number): string {
-    return `${formatNumber(count)} ${count === 1 ? 'event' : 'events'}`;
-}
-
 /** Why a muted issue came back, in full sentences. */
 export function cameBackText({ condition, count, usual }: MuteEnded): string {
     if (condition === 'date') {
@@ -159,7 +154,7 @@ export function cameBackText({ condition, count, usual }: MuteEnded): string {
             return reason;
         }
 
-        return `${reason} It had ${count === 0 ? 'no event' : events(count)} while it was muted.`;
+        return `${reason} It had ${count === 0 ? 'no event' : eventCount(count)} while it was muted.`;
     }
 
     if (count === undefined) {
@@ -171,12 +166,12 @@ export function cameBackText({ condition, count, usual }: MuteEnded): string {
     }
 
     if (!usual) {
-        return `It came back because it had ${events(count)} in one hour.`;
+        return `It came back because it had ${eventCount(count)} in one hour.`;
     }
 
     const times = formatNumber(Math.floor(count / usual));
 
-    return `It came back because it is ${times} times more frequent: ${events(count)} in one hour. Its busiest hour before the mute had ${formatNumber(usual)}.`;
+    return `It came back because it is ${times} times more frequent: ${eventCount(count)} in one hour. Its busiest hour before the mute had ${formatNumber(usual)}.`;
 }
 
 /** The toast text when the server refuses an Undo with a 422. */

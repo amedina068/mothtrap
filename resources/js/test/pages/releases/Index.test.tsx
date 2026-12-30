@@ -86,6 +86,16 @@ describe('the source maps with no release', () => {
         );
     });
 
+    it('separates the thousands of the counts', () => {
+        page({ data: [map], total: 1240, total_size: 4096 });
+
+        const section = screen.getByRole('region', {
+            name: 'Source maps with no release',
+        });
+        expect(section).toHaveTextContent('1,240 files, 4.0 KB');
+        expect(section).toHaveTextContent('The REST API lists all 1,240.');
+    });
+
     it('says nothing in a project with no such map', () => {
         page({ data: [], total: 0, total_size: 0 });
 

@@ -59,7 +59,8 @@ impl ServerKeyUse {
             .iter()
             .filter(|(_, entry)| match entry.written {
                 None => true,
-                Some((at, value)) => entry.last > value && now - at >= WRITE_INTERVAL,
+                // The record has whole seconds.
+                Some((at, value)) => entry.last.timestamp() > value.timestamp() && now - at >= WRITE_INTERVAL,
             })
             .map(|(id, entry)| {
                 let record = BrowserUse {
@@ -131,6 +132,15 @@ mod tests {
         // Another key has its own minute.
         uses.record(8, "rbs_ef01:sha256:two", at(61));
         assert_eq!(times(&uses.due(at(61))), [(8, 61)]);
+    }
+
+    #[test]
+    fn a_refusal_with_a_part_of_a_second_is_written_one_time() {
+        let uses = ServerKeyUse::default();
+        uses.record(7, "rbs_abcd:sha256:one", at(0) + Duration::milliseconds(500));
+        assert_eq!(times(&uses.due(at(1))), [(7, 0)]);
+        uses.written(7, at(0).timestamp(), at(1));
+        assert_eq!(times(&uses.due(at(300))), []);
     }
 
     #[test]

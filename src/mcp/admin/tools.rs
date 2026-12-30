@@ -7,7 +7,7 @@ use laravel::time::Timestamp;
 use serde_json::{Map, Value, json};
 
 use super::redact::redact;
-use super::{AUDIT_LOG, error, error_with, ok, preview, user_not_found, user_or_owner};
+use super::{AUDIT_LOG, error, error_with, ok, preview, user_not_found};
 use crate::actions::invitations;
 use crate::actions::update_project::{self, SettingsPatch};
 use crate::config::mothtrap::Mothtrap;
@@ -20,6 +20,7 @@ use crate::models::{PersonalAccessToken, Project, Role};
 use crate::services::api_tokens::{self, PRODUCT, describe_tokens};
 use crate::services::project_access::{self, Found};
 use crate::services::token_mask::mask_in;
+use crate::services::users::user_or_owner;
 use crate::services::{
     app_logs, heartbeats, ingest_health, instance_doctor, instance_projects, instance_status, mail_health,
     project_settings, projects, users,

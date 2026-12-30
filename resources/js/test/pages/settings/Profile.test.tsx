@@ -50,6 +50,10 @@ describe('Profile', () => {
         fireEvent.change(email, { target: { value: 'new@example.com' } });
         expect(screen.getByLabelText('Current password')).toBeVisible();
 
+        // The server stores the email in lowercase, so this is no change.
+        fireEvent.change(email, { target: { value: 'ANA@example.com' } });
+        expect(screen.queryByLabelText('Current password')).toBeNull();
+
         fireEvent.change(email, { target: { value: 'ana@example.com' } });
         expect(screen.queryByLabelText('Current password')).toBeNull();
     });

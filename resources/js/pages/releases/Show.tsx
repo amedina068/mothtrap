@@ -21,6 +21,7 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import AppLayout from '@/layouts/AppLayout';
+import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { show as projectShow } from '@/routes/projects';
 import { index as issuesIndex } from '@/routes/projects/issues';
@@ -310,9 +311,10 @@ function SourceMapSection({ sourceMaps }: { sourceMaps: SourceMaps }) {
                     />
                     {hidden > 0 && (
                         <p className="text-sm text-muted-foreground">
-                            The page shows the first {sourceMaps.data.length}{' '}
-                            files by name. The REST API lists all{' '}
-                            {sourceMaps.total}.
+                            The page shows the first{' '}
+                            {formatNumber(sourceMaps.data.length)} files by
+                            name. The REST API lists all{' '}
+                            {formatNumber(sourceMaps.total)}.
                         </p>
                     )}
                 </>

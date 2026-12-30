@@ -353,3 +353,20 @@ async fn the_token_of_another_user_is_404(app: Application) -> laravel::Result<(
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_token_can_have_each_product_ability(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.post(PAGE)
+        .acting_as(&user)
+        .with_session(confirmed())
+        .header("x-inertia", "true")
+        .json(json!({ "name": "all", "abilities": api_tokens::PRODUCT }))
+        .await
+        .assert_redirect_to(PAGE);
+
+    assert_eq!(tokens_of(&user).await?.len(), 1);
+
+    Ok(())
+}

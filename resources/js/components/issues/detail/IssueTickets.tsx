@@ -97,7 +97,7 @@ export function TicketLinks({
                             <Button
                                 size="icon"
                                 variant="ghost"
-                                className="size-6"
+                                className="size-6 pointer-coarse:size-10"
                                 aria-label={`Unlink ${ticket.external_key}`}
                                 title="Unlink. The ticket stays open."
                                 loading={processing(`unlink-${ticket.id}`)}

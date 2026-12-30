@@ -14,6 +14,7 @@ export const BREADCRUMB_LIMIT = 12;
 
 const DOTS: Record<string, string> = {
     fatal: 'bg-destructive',
+    critical: 'bg-destructive',
     error: 'bg-destructive',
     warning: 'bg-warning',
     info: 'bg-foreground/40',

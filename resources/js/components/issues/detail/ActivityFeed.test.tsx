@@ -281,6 +281,11 @@ describe('describeActivity of a mute', () => {
             { condition: 'events', count: 1000 },
             'muted the issue until 1,000 more events',
         ],
+        [
+            'muted',
+            { condition: 'events', count: 1 },
+            'muted the issue until 1 more event',
+        ],
         ['muted', null, 'muted the issue'],
         ['unmuted', null, 'the mute ended'],
         [

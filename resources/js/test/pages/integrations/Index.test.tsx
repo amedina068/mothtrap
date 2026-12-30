@@ -215,7 +215,9 @@ describe('the Integrations page', () => {
             screen.queryByRole('button', { name: 'Remove the GitHub App' }),
         ).not.toBeInTheDocument();
         expect(
-            screen.getByRole('button', { name: 'Remove' }),
+            screen.getByRole('button', {
+                name: 'Remove the installation of acme',
+            }),
         ).toBeInTheDocument();
     });
 

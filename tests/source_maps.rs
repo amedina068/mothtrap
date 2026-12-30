@@ -418,6 +418,29 @@ async fn last_use(debug_id: &str) -> laravel::Result<Option<Timestamp>> {
     Ok(map.and_then(|map| map.last_used_at))
 }
 
+/// The page lists 200 rows. The count and the size are of all the maps.
+#[laravel::test]
+async fn the_release_page_counts_the_maps_that_it_does_not_list(app: Application) -> laravel::Result<()> {
+    let (user, _, project) = workspace(Role::Member).await?;
+    let release = db::table("releases")
+        .insert_get_id(values! { project_id: project.id, version: "3.0.0" }, "id")
+        .await?;
+    for number in 0..201 {
+        row(&project, Some(release), &id_of(number), 10, None, 1).await?;
+    }
+
+    app.get(format!("/projects/{}/releases/{release}", project.id))
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .has_count("sourceMaps.data", 200)
+        .equals("sourceMaps.total", 201)
+        .equals("sourceMaps.total_size", 2010);
+
+    Ok(())
+}
+
 /// A debug id that has the number.
 fn id_of(number: u32) -> String {
     format!("{number:08x}-3e4f-45a6-b7c8-d9e0f1a2b3c4")

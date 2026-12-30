@@ -28,7 +28,7 @@ export function DiscardedNotice({
         <p className="text-sm text-muted-foreground">
             <Link
                 href={discardedIndex(projectId)}
-                className="font-medium text-foreground underline underline-offset-4"
+                className="rounded-sm font-medium text-foreground underline underline-offset-4 focus-ring"
             >
                 {formatNumber(groups)} discarded{' '}
                 {groups === 1 ? 'error' : 'errors'}

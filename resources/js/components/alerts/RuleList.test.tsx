@@ -84,6 +84,24 @@ describe('triggerText', () => {
             '500 events in 60 minutes',
         ],
         [
+            'a threshold of one is singular',
+            {
+                ...threshold,
+                threshold_count: 1,
+                threshold_window_minutes: 1,
+            },
+            '1 event in 1 minute',
+        ],
+        [
+            'large numbers have separators',
+            {
+                ...threshold,
+                threshold_count: 100000,
+                threshold_window_minutes: 1440,
+            },
+            '100,000 events in 1,440 minutes',
+        ],
+        [
             'a regression rule names its trigger',
             { trigger: 'regression' } as Partial<AlertRule>,
             'A resolved issue comes back',
@@ -118,6 +136,15 @@ describe('RuleList', () => {
         renderList(threshold);
         expect(
             screen.getByText('(at most one for each issue in 120 minutes)', {
+                exact: false,
+            }),
+        ).toBeInTheDocument();
+    });
+
+    it('shows a cooldown of one minute in the singular', () => {
+        renderList({ ...threshold, cooldown_minutes: 1 });
+        expect(
+            screen.getByText('(at most one for each issue in 1 minute)', {
                 exact: false,
             }),
         ).toBeInTheDocument();

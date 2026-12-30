@@ -3,6 +3,7 @@ import { Link } from '@inertiajs/react';
 import { EmptyState } from '@/components/common/EmptyState';
 import { chipsOf } from '@/components/issues/list/FilterChips';
 import { Button } from '@/components/ui/button';
+import { formatNumber } from '@/lib/format';
 import type { IssueFilters } from '@/lib/issue-filters';
 import {
     applySearch,
@@ -157,7 +158,7 @@ export function IssueListEmpty({
                 <EmptyState
                     variant="no-results"
                     title={emptyTitle(filters)}
-                    description={`${elsewhere === 1 ? '1 issue matches' : `${elsewhere} issues match`} in other statuses.`}
+                    description={`${elsewhere === 1 ? '1 issue matches' : `${formatNumber(elsewhere)} issues match`} in other statuses.`}
                     clearLabel="Show all statuses"
                     onClearFilters={onShowAll ?? onClearFilters}
                 />

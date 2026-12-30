@@ -101,6 +101,18 @@ describe('IssueActions', () => {
         expect(screen.getByRole('menu')).toBeVisible();
     });
 
+    it('keeps the icon of "Assign" while a different action runs', () => {
+        mutation.running = 'status';
+        show();
+
+        // The icon and the chevron.
+        expect(
+            screen
+                .getByRole('button', { name: 'Assign' })
+                .querySelectorAll('svg'),
+        ).toHaveLength(2);
+    });
+
     it('ignores the keys when they have no button', () => {
         show(false, 'resolved');
         fireEvent.keyDown(document.body, { key: 'e' });

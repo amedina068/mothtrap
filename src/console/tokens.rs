@@ -5,8 +5,8 @@ use laravel::console::{Console, command};
 use serde_json::{Value, json};
 
 use crate::console::envelope::{EXIT_BAD_INPUT, EXIT_OK, Output};
-use crate::models::User;
 use crate::services::api_tokens::{self, describe_tokens};
+use crate::services::users::{self, user_or_owner};
 
 /// Create an API token for a user.
 #[command("token:create")]
@@ -102,7 +102,7 @@ pub async fn token_list(
     let mut output = Output::new(console, "token:list", json);
     let tokens = match user.as_deref().filter(|email| !email.is_empty()) {
         Some(email) => {
-            let Some(owner) = User::query().filter(User::email.eq(email)).first().await? else {
+            let Some(owner) = users::find_by_email(email).await? else {
                 return output.fail(
                     EXIT_BAD_INPUT,
                     "user_not_found",
@@ -188,18 +188,4 @@ pub async fn token_revoke(
     output.note(format!("Revoked the token {id}."));
 
     output.ok(&json!({ "id": token_id, "status": "revoked" }))
-}
-
-/// The user with this email, or the first owner when no email is given.
-pub async fn user_or_owner(email: Option<&str>) -> laravel::Result<Option<User>> {
-    match email.filter(|email| !email.is_empty()) {
-        Some(email) => User::query().filter(User::email.eq(email)).first().await,
-        None => {
-            User::query()
-                .filter(User::is_owner.eq(true))
-                .order_by(User::id.asc())
-                .first()
-                .await
-        }
-    }
 }

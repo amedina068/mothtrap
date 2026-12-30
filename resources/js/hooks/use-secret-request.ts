@@ -1,7 +1,7 @@
 import { HttpResponseError } from '@inertiajs/core';
 import { useEffect, useEffectEvent, useState } from 'react';
 
-import { httpErrorMessage } from '@/lib/http-errors';
+import { httpErrorMessage, NETWORK_ERROR_MESSAGE } from '@/lib/http-errors';
 import { SecretMissing } from '@/lib/two-factor-requests';
 
 type SecretRequest<T> = {
@@ -28,7 +28,7 @@ function failed<T>(attempt: number, error: unknown): Result<T> {
     const failure =
         error instanceof HttpResponseError
             ? httpErrorMessage(error.response.status)
-            : 'The connection failed. Check the network, then try again.';
+            : NETWORK_ERROR_MESSAGE;
 
     return { attempt, data: null, failure, missing: false };
 }

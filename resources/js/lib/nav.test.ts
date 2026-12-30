@@ -148,6 +148,7 @@ describe('initials', () => {
         expect(initials('Ada Lovelace')).toBe('AL');
         expect(initials('Grace Brewster Hopper')).toBe('GH');
         expect(initials('ada')).toBe('A');
+        expect(initials('🚀 Bot')).toBe('🚀B');
         expect(initials('  ')).toBe('');
     });
 });

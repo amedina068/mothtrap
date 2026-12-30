@@ -57,8 +57,17 @@ export function ReleaseCombobox({
             ? emptyText
             : (value ?? 'All releases');
 
+    /** The next open starts with the full list. */
+    function changeOpen(next: boolean): void {
+        setOpen(next);
+
+        if (!next) {
+            setTyped('');
+        }
+    }
+
     function choose(release: string | null): void {
-        setOpen(false);
+        changeOpen(false);
 
         if (release !== value) {
             onChange(release);
@@ -68,7 +77,7 @@ export function ReleaseCombobox({
     return (
         <FieldShell id={id} label="Release">
             {(control) => (
-                <Popover open={open} onOpenChange={setOpen}>
+                <Popover open={open} onOpenChange={changeOpen}>
                     <PopoverTrigger asChild>
                         <Button
                             {...control}

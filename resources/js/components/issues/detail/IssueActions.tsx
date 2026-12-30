@@ -354,7 +354,7 @@ export function IssueActions({
                                 loading={processing('assign')}
                                 disabled={busy}
                             >
-                                {!busy && <UserRound />}
+                                {!processing('assign') && <UserRound />}
                                 {issue.assignee ? (
                                     <span className="truncate">
                                         Assignee: {issue.assignee.name}

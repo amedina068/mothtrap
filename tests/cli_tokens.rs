@@ -178,6 +178,11 @@ async fn list_never_shows_a_token_value(app: Application) -> laravel::Result<()>
     assert_eq!(json["data"]["tokens"].as_array().unwrap().len(), 1);
     assert_eq!(json["data"]["tokens"][0]["name"], "agent");
 
+    // The case of the email does not count.
+    let (code, json, _) = run_json(&app, &["token:list", "--user=Owner@Example.com"]).await;
+    assert_eq!(code, 0);
+    assert_eq!(json["data"]["tokens"].as_array().unwrap().len(), 1);
+
     let (code, _, _) = run_json(&app, &["token:list", "--user=nobody@example.com"]).await;
     assert_eq!(code, 2);
 

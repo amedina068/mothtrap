@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- **An event with the smallest 64-bit number.** The number `-9223372036854775808` under a key such as `password_policy` stopped the worker job of the event, so Mothtrap did not store the event. Now the filter reads the number and Mothtrap stores the event.
+- **An owner email with capital letters.** `install` and `demo` now store the email in lowercase, as the other forms do. Before, an owner with the email `Ada@Example.com` could not log in with the password. The CLI options that take the email of a user now accept capital letters.
+- The token page can create a token with all 7 abilities. Before, the limit was 6.
+- The page of a release reads at most 200 source maps from the database. The count and the total size are still of all the source maps.
+- The release filter of the issue list starts with the full list each time that you open it.
+- The profile page asks for the password only after you change the email address.
+- Large numbers have separators, and a count of 1 is singular, in the alert rules, the activity, the keys and the releases.
+
 ## [0.15.0] - 2026-12-29
 
 Mothtrap v0.15.0 adds access to projects by team, so you can limit a project to some members. A member can create a ticket in Shortcut or in Jira from an issue. Mothtrap now stores each different error that Googlebot finds. Before, it stored the first one and dropped the others as duplicates.

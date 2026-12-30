@@ -5,7 +5,7 @@ import { CopyField } from '@/components/common/CopyButton';
 import { Time } from '@/components/common/Time';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { formatNumber, formatTime } from '@/lib/format';
+import { eventCount, formatTime } from '@/lib/format';
 import { keyPhrase } from '@/lib/key-names';
 import type { KeyAction, ProjectKey } from '@/types/projects';
 
@@ -151,16 +151,16 @@ function limitText(
     byDefault: number | null,
 ): string {
     if (own !== null) {
-        return `Limit: ${formatNumber(own)} events a minute.`;
+        return `Limit: ${eventCount(own)} a minute.`;
     }
 
     if (project !== null) {
-        return `Limit of the project: ${formatNumber(project)} events a minute.`;
+        return `Limit of the project: ${eventCount(project)} a minute.`;
     }
 
     return byDefault === null
         ? 'No rate limit.'
-        : `Default limit of the project: ${formatNumber(byDefault)} events a minute.`;
+        : `Default limit of the project: ${eventCount(byDefault)} a minute.`;
 }
 
 export function KeyList({

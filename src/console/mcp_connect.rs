@@ -4,10 +4,11 @@ use laravel::console::{Console, command};
 use serde_json::{Value, json};
 
 use crate::console::envelope::{EXIT_BAD_INPUT, Output};
-use crate::console::tokens::user_or_owner;
 use crate::http::handlers::settings::agents;
 use crate::services::api_tokens::{self, AGENT};
+use crate::services::app_url;
 use crate::services::mcp_connect::{self as connect, CLIENTS, TOKEN_PLACE};
+use crate::services::users::user_or_owner;
 use crate::support::json_text::pretty;
 
 /// Print the command or config that connects an MCP client to this instance.
@@ -85,7 +86,7 @@ fn render(output: &mut Output<'_>, data: &Value) -> laravel::Result<()> {
     if data["token"].is_null() {
         output.line(format!(
             "# Set the token first. To make one, open {}{}, or run docker exec {} mothtrap mcp:connect --client={client} --token=new.",
-            laravel::config().app.url.trim_end_matches('/'),
+            app_url::root(),
             agents::PAGE,
             connect::container()
         ));

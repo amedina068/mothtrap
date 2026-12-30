@@ -167,6 +167,7 @@ export default function Index({ channels, types, fields, can }: IndexProps) {
                         fields={fields}
                         onNewSecret={setNewSecret}
                         onCreated={setNewChannel}
+                        fallbackFocus={heading}
                     />
                     <DeleteChannelDialog
                         channel={removal.target}

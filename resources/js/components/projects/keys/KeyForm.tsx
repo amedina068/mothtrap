@@ -15,7 +15,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import type { MutationOptions } from '@/hooks/use-mutation';
 import { useSaveFailure } from '@/hooks/use-request-failure';
-import { formatNumber } from '@/lib/format';
+import { eventCount, formatNumber } from '@/lib/format';
 import { keyPhrase } from '@/lib/key-names';
 import { update } from '@/routes/projects/keys';
 import type { ProjectKey } from '@/types/projects';
@@ -59,7 +59,7 @@ function limitHelp(
     if (project !== null) {
         return {
             placeholder: `${formatNumber(project)} (project)`,
-            hint: `The limit of the project also applies: ${formatNumber(project)} events each minute.`,
+            hint: `The limit of the project also applies: ${eventCount(project)} each minute.`,
         };
     }
 
@@ -72,7 +72,7 @@ function limitHelp(
 
     return {
         placeholder: `${formatNumber(byDefault)} (default)`,
-        hint: `If it is empty, the default of the project applies: ${formatNumber(byDefault)} events each minute. A limit here replaces the default.`,
+        hint: `If it is empty, the default of the project applies: ${eventCount(byDefault)} each minute. A limit here replaces the default.`,
     };
 }
 

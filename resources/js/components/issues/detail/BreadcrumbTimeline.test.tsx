@@ -20,6 +20,18 @@ function crumb(overrides: Partial<Breadcrumb>): Breadcrumb {
 }
 
 describe('BreadcrumbTimeline', () => {
+    it('gives a critical crumb the dot of an error', () => {
+        const { container } = render(
+            <BreadcrumbTimeline
+                breadcrumbs={[
+                    crumb({ level: 'critical', message: 'Disk is full' }),
+                ]}
+            />,
+        );
+
+        expect(container.querySelector('.bg-destructive')).not.toBeNull();
+    });
+
     it('renders 3 crumbs in order as an ordered list', () => {
         render(
             <BreadcrumbTimeline
