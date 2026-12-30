@@ -138,11 +138,13 @@ async fn an_admin_creates_a_project_with_keys(app: Application) -> laravel::Resu
         .assert_ok()
         .assert_inertia()
         .component("projects/Create")
-        .has_count("platforms", 10)
+        .has_count("platforms", 12)
         .equals(
             "platforms.2",
             json!({ "value": "javascript", "label": "JavaScript (browser)" }),
-        );
+        )
+        .equals("platforms.9", json!({ "value": "rust", "label": "Rust" }))
+        .equals("platforms.10", json!({ "value": "go", "label": "Go" }));
 
     let response = app
         .post("/projects")

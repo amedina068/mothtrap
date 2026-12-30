@@ -54,6 +54,8 @@ fn the_data_file_has_the_sdks_of_the_plan() {
             "mothtrap/python",
             "mothtrap/django",
             "mothtrap/fastapi",
+            "mothtrap/rust",
+            "mothtrap/go",
         ]
     );
 }
@@ -93,7 +95,7 @@ const FRONT_END: [&str; 3] = ["browser", "vue", "react"];
 
 /// The id, the install command, the code that starts the SDK, and the test command of each back end.
 /// The Laravel package starts itself.
-const BACK_END: [(&str, &str, &str, &str); 6] = [
+const BACK_END: [(&str, &str, &str, &str); 8] = [
     (
         "laravel",
         "composer require mothtrap/mothtrap-laravel",
@@ -130,6 +132,18 @@ const BACK_END: [(&str, &str, &str, &str); 6] = [
         "mothtrap.init()",
         "python -c \"import main, mothtrap; mothtrap.capture_exception(Exception('Mothtrap test'))\"",
     ),
+    (
+        "rust",
+        "cargo add mothtrap --features axum,tracing",
+        "let _mothtrap = mothtrap::init(",
+        "mothtrap::capture_message(\"Mothtrap works\", mothtrap::Level::Info);",
+    ),
+    (
+        "go",
+        "go get github.com/amedina068/mothtrap-go",
+        "mothtrap.Init(",
+        "mothtrap.CaptureMessage(context.Background(), \"Mothtrap works\", mothtrap.LevelInfo)",
+    ),
 ];
 
 /// The code of the necessary steps.
@@ -164,6 +178,8 @@ fn the_test_error_comes_after_the_start_of_the_sdk() {
         ("python", "init_app(app)"),
         ("django", "MothtrapMiddleware"),
         ("fastapi", "MothtrapASGIMiddleware"),
+        ("rust", "mothtrap::integrations::axum::layer()"),
+        ("go", "mothtrap.Handler(mux)"),
     ] {
         let steps = necessary(&data.groups, id);
         assert!(steps.iter().any(|(_, code)| code.contains(framework)), "{id}");
@@ -418,7 +434,7 @@ fn the_readme_shows_only_the_mothtrap_snippets() {
 
     assert!(block.contains("### Mothtrap SDKs"), "{block}");
     assert!(block.contains("composer require mothtrap/mothtrap-laravel"), "{block}");
-    assert_eq!(block.matches("**Optional**").count(), 5, "{block}");
+    assert_eq!(block.matches("**Optional**").count(), 6, "{block}");
     assert!(!block.contains("Legacy SDKs"), "{block}");
     assert!(!block.contains("sentry/sentry-laravel"), "{block}");
     assert!(!block.contains("rollbar/rollbar-laravel"), "{block}");

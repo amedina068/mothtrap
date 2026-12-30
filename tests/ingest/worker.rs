@@ -204,6 +204,8 @@ async fn the_first_event_sets_the_platform_of_a_project_with_none(laravel: Appli
             ("mothtrap.javascript.react", "javascript", "react"),
             ("mothtrap.javascript.node", "node", "node"),
             ("mothtrap.python", "python", "python"),
+            ("mothtrap.rust", "rust", "rust"),
+            ("mothtrap.go", "go", "go"),
             ("rustybar.php.laravel", "php", "laravel"),
             ("a.custom.client", "python", "python"),
             // The test event of curl has no platform that a person knows.

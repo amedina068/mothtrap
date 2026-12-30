@@ -12,7 +12,9 @@ use crate::support::names;
 pub enum InvalidProject {
     #[error("The project name must have 1 to 255 characters.")]
     Name,
-    #[error("The platform \"{0}\" is not valid. Use a platform name, for example php, javascript, node or python.")]
+    #[error(
+        "The platform \"{0}\" is not valid. Use a platform name, for example php, javascript, node, python, rust or go."
+    )]
     Platform(String),
 }
 
@@ -47,16 +49,16 @@ pub async fn create(
 mod tests {
     use super::InvalidProject;
 
-    /// The CLI and the MCP tool show these texts, so they stay the same.
+    /// The CLI and the MCP tool show these texts.
     #[test]
-    fn the_messages_are_the_messages_of_the_php_app() {
+    fn each_message_tells_the_rule() {
         assert_eq!(
             InvalidProject::Name.to_string(),
             "The project name must have 1 to 255 characters."
         );
         assert_eq!(
             InvalidProject::Platform("Cobol".to_owned()).to_string(),
-            "The platform \"Cobol\" is not valid. Use a platform name, for example php, javascript, node or python."
+            "The platform \"Cobol\" is not valid. Use a platform name, for example php, javascript, node, python, rust or go."
         );
     }
 }

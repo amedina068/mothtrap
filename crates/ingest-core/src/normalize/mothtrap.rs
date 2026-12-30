@@ -338,9 +338,10 @@ fn frame(map: &Map<String, Value>, platform: &str) -> Frame {
     let context = map.get("context").and_then(Value::as_object);
     // The `in_app` of the SDK is a rule of the app, so it wins.
     let sent = boolean(map.get("in_app"));
-    let default = || super::default_in_app_for(platform, abs_path.as_deref(), filename.as_deref());
-    let in_app = sent.unwrap_or_else(default);
     let path = filename.as_deref().or(abs_path.as_deref());
+    let library = || path.is_none() && super::rust_go::is_library_module(platform, module.as_deref());
+    let default = || super::default_in_app_for(platform, abs_path.as_deref(), filename.as_deref()) && !library();
+    let in_app = sent.unwrap_or_else(default);
     let native = path.is_none() && module.is_none();
     let outside_app = sent.is_none()
         && in_app

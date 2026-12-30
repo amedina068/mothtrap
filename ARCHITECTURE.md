@@ -4,7 +4,7 @@
 
 Mothtrap is a self-hosted error tracker. The Mothtrap SDKs send errors to it.
 
-The Mothtrap SDKs (`mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser`, `@mothtrap/vue`, `@mothtrap/react`, `@mothtrap/node` and `mothtrap` for Python) send to the ingest protocol v1 (`POST /api/ingest/v1/batch`, `docs/ingest-v1.md`). v0.4.0 deprecated the routes of the Sentry and Rollbar SDKs, and v0.9.0 removed them. The stored events of v0.8.0 and older can come from these SDKs. The dashboard still shows them.
+The Mothtrap SDKs (`mothtrap/mothtrap-laravel`, `mothtrap/mothtrap-php`, `@mothtrap/browser`, `@mothtrap/vue`, `@mothtrap/react`, `@mothtrap/node`, `mothtrap` for Python, `mothtrap` for Rust and `github.com/amedina068/mothtrap-go`) send to the ingest protocol v1 (`POST /api/ingest/v1/batch`, `docs/ingest-v1.md`). v0.4.0 deprecated the routes of the Sentry and Rollbar SDKs, and v0.9.0 removed them. The stored events of v0.8.0 and older can come from these SDKs. The dashboard still shows them.
 
 One Laravel for Rust application serves the ingest routes of the SDKs, the dashboard, the API, the CLI and the MCP server. The ingest receives the events, groups them into issues and writes them to the database of the app. The app sends the alerts.
 
@@ -462,6 +462,8 @@ An issue of a Sentry or Rollbar SDK keeps its own fingerprint, so the same error
 - One old issue can have two causes. The first event takes the issue. The event of the other cause then finds no old issue, and it makes a new one.
 - The condition `grouping_version < ?` in the `UPDATE` lets only one writer take the issue. When two writers give one hash to two old issues on Postgres, the unique index refuses the second one. That event then goes to the first issue.
 - The worker asks the database one time for each project if it has issues of version 1, and keeps the answer in memory. A project with no such issue never runs the rules of version 1. An event of a known issue never runs them.
+
+**The rules of Rust and Go are in version 2.** The message of an error, the names of the closures and the library frames of these platforms got their rules with no new version. At that time, no SDK sent such an event. Only an event that a person made, for example with `curl`, can have an old hash. Its next event makes a new issue one time. After the first release of the SDKs, a change of these rules needs a new version. `tests/fixtures/grouping/pinned-rust-go.jsonl` pins their hashes.
 
 **Version 3 is only for inline scripts.** In version 3, the page of an inline script does not count, and the column does. An event has version 3 only when the text of its default hash of version 2 has the page of an inline script. The code that makes this text also makes the decision (`version_2::Input`), so a frame that the hash skips has no effect. A part that can also be the part of a script file has no effect. So an event of version 3 cannot have the hash of an issue of version 2 that has only script files, and a visitor cannot take such an issue. Each other event stays in version 2 and keeps its hash. So a new error of such an event looks for no old issue, and its cost does not change.
 

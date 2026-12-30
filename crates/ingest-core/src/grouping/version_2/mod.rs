@@ -24,8 +24,13 @@
 //!
 //! A repeated frame counts one time, so the depth of a recursion does not change the hash.
 //!
+//! The events of Rust and Go have more rules (`rust_go`). Version 2 got them before the first SDK of these
+//! platforms, so they did not need a new version.
+//!
 //! The issues of the projects have these hashes. If a change of this file or of a file of `message/`
 //! changes a hash, it needs a new version of the grouping. `tests/grouping_pinned.rs` tests it.
+
+mod rust_go;
 
 use std::borrow::Cow;
 use std::cell::LazyCell;
@@ -33,6 +38,7 @@ use std::collections::HashSet;
 
 use sha2::{Digest, Sha256};
 
+use self::rust_go::Language;
 use super::{
     Hashes, INLINE_SCRIPT, Version, exception_message, exception_type, frames_of, lower_hex, message, message_text,
 };
@@ -70,6 +76,16 @@ struct Input {
     all: Option<Vec<Vec<String>>>,
     /// True when the default hash has a part of an inline script (`is_of_a_page`).
     has_a_page: bool,
+}
+
+/// What selects the rules of an event.
+#[derive(Clone, Copy)]
+struct Rules {
+    version: Version,
+    /// The language with rules of its own (`rust_go`).
+    language: Option<Language>,
+    /// True when the event has an exception that is not a group.
+    has_members: bool,
 }
 
 /// The parts of one exception.
@@ -117,9 +133,14 @@ fn input(event: &Event, version: Version) -> Input {
     }
     let has_app = values.iter().flat_map(frames_of).any(|frame| frame.in_app);
     let parts = if has_app { app_error } else { library_error };
+    let rules = Rules {
+        version,
+        language: Language::of(&event.platform),
+        has_members: !values.iter().all(is_group),
+    };
     let (mut primary, mut all, mut has_a_page) = (Vec::new(), Vec::new(), false);
     for value in values {
-        let parts = parts(value, version);
+        let parts = parts(value, rules);
         primary.push(parts.primary);
         all.push(parts.all);
         has_a_page |= parts.has_a_page;
@@ -163,8 +184,12 @@ fn in_order(values: &[Exception], mut blocks: Vec<Vec<String>>) -> Vec<Vec<Strin
 ///
 /// The code of the bundler was code of the app before v0.12. The hash of all the frames keeps that
 /// rule for the message, so an event finds the issue that it had before.
-fn app_error(value: &Exception, version: Version) -> Parts {
+fn app_error(value: &Exception, rules: Rules) -> Parts {
+    let has_message = rules.language.is_some() && rust_go::needs_message(value, rules.has_members);
     let mut app = vec![type_part(value)];
+    if has_message {
+        app.push(message_part(value));
+    }
     let mut all = app.clone();
     let mut seen_app = HashSet::new();
     let mut seen = HashSet::new();
@@ -173,15 +198,16 @@ fn app_error(value: &Exception, version: Version) -> Parts {
     let message = LazyCell::new(|| message_part(value));
 
     for frame in frames_of(value).iter().rev() {
-        let code = Code::of(frame);
-        if frame.in_app && seen_app.is_empty() && needs_message(value, frame, &code, version) {
+        let code = Code::of(frame, rules.language);
+        let needs_message = || !has_message && needs_message(value, frame, &code, rules.version);
+        if frame.in_app && seen_app.is_empty() && needs_message() {
             app.push(message.clone());
         }
         let was_app = frame.in_app || (frame.notes.bundler && frame.notes.outside_app);
-        if was_app && std::mem::take(&mut newest_of_all) && needs_message(value, frame, &code, version) {
+        if was_app && std::mem::take(&mut newest_of_all) && needs_message() {
             all.push(message.clone());
         }
-        let part = frame_part(frame, &code, version);
+        let part = frame_part(frame, &code, rules);
         if frame.in_app && seen_app.insert(part.clone()) {
             has_a_page |= is_of_a_page(frame);
             app.push(part.clone());
@@ -218,13 +244,18 @@ fn needs_message(value: &Exception, frame: &Frame, code: &Code<'_>, version: Ver
 /// have one newest frame, for example the function that runs each query, so all the frames count. The
 /// message is in the hash, so the source line of a library adds only noise. The code of the bundler does
 /// not count, because its file changes with the build.
-fn library_error(value: &Exception, version: Version) -> Parts {
+fn library_error(value: &Exception, rules: Rules) -> Parts {
     let mut has_a_page = false;
-    let mut parts = vec![type_part(value), message_part(value)];
+    let mut parts = vec![type_part(value)];
+    // The members of a group of Rust or Go tell its message (`rust_go::needs_message`).
+    let has_message = rules.language.is_none() || !is_group(value) || !rules.has_members;
+    if has_message {
+        parts.push(message_part(value));
+    }
     let mut seen = HashSet::new();
-    let counts = |frame: &&Frame| !frame.notes.bundler && place(frame, version).is_some();
+    let counts = |frame: &&Frame| !frame.notes.bundler && place(frame, rules.version).is_some();
     for frame in frames_of(value).iter().rev().filter(counts) {
-        let code = match Code::of(frame) {
+        let code = match Code::of(frame, rules.language) {
             Code::Line { name, .. } => Code::Line {
                 name,
                 line: None,
@@ -232,7 +263,7 @@ fn library_error(value: &Exception, version: Version) -> Parts {
             },
             named @ Code::Name(_) => named,
         };
-        let part = frame_part(frame, &code, version);
+        let part = frame_part(frame, &code, rules);
         if seen.insert(part.clone()) {
             has_a_page |= is_of_a_page(frame);
             parts.push(part);
@@ -253,8 +284,12 @@ fn message_part(value: &Exception) -> String {
     format!("message:{}", message::normalize(exception_message(value)))
 }
 
-fn frame_part(frame: &Frame, code: &Code<'_>, version: Version) -> String {
-    let place = place(frame, version).unwrap_or_default();
+fn frame_part(frame: &Frame, code: &Code<'_>, rules: Rules) -> String {
+    let place = place(frame, rules.version).unwrap_or_default();
+    let place = match rules.language {
+        Some(language) => language.plain_module(place),
+        None => place,
+    };
     let part = match code {
         Code::Name(name) => format!("frame:{place}:{name}"),
         Code::Line { name, line, start } => {
@@ -263,7 +298,7 @@ fn frame_part(frame: &Frame, code: &Code<'_>, version: Version) -> String {
         }
     };
     match frame.colno {
-        Some(column) if is_on_any_page(frame, version) => format!("{part}\ncolumn:{column}"),
+        Some(column) if is_on_any_page(frame, rules.version) => format!("{part}\ncolumn:{column}"),
         _ => part,
     }
 }
@@ -284,7 +319,10 @@ enum Code<'a> {
 }
 
 impl<'a> Code<'a> {
-    fn of(frame: &'a Frame) -> Self {
+    fn of(frame: &'a Frame, language: Option<Language>) -> Self {
+        if let Some(language) = language {
+            return Self::of_language(frame, language);
+        }
         if let Some(scope) = &frame.notes.scope {
             let name = Cow::Owned(scope.parts.join("\n"));
             return if scope.named {
@@ -309,7 +347,22 @@ impl<'a> Code<'a> {
         Self::Line {
             name,
             line,
-            start: line.and_then(|_| function_start(frame)),
+            start: line.and_then(|_| function_start(frame, &FUNCTION_STARTS)),
+        }
+    }
+
+    /// The code of a frame of Rust or Go. A closure keeps the name of the function around it.
+    fn of_language(frame: &'a Frame, language: Language) -> Self {
+        let name = language.plain_name(frame.function.as_deref().unwrap_or(""));
+        let text = Cow::Owned(name.text);
+        if name.named {
+            return Self::Name(text);
+        }
+        let line = source_line(frame.context_line.as_deref());
+        Self::Line {
+            name: text,
+            line,
+            start: line.and_then(|_| function_start(frame, language.function_starts())),
         }
     }
 }
@@ -349,7 +402,7 @@ fn source_line(line: Option<&str>) -> Option<&str> {
 
 /// The line that opens the function of the frame, from the lines before it. It has less space at
 /// its start than the lines of the function.
-fn function_start(frame: &Frame) -> Option<&str> {
+fn function_start<'a>(frame: &'a Frame, starts: &[&str]) -> Option<&'a str> {
     let indent = |line: &str| line.len() - line.trim_start().len();
     let mut inner = indent(frame.context_line.as_deref()?);
     for line in frame.pre_context.iter().flatten().rev() {
@@ -357,7 +410,7 @@ fn function_start(frame: &Frame) -> Option<&str> {
             continue;
         };
         if indent(line) < inner {
-            if FUNCTION_STARTS.iter().any(|start| text.contains(start)) {
+            if starts.iter().any(|start| text.contains(start)) {
                 return Some(text);
             }
             inner = indent(line);
@@ -378,7 +431,13 @@ fn is_of_a_page(frame: &Frame) -> bool {
     if !frame.notes.inline_script {
         return false;
     }
-    let part = frame_part(frame, &Code::of(frame), Version::Two);
+    // Only a `javascript` event has an inline script.
+    let rules = Rules {
+        version: Version::Two,
+        language: None,
+        has_members: true,
+    };
+    let part = frame_part(frame, &Code::of(frame, rules.language), rules);
     !part
         .match_indices(':')
         .any(|(end, _)| part.get(..end).is_some_and(names_a_script))

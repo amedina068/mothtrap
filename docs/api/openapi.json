@@ -760,6 +760,8 @@
                                             "python",
                                             "django",
                                             "fastapi",
+                                            "rust",
+                                            "go",
                                             "other",
                                             null
                                         ]
@@ -1134,6 +1136,8 @@
                                             "python",
                                             "django",
                                             "fastapi",
+                                            "rust",
+                                            "go",
                                             "other",
                                             null
                                         ]

@@ -12,7 +12,7 @@ use crate::services::mcp_connect::{TOKEN_PLACE, claude_line, codex_line, env_lin
 pub const SUMMARY: &str = "A self-hosted error tracker. The Mothtrap SDKs send errors to it. It has a REST API, a JSON CLI in the container, two MCP servers and a client CLI for your computer.";
 
 /// The Mothtrap SDKs: the package and the place where it runs.
-pub const SDKS: [(&str, &str); 7] = [
+pub const SDKS: [(&str, &str); 9] = [
     ("mothtrap/mothtrap-laravel", "Laravel, with the server key"),
     ("mothtrap/mothtrap-php", "PHP, with the server key"),
     ("@mothtrap/vue", "Vue 3 and Inertia, with the browser key"),
@@ -20,10 +20,16 @@ pub const SDKS: [(&str, &str); 7] = [
     ("@mothtrap/browser", "the browser, with the browser key"),
     ("@mothtrap/node", "Node.js and Express, with the server key"),
     ("mothtrap", "Python (the PyPI package), with the server key"),
+    ("mothtrap", "Rust (the crate on crates.io), with the server key"),
+    (
+        "github.com/amedina068/mothtrap-go",
+        "Go (the module), with the server key",
+    ),
 ];
 
 /// The publish state of the SDK packages. README.md, "Supported SDKs", says the same.
-pub const SDK_REGISTRIES: &str = "The SDK packages are on Packagist, npm and PyPI.";
+pub const SDK_REGISTRIES: &str =
+    "The SDK packages are on Packagist, npm, PyPI and crates.io. The Go module is on GitHub.";
 
 /// The env variable that holds the API token: the connect lines of the MCP clients and the client
 /// CLI read it. The docs use no other name.

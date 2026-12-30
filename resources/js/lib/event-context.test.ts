@@ -64,6 +64,17 @@ describe('eventContext', () => {
         expect(context.task).toBeNull();
     });
 
+    it.each([
+        ['rust', 'Rust'],
+        ['go', 'Go'],
+    ])('names the runtime of a %s event', (name, label) => {
+        const context = eventContext(
+            detail({ contexts: { runtime: { name, version: '1.99.0' } } }),
+        );
+
+        expect(context.runtime).toBe(`${label} 1.99.0`);
+    });
+
     it('shows the queue job one time, with each other key that the SDK sent', () => {
         const context = eventContext(
             detail({
