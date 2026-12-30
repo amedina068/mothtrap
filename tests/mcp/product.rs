@@ -978,6 +978,11 @@ async fn a_project_or_an_issue_of_another_organization_is_not_found(app: Applica
     );
     assert_eq!(status_of(hidden_issue).await?, "unresolved");
 
+    let (_, hidden_event) = create_event(hidden_issue, fixture("message-only")).await?;
+    let result = call(&app, &full, "get-event", json!({ "event_id": hidden_event })).await;
+    assert!(result.is_error);
+    assert_eq!(result.data()["error"]["code"], "event_not_found");
+
     Ok(())
 }
 

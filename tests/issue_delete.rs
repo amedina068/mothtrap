@@ -326,6 +326,29 @@ async fn only_an_admin_or_an_owner_deletes(app: Application) -> laravel::Result<
     Ok(())
 }
 
+/// An admin of two projects cannot stop a discard of one project with the URL of the other project.
+#[laravel::test]
+async fn a_discarded_group_of_another_project_answers_404(app: Application) -> laravel::Result<()> {
+    let s = setup(Role::Owner).await?;
+    let token = token(&s.user).await;
+    issues::delete(&s.project, &[s.issue], &s.user, true).await?;
+    let group = DiscardedGroup::query().first().await?.expect("the group").id;
+    let sibling = create_project::create_project(&s.organization, "Sibling", None).await?;
+
+    app.delete(format!("/projects/{}/discarded-groups/{group}", sibling.id))
+        .acting_as(&s.user)
+        .json(json!({}))
+        .await
+        .assert_not_found();
+    app.delete(format!("/api/v1/projects/{}/discarded-groups/{group}", sibling.id))
+        .token(&token)
+        .await
+        .assert_status(404);
+    assert_eq!(DiscardedGroup::query().count().await?, 1);
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn delete_and_discard_keeps_the_group_and_who_did_it(app: Application) -> laravel::Result<()> {
     let s = setup(Role::Owner).await?;

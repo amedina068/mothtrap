@@ -72,7 +72,7 @@ describe('the Postman files', () => {
         const environment = json(ENVIRONMENT);
         const text = read(COLLECTION) + read(ENVIRONMENT);
 
-        expect(text).not.toMatch(/rb[sp]_[0-9a-f]{32}/);
+        expect(text).not.toMatch(/(?:mt|rb)[sp]_[0-9a-f]{32}/);
 
         for (const variables of [collection.variable, environment.values]) {
             expect(variables.map(({ key }) => key)).toEqual(

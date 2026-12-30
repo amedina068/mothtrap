@@ -31,6 +31,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install the toolchain
         run: |
@@ -77,6 +79,8 @@ jobs:
       TEST_DATABASE_URL: ${{ matrix.db == 'pgsql' && 'postgres://postgres:postgres@127.0.0.1:5432/mothtrap_test' || 'sqlite::memory:' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install the toolchain
         run: |
@@ -124,6 +128,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Check that the toolchain versions agree
         run: scripts/check-toolchains.sh
@@ -149,6 +155,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
@@ -168,6 +176,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install the toolchain
         run: |
@@ -226,6 +236,8 @@ jobs:
       SERVER_PORT: 8000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -256,6 +268,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # The npm cache key changes when package-lock.json changes.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -280,7 +294,7 @@ jobs:
 
   # The Playwright suite with axe, against the binary of rust-build on
   # SQLite. playwright.config.ts seeds the database with the hidden command
-  # e2e:seed and starts the binary two times (tests/e2e/servers.ts).
+  # e2e:seed and starts the binary three times (tests/e2e/servers.ts).
   e2e:
     name: E2E
     needs: rust-build
@@ -290,6 +304,8 @@ jobs:
       E2E_BINARY: bin/mothtrap
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -335,6 +351,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -353,6 +371,8 @@ jobs:
 
       # The contract job tests this same image, so it does not build again.
       - name: Save the image for the contract suite
+        # "shell: bash" sets pipefail, so a failed docker save fails the step.
+        shell: bash
         run: docker save mothtrap:ci | gzip -1 > "$RUNNER_TEMP/mothtrap-image.tar.gz"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -453,6 +473,7 @@ jobs:
           path: ${{ runner.temp }}
 
       - name: Load the image
+        shell: bash
         run: gunzip -c "$RUNNER_TEMP/mothtrap-image.tar.gz" | docker load
 
       - name: Run the contract suite
