@@ -29,6 +29,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use ingest_core::grouping::{Hashes, Old, Version};
+use ingest_core::time::to_db as db_time;
 use laravel::db::{self, Connection, Driver, Row, Transaction};
 
 use self::mutes::{Ended, Mute, Windows};
@@ -41,17 +42,12 @@ pub use crate::ingest::store::issue_terms::{
 };
 pub use crate::ingest::store::load::{
     KeyRow, ProjectRow, Stamp, ThresholdRule, has_key, load_keys, load_projects, load_stamp, load_threshold_rules,
-    ping, project_name, touch_key,
+    ping, touch_key,
 };
 pub use crate::ingest::store::losses::write_losses;
 pub use crate::ingest::store::old_issues::has_old_issues;
 use crate::models::Level;
 use crate::services::platforms::Platform;
-
-/// The format of a time column (`docs/schema.md`, "Value formats").
-pub fn db_time(time: &DateTime<Utc>) -> String {
-    time.format("%Y-%m-%d %H:%M:%S").to_string()
-}
 
 /// One event that the worker writes. The times are in the database format.
 #[derive(Debug, Clone, PartialEq)]
@@ -1633,6 +1629,7 @@ async fn release_ids(
 ///
 /// - `regressed`: the event opened the issue again. The data has `event_id` and `release`.
 /// - `level_raised`: the event raised the level. The data has `from`, `to` and `event_id`.
+/// - `unmuted`: the event ended the mute. The data has the fields of `Ended::data` and `event_id`.
 async fn insert_activity(
     tx: &mut Transaction<'_>,
     pg: bool,

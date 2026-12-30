@@ -503,7 +503,6 @@ async fn dispatch(
         },
         issue,
         project,
-        None,
     );
     let (signal_id, attempts) = (signal.id, signal.attempts.saturating_add(1));
     let now = utc::now();

@@ -7,7 +7,7 @@
 //!   headers before they read the body (`check_encoding`).
 //! - The handlers read the body before they answer, also for an early
 //!   answer (`drain`). They decode the body only after the key check, and
-//!   on the blocking threads (`AppState::decode`).
+//!   on the blocking threads (`DecodeSlots::run`).
 //! - Each read has a time limit (`Settings::body_timeout`).
 
 use std::io::{BufRead, BufReader, Read};
@@ -38,7 +38,7 @@ pub enum BodyError {
 }
 
 /// Reads the body with a limit on the bytes before decompression. When the
-/// body is larger than `limit`, it reads and discards the rest (`drain`),
+/// body is larger than `limit`, it reads and discards the rest (`discard`),
 /// and then returns `TooLarge`. The whole read must end in `timeout`.
 pub async fn read(body: Body, limit: usize, timeout: Duration) -> Result<Bytes, BodyError> {
     let mut stream = body.into_data_stream();
@@ -59,41 +59,29 @@ struct Chunks {
 
 impl Chunks {
     /// Reads chunks until the body ends or until `stop` bytes are read.
-    /// Returns true when the body ended.
-    async fn collect(&mut self, stream: &mut axum::body::BodyDataStream, stop: usize) -> Result<bool, BodyError> {
+    async fn collect(&mut self, stream: &mut axum::body::BodyDataStream, stop: usize) -> Result<(), BodyError> {
         while self.total < stop {
             let Some(chunk) = stream.next().await else {
-                return Ok(true);
+                break;
             };
             let chunk = chunk.map_err(|_| BodyError::Read)?;
             self.total += chunk.len();
             self.chunks.push(chunk);
         }
-        Ok(false)
+        Ok(())
     }
 
     /// The body after `collect`: `TooLarge` after a discard of the rest
     /// when it is over `limit`, else the bytes.
     async fn finish(self, stream: &mut axum::body::BodyDataStream, limit: usize) -> Result<Bytes, BodyError> {
-        if self.total > limit {
-            return Err(self.fail(stream, limit, BodyError::TooLarge).await);
+        if self.total <= limit {
+            return Ok(self.concat());
         }
-        Ok(self.concat())
-    }
-
-    /// Drops the chunks and discards the rest of the body. A body over
-    /// `limit` gives `TooLarge`, else the error stays.
-    async fn fail(self, stream: &mut axum::body::BodyDataStream, limit: usize, problem: BodyError) -> BodyError {
-        let Chunks { chunks, total } = self;
-        drop(chunks);
-        if problem == BodyError::Read {
-            return problem;
-        }
-        if discard(stream, total).await > limit {
-            BodyError::TooLarge
-        } else {
-            problem
-        }
+        let total = self.total;
+        // The chunks must not stay in memory during the discard.
+        drop(self);
+        discard(stream, total).await;
+        Err(BodyError::TooLarge)
     }
 
     fn concat(self) -> Bytes {
@@ -133,14 +121,14 @@ pub async fn drain(body: Body, timeout: Duration) -> usize {
     total
 }
 
-async fn discard(stream: &mut axum::body::BodyDataStream, mut total: usize) -> usize {
+/// Reads and drops the rest of a body, after `total` bytes, up to `MAX_BODY_BYTES`.
+async fn discard(stream: &mut axum::body::BodyDataStream, mut total: usize) {
     while total <= MAX_BODY_BYTES {
         match stream.next().await {
             Some(Ok(chunk)) => total += chunk.len(),
             _ => break,
         }
     }
-    total
 }
 
 /// A content coding that the ingest decodes.

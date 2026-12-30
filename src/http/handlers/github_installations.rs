@@ -144,12 +144,7 @@ pub async fn store(
         .as_deref()
         .and_then(|id| id.trim().parse::<i64>().ok())
         .filter(|id| *id > 0);
-    let code = query.code.filter(|code| {
-        (1..=128).contains(&code.len())
-            && code
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-    });
+    let code = query.code.filter(|code| super::github_apps::is_code(code));
     let (Some(installation_id), Some(code)) = (installation_id, code) else {
         github_notice(
             "destructive",

@@ -13,6 +13,7 @@ use laravel::prelude::*;
 use sha2::Sha256;
 
 use crate::models::{User, UserId};
+use crate::services::app_url;
 use crate::services::two_factor::random_alphanumeric;
 use crate::support::crypto;
 
@@ -36,7 +37,7 @@ pub async fn create_for(user: &User, minutes: i64) -> laravel::Result<String> {
 
     let path = format!("/login/link/{}/{nonce}?expires={expires}", user.id);
     let signature = crypto::hmac_sha256_hex(crypto::app_key().as_bytes(), path.as_bytes());
-    let app_url = laravel::config().app.url.trim_end_matches('/').to_owned();
+    let app_url = app_url::root();
 
     Ok(format!("{app_url}{path}&signature={signature}"))
 }

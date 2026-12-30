@@ -20,15 +20,16 @@ pub struct SendAlertNotification {
     pub message: AlertMessage,
 }
 
-/// Three tries, 10 s, 60 s and 300 s apart. The limits of a mail service and of a webhook
-/// are 25 s and 10 s, so a send ends before the 60-second job limit.
+/// Three tries. The second one is 10 s after the first one, and the third one is 60 s later. The
+/// limits of a mail service and of a webhook are 25 s and 20 s, so a send ends before the
+/// 60-second job limit.
 ///
 /// The job name is stored in each queued job, so it keeps the name of v0.4.0. A job that waits in
 /// the queue during the upgrade still runs.
 #[job(
     name = "rustybar.alerts.send",
     tries = 3,
-    backoff = [10.seconds(), 60.seconds(), 300.seconds()],
+    backoff = [10.seconds(), 60.seconds()],
     timeout = 60.seconds(),
 )]
 impl SendAlertNotification {

@@ -10,13 +10,12 @@ use std::collections::{BTreeMap, HashSet};
 use serde_json::{Map, Value};
 
 use crate::limits::{
-    KEEP_OLDEST_FRAMES, MAX_CONTEXT_LINE_CHARS, MAX_CONTEXT_LINES, MAX_CONTEXT_VALUE_CHARS, MAX_DEPTH,
-    MAX_FINGERPRINT_PART_CHARS, MAX_FRAMES, MAX_FREE_STRING_CHARS, MAX_PLATFORM_CHARS, MAX_SDK_NAME_CHARS,
-    MAX_SDK_PACKAGE_NAME_CHARS, MAX_SDK_VERSION_CHARS, MAX_TAG_KEY_CHARS, MAX_TAG_VALUE_CHARS, MAX_TAGS, MAX_URL_CHARS,
+    MAX_CONTEXT_LINE_CHARS, MAX_CONTEXT_LINES, MAX_CONTEXT_VALUE_CHARS, MAX_DEPTH, MAX_FINGERPRINT_PART_CHARS,
+    MAX_FREE_STRING_CHARS, MAX_PLATFORM_CHARS, MAX_SDK_NAME_CHARS, MAX_SDK_PACKAGE_NAME_CHARS, MAX_SDK_VERSION_CHARS,
+    MAX_TAG_KEY_CHARS, MAX_TAG_VALUE_CHARS, MAX_TAGS,
 };
 use crate::model::{
-    Contexts, DeviceContext, Endpoint, Event, Frame, Level, Message, NamedContext, Object, Sdk, SdkPackage, StringMap,
-    TraceContext,
+    Contexts, DeviceContext, Endpoint, Event, Level, Message, NamedContext, Object, Sdk, SdkPackage, StringMap,
 };
 use crate::time::Time;
 
@@ -374,25 +373,6 @@ fn python_version_folder(name: &str) -> bool {
     digits(major) && digits(minor)
 }
 
-/// Maps the frame objects of a list and keeps at most `MAX_FRAMES`: the
-/// oldest 50 and the newest 200. An item that is not an object is skipped.
-/// It maps only the frames that it keeps, so a list of many frames costs
-/// little.
-pub fn map_frames(items: &[Value], frame: impl FnMut(&Map<String, Value>) -> Frame) -> Vec<Frame> {
-    let objects = items.iter().filter_map(Value::as_object);
-    let count = objects.clone().count();
-    if count <= MAX_FRAMES {
-        return objects.map(frame).collect();
-    }
-    let newest = MAX_FRAMES - KEEP_OLDEST_FRAMES;
-    objects
-        .clone()
-        .take(KEEP_OLDEST_FRAMES)
-        .chain(objects.skip(count - newest))
-        .map(frame)
-        .collect()
-}
-
 /// Maps the items of a list and keeps the newest `max` values (the last
 /// values). It maps from the end and stops at `max` values, so a long list
 /// costs little. The values keep their order.
@@ -452,30 +432,6 @@ pub fn form_encode<'a>(pairs: impl IntoIterator<Item = (&'a str, String)>) -> St
         serializer.append_pair(key, &value);
     }
     serializer.finish()
-}
-
-/// Reads a query string value: a string, an object, or a list of pairs.
-pub fn query_string(value: &Value) -> Option<String> {
-    let text = match value {
-        Value::String(text) => text.trim_start_matches('?').to_owned(),
-        Value::Object(map) => form_encode(
-            map.iter()
-                .filter_map(|(key, value)| Some((key.as_str(), query_value(value)?))),
-        ),
-        Value::Array(items) => form_encode(items.iter().filter_map(|pair| {
-            let pair = pair.as_array()?;
-            Some((pair.first()?.as_str()?, query_value(pair.get(1)?)?))
-        })),
-        _ => return None,
-    };
-    (!text.is_empty()).then(|| cut_owned(text, MAX_URL_CHARS))
-}
-
-fn query_value(value: &Value) -> Option<String> {
-    match value {
-        Value::Array(items) => Some(items.iter().filter_map(scalar_string).collect::<Vec<_>>().join(",")),
-        other => scalar_string(other),
-    }
 }
 
 /// A lowercase UUID with hyphens from 32 hex characters or a UUID.
@@ -576,9 +532,9 @@ pub(crate) fn cookies(value: &Value) -> Option<StringMap> {
     }
 }
 
-/// Maps an object of contexts. `os`, `runtime`, `browser`, `device` and
-/// `trace` get their typed fields. Each other object is a free context. The
-/// names in `skip` and a context that is not an object are dropped.
+/// Maps an object of contexts. `os`, `runtime`, `browser` and `device` get
+/// their typed fields. Each other object is a free context. The names in
+/// `skip` and a context that is not an object are dropped.
 pub(crate) fn context_map(map: &Map<String, Value>, skip: &[&str]) -> Contexts {
     let mut contexts = Contexts {
         os: None,
@@ -600,7 +556,6 @@ pub(crate) fn context_map(map: &Map<String, Value>, skip: &[&str]) -> Contexts {
             "runtime" => contexts.runtime = Some(named_context(context)),
             "browser" => contexts.browser = Some(named_context(context)),
             "device" => contexts.device = Some(device_context(context)),
-            "trace" => contexts.trace = Some(trace_context(context)),
             _ => {
                 contexts.other.insert(name.clone(), free_map(context));
             }
@@ -642,19 +597,6 @@ pub(crate) fn device_context(context: &Map<String, Value>) -> DeviceContext {
         brand: text(context.get("brand"), MAX_CONTEXT_VALUE_CHARS),
         arch: text(context.get("arch"), MAX_CONTEXT_VALUE_CHARS),
         simulator: boolean(context.get("simulator")),
-        other: rest(context, &typed),
-    }
-}
-
-fn trace_context(context: &Map<String, Value>) -> TraceContext {
-    let typed = ["trace_id", "span_id", "parent_span_id", "op", "status", "data"];
-    TraceContext {
-        trace_id: hex_id(context.get("trace_id"), 32),
-        span_id: hex_id(context.get("span_id"), 16),
-        parent_span_id: hex_id(context.get("parent_span_id"), 16),
-        op: text(context.get("op"), MAX_CONTEXT_VALUE_CHARS),
-        status: text(context.get("status"), MAX_CONTEXT_VALUE_CHARS),
-        data: free_object(context.get("data")),
         other: rest(context, &typed),
     }
 }
@@ -772,7 +714,6 @@ mod tests {
     use std::assert_matches;
 
     use super::*;
-    use crate::model::FrameNotes;
     use serde_json::json;
 
     #[test]
@@ -864,37 +805,6 @@ mod tests {
     }
 
     #[test]
-    fn frames_keep_the_oldest_50_and_the_newest_200() {
-        let items: Vec<Value> = (0..300)
-            .flat_map(|n| [json!({"lineno": n}), json!("not a frame")])
-            .collect();
-        let mut mapped = 0;
-        let kept = map_frames(&items, |map| {
-            mapped += 1;
-            Frame {
-                filename: None,
-                abs_path: None,
-                module: None,
-                function: None,
-                lineno: unsigned(map.get("lineno")),
-                colno: None,
-                in_app: true,
-                pre_context: None,
-                context_line: None,
-                post_context: None,
-                vars: None,
-                source_map_skipped: false,
-                notes: FrameNotes::default(),
-            }
-        });
-        assert_eq!(kept.len(), 250);
-        assert_eq!(mapped, 250);
-        assert_eq!(kept[49].lineno, Some(49));
-        assert_eq!(kept[50].lineno, Some(100));
-        assert_eq!(kept[249].lineno, Some(299));
-    }
-
-    #[test]
     fn map_newest_keeps_the_last_values_in_order() {
         let items: Vec<Value> = (0..20)
             .map(|n| if n % 3 == 0 { json!(null) } else { json!(n) })
@@ -923,19 +833,6 @@ mod tests {
             Some("b7e3a1d2-5c4f-4e8a-9b6d-0f1e2d3c4b5a")
         );
         assert!(uuid("not-a-uuid").is_none());
-    }
-
-    #[test]
-    fn query_strings() {
-        assert_eq!(query_string(&json!("?a=1")).as_deref(), Some("a=1"));
-        assert_eq!(
-            query_string(&json!({"q": "a b", "page": 2})).as_deref(),
-            Some("q=a+b&page=2")
-        );
-        assert_eq!(
-            query_string(&json!([["x", "1"], ["y", "2"]])).as_deref(),
-            Some("x=1&y=2")
-        );
     }
 
     #[test]

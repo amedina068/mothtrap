@@ -128,7 +128,7 @@ pub fn candidates(url: &str) -> Vec<String> {
 /// True when the event has a frame with a script URL. The worker looks up maps only for these
 /// events.
 pub fn has_script_frames(event: &Event) -> bool {
-    stacks(event).any(|stack| stack.frames.iter().any(|frame| frame_url(frame).is_some()))
+    event.frames().any(|frame| frame_url(frame).is_some())
 }
 
 /// True when a source map can change the event: the event has a script frame, and a release or a
@@ -156,7 +156,7 @@ pub fn needed_debug_ids(event: &Event) -> Vec<String> {
     if ids.is_empty() {
         return Vec::new();
     }
-    let urls = stacks(event).flat_map(|stack| &stack.frames).filter_map(frame_url);
+    let urls = event.frames().filter_map(frame_url);
     let needed: BTreeSet<String> = urls.filter_map(|url| ids.remove(url)).collect();
     needed.into_iter().collect()
 }
@@ -468,15 +468,6 @@ fn raw_frame(frame: &Frame) -> Frame {
         source_map_skipped: false,
         notes: FrameNotes::default(),
     }
-}
-
-fn stacks(event: &Event) -> impl Iterator<Item = &Stacktrace> {
-    event
-        .exception
-        .iter()
-        .flat_map(|list| list.values.iter())
-        .filter_map(|exception| exception.stacktrace.as_ref())
-        .chain(event.stacktrace.as_ref())
 }
 
 #[cfg(test)]

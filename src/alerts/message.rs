@@ -117,8 +117,8 @@ pub struct SignalParts<'a> {
 }
 
 impl AlertMessage {
-    /// The message of a signal. `rule_name` holds the names of the matched rules.
-    pub fn from_signal(signal: SignalParts<'_>, issue: &Issue, project: &Project, rule_name: Option<String>) -> Self {
+    /// The message of a signal, with no rule. The dispatcher adds the names of the matched rules.
+    pub fn from_signal(signal: SignalParts<'_>, issue: &Issue, project: &Project) -> Self {
         let event_url = signal
             .event_id
             .as_ref()
@@ -150,7 +150,7 @@ impl AlertMessage {
                 release: signal.release,
                 url: event_url,
             }),
-            rule: rule_name.map(|name| RulePart { name }),
+            rule: None,
             data: signal.data,
         }
     }

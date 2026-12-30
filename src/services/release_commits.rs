@@ -10,6 +10,8 @@
 //!      become a wrong link.
 //! 3. Nothing.
 
+pub use ingest_core::deploy::is_sha;
+
 use crate::models::{ProjectId, Release};
 
 /// Where the commit of a release came from.
@@ -74,11 +76,6 @@ pub fn sha_in_name(name: &str) -> Option<String> {
         .flatten()
         .find(|part| is_short_sha(part))
         .map(str::to_owned)
-}
-
-/// 7 to 40 lowercase hex characters: the form of a stored SHA.
-pub fn is_sha(text: &str) -> bool {
-    (7..=40).contains(&text.len()) && text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// 7 to 40 lowercase hex characters with at least one letter, so a number is never a SHA.

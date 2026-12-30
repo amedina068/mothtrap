@@ -2,7 +2,7 @@
 //! is 1 MiB or smaller.
 
 use crate::limits::MAX_EVENT_BYTES;
-use crate::model::{Event, Frame};
+use crate::model::Event;
 use crate::normalize::mothtrap::SERVER_CONTEXT;
 
 /// The breadcrumbs that step 4 keeps.
@@ -12,7 +12,7 @@ const KEEP_BREADCRUMBS: usize = 10;
 /// when the event is still too large, and the worker must drop it.
 pub fn fit(event: &mut Event) -> bool {
     let steps: [fn(&mut Event); 7] = [
-        |e| for_each_frame(e, |f| f.vars = None),
+        |e| e.frames_mut().for_each(|f| f.vars = None),
         |e| {
             e.raw_stacktrace = None;
             for value in e.exception.iter_mut().flat_map(|list| list.values.iter_mut()) {
@@ -33,7 +33,7 @@ pub fn fit(event: &mut Event) -> bool {
             }
         },
         |e| {
-            for_each_frame(e, |f| {
+            e.frames_mut().for_each(|f| {
                 f.pre_context = None;
                 f.post_context = None;
             });
@@ -79,19 +79,6 @@ impl std::io::Write for ByteCounter {
 
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
-    }
-}
-
-fn for_each_frame(event: &mut Event, mut change: impl FnMut(&mut Frame)) {
-    if let Some(list) = event.exception.as_mut() {
-        for value in &mut list.values {
-            if let Some(stacktrace) = value.stacktrace.as_mut() {
-                stacktrace.frames.iter_mut().for_each(&mut change);
-            }
-        }
-    }
-    if let Some(stacktrace) = event.stacktrace.as_mut() {
-        stacktrace.frames.iter_mut().for_each(&mut change);
     }
 }
 
