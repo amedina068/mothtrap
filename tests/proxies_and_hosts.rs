@@ -186,7 +186,21 @@ async fn the_page_for_an_unknown_host_tells_the_user_what_to_set(app: Applicatio
 
 #[laravel::test(app = production_like)]
 async fn an_api_client_gets_a_json_answer_for_an_unknown_host(app: Application) {
-    app.get("http://evil.example.com/setup")
+    app.get("http://192.168.1.50:48500/setup")
+        .header("accept", "application/json")
+        .await
+        .assert_status(400)
+        .assert_exact_json(json!({
+            "message": "This instance does not answer at 192.168.1.50. For a domain name with HTTPS, set \
+                        APP_DOMAIN. For this address, set APP_URL=http://192.168.1.50:48500. To also accept \
+                        this address and keep the current URL, set TRUSTED_HOSTS=192.168.1.50. Then start the \
+                        container again."
+        }));
+}
+
+#[laravel::test(app = production_like)]
+async fn another_bad_request_of_an_api_client_has_no_host_help(app: Application) {
+    app.get("/_test/bad")
         .header("accept", "application/json")
         .await
         .assert_status(400)

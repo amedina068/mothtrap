@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- **Help for an unknown host in JSON.** An API client that uses an address that the instance does not know now gets the variables to set: `APP_DOMAIN`, `APP_URL` or `TRUSTED_HOSTS`. Before, the answer was only `Bad Request`. The HTML page already had this help.
+
 ## [0.16.0] - 2026-12-30
 
 Mothtrap v0.16.0 adds the platforms Rust and Go, for the two new SDKs. It has no migration and no new variable. Back up the `/data` volume before the upgrade. If your apps send events with the platform `rust` or `go` now, read [From v0.15 to v0.16](docs/UPGRADING.md#from-v015-to-v016) first.

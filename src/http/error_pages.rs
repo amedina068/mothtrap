@@ -3,7 +3,7 @@
 //!
 //! - The framework renders the views in `resources/views/errors/` for the HTML error pages.
 //! - The 404 page of a missing issue also links to the issues of its project.
-//! - A refused host gets the 400 page with the variables to set.
+//! - A refused host gets the 400 page, or a JSON answer, with the variables to set.
 //! - Each JSON 404 has one body, so the answer never names a model and a record of another
 //!   organization looks like a missing record.
 
@@ -21,7 +21,9 @@ pub const NOT_FOUND_MESSAGE: &str = "We cannot find this page.";
 pub fn configure(errors: &mut Errors) {
     errors.render(|error: &UntrustedHost, request, status| {
         if request.wants_json() {
-            return None;
+            let body = json!({ "message": unknown_host_help(&error.host, &error.url) });
+
+            return Some((status, Json(body)).into_response());
         }
 
         let page = view(
@@ -50,6 +52,16 @@ pub fn configure(errors: &mut Errors) {
         }
         response
     });
+}
+
+/// The help of the 400 page for an API client. Any client can read it, so it does not name `APP_URL`
+/// of this instance.
+fn unknown_host_help(host: &str, url: &str) -> String {
+    format!(
+        "This instance does not answer at {host}. For a domain name with HTTPS, set APP_DOMAIN. For this \
+         address, set APP_URL={url}. To also accept this address and keep the current URL, set \
+         TRUSTED_HOSTS={host}. Then start the container again."
+    )
 }
 
 /// Adds a link to the issue list on the 404 page of `/projects/{project}/issues/{issue}`. The link
