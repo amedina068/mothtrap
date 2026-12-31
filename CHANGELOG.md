@@ -6,9 +6,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-31
+
+**This version has security corrections. Update as soon as possible.** Version 0.16.0 and earlier have the faults.
+
+Mothtrap v0.16.1 has one migration and no new variable. The migration changes no table. Back up the `/data` volume before the upgrade. After the upgrade:
+
+1. On the Members page, cancel the open invitations that you do not know. The invitations from before this version stay valid until their end time, 7 days at most.
+2. If Mothtrap is behind nginx or Apache, put the new config of the [README](README.md#behind-nginx-apache-or-caddy) in your web server. The upgrade does not change your config. If certbot made a copy of the config for HTTPS, change that copy too.
+3. Examine the old access logs of nginx or Apache. If they have links of Mothtrap that hold a token, delete them.
+
+### Security
+
+- **Invitations.** When a person leaves the organization or deletes the account, the open invitations that the person made now end. When a person gets a lower role, the open invitations that the person cannot make with that role end.
+- **The time of an event.** If the time of an event is outside the permitted range, Mothtrap now uses the time when the server received the event. The migration corrects the events, the releases and the deploys that it already has.
+- **A password change** on the settings page now ends the open link for a new password.
+- **The access log of the proxy.** The nginx and Apache configs of the installer no longer write the links that hold a token.
+
 ### Changed
 
+- The README tells what a backup holds, and what a restore brings back.
 - **Help for an unknown host in JSON.** An API client that uses an address that the instance does not know now gets the variables to set: `APP_DOMAIN`, `APP_URL` or `TRUSTED_HOSTS`. Before, the answer was only `Bad Request`. The HTML page already had this help.
+
+### Fixed
+
+- After a password reset, a person can log in at once, also when too many wrong passwords locked the login of the email.
 
 ## [0.16.0] - 2026-12-30
 
@@ -1412,7 +1434,8 @@ The first public release. rustybar is a self-hosted error tracker. The official 
 - Some Rollbar SDKs do not wait for `Retry-After` after a `429` (#18).
 - The open items for v0.2 have the `v0.2` label.
 
-[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/amedina068/mothtrap/compare/v0.16.1...HEAD
+[0.16.1]: https://github.com/amedina068/mothtrap/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/amedina068/mothtrap/compare/v0.15.2...v0.16.0
 [0.15.2]: https://github.com/amedina068/mothtrap/compare/v0.15.1...v0.15.2
 [0.15.1]: https://github.com/amedina068/mothtrap/compare/v0.15.0...v0.15.1

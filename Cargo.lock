@@ -2096,7 +2096,7 @@ dependencies = [
 
 [[package]]
 name = "ingest-core"
-version = "0.16.0"
+version = "0.16.1"
 dependencies = [
  "boon",
  "chrono",
@@ -3145,7 +3145,7 @@ dependencies = [
 
 [[package]]
 name = "mothtrap"
-version = "0.16.0"
+version = "0.16.1"
 dependencies = [
  "axum",
  "base64 0.23.1",

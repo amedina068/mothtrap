@@ -3,9 +3,10 @@
 //! - The model uses RFC 3339 in UTC with 6 fraction digits and `Z`.
 //! - The database uses `YYYY-MM-DD HH:MM:SS` in UTC (`docs/schema.md`).
 //!
-//! A time from an SDK must be in the years 0001 to 9999. RFC 3339 has no
-//! other years. The readers return `None` for a time outside this range,
-//! and the caller uses the time when the server received the event.
+//! A time from an SDK must be from the year 0001 to 9999-12-30T22:00:00Z.
+//! RFC 3339 has no year after 9999, and the app cannot read a later time
+//! from the database. The readers return `None` for a time outside this
+//! range, and the caller uses the time when the server received the event.
 
 use chrono::{DateTime, Datelike, NaiveDateTime, SecondsFormat, TimeZone, Timelike, Utc};
 use serde_json::Value;
@@ -28,22 +29,25 @@ pub fn hour_to_db(time: &Time) -> String {
     time.format("%Y-%m-%d %H:00:00").to_string()
 }
 
-/// The first year and the last year that RFC 3339 can write.
-const YEARS: std::ops::RangeInclusive<i32> = 1..=9999;
+/// The last time that the app can read from the database, in Unix seconds:
+/// 9999-12-30T22:00:00Z, the maximum of `jiff::Timestamp`. An event with a
+/// later time makes each page that reads it fail.
+const LAST_SECOND: i64 = 253_402_207_200;
 
-/// The time when its year is in `YEARS`.
+/// The time when it is from the year 0001 to `LAST_SECOND`.
 fn in_range(time: Time) -> Option<Time> {
-    YEARS.contains(&time.year()).then_some(time)
+    let last = DateTime::from_timestamp(LAST_SECOND, 0)?;
+    (time.year() >= 1 && time <= last).then_some(time)
 }
 
 /// Moves a time by a duration, for the clock correction of the protocol v1.
-/// A result outside the years 0001 to 9999 is `None`.
+/// A result outside the range of `in_range` is `None`.
 pub fn shift(time: &Time, by: chrono::TimeDelta) -> Option<Time> {
     time.checked_add_signed(by).and_then(in_range)
 }
 
 /// Converts a Unix time in seconds to a time. It rounds to the nearest
-/// microsecond. A time outside the years 0001 to 9999 is `None`.
+/// microsecond. A time outside the range of `in_range` is `None`.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "`micros` is a whole number in the range of i64"
@@ -60,8 +64,8 @@ pub fn from_unix_seconds(seconds: f64) -> Option<Time> {
 }
 
 /// Reads an RFC 3339 time. A time with no zone is UTC. The fraction is
-/// rounded to the nearest microsecond. A time outside the years 0001 to
-/// 9999 is `None`.
+/// rounded to the nearest microsecond. A time outside the range of
+/// `in_range` is `None`.
 pub fn parse_text(text: &str) -> Option<Time> {
     let text = text.trim();
     let time = if let Ok(time) = DateTime::parse_from_rfc3339(text) {
@@ -161,12 +165,17 @@ mod tests {
         assert!(parse_text("0000-12-31T23:59:59").is_none());
         // 9999-12-31T23:59:59.9999995 rounds into the year 10000.
         assert!(parse_text("9999-12-31T23:59:59.9999995").is_none());
+        // The app cannot read a time after 9999-12-30T22:00:00Z from the database.
+        assert!(parse_text("9999-12-31T23:59:59.999999Z").is_none());
+        assert!(parse_text("9999-12-30T22:00:01Z").is_none());
+        assert!(parse_text("9999-12-30T22:00:00.000001Z").is_none());
+        assert!(parse_text("9999-12-30T23:00:00-01:00").is_none());
         assert_eq!(
-            parse_text("9999-12-31T23:59:59.999999Z")
-                .map(|t| to_model(&t))
-                .as_deref(),
-            Some("9999-12-31T23:59:59.999999Z")
+            parse_text("9999-12-30T22:00:00Z").map(|t| to_model(&t)).as_deref(),
+            Some("9999-12-30T22:00:00.000000Z")
         );
+        let last = parse_text("9999-12-30T22:00:00Z").unwrap();
+        assert!(shift(&last, chrono::TimeDelta::seconds(1)).is_none());
         assert_eq!(
             parse_text("0001-01-01T00:00:00Z").map(|t| to_model(&t)).as_deref(),
             Some("0001-01-01T00:00:00.000000Z")

@@ -15,6 +15,7 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 
 use crate::actions::device_authorizations;
+use crate::http::handlers::session;
 use crate::models::User;
 use crate::services::mcp_connect::container;
 use crate::services::{api_tokens, app_url, mail_health, password_rules, sso};
@@ -151,6 +152,7 @@ pub async fn update(passwords: Passwords<User>, Valid(form): Valid<ResetPassword
     let user = passwords.reset(&form.email, &form.token, &form.password).await?;
     api_tokens::revoke_all_of_user(user.id).await?;
     device_authorizations::deny_all_of_user(user.id).await?;
+    session::unlock_email(&user.email).await?;
 
     Ok(Redirect::to("/login").with("status", RESET_DONE))
 }

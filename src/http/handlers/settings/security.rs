@@ -9,7 +9,7 @@ use serde_json::json;
 
 use crate::actions::two_factor;
 use crate::models::User;
-use crate::services::{password_rules, sso};
+use crate::services::{password_rules, sso, users};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -38,8 +38,8 @@ pub async fn edit(Authenticated(mut user): Authenticated<User>, session: Session
     ))
 }
 
-/// `PUT /settings/password`. The new password logs out the other sessions of the user. With single
-/// sign-on, only an instance owner has a password to change.
+/// `PUT /settings/password`. The new password logs out the other sessions of the user and ends an open
+/// reset link. With single sign-on, only an instance owner has a password to change.
 pub async fn update(
     auth: Auth<User>,
     Authenticated(user): Authenticated<User>,
@@ -51,6 +51,7 @@ pub async fn update(
 
     password_rules::refuse_common(&form.password, &user.email).await?;
     auth.update_password(&form.password).await?;
+    users::end_reset_link(user.id).await?;
     inertia::flash("toast", json!({ "type": "success", "message": "Password updated." }))?;
 
     Ok(Redirect::back())

@@ -955,10 +955,20 @@ If something does not work:
 
 ```nginx
 # Mothtrap behind nginx. The README of Mothtrap has the install steps.
+# The links of these pages hold a secret, so the access log does not get them.
+map $uri $mothtrap_log {
+    default 1;
+    ~^/(setup|invitations/|reset-password/|login/link/|auth/oidc/callback|integrations/github/) 0;
+}
+# The combined format without the Referer. The Referer of an asset is the link of its page.
+log_format mothtrap '$remote_addr - $remote_user [$time_local] "$request" '
+                    '$status $body_bytes_sent "-" "$http_user_agent"';
+
 server {
     listen 80;
     listen [::]:80;
     server_name errors.example.com;
+    access_log /var/log/nginx/access.log mothtrap if=$mothtrap_log;
 
     # The source map upload of Mothtrap accepts up to 50 MiB.
     client_max_body_size 50m;
@@ -1012,6 +1022,8 @@ sudo certbot --nginx -d errors.example.com
 # The config needs the modules proxy, proxy_http, headers and alias.
 <VirtualHost *:80>
     ServerName errors.example.com
+    # Some links of Mothtrap hold a secret, so this site writes no access log.
+    CustomLog /dev/null common
 
     ProxyPreserveHost On
     ProxyRequests Off
@@ -1400,6 +1412,14 @@ docker start mothtrap
 ```
 
 While the container is stopped, the SDKs cannot send events.
+
+> [!CAUTION]
+> Keep the archive as secret as a password. It has the data and the `APP_KEY` that decrypts them, so a person with the archive can read all the secrets of the instance. The command makes a file that each user of the server can read: run `chmod 600` on it, or encrypt it.
+
+A restore also brings back the old access. The sessions, the API tokens, the passwords, the invitations and the members are again as on the day of the backup. After a restore, do these steps:
+
+1. Remove the members who left after the backup, and revoke their API tokens and invitations.
+2. Set a new password for each account that changed it because somebody else knew it. The new password ends the old sessions of that account.
 
 > [!CAUTION]
 > Do not lose the `/data` volume. It holds `APP_KEY`. Mothtrap encrypts these values with `APP_KEY`: the sessions, the alert channels, the two-factor secrets of the users, the GitHub App credentials, the Linear API key, the Shortcut API token and the Atlassian API token. Without the key, nobody can read these values again. Then all sessions and setup links stop working, and users with two-factor login cannot log in. You must also set up the channels, GitHub, Linear, Shortcut and Jira again.
