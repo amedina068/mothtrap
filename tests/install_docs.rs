@@ -35,6 +35,31 @@ fn fenced<'a>(text: &'a str, lang: &str) -> &'a str {
     &text[start..end]
 }
 
+/// The path of these links holds a secret that works until its end time. The access log of nginx
+/// and Apache has the full path by default.
+#[test]
+fn the_proxy_configs_keep_the_secret_links_out_of_the_access_log() {
+    let proxies = section(README, "### Behind nginx, Apache or Caddy");
+    let nginx = fenced(section(proxies, "#### nginx"), "nginx");
+    for path in [
+        "setup",
+        "invitations/",
+        "reset-password/",
+        "login/link/",
+        "auth/oidc/callback",
+    ] {
+        let pattern = nginx.lines().find(|line| line.trim_start().starts_with("~^/("));
+        assert!(pattern.is_some_and(|line| line.contains(path)), "{path}: {nginx}");
+    }
+    assert!(nginx.contains("access_log /var/log/nginx/access.log mothtrap if=$mothtrap_log;"));
+    // The Referer of an asset is the full link of its page.
+    assert!(nginx.contains("log_format mothtrap"));
+    assert!(!nginx.contains("$http_referer"));
+
+    let apache = fenced(section(proxies, "#### Apache"), "apache");
+    assert!(apache.contains("CustomLog /dev/null common"));
+}
+
 /// The README shows the config and the commands of `install.sh --proxy` for errors.example.com
 /// and port 8080. The test runs the installer with the fake docker and compares the text.
 #[test]

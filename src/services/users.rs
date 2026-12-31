@@ -175,16 +175,24 @@ pub async fn reset_link(user: &User) -> laravel::Result<String> {
     let created = laravel::now().timestamp().as_millisecond();
     let entry = json!({ "hash": sign(&format!("{token}\n{}", user.email)), "created": created });
 
-    cache::put(
-        &format!("password_reset:web:{}", user.id),
-        entry,
-        RESET_MINUTES.minutes(),
-    )
-    .await?;
+    cache::put(&reset_link_key(user.id), entry, RESET_MINUTES.minutes()).await?;
 
     let email: String = form_urlencoded::byte_serialize(user.email.as_bytes()).collect();
 
     Ok(app_url::to(&format!("/reset-password/{token}?email={email}")))
+}
+
+/// The cache key of the reset link in the framework `Passwords`.
+fn reset_link_key(user_id: UserId) -> String {
+    format!("password_reset:web:{user_id}")
+}
+
+/// Ends the open reset link of the user. A link from before a password change must not set another
+/// password.
+pub async fn end_reset_link(user_id: UserId) -> laravel::Result<()> {
+    cache::forget(&reset_link_key(user_id)).await?;
+
+    Ok(())
 }
 
 /// The hex HMAC-SHA256 of the value with the encryption key of `APP_KEY`.

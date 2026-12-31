@@ -201,3 +201,29 @@ pub async fn revoke(invitation: OrganizationInvitation) -> laravel::Result<()> {
 
     Ok(())
 }
+
+/// Revokes the open invitations that `inviter_id` made in the organizations. With `keep_up_to`, the
+/// invitations for that role and the lower roles stay. Call it in the transaction that takes the right
+/// to invite from the person, after the lock of the organizations.
+pub(crate) async fn revoke_open_of(
+    organization_ids: &[OrganizationId],
+    inviter_id: UserId,
+    keep_up_to: Option<Role>,
+) -> laravel::Result<()> {
+    let ended: Vec<Role> = [Role::Member, Role::Admin, Role::Owner]
+        .into_iter()
+        .filter(|role| keep_up_to.is_none_or(|kept| *role > kept))
+        .collect();
+
+    OrganizationInvitation::query()
+        .filter(
+            OrganizationInvitation::organization_id.is_in(organization_ids.to_vec())
+                & OrganizationInvitation::invited_by_user_id.eq(inviter_id)
+                & OrganizationInvitation::accepted_at.is_null()
+                & OrganizationInvitation::role.is_in(ended),
+        )
+        .delete()
+        .await?;
+
+    Ok(())
+}

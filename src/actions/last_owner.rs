@@ -11,7 +11,7 @@
 
 use laravel::validation::invalid;
 
-use crate::actions::sso_login;
+use crate::actions::{invitations, sso_login};
 use crate::config::sso::Sso;
 use crate::models::{Organization, OrganizationId, OrganizationUser, Role, User, UserId};
 use crate::services::sso;
@@ -70,6 +70,8 @@ pub async fn delete_account(user: &User) -> laravel::Result<()> {
             invalid!(password => message);
         }
 
+        // The delete of the user clears `invited_by_user_id`, so the open invitations end first.
+        invitations::revoke_open_of(&organization_ids, user_id, None).await?;
         User::query().filter(User::id.eq(user_id)).delete().await?;
 
         Ok(())

@@ -1,10 +1,10 @@
 use std::sync::{Arc, Mutex};
 
 use app::actions::create_project::create_project;
-use app::actions::last_owner::LAST_OWNER;
+use app::actions::last_owner::{self, LAST_OWNER};
 use app::models::{Issue, Level, Organization, OrganizationInvitation, OrganizationUser, Project, Role, User};
 use laravel::db;
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 
 /// An organization "Acme" with one project and a user of the given role.
@@ -632,6 +632,97 @@ async fn a_member_cannot_revoke_an_invitation(app: Application) -> laravel::Resu
         .assert_forbidden();
 
     app.assert_model_exists(&pending).await;
+
+    Ok(())
+}
+
+/// An invitation that `inviter` made.
+async fn invitation_of(
+    organization: &Organization,
+    inviter: &User,
+    email: &str,
+    role: Role,
+) -> laravel::Result<OrganizationInvitation> {
+    create!(OrganizationInvitation {
+        organization_id: organization.id,
+        email,
+        role,
+        token_hash: OrganizationInvitation::hash_token(&OrganizationInvitation::new_token()),
+        invited_by_user_id: Some(inviter.id),
+        expires_at: laravel::now().plus(7.days()),
+    })
+    .await
+}
+
+/// A removed admin came back with an open invitation that they made for a second email.
+#[laravel::test]
+async fn a_removed_member_leaves_no_open_invitation(app: Application) -> laravel::Result<()> {
+    let (owner, _, organization) = workspace(Role::Owner).await?;
+    let admin = member_of(&organization, Role::Admin).await?;
+    let other = organization_with_project("Other").await?.0;
+    let open = invitation_of(&organization, &admin, "second@example.com", Role::Admin).await?;
+    let mut used = invitation_of(&organization, &admin, "used@example.com", Role::Member).await?;
+    update!(used {
+        accepted_at: laravel::now()
+    })
+    .await?;
+    let of_owner = invitation_of(&organization, &owner, "third@example.com", Role::Member).await?;
+    let elsewhere = invitation_of(&other, &admin, "fourth@example.com", Role::Member).await?;
+
+    app.delete(format!("/members/{}", admin.id))
+        .acting_as(&owner)
+        .await
+        .assert_redirect();
+
+    app.assert_model_missing(&open).await;
+    app.assert_model_exists(&used).await;
+    app.assert_model_exists(&of_owner).await;
+    app.assert_model_exists(&elsewhere).await;
+
+    Ok(())
+}
+
+/// The open invitations that the person cannot make with the new role end.
+#[laravel::test]
+async fn a_lower_role_ends_the_open_invitations_above_its_rights(app: Application) -> laravel::Result<()> {
+    let (owner, _, organization) = workspace(Role::Owner).await?;
+    let person = member_of(&organization, Role::Owner).await?;
+    let for_owner = invitation_of(&organization, &person, "second@example.com", Role::Owner).await?;
+    let for_admin = invitation_of(&organization, &person, "third@example.com", Role::Admin).await?;
+    let for_member = invitation_of(&organization, &person, "fourth@example.com", Role::Member).await?;
+
+    // An admin cannot invite an owner.
+    app.patch(format!("/members/{}", person.id))
+        .acting_as(&owner)
+        .form([("role", "admin")])
+        .await
+        .assert_redirect();
+    app.assert_model_missing(&for_owner).await;
+    app.assert_model_exists(&for_admin).await;
+    app.assert_model_exists(&for_member).await;
+
+    // A member cannot invite.
+    app.patch(format!("/members/{}", person.id))
+        .acting_as(&owner)
+        .form([("role", "member")])
+        .await
+        .assert_redirect();
+    app.assert_model_missing(&for_admin).await;
+    app.assert_model_missing(&for_member).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_deleted_account_leaves_no_open_invitation(app: Application) -> laravel::Result<()> {
+    let (_, _, organization) = workspace(Role::Owner).await?;
+    let admin = member_of(&organization, Role::Admin).await?;
+    let open = invitation_of(&organization, &admin, "second@example.com", Role::Admin).await?;
+
+    last_owner::delete_account(&admin).await?;
+
+    app.assert_model_missing(&admin).await;
+    app.assert_model_missing(&open).await;
 
     Ok(())
 }

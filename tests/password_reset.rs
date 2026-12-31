@@ -301,3 +301,74 @@ fn named_container_app() -> Application {
         .with_env("MOTHTRAP_CONTAINER", "errors")
         .create()
 }
+
+/// A person changes the password when somebody else can read their email. A reset link from before
+/// the change must not set another password.
+#[laravel::test(app = mail_app)]
+async fn a_password_change_ends_the_open_reset_link(app: Application) -> laravel::Result<()> {
+    let user = taylor().await?;
+    let mail = mail::fake();
+    let token = reset_token(&app, &mail, "taylor@example.com").await;
+
+    app.put("/settings/password")
+        .acting_as(&user)
+        .form([
+            ("current_password", "secret-password"),
+            ("password", "new-password"),
+            ("password_confirmation", "new-password"),
+        ])
+        .await
+        .assert_valid(&[]);
+    app.post("/logout").await;
+
+    app.post("/reset-password")
+        .form([
+            ("token", token.as_str()),
+            ("email", "taylor@example.com"),
+            ("password", "other-password"),
+        ])
+        .await
+        .assert_invalid(&["email"]);
+
+    let user = User::find_or_fail(user.id).await?;
+    assert!(hash::check("new-password", &user.password).await);
+
+    Ok(())
+}
+
+/// Wrong passwords from many addresses lock the login of an email. A reset link proves who the person
+/// is, so the new password works at once.
+#[laravel::test(app = mail_app)]
+async fn a_reset_ends_the_login_lock_of_the_email(app: Application) -> laravel::Result<()> {
+    taylor().await?;
+    let mail = mail::fake();
+    let login = async |address: [u8; 4], password: &str| {
+        app.post("/login")
+            .with_ip(std::net::IpAddr::from(address))
+            .from("/login")
+            .form([("email", "taylor@example.com"), ("password", password)])
+            .await
+    };
+    for address in 1..=5u8 {
+        for _ in 0..4 {
+            login([203, 0, 113, address], "wrong").await;
+        }
+    }
+    login([198, 51, 100, 9], "secret-password")
+        .await
+        .assert_invalid_messages(&[("email", "Too many login attempts. Please try again in")]);
+
+    let token = reset_token(&app, &mail, "taylor@example.com").await;
+    app.post("/reset-password")
+        .form([
+            ("token", token.as_str()),
+            ("email", "Taylor@Example.com"),
+            ("password", "new-password"),
+        ])
+        .await
+        .assert_redirect_to("/login");
+
+    login([198, 51, 100, 9], "new-password").await.assert_valid(&[]);
+
+    Ok(())
+}

@@ -62,7 +62,7 @@ pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Res
     // one count there, and the lock of the framework tells if a password is correct.
     let name = login.email.trim().ascii().to_lowercase();
     let address_key = format!("login-address:{name}|{}", login.request().ip_network());
-    let email_key = format!("login-email:{name}");
+    let email_key = email_key(&login.email);
 
     count(&address_key, ADDRESS_LIMIT).await?;
     count(&email_key, EMAIL_LIMIT).await?;
@@ -87,6 +87,17 @@ pub async fn store(auth: Auth<User>, login: ValidRequest<Login>) -> laravel::Res
     auth.login(&user).remember(login.remember).await?;
 
     Ok(Redirect::intended(dashboard::show, ()))
+}
+
+/// The key of the count of the wrong passwords for one email from all addresses.
+fn email_key(email: &str) -> String {
+    format!("login-email:{}", email.trim().ascii().to_lowercase())
+}
+
+/// Clears the count of the wrong passwords for the email from all addresses. A reset link proves who
+/// the person is, so the wrong passwords of other people do not keep the person out.
+pub(crate) async fn unlock_email(email: &str) -> laravel::Result<()> {
+    rate_limit::clear(&email_key(email)).await
 }
 
 /// Counts one login. Over the limit, the error is on the email.

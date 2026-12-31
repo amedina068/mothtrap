@@ -946,10 +946,20 @@ proxy_config() {
         nginx)
             cat <<EOF
 # Mothtrap behind nginx. The README of Mothtrap has the install steps.
+# The links of these pages hold a secret, so the access log does not get them.
+map \$uri \$mothtrap_log {
+    default 1;
+    ~^/(setup|invitations/|reset-password/|login/link/|auth/oidc/callback|integrations/github/) 0;
+}
+# The combined format without the Referer. The Referer of an asset is the link of its page.
+log_format mothtrap '\$remote_addr - \$remote_user [\$time_local] "\$request" '
+                    '\$status \$body_bytes_sent "-" "\$http_user_agent"';
+
 server {
     listen 80;
     listen [::]:80;
     server_name $domain;
+    access_log /var/log/nginx/access.log mothtrap if=\$mothtrap_log;
 
     # The source map upload of Mothtrap accepts up to 50 MiB.
     client_max_body_size 50m;
@@ -973,6 +983,8 @@ EOF
 # The config needs the modules proxy, proxy_http, headers and alias.
 <VirtualHost *:80>
     ServerName $domain
+    # Some links of Mothtrap hold a secret, so this site writes no access log.
+    CustomLog /dev/null common
 
     ProxyPreserveHost On
     ProxyRequests Off

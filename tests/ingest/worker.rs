@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::ingest_support::*;
 use app::alerts::dispatcher;
 use app::ingest::store::index_old_events;
-use app::models::{AlertRule, AlertRuleChannel, Level, NotificationChannel, Project, ProjectId, SignalKind};
+use app::models::{AlertRule, AlertRuleChannel, Event, Level, NotificationChannel, Project, ProjectId, SignalKind};
 use app::queries::issue_search::{self, IssueFilters, QueryParams};
 use laravel::model::create;
 use laravel::queue;
@@ -1306,6 +1306,27 @@ async fn a_time_at_the_largest_year_does_not_stop_the_worker(laravel: Applicatio
         assert_eq!(stored["timestamp"], stored["received_at"]);
         assert_eq!(app.payload(&good.clone()).await["message"]["formatted"], "next event");
         assert_eq!(app.count("SELECT COUNT(*) FROM events").await, 2);
+    }
+}
+
+/// The app reads the database times with a type that ends at 9999-12-30T22:00:00Z. An event after
+/// that time made the page of its issue and the API answer 500. Now it gets the time when the
+/// server received it.
+#[laravel::test]
+async fn an_event_after_the_last_time_of_the_app_does_not_break_its_issue(laravel: Application) {
+    for mut app in TestApp::all(&laravel).await {
+        let event_id = new_id();
+        send_event(
+            &app,
+            &json!({"event_id": event_id, "message": "far future", "timestamp": "9999-12-31T23:59:59Z"}),
+        )
+        .await;
+        app.process().await;
+
+        let stored = app.payload(&event_id.clone()).await;
+        assert_eq!(stored["timestamp"], stored["received_at"]);
+        let event = Event::query().first().await.expect("the app reads the event").unwrap();
+        assert!(event.occurred_at.is_some());
     }
 }
 
